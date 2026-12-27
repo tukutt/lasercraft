@@ -687,15 +687,6 @@ impl Studio {
                     palette().text_faint,
                 ))
             })
-            .when(label == "Add Material", |d| {
-                d.flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(icon(Icon::Plus, palette().text_faint))
-                    .border_1()
-                    .border_color(rgb(palette().divider))
-                    .rounded(px(5.))
-            })
             .when(!matches!(label, "Filter" | "Help" | "Grid"), |d| {
                 d.child(label)
             })
@@ -1695,11 +1686,29 @@ impl Studio {
                         cx,
                     ))
                     .child(div().flex_1())
-                    .child(self.unavailable_material_control(
-                        "Add Material",
-                        "Custom materials are not yet available",
-                        cx,
-                    ))
+                    .child(
+                        div()
+                            .id("material-add")
+                            .debug_selector(|| "material-add".into())
+                            .focusable()
+                            .tab_stop(true)
+                            .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .px(px(8.))
+                            .py(px(7.))
+                            .border_1()
+                            .border_color(rgb(palette().divider))
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .child(icon(Icon::Plus, palette().text))
+                            .child("Add Material")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.add_material(window, cx);
+                                cx.notify();
+                            })),
+                    )
                     .child(self.unavailable_material_control(
                         "Help",
                         "Material help is not yet available",

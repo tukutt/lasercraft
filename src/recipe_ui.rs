@@ -26,6 +26,16 @@ fn setting_keys(settings: &Value) -> Vec<&'static str> {
     keys
 }
 
+/// A process with default settings, for the form to fill in.
+fn new_process(operation: &str) -> Value {
+    let settings = if operation == "fill" {
+        json!(lasercraft::material_context::FillSettings::default())
+    } else {
+        json!({"power_percent":1.,"speed_mm_s":1.,"passes":1})
+    };
+    json!({"operation":operation,"settings":settings})
+}
+
 /// The save or edit form. It belongs to the project it was opened in.
 pub(super) struct RecipeForm {
     /// The recipe being edited; `None` saves the selection's settings as a new one.
@@ -33,6 +43,8 @@ pub(super) struct RecipeForm {
     /// The process whose numbers the form edits; `None` when it saves the
     /// selection's settings.
     process: Option<Value>,
+    /// A new material typed in by the owner, whose operation is still open.
+    adding: bool,
     targets: Vec<SelectionTarget>,
     /// The document, revision and selection the targets were read from; a save
     /// is refused once any of them has changed.
@@ -139,6 +151,7 @@ impl Studio {
         self.recipe_form = Some(RecipeForm {
             editing: recipe.and_then(|r| r["id"].as_u64()),
             process: recipe.map(|r| r["process"].clone()),
+            adding: false,
             targets: self.selection.observed.targets.clone(),
             document_id: self.metadata.document_id.clone(),
             revision: self.metadata.revision,
@@ -148,6 +161,17 @@ impl Studio {
             error: None,
             pending: false,
         });
+    }
+
+    /// Open an empty form for a material that xTool's library doesn't have.
+    pub(super) fn add_material(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Power, speed and passes start empty: no value suits every material.
+        let blank = json!({"process":{"settings":{"density_lines_per_cm":100}}});
+        self.open_recipe_form(Some(&blank), window, cx);
+        if let Some(form) = &mut self.recipe_form {
+            form.adding = true;
+            form.process = Some(new_process("score"));
+        }
     }
 
     /// Open the form with one operation of the previewed catalogue material, to
@@ -194,7 +218,11 @@ impl Studio {
             form.error = Some("Enter the thickness in mm, or leave it empty".into());
             return;
         };
-        let mut details = json!({"name":text(0),"material":text(1),"notes":text(3)});
+        let mut material = text(1);
+        if form.adding && material.is_empty() {
+            material = text(0);
+        }
+        let mut details = json!({"name":text(0),"material":material,"notes":text(3)});
         if let Some(thickness) = thickness {
             details["thickness_mm"] = json!(thickness);
         }
@@ -262,7 +290,11 @@ impl Studio {
                 if reply.ok {
                     studio.recipe_form = None;
                     studio.message = if saved { Notice::done("Recipe saved in My materials") } else { Notice::done("Recipe updated") };
-                    studio.load_user_recipes(cx);
+                    if saved && studio.material.open {
+                        studio.show_user_recipes(false, cx);
+                    } else {
+                        studio.load_user_recipes(cx);
+                    }
                 } else if matches!(
                     reply.code.as_deref(),
                     Some("stale_revision" | "selection_changed")
@@ -715,7 +747,7 @@ impl Studio {
                     .child(if favourites_only {
                         "No favourites yet. Star a recipe to list it here."
                     } else {
-                        "No saved recipes yet. Select artwork, then choose Save recipe in the settings panel."
+                        "No saved recipes yet. Choose Add Material, or select artwork and choose Save recipe in the settings panel."
                     }),
             );
         }
@@ -725,7 +757,47 @@ impl Studio {
     pub(super) fn recipe_form_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let form = self.recipe_form.as_ref().unwrap();
         let mut fields = div().flex().flex_col().gap(px(8.));
-        for (index, label) in FIELDS.into_iter().enumerate().take(form.inputs.len()) {
+        if form.adding {
+            let mut operations = div().flex().gap(px(6.));
+            for (key, label) in [("score", "Score"), ("fill", "Engrave"), ("cut", "Cut")] {
+                let chosen = form.process.as_ref().is_some_and(|p| p["operation"] == key);
+                operations = operations.child(
+                    div()
+                        .id(SharedString::from(format!("recipe-operation-{key}")))
+                        .debug_selector(move || format!("recipe-operation-{key}"))
+                        .px(px(12.))
+                        .py(px(4.))
+                        .rounded(px(5.))
+                        .border_1()
+                        .border_color(rgb(if chosen {
+                            palette().accent
+                        } else {
+                            palette().border
+                        }))
+                        .when(chosen, |d| d.bg(rgb(palette().accent_soft)))
+                        .cursor_pointer()
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(form) = this.recipe_form.as_mut().filter(|f| !f.pending) {
+                                form.process = Some(new_process(key));
+                                form.error = None;
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            fields = fields.child(operations);
+        }
+        let settings = form
+            .process
+            .as_ref()
+            .map_or(0, |process| setting_keys(&process["settings"]).len());
+        for (index, label) in FIELDS.into_iter().enumerate().take(4 + settings) {
+            let label = if form.adding && index == 1 {
+                "Material (optional)"
+            } else {
+                label
+            };
             fields = fields.child(
                 div()
                     .flex()
@@ -769,6 +841,8 @@ impl Studio {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().text_size(px(14.)).child(if form.editing.is_some() {
                 "Edit recipe"
+            } else if form.adding {
+                "Add material"
             } else {
                 "Save as recipe"
             }))

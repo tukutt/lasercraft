@@ -7527,6 +7527,79 @@ fn the_automatically_selected_catalogue_settings_can_be_starred(cx: &mut TestApp
     bounds(cx, "catalogue-favourite-0");
 }
 
+/// Add Material saves a typed-in material, lists it, and it can be applied.
+#[gpui::test]
+fn a_material_is_added_listed_and_applied(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    draw_rectangle(cx, &view);
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = handle.document().shapes[0].id();
+    view.update(cx, |studio, cx| studio.open_materials(cx));
+    settle(cx, &view, "material library open", |studio| {
+        studio.material.origin.is_some() && !studio.material.opening && !studio.material.busy
+    });
+    let form_error = |studio: &Studio| studio.recipe_form.as_ref().unwrap().error.clone();
+    let fill = |cx: &mut VisualTestContext, values: &[(usize, &str)]| {
+        for (field, value) in values {
+            click(cx, &format!("recipe-field-{field}"));
+            cx.simulate_keystrokes("secondary-a");
+            cx.simulate_input(value);
+        }
+        click(cx, "recipe-form-save");
+    };
+    click(cx, "material-add");
+    // Nothing is suggested for the settings, so they must be typed.
+    fill(cx, &[(0, "Poplar 5 mm"), (2, "5")]);
+    assert_eq!(
+        view.read_with(cx, |studio, _| form_error(studio))
+            .as_deref(),
+        Some("Enter a number for Power (%)")
+    );
+    fill(cx, &[(4, "60"), (5, "90"), (6, "1")]);
+    settle(cx, &view, "score listed", |studio| {
+        studio.recipe_form.is_none()
+            && studio.material.user_view == Some(false)
+            && studio.material.user_recipes.len() == 1
+    });
+    click(cx, "material-add");
+    click(cx, "recipe-operation-fill");
+    fill(
+        cx,
+        &[
+            (0, "Poplar engrave"),
+            (4, "40"),
+            (5, "180"),
+            (6, "1"),
+            (7, "120"),
+        ],
+    );
+    settle(cx, &view, "engrave listed", |studio| {
+        studio.recipe_form.is_none() && studio.material.user_recipes.len() == 2
+    });
+    let saved = action(&handle, "user_recipes", json!({}));
+    let named = |name: &str| {
+        saved["recipes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["details"]["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    let score = named("Poplar 5 mm");
+    assert_eq!(score["details"]["material"], "Poplar 5 mm");
+    assert_eq!(score["process"]["operation"], "score");
+    let engrave = named("Poplar engrave");
+    assert_eq!(engrave["process"]["operation"], "fill");
+    assert_eq!(engrave["process"]["settings"]["density_lines_per_cm"], 120);
+
+    click(cx, &format!("user-recipe-apply-{}", score["id"]));
+    settle(cx, &view, "applied", |studio| !studio.material.open);
+    let document = handle.document();
+    let settings = document.vector_assignment(id).unwrap().score.settings;
+    assert_eq!((settings.power_percent, settings.speed_mm_s), (60., 90.));
+}
+
 /// Without a machine, the Material window keeps the laser module the design
 /// already uses. It states the module and offers no choice.
 #[gpui::test]
