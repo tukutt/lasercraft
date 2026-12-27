@@ -29,8 +29,8 @@ catalogue identity. Explicitly injected providers never fall back to ambient HTT
 Providers that ignore cancellation, in-flight HTTP and admitted storage writes can
 delay draining; no bounded shutdown claim applies to those tails.
 
-Normal startup restores the bounded recent-material cache, not the legacy full
-catalogue or JSON export. Existing SVG/display preferences migrate from the
+Normal startup restores the bounded recent-material cache, then the full library
+in the background (see below), but no JSON export. Existing SVG/display preferences migrate from the
 established config JSON path only when the database has no preference row.
 Project content, retained material bindings and per-artwork settings remain in
 project files and undo history, independently of the browsing cache.
@@ -61,6 +61,21 @@ For application sessions SQLite is the sole write authority: acquisition import
 leaves the legacy JSON cache unchanged. Standalone sessions retain their explicit
 JSON cache write behavior. Tab activation transfers current catalogue and font
 registry authority without transferring document history.
+
+## Full local library
+
+A desktop session keeps xTool's full library in the `catalogue` and `materials`
+tables. At startup a background task loads the stored copy, reads xTool's list,
+and fetches only new materials and those whose list entry changed. A detail that
+changed without its list entry changing is found by **Update all**, which fetches
+every material. An update replaces the stored copy in one transaction; a failed or
+cancelled one keeps it. Once the library is loaded, search is local.
+
+**Make my own version** copies one operation of a catalogue material into the
+owner's recipes, with its numbers open to change. Updates never touch those.
+
+This replaces the 20 October 2026 direction below that no full download runs at
+startup. Online browsing still applies until the first download has finished.
 
 ## Online browsing and Recent — owner direction, 20 October 2026
 

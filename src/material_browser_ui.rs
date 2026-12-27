@@ -715,8 +715,8 @@ impl Studio {
                 Some((done, total)) => format!("Updating library: {done} of {total}"),
                 None => "Checking for new materials…".into(),
             }
-        } else if status.error.is_some() {
-            "Library update failed. The saved library is unchanged.".into()
+        } else if let Some(error) = &status.error {
+            format!("Update failed; the saved library is unchanged. {error}")
         } else if status.materials > 0 {
             format!("{} materials on this computer", status.materials)
         } else {
@@ -724,25 +724,21 @@ impl Studio {
         };
         let running = status.running;
         div()
+            .flex_1()
+            .min_w_0()
+            .pl(px(8.))
             .flex()
-            .flex_col()
-            .gap(px(4.))
+            .items_center()
+            .gap(px(8.))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .text_size(px(11.))
                     .text_color(rgb(palette().text_muted))
                     .whitespace_normal()
                     .child(line),
             )
-            .when_some(status.error.clone(), |d, error| {
-                d.child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(rgb(palette().text_muted))
-                        .whitespace_normal()
-                        .child(error),
-                )
-            })
             .child(
                 div()
                     .id("material-library-update")
@@ -751,7 +747,7 @@ impl Studio {
                     .tab_stop(true)
                     .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                     .text_size(px(12.))
-                    .child("Update all materials")
+                    .child("Update all")
                     .when(running, |d| d.text_color(rgb(palette().text_faint)))
                     .when(!running, |d| {
                         d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
@@ -1841,7 +1837,6 @@ impl Studio {
                                             .unwrap_or_default(),
                                     ),
                             )
-                            .child(self.material_library_controls(cx))
                             .child(self.retry_material_images(cx))
                             .child(
                                 div()
@@ -1900,7 +1895,8 @@ impl Studio {
                                             .px(px(8.))
                                             .py(px(7.))
                                             .child(icon(Icon::List, palette().text)),
-                                    ),
+                                    )
+                                    .child(self.material_library_controls(cx)),
                             )
                             .child(
                                 div()
