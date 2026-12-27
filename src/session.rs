@@ -2152,12 +2152,25 @@ impl SessionHandle {
         self.with_state(|s| (s.document.controller.document().clone(), s.metadata()))
     }
 
+    /// A recipe is made for one laser module: use the configured one unless the
+    /// request names it. Takes the device lock, so call it before the session's.
+    fn resolve_laser_module(&self, command: &mut Command) {
+        if let Command::PreviewCanvasMaterial(args) | Command::ApplyCanvasMaterial(args) = command
+            && args.laser_power_code.is_none()
+        {
+            args.laser_power_code = Some(crate::material_context::LaserModule::from_power_w(
+                self.module_power_w(),
+            ));
+        }
+    }
+
     /// JSON convenience over [`Self::request`] that fills the current document guards.
     pub fn action(&self, action: &str, arguments: Value, discard: bool) -> LiveReply {
-        let command = match Command::parse(action, arguments) {
+        let mut command = match Command::parse(action, arguments) {
             Ok(command) => command,
             Err(error) => return automation::live_reply(Err(error), self.metadata()),
         };
+        self.resolve_laser_module(&mut command);
         let hints = command.hints();
         let routed =
             hints.attached && !matches!(command, Command::ListProjects(_) | Command::Session(_));
@@ -2281,10 +2294,11 @@ impl SessionHandle {
     /// Answer a request; untyped arguments that do not parse are refused like any other
     /// action error.
     pub fn request(&self, request: impl IntoCommandRequest) -> LiveReply {
-        let request = match request.into_command_request() {
+        let mut request = match request.into_command_request() {
             Ok(request) => request,
             Err(error) => return automation::live_reply(Err(error), self.metadata()),
         };
+        self.resolve_laser_module(&mut request.command);
         if request.command.is_sheet() {
             let mut state = self.state();
             return self.sheet_reply(&mut state, request);

@@ -17,6 +17,7 @@ impl Studio {
         self.material.open = true;
         self.material.opening = true;
         self.material.message = "Opening Material…".into();
+        self.material.module = self.material_module();
         self.material
             .observe_digest(self.handle.editor().catalogue_digest.clone());
         let generation = self.material.next_request();
@@ -105,6 +106,73 @@ impl Studio {
             });
         })
         .detach();
+    }
+    /// The configured machine's module, else the one the design already uses.
+    fn material_module(&self) -> lasercraft::material_context::LaserModule {
+        use lasercraft::material_context::{LaserModule, ProfileOrigin, VectorOperation};
+        if self.handle.device().connection.configured {
+            return LaserModule::from_power_w(self.handle.module_power_w());
+        }
+        self.document
+            .material_contexts
+            .first()
+            .and_then(|context| context.defaults.as_ref())
+            .and_then(|defaults| {
+                [
+                    VectorOperation::Score,
+                    VectorOperation::Fill,
+                    VectorOperation::Cut,
+                ]
+                .into_iter()
+                .find_map(|operation| match defaults.origin(operation) {
+                    ProfileOrigin::OfficialRecipe { provenance } => {
+                        LaserModule::from_code(&provenance.recipe_key.laser_power_code)
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or_default()
+    }
+    /// Which laser module the offered settings are for.
+    fn material_module_picker(&self, interactive: bool, cx: &mut Context<Self>) -> Div {
+        use lasercraft::material_context::LaserModule;
+        let mut picker = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child("Settings for the laser module:");
+        for module in [LaserModule::W10, LaserModule::W20] {
+            let selected = self.material.module == module;
+            let code = module.code();
+            picker = picker.child(
+                div()
+                    .id(SharedString::from(format!("material-module-{code}")))
+                    .debug_selector(move || format!("material-module-{code}"))
+                    .focusable()
+                    .tab_stop(true)
+                    .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                    .px(px(10.))
+                    .py(px(4.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(rgb(if selected {
+                        palette().success
+                    } else {
+                        palette().divider
+                    }))
+                    .child(format!("{code} W"))
+                    .when(interactive, |d| {
+                        d.cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.material.select_module(module) {
+                                    this.material_preview(cx);
+                                    cx.notify();
+                                }
+                            }))
+                    }),
+            );
+        }
+        picker
     }
     pub(super) fn material_origin_current(&self) -> bool {
         self.material.origin.as_ref().is_some_and(|o| {
@@ -984,7 +1052,11 @@ impl Studio {
                     .child("Difference Comparison"),
             )
             .child(comparison);
-        let mut details = div().flex().flex_col().gap(px(16.));
+        let mut details = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(self.material_module_picker(interactive, cx));
         if self.material.material_id.is_some()
             && !self.material.choices.is_empty()
             && self.material.choice_count() < 3
@@ -1059,7 +1131,7 @@ impl Studio {
                     .recipes
                     .iter()
                     .enumerate()
-                    .filter(|(_, row)| material_ui::operation(row) == Some(operation))
+                    .filter(|(_, row)| self.material.row_operation(row) == Some(operation))
                 {
                     available = true;
                     let selected = choice.is_some_and(|c| {

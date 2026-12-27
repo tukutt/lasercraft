@@ -7532,6 +7532,49 @@ fn the_automatically_selected_catalogue_settings_can_be_starred(cx: &mut TestApp
     bounds(cx, "catalogue-favourite-0");
 }
 
+/// The Material window applies the chosen laser module's settings.
+#[gpui::test]
+fn material_module_switch_applies_the_ten_watt_recipe(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    draw_rectangle(cx, &view);
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = handle.document().shapes[0].id();
+    action(
+        &handle,
+        "load_material_catalogue",
+        json!({"path":concat!(env!("CARGO_MANIFEST_DIR"), "/crates/model/assets/materials/starter-m1-ultra-20w.json")}),
+    );
+    let score = |handle: &SessionHandle| {
+        let document = handle.document();
+        let settings = document.vector_assignment(id).unwrap().score.settings;
+        (settings.power_percent, settings.speed_mm_s)
+    };
+    view.update(cx, |studio, cx| studio.open_materials(cx));
+    settle(cx, &view, "materials listed", |studio| {
+        !studio.material.opening && !studio.material.busy && !studio.material.materials.is_empty()
+    });
+    click(cx, "material-1137");
+    settle(cx, &view, "20 W applied", |studio| !studio.material.open);
+    assert_eq!(score(&handle), (50., 75.));
+    view.update(cx, |studio, cx| studio.open_materials(cx));
+    settle(cx, &view, "material restored", |studio| {
+        studio
+            .material
+            .ready_to_apply(studio.material_origin_current())
+            && studio.material.material_id == Some(1137)
+    });
+    click(cx, "material-module-10");
+    settle(cx, &view, "10 W previewed", |studio| {
+        studio
+            .material
+            .ready_to_apply(studio.material_origin_current())
+    });
+    assert_eq!(score(&handle), (50., 75.), "nothing changes before Apply");
+    click(cx, "material-apply");
+    settle(cx, &view, "10 W applied", |studio| !studio.material.open);
+    assert_eq!(score(&handle), (70., 75.));
+}
+
 /// The attended session: the canvas material was another material while the
 /// artwork had a Birch recipe. Material says before Apply, and the editor
 /// after it, that the Birch recipe gives way; the measured Distance stays.
