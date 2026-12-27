@@ -7420,7 +7420,7 @@ fn a_starred_catalogue_variant_opens_selected_without_applying(cx: &mut TestAppC
     });
     view.read_with(cx, |studio, _| {
         assert!(studio.material.open);
-        assert!(!studio.material.apply_on_preview && !studio.material.applying);
+        assert!(!studio.material.applying);
         assert_eq!(studio.material.choices.len(), 1);
         assert!(
             studio.material.recipes.iter().any(|r| r["id"] == 1087248),
@@ -7504,14 +7504,9 @@ fn the_automatically_selected_catalogue_settings_can_be_starred(cx: &mut TestApp
     settle(cx, &view, "materials listed", |studio| {
         !studio.material.opening && !studio.material.busy && !studio.material.materials.is_empty()
     });
-    // Choosing a material applies its settings and closes the browser.
+    // The selected material's settings are listed with stars.
     click(cx, "material-1137");
-    settle(cx, &view, "material applied", |studio| {
-        !studio.material.open
-    });
-    // Reopened, the applied settings are listed with stars.
-    view.update(cx, |studio, cx| studio.open_materials(cx));
-    settle(cx, &view, "applied settings listed", |studio| {
+    settle(cx, &view, "settings listed", |studio| {
         studio.material.material_id == Some(1137)
             && !studio.material.busy
             && !studio.material.default_variants().is_empty()
@@ -7644,7 +7639,18 @@ fn applying_a_material_says_what_it_changes_and_keeps_the_distance(cx: &mut Test
     settle(cx, &view, "materials listed", |studio| {
         !studio.material.opening && !studio.material.busy && !studio.material.materials.is_empty()
     });
+    // Selecting shows the settings and changes nothing until Apply.
+    let revision = handle.metadata().revision;
     click(cx, "material-900001");
+    settle(cx, &view, "MDF selected", |studio| {
+        studio.material.material_id == Some(900001)
+            && studio
+                .material
+                .ready_to_apply(studio.material_origin_current())
+    });
+    assert!(view.read_with(cx, |studio, _| studio.material.open));
+    assert_eq!(handle.metadata().revision, revision);
+    click(cx, "material-apply");
     settle(cx, &view, "MDF applied", |studio| !studio.material.open);
     // The artwork gets Birch's Cut recipe from the library.
     let page = action(

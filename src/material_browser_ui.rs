@@ -190,12 +190,7 @@ impl Studio {
                     studio.material.preview = reply.result;
                     studio.material.preview_arguments = Some(arguments);
                     studio.material.message.clear();
-                    if studio.material.apply_on_preview {
-                        studio.material.apply_on_preview = false;
-                        studio.apply_canvas_material(cx);
-                    }
                 } else {
-                    studio.material.apply_on_preview = false;
                     studio.material.message = reply
                         .error
                         .unwrap_or_else(|| "Material preview unavailable".into());
@@ -513,7 +508,6 @@ impl Studio {
         self.material.material_id = Some(id);
         self.material.recipe_offset = 0;
         self.material.staged = None;
-        self.material.apply_on_preview = starred.is_none();
         self.material.starred_variant = starred;
         self.material_request(
             "material_recipes",
@@ -944,7 +938,7 @@ impl Studio {
         let description = if self.material.material_id.is_none() {
             "No recommended parameters for Unknown Material. Change material or set parameters manually."
         } else {
-            "Selecting a material applies its presets and keeps each artwork’s process type."
+            "Apply uses this material’s presets and keeps each artwork’s process type."
         };
         let function_width = (width - navigation_width - list_width - 104.) * 0.48;
         let mut comparison = div()
@@ -1091,7 +1085,6 @@ impl Studio {
         if self.material.material_id.is_some()
             && !self.material.choices.is_empty()
             && self.material.choice_count() < 3
-            && !self.material.apply_on_preview
             && !self.material.applying
             && !self.material.busy
         {
@@ -1472,7 +1465,6 @@ impl Studio {
                                     required_target.filter(|_| {
                                         interactive
                                             && !self.material.choices.is_empty()
-                                            && !self.material.apply_on_preview
                                             && !self.material.busy
                                     }),
                                     |d, (operation, focus, anchor)| {

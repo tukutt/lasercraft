@@ -270,7 +270,6 @@ pub struct MaterialUi {
     pub open: bool,
     pub opening: bool,
     pub applying: bool,
-    pub apply_on_preview: bool,
     /// A starred catalogue variant to select once its material's settings load.
     pub starred_variant: Option<i64>,
     pub origin: Option<MaterialOrigin>,
@@ -401,7 +400,7 @@ impl MaterialUi {
     }
     pub fn choice_status(&self, origin_current: bool) -> Option<String> {
         self.material_id?;
-        if self.apply_on_preview || self.applying {
+        if self.applying {
             return Some("Applying material presets…".into());
         }
         if self.ready_to_apply(origin_current) {
@@ -423,7 +422,6 @@ impl MaterialUi {
         self.clear_choices();
     }
     pub fn clear_choices(&mut self) {
-        self.apply_on_preview = false;
         self.starred_variant = None;
         self.choices.clear();
         self.preview = None;
