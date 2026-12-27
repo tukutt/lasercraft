@@ -20,6 +20,7 @@ const PAGE_SIZE: usize = 100;
 const MAX_MATERIALS: usize = 10_000;
 const MAX_RESPONSE_BYTES: u64 = 2_000_000;
 const MAX_TOTAL_BYTES: usize = 150_000_000;
+const ATTEMPTS: usize = 3;
 const DEADLINE: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,41 +55,55 @@ fn timestamp() -> Result<String, String> {
     ))
 }
 
-/// Fetch all public materials for the supported M1 Ultra 20 W planar query.
+/// Fetch all public materials for the supported M1 Ultra planar query.
 /// `progress` runs on the calling background thread; return false to cancel.
 /// At most four public requests run concurrently. Cancellation stops new work;
-/// an already running request can take up to 30 seconds to finish.
+/// an already running request can take up to 15 seconds to finish.
 pub fn fetch(progress: impl FnMut(DownloadProgress) -> bool) -> Result<Catalogue, String> {
-    let started = Instant::now();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .proxy(None)
-        .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .into();
+    fetch_library(
+        &HttpMaterialProvider,
+        &MaterialCancellation::default(),
+        None,
+        progress,
+    )
+}
+
+/// The full library. With `known`, only new materials and those whose listing
+/// changed are fetched again; the rest keep their stored detail.
+pub(crate) fn fetch_library(
+    provider: &dyn MaterialProvider,
+    cancel: &MaterialCancellation,
+    known: Option<&Catalogue>,
+    mut progress: impl FnMut(DownloadProgress) -> bool,
+) -> Result<Catalogue, String> {
     acquire(
         |url, body| {
-            if started.elapsed() >= DEADLINE {
-                return Err("Material download timed out".into());
+            let request = if url == LIST_URL {
+                let page = body["current"].as_u64().unwrap_or(1) as usize;
+                MaterialRequest::Page {
+                    search: String::new(),
+                    category: None,
+                    subcategory: None,
+                    offset: (page - 1) * PAGE_SIZE,
+                    limit: PAGE_SIZE,
+                }
+            } else {
+                let id = url.rsplit('/').next().and_then(|id| id.parse().ok());
+                MaterialRequest::Detail {
+                    material_id: id.ok_or("Invalid material identity")?,
+                }
+            };
+            // One lost reply among about 1,900 must not discard the others.
+            let mut attempt = 1;
+            loop {
+                match provider_response(provider, &request, cancel) {
+                    Err(_) if attempt < ATTEMPTS && !cancel.is_cancelled() => attempt += 1,
+                    result => return result,
+                }
             }
-            let body = serde_json::to_vec(body).map_err(|e| e.to_string())?;
-            let mut response = agent
-                .post(url)
-                .header("Content-Type", "application/json")
-                .send(body.as_slice())
-                .map_err(|e| format!("Material request failed: {e}"))?;
-            if !response.status().is_success() {
-                return Err("Material service returned an unsuccessful response".into());
-            }
-            response
-                .body_mut()
-                .with_config()
-                .limit(MAX_RESPONSE_BYTES)
-                .read_to_vec()
-                .map_err(|e| format!("Material response failed: {e}"))
         },
-        progress,
+        known,
+        |update| !cancel.is_cancelled() && progress(update),
     )
 }
 
@@ -408,6 +423,7 @@ fn add_budget(budget: &mut usize, bytes: usize) -> Result<(), String> {
 }
 fn acquire(
     request: impl Fn(&str, &Value) -> Result<Vec<u8>, String> + Sync,
+    known: Option<&Catalogue>,
     mut progress: impl FnMut(DownloadProgress) -> bool,
 ) -> Result<Catalogue, String> {
     let started_at_utc = timestamp()?;
@@ -479,28 +495,47 @@ fn acquire(
         page += 1;
     }
     let mut materials: Vec<_> = materials.into_values().collect();
-    let count = materials.len();
-    let ids: Vec<_> = materials.iter().map(|m| m.id).collect();
-    let next = AtomicUsize::new(0);
-    let cancelled = AtomicBool::new(false);
     let mut details = BTreeMap::new();
     let mut recipe_count = 0;
+    // Materials whose detail must be fetched, as (index, id).
+    let mut wanted = Vec::new();
+    for (index, record) in materials.iter_mut().enumerate() {
+        let Some(stored) = known
+            .and_then(|known| known.material(record.id))
+            .filter(|stored| stored.raw_list == record.raw_list)
+        else {
+            wanted.push((index, record.id));
+            continue;
+        };
+        let rows = stored.raw_detail["machineParas"]
+            .as_array()
+            .map_or(0, Vec::len);
+        recipe_count += rows;
+        details.insert(
+            record.id.to_string(),
+            json!({"sha256":stored.source_detail_sha256,"machine_paras":rows,"channel":"xtool"}),
+        );
+        record.raw_detail = stored.raw_detail.clone();
+        record.source_detail_sha256 = stored.source_detail_sha256.clone();
+    }
+    let count = wanted.len();
+    let next = AtomicUsize::new(0);
+    let cancelled = AtomicBool::new(false);
     std::thread::scope(|scope| -> Result<(), String> {
         let (tx, rx) = mpsc::sync_channel(4);
         for _ in 0..4.min(count) {
-            let (tx, request, ids, next, cancelled) =
-                (tx.clone(), &request, &ids, &next, &cancelled);
+            let (tx, request, wanted, next, cancelled) =
+                (tx.clone(), &request, &wanted, &next, &cancelled);
             scope.spawn(move || {
                 while !cancelled.load(Ordering::Relaxed) && started.elapsed() < DEADLINE {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(id) = ids.get(index) else {
+                    let Some((index, id)) = wanted.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         break;
                     };
                     let result = request(
                         &DETAIL_URL.replace("{id}", &id.to_string()),
                         &json!({"device":"ZH009", "powers":["20"]}),
                     );
-                    if tx.send((index, result)).is_err() {
+                    if tx.send((*index, result)).is_err() {
                         break;
                     }
                 }
@@ -581,7 +616,7 @@ fn acquire(
             source_manifest_sha256: hash(
                 &serde_json::to_vec(&manifest).map_err(|e| e.to_string())?,
             ),
-            material_count: count,
+            material_count: materials.len(),
             recipe_count,
             complete_for_query: true,
         },
@@ -645,7 +680,7 @@ mod tests {
     #[test]
     fn complete_catalogue_preserves_identity_hashes_and_progress() {
         let mut last = None;
-        let catalogue = acquire(response, |p| {
+        let catalogue = acquire(response, None, |p| {
             last = Some(p);
             true
         })
@@ -657,6 +692,39 @@ mod tests {
         assert_eq!(catalogue.provenance.material_count, 2);
         assert_eq!(last.unwrap().completed, 2);
         assert_eq!(catalogue.materials[0].source_detail_sha256.len(), 64);
+    }
+    /// An update fetches only new materials and those whose listing changed.
+    #[test]
+    fn update_keeps_known_details_and_fetches_the_rest() {
+        let known = acquire(response, None, |_| true).unwrap();
+        let fetched = std::sync::Mutex::new(Vec::new());
+        let updated = acquire(
+            |url, body| {
+                if url != LIST_URL {
+                    fetched.lock().unwrap().push(url.to_owned());
+                    return response(url, body);
+                }
+                Ok(serde_json::to_vec(&json!({"code":0,"data":{
+                    "pagination":{"total":3,"current":1,"pageSize":100},
+                    "materials":[{"id":1,"channel":"xtool"},{"id":2,"channel":"xtool","isMirror":true},
+                        {"id":3,"channel":"xtool"}]}}))
+                .unwrap())
+            },
+            Some(&known),
+            |_| true,
+        )
+        .unwrap();
+        let mut fetched = fetched.into_inner().unwrap();
+        fetched.sort();
+        assert_eq!(
+            fetched,
+            [2, 3].map(|id| DETAIL_URL.replace("{id}", &id.to_string()))
+        );
+        assert_eq!(updated.materials.len(), 3);
+        assert_eq!(
+            updated.material(1).unwrap().source_detail_sha256,
+            known.material(1).unwrap().source_detail_sha256
+        );
     }
     #[test]
     fn follows_all_pages_and_rejects_changing_totals() {
@@ -677,6 +745,7 @@ mod tests {
                         "materials":rows.iter().map(|id| json!({"id":id,"channel":"xtool"})).collect::<Vec<_>>()
                     }})).unwrap())
                 },
+                None,
                 |_| true,
             );
             if changed {
@@ -690,7 +759,7 @@ mod tests {
     #[test]
     fn cancellation_and_invalid_detail_return_no_partial_catalogue() {
         assert!(
-            acquire(response, |p| p.phase != DownloadPhase::Details)
+            acquire(response, None, |p| p.phase != DownloadPhase::Details)
                 .unwrap_err()
                 .contains("cancelled")
         );
@@ -704,6 +773,7 @@ mod tests {
                         Ok(b"{\"code\":0,\"data\":{\"id\":999,\"channel\":\"xtool\"}}".to_vec())
                     }
                 },
+                None,
                 |_| true
             )
             .unwrap_err()
@@ -723,6 +793,7 @@ mod tests {
                     }
                     Ok(serde_json::to_vec(&value).unwrap())
                 },
+                None,
                 |_| true,
             );
             assert!(result.is_err());

@@ -81,6 +81,7 @@ pub struct JobSnapshot {
     editor_sequence: u64,
     pub metadata: SessionMetadata,
     pub material_download: MaterialDownloadStatus,
+    pub material_library: MaterialLibraryStatus,
     candidate: Option<Arc<PreparedUpload>>,
     placement_setup: Option<Arc<AdoptedPlacementSetup>>,
     /// The candidate's placement slot and source, checked under the session lock.
@@ -190,6 +191,7 @@ impl SessionState {
                 (a, b) => a.is_none() && b.is_none(),
             }
             && published.material_download == self.library.material_download
+            && published.material_library == self.library.material_library
         {
             return;
         }
@@ -198,6 +200,7 @@ impl SessionState {
             editor_sequence: editor.sequence,
             metadata: editor.metadata.clone(),
             material_download: self.library.material_download.clone(),
+            material_library: self.library.material_library.clone(),
             candidate: job.upload_candidate.clone(),
             placement_setup: job.placement_setup.clone(),
             placement_source,

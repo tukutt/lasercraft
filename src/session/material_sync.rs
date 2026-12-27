@@ -118,6 +118,20 @@ impl SessionHandle {
             if args.recent {
                 return self.recent_material_page(request, None);
             }
+            {
+                let mut state = self.state.lock();
+                if let Some(library) = state.document.controller.material_library() {
+                    let mut page = state.execute(request.clone())?;
+                    let message = format!(
+                        "xTool library · {} materials on this computer",
+                        library.materials.len()
+                    );
+                    page["source"] = json!("library");
+                    page["message"] = json!(message);
+                    state.library.material_download.message = message;
+                    return Ok(page);
+                }
+            }
             if !args.offset.is_multiple_of(args.limit) {
                 return Err(ActionError::new(
                     "invalid_arguments",

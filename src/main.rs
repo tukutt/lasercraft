@@ -1531,6 +1531,7 @@ struct Studio {
     setup_frozen: Arc<AtomicBool>,
     material: MaterialUi,
     material_download_status: Option<lasercraft::session::MaterialDownloadStatus>,
+    material_library_status: lasercraft::session::MaterialLibraryStatus,
     material_thumbnails: material_thumbnail_ui::MaterialThumbnails,
     material_navigation: Option<MaterialNavigation>,
     material_search_input: Option<Entity<InputState>>,
@@ -1987,6 +1988,7 @@ impl Studio {
             setup_frozen: Arc::new(AtomicBool::new(false)),
             material: MaterialUi::default(),
             material_download_status: None,
+            material_library_status: Default::default(),
             material_thumbnails: material_thumbnail_ui::MaterialThumbnails::default(),
             material_navigation: None,
             material_search_input: None,
@@ -4680,6 +4682,9 @@ impl Studio {
         let download = self.handle.job().material_download.clone();
         let mut changed = self.material_download_status.as_ref() != Some(&download);
         self.material_download_status = Some(download);
+        let library = self.handle.job().material_library.clone();
+        changed |= self.material_library_status != library;
+        self.material_library_status = library;
         changed |= self.observe_local_upload();
         changed |= self.observe_frame();
         self.poll_frame_queue(cx);

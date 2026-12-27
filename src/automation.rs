@@ -941,6 +941,13 @@ fn run_labelled_command(
             };
             let (total, records) = catalogue
                 .search_filtered_ordered(&args.query, args.offset, args.limit, &order, |record| {
+                    // In the full library, Recent lists viewed materials only.
+                    if args.recent
+                        && controller.material_library().is_some()
+                        && !order.contains(&record.id)
+                    {
+                        return Ok(false);
+                    }
                     if args.category_code.as_deref().is_some_and(|code| {
                         material_category_code(record, "categoryCode") != Some(code)
                     }) || args.subcategory_code.as_deref().is_some_and(|code| {

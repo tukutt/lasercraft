@@ -171,6 +171,7 @@ impl SessionOwner {
             state.library.material_provider =
                 Some(Arc::new(crate::material_download::HttpMaterialProvider));
         }
+        handle.update_material_library(false);
         if let Some(store) = recovery {
             owner.enable_recovery(store, Default::default())?;
         }
@@ -300,6 +301,7 @@ impl SessionOwner {
                 network_services,
                 preferences,
                 material_download: MaterialDownloadStatus::default(),
+                material_library: MaterialLibraryStatus::default(),
                 online_materials: false,
                 material_provider: None,
                 recovery: None,

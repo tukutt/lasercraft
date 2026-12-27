@@ -237,6 +237,8 @@ pub(super) struct Services {
     pub(super) cancellation: Service,
     pub(super) firmware: Service,
     pub(super) material: Service,
+    /// Keeps the full material library up to date.
+    pub(super) library: Service,
     pub(super) discovery: Service,
     /// Copies unsaved projects for crash recovery once recovery is enabled.
     pub(super) autosave: Service,
@@ -251,17 +253,19 @@ impl Services {
             cancellation: service(),
             firmware: service(),
             material: service(),
+            library: service(),
             discovery: service(),
             autosave: service(),
             workspace_save: super::workspace_save::WorkspaceSaves::new(service()),
         }
     }
-    pub(super) fn all(&self) -> [&Service; 7] {
+    pub(super) fn all(&self) -> [&Service; 8] {
         [
             &self.estimate,
             &self.cancellation,
             &self.firmware,
             &self.material,
+            &self.library,
             &self.discovery,
             &self.autosave,
             &self.workspace_save.service,

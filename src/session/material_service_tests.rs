@@ -637,3 +637,87 @@ fn owner_shutdown_and_drop_are_bounded_while_a_provider_ignores_cancellation() {
     );
     assert_eq!(reply.code.as_deref(), Some("session_work_closed"));
 }
+
+/// The library downloads at start, survives a restart, skips unchanged
+/// materials, and a failed update keeps the stored copy.
+#[test]
+fn material_library_updates_in_the_background_and_survives_a_restart() {
+    let directory = std::env::temp_dir().join(format!(
+        "lasercraft-material-library-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("library.sqlite3");
+    let offline = Arc::new(AtomicBool::new(false));
+    let start = || {
+        let offline = offline.clone();
+        let provider = Arc::new(Scripted {
+            calls: Mutex::new(Vec::new()),
+            run: Box::new(move |request, _| {
+                if offline.load(Ordering::SeqCst) {
+                    return Err("offline".into());
+                }
+                Ok(raw(request))
+            }),
+        });
+        let owner = crate::session::SessionOwner::new_with_dependencies_and_material_provider(
+            dependencies(),
+            provider.clone(),
+        )
+        .unwrap();
+        let handle = owner.client();
+        handle
+            .state
+            .lock()
+            .document
+            .controller
+            .use_application_storage(database.clone())
+            .unwrap();
+        (owner, handle, provider)
+    };
+    let details = |provider: &Scripted| {
+        provider
+            .calls
+            .lock()
+            .iter()
+            .filter(|call| matches!(call, MaterialRequest::Detail { .. }))
+            .count()
+    };
+    let update = |handle: &SessionHandle, full: bool| {
+        assert!(handle.update_material_library(full));
+        handle.work.library.join().unwrap();
+        let status = handle.state.lock().library.material_library.clone();
+        assert!(!status.running);
+        status
+    };
+    let (owner, handle, provider) = start();
+    let status = update(&handle, false);
+    assert_eq!((status.materials, status.error), (1, None));
+    assert_eq!(details(&provider), 1);
+    owner.shutdown(crate::session::SHUTDOWN_LIMIT).unwrap();
+
+    let (owner, handle, provider) = start();
+    assert_eq!(update(&handle, false).materials, 1);
+    assert_eq!(details(&provider), 0, "unchanged materials are not fetched");
+    assert_eq!(update(&handle, true).materials, 1);
+    assert_eq!(
+        details(&provider),
+        1,
+        "a full update fetches every material"
+    );
+    owner.shutdown(crate::session::SHUTDOWN_LIMIT).unwrap();
+
+    offline.store(true, Ordering::SeqCst);
+    let (owner, handle, _) = start();
+    let status = update(&handle, false);
+    assert_eq!(status.materials, 1);
+    assert!(status.error.is_some());
+    let reply = handle.request(request("search_materials", json!({"limit":50})));
+    let page = reply.result.unwrap();
+    assert_eq!(
+        (&page["source"], &page["total"]),
+        (&json!("library"), &json!(1))
+    );
+    owner.shutdown(crate::session::SHUTDOWN_LIMIT).unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+}

@@ -707,6 +707,60 @@ impl Studio {
             })
             .on_hover(Studio::hint(hint, cx))
     }
+    /// The local library's state and the button that updates all of it.
+    fn material_library_controls(&self, cx: &mut Context<Self>) -> Div {
+        let status = &self.material_library_status;
+        let line = if status.running {
+            match status.progress {
+                Some((done, total)) => format!("Updating library: {done} of {total}"),
+                None => "Checking for new materials…".into(),
+            }
+        } else if status.error.is_some() {
+            "Library update failed. The saved library is unchanged.".into()
+        } else if status.materials > 0 {
+            format!("{} materials on this computer", status.materials)
+        } else {
+            "Library not downloaded yet".into()
+        };
+        let running = status.running;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(palette().text_muted))
+                    .whitespace_normal()
+                    .child(line),
+            )
+            .when_some(status.error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgb(palette().text_muted))
+                        .whitespace_normal()
+                        .child(error),
+                )
+            })
+            .child(
+                div()
+                    .id("material-library-update")
+                    .debug_selector(|| "material-library-update".into())
+                    .focusable()
+                    .tab_stop(true)
+                    .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                    .text_size(px(12.))
+                    .child("Update all materials")
+                    .when(running, |d| d.text_color(rgb(palette().text_faint)))
+                    .when(!running, |d| {
+                        d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                            this.handle.update_material_library(true);
+                            cx.notify();
+                        }))
+                    }),
+            )
+    }
     pub(super) fn ensure_material_navigation(
         &mut self,
         window: &mut Window,
@@ -1769,6 +1823,7 @@ impl Studio {
                                             .unwrap_or_default(),
                                     ),
                             )
+                            .child(self.material_library_controls(cx))
                             .child(self.retry_material_images(cx))
                             .child(
                                 div()

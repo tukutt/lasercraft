@@ -610,6 +610,8 @@ fn translated_targets_document(
 pub struct Controller {
     clipboard: crate::clipboard::ClipboardState,
     material_catalogue: Option<(Arc<Catalogue>, String)>,
+    /// Digest of the installed full xTool library; other catalogues differ.
+    material_library_digest: Option<String>,
     application_storage: Option<std::path::PathBuf>,
     editor_defaults: Option<editor_defaults::EditorDefaults>,
     recipes: recipes::SharedRecipes,
@@ -751,6 +753,19 @@ impl Controller {
         &mut self,
         catalogue: Catalogue,
     ) -> Result<(), CatalogError> {
+        // The full library already holds it; only the Recent order changes.
+        if let Some(library) = self.material_library()
+            && catalogue
+                .materials
+                .iter()
+                .all(|record| library.material(record.id).is_some())
+        {
+            if let Some(path) = &self.application_storage {
+                crate::application_storage::remember_materials(path, catalogue)
+                    .map_err(|e| CatalogError::Io(e.to_string()))?;
+            }
+            return Ok(());
+        }
         let next = if let Some(path) = &self.application_storage {
             crate::application_storage::remember_materials(path, catalogue)
                 .map_err(|e| CatalogError::Io(e.to_string()))?
@@ -761,6 +776,24 @@ impl Controller {
         let digest = next.snapshot_sha256()?;
         self.material_catalogue = Some((Arc::new(next), digest));
         Ok(())
+    }
+
+    /// The loaded catalogue when it is xTool's full library.
+    pub(crate) fn material_library(&self) -> Option<Arc<Catalogue>> {
+        self.material_catalogue
+            .as_ref()
+            .filter(|(_, digest)| self.material_library_digest.as_ref() == Some(digest))
+            .map(|(catalogue, _)| catalogue.clone())
+    }
+
+    /// Use a full library whose digest was computed off the session lock.
+    pub(crate) fn install_material_library(&mut self, library: Arc<Catalogue>, digest: String) {
+        self.material_library_digest = Some(digest.clone());
+        self.material_catalogue = Some((library, digest));
+    }
+
+    pub(crate) fn application_storage(&self) -> Option<&Path> {
+        self.application_storage.as_deref()
     }
 
     pub(crate) fn recent_material_order(&self) -> Result<Vec<i64>, CatalogError> {
@@ -786,6 +819,7 @@ impl Controller {
         Self {
             clipboard: crate::clipboard::ClipboardState::default(),
             material_catalogue: None,
+            material_library_digest: None,
             application_storage: None,
             editor_defaults: None,
             recipes: Default::default(),

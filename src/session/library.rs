@@ -6,6 +6,7 @@ pub(super) struct LibraryState {
     pub(super) network_services: NetworkServices,
     pub(super) preferences: crate::app_preferences::Preferences,
     pub(super) material_download: MaterialDownloadStatus,
+    pub(super) material_library: MaterialLibraryStatus,
     pub(super) online_materials: bool,
     pub(super) material_provider: Option<Arc<dyn crate::material_provider::MaterialProvider>>,
     /// Crash recovery copies, for an application session only.
