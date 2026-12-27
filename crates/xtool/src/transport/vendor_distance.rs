@@ -394,11 +394,12 @@ fn measurement_ready(data: &Value) -> Result<bool, RetainedError> {
     Ok(matches!(mode, "P_IDLE" | "P_SLEEP"))
 }
 
-/// The 20W laser is on the driving side, locked and without error. The
-/// accessory side (`drived`) may hold any tool, such as the hot foil pen,
-/// a pen or the fine-point blade, which sit raised during laser work; like
-/// Studio, only the laser side gates motion, Distance and processing.
-fn compatible_head(data: &Value) -> Result<bool, RetainedError> {
+/// The power of the laser on the driving side, when it is locked and without
+/// error; `None` otherwise. The accessory side (`drived`) may hold any tool,
+/// such as the hot foil pen, a pen or the fine-point blade, which sit raised
+/// during laser work; like Studio, only the laser side gates motion, Distance
+/// and processing.
+fn ready_laser_power_w(data: &Value) -> Result<Option<f64>, RetainedError> {
     let fields = ["driving", "drived", "drivingLock", "drivingError"];
     let values: Vec<i64> = fields
         .iter()
@@ -408,18 +409,20 @@ fn compatible_head(data: &Value) -> Result<bool, RetainedError> {
                 .ok_or_else(|| failure(StageFailure::InvalidFrame))
         })
         .collect::<Result<_, _>>()?;
-    Ok(values[0] == 3 && values[2] == 1 && values[3] == 0)
+    Ok(crate::identity::laser_module_power_w(values[0])
+        .filter(|_| values[2] == 1 && values[3] == 0))
 }
 
-/// A laser module that may home, jog and measure Distance: 3 and 16 are 20 W,
-/// 15 is 10 W. Studio 1.9.36 gives them the same touch offset (-16.5 mm) and
-/// measure offset (6.83 mm). Focus differs, so jobs use [`compatible_head`].
+/// Any supported laser may home, jog and measure Distance: Studio 1.9.36 gives
+/// every module the same touch offset (-16.5 mm) and measure offset (6.83 mm).
 fn motion_head(data: &Value) -> Result<bool, RetainedError> {
-    let mut head = data.clone();
-    if matches!(head["driving"].as_i64(), Some(15 | 16)) {
-        head["driving"] = json!(3);
-    }
-    compatible_head(&head)
+    Ok(ready_laser_power_w(data)?.is_some())
+}
+
+/// A job needs the very module this connection was opened with: settings are
+/// a percentage of its power, so a swapped module would burn differently.
+fn compatible_head(data: &Value, power_w: f64) -> Result<bool, RetainedError> {
+    Ok(ready_laser_power_w(data)? == Some(power_w))
 }
 
 /// The accessory-side code the laser reports with the hot foil pen fitted.
@@ -1022,6 +1025,10 @@ impl RetainedInstructionSession {
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
     ) -> Result<(), ProcessPreflightError> {
+        let power_w = self
+            .expected_identity
+            .as_ref()
+            .map_or(20.0, |identity| identity.laser_power);
         let mut get =
             |command, stage| self.vendor_preflight_read(command, stage, revoked, authorize);
         let key = get(Command::MachineLock, "machine_lock")?;
@@ -1034,7 +1041,7 @@ impl RetainedInstructionSession {
         let key_on = on(&key, "state")?;
         let gap_on = on(&gap, "state")?;
         let supported = support(&drawer, &riser)?;
-        let head_ok = compatible_head(&head)?;
+        let head_ok = compatible_head(&head, power_w)?;
         if head_ok && !tool_fitted(&head, tool)? {
             return Err(ProcessPreflightError::Refused("foil_pen_not_fitted"));
         }
@@ -1496,39 +1503,60 @@ mod tests {
         );
         assert!(support(&json!({"state":"on"}), &json!({"state":"on"})).is_err());
         assert_eq!(
-            compatible_head(&json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0})),
+            compatible_head(
+                &json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0}),
+                20.0
+            ),
             Ok(true)
         );
         assert_eq!(
-            compatible_head(&json!({"driving":3,"drived":41,"drivingLock":0,"drivingError":0})),
+            compatible_head(
+                &json!({"driving":3,"drived":41,"drivingLock":0,"drivingError":0}),
+                20.0
+            ),
             Ok(false)
         );
         // The hot foil pen on the accessory side reads drived 44; the laser
         // side is unchanged, so motion and Distance stay available.
         assert_eq!(
-            compatible_head(&json!({"driving":3,"drived":44,"drivingLock":1,"drivingError":0})),
+            compatible_head(
+                &json!({"driving":3,"drived":44,"drivingLock":1,"drivingError":0}),
+                20.0
+            ),
             Ok(true)
         );
         assert_eq!(
-            compatible_head(&json!({"driving":13,"drived":41,"drivingLock":1,"drivingError":0})),
+            compatible_head(
+                &json!({"driving":13,"drived":41,"drivingLock":1,"drivingError":0}),
+                20.0
+            ),
             Ok(false)
         );
         assert_eq!(
-            compatible_head(&json!({"driving":3,"drived":44,"drivingLock":1,"drivingError":2})),
+            compatible_head(
+                &json!({"driving":3,"drived":44,"drivingLock":1,"drivingError":2}),
+                20.0
+            ),
             Ok(false)
         );
-        assert!(compatible_head(&json!({"driving":3})).is_err());
-        for (driving, moves, jobs) in [
-            (3, true, true),
-            (15, true, false),
-            (16, true, false),
-            (14, false, false),
-            (29, false, false),
-            (31, false, false),
+        assert!(compatible_head(&json!({"driving":3}), 20.0).is_err());
+        for (driving, power_w) in [
+            (3, Some(20.0)),
+            (16, Some(20.0)),
+            (15, Some(10.0)),
+            (14, None),
+            (29, None),
+            (31, None),
         ] {
             let head = json!({"driving":driving,"drived":41,"drivingLock":1,"drivingError":0});
-            assert_eq!(motion_head(&head), Ok(moves), "{driving}");
-            assert_eq!(compatible_head(&head), Ok(jobs), "{driving}");
+            assert_eq!(motion_head(&head), Ok(power_w.is_some()), "{driving}");
+            for module in [10.0, 20.0] {
+                assert_eq!(
+                    compatible_head(&head, module),
+                    Ok(power_w == Some(module)),
+                    "{driving} on a {module} W connection"
+                );
+            }
         }
         assert_eq!(
             motion_head(&json!({"driving":15,"drived":41,"drivingLock":0,"drivingError":0})),

@@ -2916,16 +2916,6 @@ impl SessionHandle {
     }
 }
 
-/// A refused device operation: `message`, or why the fitted module blocks it.
-fn device_refusal(error: DeviceError, message: &str) -> ActionError {
-    let message = if error.code() == "laser_module_unsupported" {
-        "Framing, processing and changing settings support only the 20W module so far. This module can move the head and measure Distance"
-    } else {
-        message
-    };
-    ActionError::new(error.code(), message)
-}
-
 fn placement_error(error: DeviceError) -> ActionError {
     ActionError::new(
         error.code(),

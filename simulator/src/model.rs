@@ -1943,7 +1943,7 @@ impl Machine {
 /// A laser module fitted and locked with no error. The accessory side may be
 /// empty (41) or hold the hot foil pen (44), as on the real laser.
 fn laser_head_ready(head: &Value) -> bool {
-    (head["driving"] == 3 || head["driving"] == TEN_WATT_HEAD)
+    (head["driving"] == 3 || head["driving"] == 16 || head["driving"] == TEN_WATT_HEAD)
         && head["drivingLock"] == 1
         && head["drivingError"] == 0
         && (head["drived"] == 41 || head["drived"] == 44)

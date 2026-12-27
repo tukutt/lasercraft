@@ -1,6 +1,6 @@
 //! An enrolled M1 Ultra with the 10 W module connects, reads, jogs, homes and
-//! measures Distance; frames, jobs and writes are refused before anything
-//! reaches it.
+//! measures Distance and changes settings; swapping modules needs no new
+//! enrollment. Marking, frames and jobs are in `device_enrollment.rs`.
 #[path = "../verification/src/support/unverified_device.rs"]
 mod unverified_device;
 use lasercraft::{
@@ -14,8 +14,6 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
-
-const UNSUPPORTED: &str = "laser_module_unsupported";
 
 struct Peer(std::process::Child);
 impl Drop for Peer {
@@ -86,7 +84,7 @@ fn power(h: &SessionHandle) -> Option<f64> {
 }
 
 #[test]
-fn ten_watt_module_moves_and_measures_but_runs_no_job() {
+fn ten_watt_module_moves_measures_and_swaps() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = root.join(format!("target/ten-watt-module-{}", rand::random::<u32>()));
     let binary = std::env::current_exe()
@@ -175,35 +173,11 @@ fn ten_watt_module_moves_and_measures_but_runs_no_job() {
     }
     run("home_device", json!({}));
 
-    // Nothing that marks or writes leaves the app.
-    let sent = || {
-        trace()
-            .lines()
-            .filter(|l| l.contains("\"request\""))
-            .count()
-    };
-    let before = sent();
-    let opened = h.action(
-        "mark_area_open",
-        json!({"shape":"rectangle","expected_connection_epoch":epoch}),
-        false,
-    );
-    if opened.ok {
-        let marking = h
-            .action("mark_area_status", json!({}), false)
-            .result
-            .unwrap()["marking"]
-            .clone();
-        let start = json!({"marking_id":marking["draft"]["id"],"shape":"rectangle",
-            "expected_marking_revision":marking["marking_revision"]});
-        let reply = h.action("mark_area_start", start, false);
-        assert_eq!(reply.code.as_deref(), Some(UNSUPPORTED), "{reply:?}");
-    } else {
-        assert_eq!(opened.code.as_deref(), Some(UNSUPPORTED), "{opened:?}");
-    }
-    let write = h.set_device_setting_connected(epoch, DeviceSettingEdit::PurifierTimeout(20));
-    assert_eq!(write.unwrap_err().code, UNSUPPORTED);
-    assert_eq!(sent(), before, "a refused operation reached the device");
+    h.set_device_setting_connected(epoch, DeviceSettingEdit::PurifierTimeout(20))
+        .unwrap();
+    idle(&h);
+    let settings = h.device_settings_snapshot().last_success.unwrap().settings;
+    assert!(DeviceSettingEdit::PurifierTimeout(20).confirmed_by(&settings));
 
     // Swapping in the 20 W module needs no new enrollment.
     assert!(h.action("disconnect_device", json!({}), false).ok);
