@@ -484,7 +484,7 @@ impl MaterialUi {
 
     /// The previewed official settings that are listed on this page, as
     /// (operation label, recipe row index).
-    pub fn default_variants(&self) -> Vec<(&'static str, usize)> {
+    pub fn default_variants(&self) -> Vec<(&'static str, &'static str, usize)> {
         let Some(preview) = self
             .preview
             .as_ref()
@@ -499,7 +499,7 @@ impl MaterialUi {
                 let index = self.recipes.iter().position(|row| {
                     row["id"] == provenance["variant_id"] && row["key"] == provenance["recipe_key"]
                 })?;
-                Some((label, index))
+                Some((key, label, index))
             })
             .collect()
     }

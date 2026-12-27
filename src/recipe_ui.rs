@@ -4,12 +4,35 @@
 use super::*;
 use serde_json::Value;
 
-const FIELDS: [&str; 4] = ["Name", "Material", "Thickness (mm, optional)", "Notes"];
+const FIELDS: [&str; 8] = [
+    "Name",
+    "Material",
+    "Thickness (mm, optional)",
+    "Notes",
+    "Power (%)",
+    "Speed (mm/s)",
+    "Passes",
+    "Lines per cm",
+];
+
+/// The settings the form edits, in the order of `FIELDS` after the details.
+fn setting_keys(settings: &Value) -> Vec<&'static str> {
+    let mut keys = vec!["power_percent", "speed_mm_s", "passes"];
+    keys.extend(
+        ["density_lines_per_cm", "density_lines_cm"]
+            .into_iter()
+            .find(|key| settings.get(key).is_some()),
+    );
+    keys
+}
 
 /// The save or edit form. It belongs to the project it was opened in.
 pub(super) struct RecipeForm {
     /// The recipe being edited; `None` saves the selection's settings as a new one.
     editing: Option<u64>,
+    /// The process whose numbers the form edits; `None` when it saves the
+    /// selection's settings.
+    process: Option<Value>,
     targets: Vec<SelectionTarget>,
     /// The document, revision and selection the targets were read from; a save
     /// is refused once any of them has changed.
@@ -52,14 +75,15 @@ pub(super) fn recipe_subtitle(recipe: &Value) -> String {
 }
 
 impl Studio {
-    /// Open the form to save the selection's settings, or to edit a saved recipe.
+    /// Open the form to save the selection's settings, to edit a saved recipe,
+    /// or, for a `recipe` without an ID, to save it as a new one.
     pub(super) fn open_recipe_form(
         &mut self,
-        editing: Option<&Value>,
+        recipe: Option<&Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if editing.is_none() {
+        if recipe.is_none() {
             if let Some(reason) = self.composition_blocker() {
                 self.message = Notice::info(reason);
                 return;
@@ -77,10 +101,11 @@ impl Studio {
             .and_then(|c| c.material.as_ref())
             .map(|m| m.name.clone())
             .unwrap_or_default();
-        let values = match editing {
+        let values = match recipe {
             Some(recipe) => {
                 let details = &recipe["details"];
-                [
+                let settings = &recipe["process"]["settings"];
+                let mut values = vec![
                     details["name"].as_str().unwrap_or_default().to_owned(),
                     details["material"].as_str().unwrap_or_default().to_owned(),
                     details["thickness_mm"]
@@ -88,9 +113,16 @@ impl Studio {
                         .map(|t| t.to_string())
                         .unwrap_or_default(),
                     details["notes"].as_str().unwrap_or_default().to_owned(),
-                ]
+                ];
+                values.extend(setting_keys(settings).into_iter().map(|key| {
+                    settings[key]
+                        .as_f64()
+                        .map(|v| v.to_string())
+                        .unwrap_or_default()
+                }));
+                values
             }
-            None => [String::new(), canvas_material, String::new(), String::new()],
+            None => vec![String::new(), canvas_material, String::new(), String::new()],
         };
         let inputs = values
             .into_iter()
@@ -105,7 +137,8 @@ impl Studio {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         self.recipe_form = Some(RecipeForm {
-            editing: editing.and_then(|r| r["id"].as_u64()),
+            editing: recipe.and_then(|r| r["id"].as_u64()),
+            process: recipe.map(|r| r["process"].clone()),
             targets: self.selection.observed.targets.clone(),
             document_id: self.metadata.document_id.clone(),
             revision: self.metadata.revision,
@@ -115,6 +148,36 @@ impl Studio {
             error: None,
             pending: false,
         });
+    }
+
+    /// Open the form with one operation of the previewed catalogue material, to
+    /// save as the owner's own recipe. xTool updates never change that copy.
+    pub(super) fn derive_recipe(
+        &mut self,
+        key: &str,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(preview), Some(row)) = (&self.material.preview, self.material.recipes.get(index))
+        else {
+            return;
+        };
+        let context = &preview["context"];
+        let material = context["material"]["name"].as_str().unwrap_or_default();
+        let material: String = material.chars().take(80).collect();
+        let thickness = row["key"]["thickness"]["source_decimal"]
+            .as_str()
+            .and_then(|t| t.parse::<f64>().ok());
+        let mut details = json!({"name":material,"material":material,
+            "notes":format!("From xTool setting {} for the {} W laser", row["id"],
+                row["key"]["laser_power_code"].as_str().unwrap_or("?"))});
+        if let Some(thickness) = thickness {
+            details["thickness_mm"] = json!(thickness);
+        }
+        let recipe = json!({"details":details,"process":{"operation":key,
+            "settings":context["defaults"][key]["settings"]}});
+        self.open_recipe_form(Some(&recipe), window, cx);
     }
 
     fn submit_recipe_form(&mut self, cx: &mut Context<Self>) {
@@ -135,9 +198,34 @@ impl Studio {
         if let Some(thickness) = thickness {
             details["thickness_mm"] = json!(thickness);
         }
-        let (action, arguments) = match form.editing {
-            Some(id) => ("update_user_recipe", json!({"id":id,"details":details})),
-            None => (
+        let mut process = form.process.clone();
+        if let Some(process) = &mut process {
+            let settings = &mut process["settings"];
+            for (index, key) in setting_keys(settings).into_iter().enumerate() {
+                let whole = settings[key].is_u64();
+                let value = text(index + 4);
+                let number = if whole {
+                    value.parse::<u64>().ok().map(|n| json!(n))
+                } else {
+                    value.parse::<f64>().ok().map(|n| json!(n))
+                };
+                let Some(number) = number else {
+                    form.error = Some(format!("Enter a number for {}", FIELDS[index + 4]));
+                    return;
+                };
+                settings[key] = number;
+            }
+        }
+        let (action, arguments) = match (form.editing, process) {
+            (Some(id), process) => (
+                "update_user_recipe",
+                json!({"id":id,"details":details,"settings":process}),
+            ),
+            (None, Some(process)) => (
+                "save_user_recipe",
+                json!({"details":details,"settings":process}),
+            ),
+            (None, None) => (
                 "save_user_recipe",
                 json!({"details":details,"targets":form.targets,"expected_selection_epoch":form.selection_epoch}),
             ),
@@ -150,11 +238,12 @@ impl Studio {
             }
         };
         let saved = form.editing.is_none();
-        // Saving reads the artwork's settings, so it is guarded like an edit.
+        // Saving the artwork's settings reads them, so it is guarded like an edit.
+        let guarded = form.process.is_none();
         let request = CommandRequest {
             command,
-            expected_document_id: saved.then(|| form.document_id.clone()),
-            expected_revision: saved.then_some(form.revision),
+            expected_document_id: guarded.then(|| form.document_id.clone()),
+            expected_revision: guarded.then_some(form.revision),
             discard_document_id: None,
         };
         form.error = None;
@@ -416,7 +505,7 @@ impl Studio {
             ))
     }
 
-    fn recipe_action(
+    pub(super) fn recipe_action(
         &self,
         id: String,
         label: &'static str,
@@ -636,7 +725,7 @@ impl Studio {
     pub(super) fn recipe_form_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let form = self.recipe_form.as_ref().unwrap();
         let mut fields = div().flex().flex_col().gap(px(8.));
-        for (index, label) in FIELDS.into_iter().enumerate() {
+        for (index, label) in FIELDS.into_iter().enumerate().take(form.inputs.len()) {
             fields = fields.child(
                 div()
                     .flex()
@@ -683,7 +772,7 @@ impl Studio {
             } else {
                 "Save as recipe"
             }))
-            .when(form.editing.is_none(), |panel| {
+            .when(form.process.is_none(), |panel| {
                 panel.child(
                     div()
                         .text_color(rgb(palette().text_muted))

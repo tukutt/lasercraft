@@ -1250,7 +1250,7 @@ impl Studio {
         }
         if self.material.material_id.is_some() && self.material.choices.is_empty() {
             // The automatically selected settings, so they can be starred too.
-            for (label, index) in self.material.default_variants() {
+            for (_, label, index) in self.material.default_variants() {
                 let row = div()
                     .px(px(10.))
                     .py(px(6.))
@@ -1264,6 +1264,24 @@ impl Studio {
                     ));
                 details = details.child(self.starred_variant(index, row, cx));
             }
+        }
+        let previewed = self.material.default_variants();
+        if !previewed.is_empty() {
+            let mut actions = div().flex().items_center().gap(px(4.)).child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(palette().text_muted))
+                    .child("Make my own version:"),
+            );
+            for (key, label, index) in previewed {
+                actions = actions.child(self.recipe_action(
+                    format!("material-derive-{key}"),
+                    label,
+                    cx,
+                    move |this, window, cx| this.derive_recipe(key, index, window, cx),
+                ));
+            }
+            details = details.child(actions);
         }
         if self.material.material_id.is_some() {
             let precautions = self

@@ -7517,7 +7517,7 @@ fn the_automatically_selected_catalogue_settings_can_be_starred(cx: &mut TestApp
             && !studio.material.default_variants().is_empty()
     });
     let (index, variant) = view.read_with(cx, |studio, _| {
-        let (_, index) = studio.material.default_variants()[0];
+        let (_, _, index) = studio.material.default_variants()[0];
         (index, studio.material.recipes[index]["id"].clone())
     });
     click(cx, &format!("material-variant-star-{index}"));
@@ -7577,6 +7577,48 @@ fn material_window_states_the_laser_module_without_a_choice(cx: &mut TestAppCont
         assert_eq!(studio.material.module, LaserModule::W10);
     });
     bounds(cx, "material-module");
+    bounds(cx, "material-library-update");
+    // The owner's version starts from the 10 W setting and keeps its changes.
+    click(cx, "material-derive-cut");
+    for (field, value) in [(0, "My birch cut"), (4, "95"), (5, "3.5"), (6, "2.5")] {
+        click(cx, &format!("recipe-field-{field}"));
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+    }
+    click(cx, "recipe-form-save");
+    view.read_with(cx, |studio, _| {
+        let form = studio.recipe_form.as_ref().unwrap();
+        assert_eq!(form.error.as_deref(), Some("Enter a number for Passes"));
+    });
+    click(cx, "recipe-field-6");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("3");
+    click(cx, "recipe-form-save");
+    settle(cx, &view, "own version saved", |studio| {
+        studio.recipe_form.is_none()
+    });
+    let saved = action(&handle, "user_recipes", json!({}));
+    let saved = &saved["recipes"][0];
+    assert_eq!(saved["details"]["name"], "My birch cut");
+    assert_eq!(saved["process"]["operation"], "cut");
+    let settings = &saved["process"]["settings"];
+    assert_eq!(
+        [
+            &settings["power_percent"],
+            &settings["speed_mm_s"],
+            &settings["passes"]
+        ],
+        [&json!(95.), &json!(3.5), &json!(3)]
+    );
+    assert_eq!(
+        action(
+            &handle,
+            "material_recipes",
+            json!({"material_id":1137,"offset":0,"limit":20})
+        )["recipes"],
+        page["recipes"],
+        "the xTool settings stay as they were"
+    );
     click(cx, "material-apply");
     settle(cx, &view, "applied", |studio| !studio.material.open);
     let document = handle.document();
