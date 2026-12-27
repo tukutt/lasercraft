@@ -309,7 +309,7 @@ fn material_summary(record: &MaterialRecord) -> Value {
 fn user_recipe(library: &RecipeLibrary, id: u64) -> ActionResult<Value> {
     let recipe = library.recipe(id)?;
     Ok(
-        json!({"id":recipe.id,"details":recipe.details,"process":recipe.process,
+        json!({"id":recipe.id,"details":recipe.details,"process":recipe.process,"other_processes":recipe.other_processes,
         "favourite":library.is_favourite(&RecipeRef::User { id })}),
     )
 }
@@ -1077,13 +1077,18 @@ fn run_labelled_command(
                     ));
                 }
             };
-            let (id, library) =
-                controller.edit_recipe_library(|library| library.add(args.details, process))?;
+            let (id, library) = controller.edit_recipe_library(|library| {
+                library.add_material(
+                    args.details,
+                    process,
+                    args.other_settings.unwrap_or_default(),
+                )
+            })?;
             Ok(json!({"recipe": user_recipe(&library, id)?}))
         }
         Command::UpdateUserRecipe(args) => {
             let (_, library) = controller.edit_recipe_library(|library| {
-                library.update(args.id, args.details, args.settings)
+                library.update(args.id, args.details, args.settings, args.other_settings)
             })?;
             Ok(json!({"recipe": user_recipe(&library, args.id)?}))
         }

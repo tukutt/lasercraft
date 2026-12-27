@@ -4,16 +4,30 @@
 use super::*;
 use serde_json::Value;
 
-const FIELDS: [&str; 8] = [
-    "Name",
-    "Material",
-    "Thickness (mm, optional)",
-    "Notes",
-    "Power (%)",
-    "Speed (mm/s)",
-    "Passes",
-    "Lines per cm",
+const FIELDS: [&str; 4] = ["Name", "Material", "Thickness (mm, optional)", "Notes"];
+/// The processes one material can have settings for.
+const PROCESSES: [(&str, &str); 4] = [
+    ("score", "Score"),
+    ("fill", "Engrave"),
+    ("cut", "Cut"),
+    ("bitmap", "Image"),
 ];
+const SETTINGS: [&str; 4] = ["Power (%)", "Speed (mm/s)", "Passes", "Lines per cm"];
+
+/// One process of the form. All its numbers empty means the material has none.
+struct ProcessRow {
+    label: &'static str,
+    /// The process as saved, or defaults that the typed numbers complete.
+    process: Value,
+    inputs: Vec<Entity<InputState>>,
+}
+
+/// Every process of a recipe, the first one included.
+fn processes(recipe: &Value) -> impl Iterator<Item = &Value> {
+    std::iter::once(&recipe["process"])
+        .chain(recipe["other_processes"].as_array().into_iter().flatten())
+        .filter(|process| process.is_object())
+}
 
 /// The settings the form edits, in the order of `FIELDS` after the details.
 fn setting_keys(settings: &Value) -> Vec<&'static str> {
@@ -26,12 +40,12 @@ fn setting_keys(settings: &Value) -> Vec<&'static str> {
     keys
 }
 
-/// A process with default settings, for the form to fill in.
+/// A process with default settings, completed by the typed numbers.
 fn new_process(operation: &str) -> Value {
-    let settings = if operation == "fill" {
-        json!(lasercraft::material_context::FillSettings::default())
-    } else {
-        json!({"power_percent":1.,"speed_mm_s":1.,"passes":1})
+    let settings = match operation {
+        "fill" => json!(lasercraft::material_context::FillSettings::default()),
+        "bitmap" => json!(lasercraft::raster::EngraveSettings::default()),
+        _ => json!({"power_percent":1.,"speed_mm_s":1.,"passes":1}),
     };
     json!({"operation":operation,"settings":settings})
 }
@@ -40,11 +54,8 @@ fn new_process(operation: &str) -> Value {
 pub(super) struct RecipeForm {
     /// The recipe being edited; `None` saves the selection's settings as a new one.
     editing: Option<u64>,
-    /// The process whose numbers the form edits; `None` when it saves the
-    /// selection's settings.
-    process: Option<Value>,
-    /// A new material typed in by the owner, whose operation is still open.
-    adding: bool,
+    /// The settings the form edits; empty when it saves the selection's.
+    rows: Vec<ProcessRow>,
     targets: Vec<SelectionTarget>,
     /// The document, revision and selection the targets were read from; a save
     /// is refused once any of them has changed.
@@ -116,8 +127,7 @@ impl Studio {
         let values = match recipe {
             Some(recipe) => {
                 let details = &recipe["details"];
-                let settings = &recipe["process"]["settings"];
-                let mut values = vec![
+                vec![
                     details["name"].as_str().unwrap_or_default().to_owned(),
                     details["material"].as_str().unwrap_or_default().to_owned(),
                     details["thickness_mm"]
@@ -125,33 +135,45 @@ impl Studio {
                         .map(|t| t.to_string())
                         .unwrap_or_default(),
                     details["notes"].as_str().unwrap_or_default().to_owned(),
-                ];
-                values.extend(setting_keys(settings).into_iter().map(|key| {
-                    settings[key]
-                        .as_f64()
-                        .map(|v| v.to_string())
-                        .unwrap_or_default()
-                }));
-                values
+                ]
             }
             None => vec![String::new(), canvas_material, String::new(), String::new()],
         };
-        let inputs = values
-            .into_iter()
-            .map(|value| {
-                cx.new(|cx| {
-                    let mut state = InputState::new(window, cx);
-                    state.set_value(value, window, cx);
-                    state
-                })
+        let mut input = |value: String| {
+            cx.new(|cx| {
+                let mut state = InputState::new(window, cx);
+                state.set_value(value, window, cx);
+                state
             })
-            .collect();
+        };
+        let inputs = values.into_iter().map(&mut input).collect();
+        let rows = recipe.map_or_else(Vec::new, |recipe| {
+            PROCESSES
+                .into_iter()
+                .map(|(key, label)| {
+                    let saved = processes(recipe).find(|process| process["operation"] == key);
+                    let process = saved.cloned().unwrap_or_else(|| new_process(key));
+                    let settings = &process["settings"];
+                    let inputs = setting_keys(settings)
+                        .into_iter()
+                        .map(|name| {
+                            let value = saved.and_then(|_| settings[name].as_f64());
+                            input(value.map(|v| v.to_string()).unwrap_or_default())
+                        })
+                        .collect();
+                    ProcessRow {
+                        label,
+                        process,
+                        inputs,
+                    }
+                })
+                .collect()
+        });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         self.recipe_form = Some(RecipeForm {
             editing: recipe.and_then(|r| r["id"].as_u64()),
-            process: recipe.map(|r| r["process"].clone()),
-            adding: false,
+            rows,
             targets: self.selection.observed.targets.clone(),
             document_id: self.metadata.document_id.clone(),
             revision: self.metadata.revision,
@@ -164,43 +186,57 @@ impl Studio {
     }
 
     /// Open an empty form for a material that xTool's library doesn't have.
+    /// No number is suggested, because none suits every material.
     pub(super) fn add_material(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Power, speed and passes start empty: no value suits every material.
-        let blank = json!({"process":{"settings":{"density_lines_per_cm":100}}});
-        self.open_recipe_form(Some(&blank), window, cx);
-        if let Some(form) = &mut self.recipe_form {
-            form.adding = true;
-            form.process = Some(new_process("score"));
-        }
+        self.open_recipe_form(Some(&json!({})), window, cx);
     }
 
-    /// Open the form with one operation of the previewed catalogue material, to
-    /// save as the owner's own recipe. xTool updates never change that copy.
-    pub(super) fn derive_recipe(
-        &mut self,
-        key: &str,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (Some(preview), Some(row)) = (&self.material.preview, self.material.recipes.get(index))
-        else {
-            return;
-        };
-        let context = &preview["context"];
-        let material = context["material"]["name"].as_str().unwrap_or_default();
-        let material: String = material.chars().take(80).collect();
-        let thickness = row["key"]["thickness"]["source_decimal"]
-            .as_str()
-            .and_then(|t| t.parse::<f64>().ok());
-        let mut details = json!({"name":material,"material":material,
-            "notes":format!("From xTool setting {} for the {} W laser", row["id"],
-                row["key"]["laser_power_code"].as_str().unwrap_or("?"))});
-        if let Some(thickness) = thickness {
+    /// Open the form with the selected catalogue material's settings, to save
+    /// as the owner's own material. xTool updates never change that copy.
+    pub(super) fn derive_material(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let material = &self.material;
+        let row = material
+            .materials
+            .iter()
+            .find(|row| row["id"].as_i64() == material.material_id);
+        // The current material may be on another page of the list.
+        let name = row.and_then(material_ui::material_name).or_else(|| {
+            let current = material.selected_identity.as_ref()?;
+            (Some(current.id) == material.material_id).then(|| current.name.clone())
+        });
+        let name = name.unwrap_or_default();
+        let name: String = name.chars().take(80).collect();
+        let defaults = material
+            .preview
+            .as_ref()
+            .map_or(&Value::Null, |preview| &preview["context"]["defaults"]);
+        let copied: Vec<Value> = material
+            .default_variants()
+            .into_iter()
+            .map(|(key, _, _)| json!({"operation":key,"settings":defaults[key]["settings"]}))
+            .collect();
+        let mut details = json!({"name":name,"material":name});
+        if !copied.is_empty() {
+            details["notes"] = json!(format!(
+                "From the xTool settings for the {} W laser",
+                material.module.code()
+            ));
+        }
+        if let Some(thickness) = row
+            .map(|row| &row["thickness"])
+            .or_else(|| {
+                material
+                    .recipes
+                    .first()
+                    .map(|recipe| &recipe["key"]["thickness"])
+            })
+            .and_then(|thickness| thickness["source_decimal"].as_str())
+            .and_then(|t| t.parse::<f64>().ok())
+            .filter(|t| *t > 0.)
+        {
             details["thickness_mm"] = json!(thickness);
         }
-        let recipe = json!({"details":details,"process":{"operation":key,
-            "settings":context["defaults"][key]["settings"]}});
+        let recipe = json!({"details":details,"other_processes":copied});
         self.open_recipe_form(Some(&recipe), window, cx);
     }
 
@@ -219,39 +255,56 @@ impl Studio {
             return;
         };
         let mut material = text(1);
-        if form.adding && material.is_empty() {
+        if material.is_empty() && !form.rows.is_empty() {
             material = text(0);
         }
         let mut details = json!({"name":text(0),"material":material,"notes":text(3)});
         if let Some(thickness) = thickness {
             details["thickness_mm"] = json!(thickness);
         }
-        let mut process = form.process.clone();
-        if let Some(process) = &mut process {
+        let mut typed = Vec::new();
+        for row in &form.rows {
+            let values: Vec<_> = row
+                .inputs
+                .iter()
+                .map(|input| input.read(cx).value().trim().to_string())
+                .collect();
+            if values.iter().all(String::is_empty) {
+                continue;
+            }
+            let mut process = row.process.clone();
             let settings = &mut process["settings"];
             for (index, key) in setting_keys(settings).into_iter().enumerate() {
-                let whole = settings[key].is_u64();
-                let value = text(index + 4);
-                let number = if whole {
-                    value.parse::<u64>().ok().map(|n| json!(n))
+                let number = if settings[key].is_u64() {
+                    values[index].parse::<u64>().ok().map(|n| json!(n))
                 } else {
-                    value.parse::<f64>().ok().map(|n| json!(n))
+                    values[index].parse::<f64>().ok().map(|n| json!(n))
                 };
                 let Some(number) = number else {
-                    form.error = Some(format!("Enter a number for {}", FIELDS[index + 4]));
+                    form.error = Some(format!(
+                        "{}: enter a number for {}",
+                        row.label, SETTINGS[index]
+                    ));
                     return;
                 };
                 settings[key] = number;
             }
+            typed.push(process);
         }
+        if typed.is_empty() && !form.rows.is_empty() {
+            form.error = Some("Enter the settings of at least one process".into());
+            return;
+        }
+        let mut typed = typed.into_iter();
+        let (process, other) = (typed.next(), typed.collect::<Vec<_>>());
         let (action, arguments) = match (form.editing, process) {
             (Some(id), process) => (
                 "update_user_recipe",
-                json!({"id":id,"details":details,"settings":process}),
+                json!({"id":id,"details":details,"settings":process,"other_settings":other}),
             ),
             (None, Some(process)) => (
                 "save_user_recipe",
-                json!({"details":details,"settings":process}),
+                json!({"details":details,"settings":process,"other_settings":other}),
             ),
             (None, None) => (
                 "save_user_recipe",
@@ -267,7 +320,7 @@ impl Studio {
         };
         let saved = form.editing.is_none();
         // Saving the artwork's settings reads them, so it is guarded like an edit.
-        let guarded = form.process.is_none();
+        let guarded = form.rows.is_empty();
         let request = CommandRequest {
             command,
             expected_document_id: guarded.then(|| form.document_id.clone()),
@@ -537,7 +590,7 @@ impl Studio {
             ))
     }
 
-    pub(super) fn recipe_action(
+    fn recipe_action(
         &self,
         id: String,
         label: &'static str,
@@ -616,6 +669,15 @@ impl Studio {
                         .truncate()
                         .child(recipe_subtitle(recipe)),
                 );
+            for process in processes(recipe).skip(1) {
+                row = row.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgb(palette().text_muted))
+                        .truncate()
+                        .child(process_label(process)),
+                );
+            }
             if let Some(notes) = recipe["details"]["notes"].as_str() {
                 row = row.child(
                     div()
@@ -757,43 +819,8 @@ impl Studio {
     pub(super) fn recipe_form_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let form = self.recipe_form.as_ref().unwrap();
         let mut fields = div().flex().flex_col().gap(px(8.));
-        if form.adding {
-            let mut operations = div().flex().gap(px(6.));
-            for (key, label) in [("score", "Score"), ("fill", "Engrave"), ("cut", "Cut")] {
-                let chosen = form.process.as_ref().is_some_and(|p| p["operation"] == key);
-                operations = operations.child(
-                    div()
-                        .id(SharedString::from(format!("recipe-operation-{key}")))
-                        .debug_selector(move || format!("recipe-operation-{key}"))
-                        .px(px(12.))
-                        .py(px(4.))
-                        .rounded(px(5.))
-                        .border_1()
-                        .border_color(rgb(if chosen {
-                            palette().accent
-                        } else {
-                            palette().border
-                        }))
-                        .when(chosen, |d| d.bg(rgb(palette().accent_soft)))
-                        .cursor_pointer()
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(form) = this.recipe_form.as_mut().filter(|f| !f.pending) {
-                                form.process = Some(new_process(key));
-                                form.error = None;
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
-            fields = fields.child(operations);
-        }
-        let settings = form
-            .process
-            .as_ref()
-            .map_or(0, |process| setting_keys(&process["settings"]).len());
-        for (index, label) in FIELDS.into_iter().enumerate().take(4 + settings) {
-            let label = if form.adding && index == 1 {
+        for (index, label) in FIELDS.into_iter().enumerate() {
+            let label = if index == 1 && !form.rows.is_empty() {
                 "Material (optional)"
             } else {
                 label
@@ -815,6 +842,48 @@ impl Studio {
                     ),
             );
         }
+        if !form.rows.is_empty() {
+            let cell = || div().w(px(82.));
+            let mut header = div()
+                .flex()
+                .gap(px(8.))
+                .text_color(rgb(palette().text_muted))
+                .child(div().w(px(56.)));
+            for label in SETTINGS {
+                header = header.child(cell().child(label));
+            }
+            fields = fields.child(header);
+            for row in &form.rows {
+                let mut line = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().w(px(56.)).child(row.label));
+                let key = row.process["operation"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                for (index, input) in row.inputs.iter().enumerate() {
+                    let id = format!("recipe-{key}-{index}");
+                    line = line.child(
+                        cell()
+                            .debug_selector(move || id)
+                            .h(px(28.))
+                            .border_1()
+                            .border_color(rgb(palette().border))
+                            .px(px(4.))
+                            .child(Input::new(input)),
+                    );
+                }
+                fields = fields.child(line);
+            }
+            fields = fields.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(palette().text_muted))
+                    .child("Leave a line empty when the material isn't used that way."),
+            );
+        }
         let button = |id: &'static str, label: &'static str| {
             div()
                 .id(id)
@@ -828,7 +897,7 @@ impl Studio {
                 .child(label)
         };
         let panel = div()
-            .w(px(380.))
+            .w(px(470.))
             .p(px(18.))
             .bg(rgb(palette().panel))
             .rounded(px(10.))
@@ -841,12 +910,12 @@ impl Studio {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().text_size(px(14.)).child(if form.editing.is_some() {
                 "Edit recipe"
-            } else if form.adding {
+            } else if !form.rows.is_empty() {
                 "Add material"
             } else {
                 "Save as recipe"
             }))
-            .when(form.process.is_none(), |panel| {
+            .when(form.rows.is_empty(), |panel| {
                 panel.child(
                     div()
                         .text_color(rgb(palette().text_muted))

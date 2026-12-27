@@ -140,6 +140,29 @@ pub struct UserRecipe {
     pub id: u64,
     pub details: RecipeDetails,
     pub process: RecipeSettings,
+    /// Settings for the material's other processes, one per process type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_processes: Vec<RecipeSettings>,
+}
+impl UserRecipe {
+    pub fn processes(&self) -> impl Iterator<Item = &RecipeSettings> {
+        std::iter::once(&self.process).chain(&self.other_processes)
+    }
+}
+fn validate_processes(
+    process: &RecipeSettings,
+    other: &[RecipeSettings],
+) -> Result<(), RecipeError> {
+    let mut seen = Vec::new();
+    for settings in std::iter::once(process).chain(other) {
+        settings.validate()?;
+        let operation = settings.vector_operation();
+        if seen.contains(&operation) {
+            return Err(invalid("Give each process type once"));
+        }
+        seen.push(operation);
+    }
+    Ok(())
 }
 
 /// A starred recipe: one of the owner's, or one catalogue recipe variant.
@@ -199,7 +222,7 @@ impl RecipeLibrary {
                 return Err(invalid("Saved recipe IDs are invalid"));
             }
             recipe.details.validate()?;
-            recipe.process.validate()?;
+            validate_processes(&recipe.process, &recipe.other_processes)?;
         }
         for (index, favourite) in self.favourites.iter().enumerate() {
             let valid = match favourite {
@@ -250,8 +273,17 @@ impl RecipeLibrary {
         details: RecipeDetails,
         process: RecipeSettings,
     ) -> Result<u64, RecipeError> {
+        self.add_material(details, process, Vec::new())
+    }
+    /// Save one material with settings for several process types.
+    pub fn add_material(
+        &mut self,
+        details: RecipeDetails,
+        process: RecipeSettings,
+        other_processes: Vec<RecipeSettings>,
+    ) -> Result<u64, RecipeError> {
         let details = details.normalized()?;
-        process.validate()?;
+        validate_processes(&process, &other_processes)?;
         if self.recipes.len() >= MAX_RECIPES {
             return Err(RecipeError::Limit(format!(
                 "Up to {MAX_RECIPES} recipes can be saved"
@@ -265,6 +297,7 @@ impl RecipeLibrary {
             id,
             details,
             process,
+            other_processes,
         });
         Ok(id)
     }
@@ -274,20 +307,20 @@ impl RecipeLibrary {
         id: u64,
         details: RecipeDetails,
         process: Option<RecipeSettings>,
+        other_processes: Option<Vec<RecipeSettings>>,
     ) -> Result<(), RecipeError> {
         let details = details.normalized()?;
-        if let Some(process) = &process {
-            process.validate()?;
-        }
         let recipe = self
             .recipes
             .iter_mut()
             .find(|r| r.id == id)
             .ok_or(RecipeError::NotFound(id))?;
+        let process = process.unwrap_or_else(|| recipe.process.clone());
+        let other_processes = other_processes.unwrap_or_else(|| recipe.other_processes.clone());
+        validate_processes(&process, &other_processes)?;
         recipe.details = details;
-        if let Some(process) = process {
-            recipe.process = process;
-        }
+        recipe.process = process;
+        recipe.other_processes = other_processes;
         Ok(())
     }
     /// Copy a recipe as "<name> copy"; the copy is not a favourite.
@@ -296,7 +329,7 @@ impl RecipeLibrary {
         let mut details = source.details;
         let base: String = details.name.chars().take(MAX_LABEL_CHARS - 5).collect();
         details.name = format!("{} copy", base.trim_end());
-        self.add(details, source.process)
+        self.add_material(details, source.process, source.other_processes)
     }
     pub fn delete(&mut self, id: u64) -> Result<(), RecipeError> {
         self.recipe(id)?;
@@ -394,6 +427,7 @@ mod tests {
                     ..details("Renamed")
                 },
                 Some(RecipeSettings::Fill(FillSettings::default())),
+                None,
             )
             .unwrap();
         let order: Vec<_> = library.listed(false).iter().map(|r| r.id).collect();
@@ -413,6 +447,40 @@ mod tests {
             )
             .unwrap();
         assert_eq!(next, copy + 1);
+    }
+
+    #[test]
+    fn a_material_holds_each_process_once() {
+        let mut library = RecipeLibrary::default();
+        let score = RecipeSettings::Score(DEFAULT_SCORE_PROCESS_SETTINGS);
+        let cut = RecipeSettings::Cut(DEFAULT_CUT_PROCESS_SETTINGS);
+        let id = library
+            .add_material(details("Wood 4 mm"), score.clone(), vec![cut.clone()])
+            .unwrap();
+        let copy = library.duplicate(id).unwrap();
+        assert_eq!(
+            library.recipe(copy).unwrap().other_processes,
+            std::slice::from_ref(&cut)
+        );
+        assert!(
+            library
+                .add_material(details("Twice"), cut.clone(), vec![cut.clone()])
+                .is_err()
+        );
+        // Settings that are not given stay, and a clash changes nothing.
+        library.update(id, details("Renamed"), None, None).unwrap();
+        assert_eq!(library.recipe(id).unwrap().processes().count(), 2);
+        assert!(
+            library
+                .update(id, details("Clash"), Some(cut), None)
+                .is_err()
+        );
+        assert_eq!(library.recipe(id).unwrap().details.name, "Renamed");
+        library
+            .update(id, details("Score only"), Some(score), Some(Vec::new()))
+            .unwrap();
+        assert_eq!(library.recipe(id).unwrap().processes().count(), 1);
+        assert_eq!(RecipeLibrary::decode(&library.encode()).unwrap(), library);
     }
 
     #[test]

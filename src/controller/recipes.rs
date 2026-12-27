@@ -98,7 +98,8 @@ impl Controller {
     /// Apply a saved recipe as one Undo step. With targets, vector targets take
     /// the recipe's operation and images take an image recipe. Without targets,
     /// it applies to every object of the active sheet already using the
-    /// recipe's process type, as a catalogue material does.
+    /// recipe's process type, as a catalogue material does. A recipe with
+    /// several processes sets each of them and keeps the objects' process type.
     pub fn apply_user_recipe(
         &mut self,
         recipe_id: u64,
@@ -119,7 +120,13 @@ impl Controller {
                 "Select artwork to apply the recipe to",
             ));
         }
-        let operation = recipe.process.vector_operation();
+        let first = recipe
+            .processes()
+            .find_map(RecipeSettings::vector_operation);
+        let image = recipe.processes().find_map(|process| match process {
+            RecipeSettings::Bitmap(settings) => Some(*settings),
+            _ => None,
+        });
         let mut next = self.document().clone();
         let mut applied_ids = Vec::new();
         let mut skipped = Vec::new();
@@ -130,20 +137,20 @@ impl Controller {
                 .find(|s| s.id() == id)
                 .ok_or_else(|| CompositionError::validation("Shape not found"))?;
             if let Shape::Bitmap { engrave, .. } = shape {
-                match &recipe.process {
-                    RecipeSettings::Bitmap(settings) => {
-                        *engrave = *settings;
+                match image {
+                    Some(settings) => {
+                        *engrave = settings;
                         applied_ids.push(id);
                     }
-                    _ if explicit => skipped.push(SkippedTarget {
+                    None if explicit => skipped.push(SkippedTarget {
                         id,
                         reason: "image",
                     }),
-                    _ => {}
+                    None => {}
                 }
                 continue;
             }
-            let Some(operation) = operation else {
+            let Some(first) = first else {
                 if explicit {
                     skipped.push(SkippedTarget {
                         id,
@@ -152,7 +159,10 @@ impl Controller {
                 }
                 continue;
             };
-            let fill_eligible = operation != VectorOperation::Fill
+            let fills = recipe
+                .processes()
+                .any(|process| matches!(process, RecipeSettings::Fill(_)));
+            let fill_eligible = !fills
                 || crate::engraving_geometry::shape_geometry(shape)
                     .map_err(|e| CompositionError::validation(e.to_string()))?
                     .fill_eligible;
@@ -163,20 +173,28 @@ impl Controller {
                 .ok_or_else(|| {
                     CompositionError::validation("Vector processing binding is missing")
                 })?;
-            if !explicit && binding.active_operation != operation {
-                continue;
-            }
-            binding.active_operation = operation;
-            match &recipe.process {
-                RecipeSettings::Score(settings) => binding.score = custom(*settings),
-                RecipeSettings::Cut(settings) => binding.cut = custom(*settings),
-                RecipeSettings::Fill(settings) => {
-                    binding.fill = custom(settings.clone());
-                    if !fill_eligible {
-                        binding.fill.settings.engraving_style = EngravingStyle::Outline;
-                    }
+            let active = binding.active_operation;
+            let known = recipe
+                .processes()
+                .any(|process| process.vector_operation() == Some(active));
+            if !known {
+                if !explicit {
+                    continue;
                 }
-                RecipeSettings::Bitmap(_) => unreachable!("image recipes have no vector operation"),
+                binding.active_operation = first;
+            }
+            for process in recipe.processes() {
+                match process {
+                    RecipeSettings::Score(settings) => binding.score = custom(*settings),
+                    RecipeSettings::Cut(settings) => binding.cut = custom(*settings),
+                    RecipeSettings::Fill(settings) => {
+                        binding.fill = custom(settings.clone());
+                        if !fill_eligible {
+                            binding.fill.settings.engraving_style = EngravingStyle::Outline;
+                        }
+                    }
+                    RecipeSettings::Bitmap(_) => {}
+                }
             }
             applied_ids.push(id);
         }

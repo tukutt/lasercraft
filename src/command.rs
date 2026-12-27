@@ -1631,6 +1631,14 @@ pub struct SaveUserRecipeArgs {
     )]
     #[schemars(with = "crate::recipe_library::RecipeSettings")]
     pub settings: Option<crate::recipe_library::RecipeSettings>,
+    /// Settings for the material's other process types, each given once.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Vec<crate::recipe_library::RecipeSettings>", length(max = 3))]
+    pub other_settings: Option<Vec<crate::recipe_library::RecipeSettings>>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -1652,6 +1660,14 @@ pub struct UpdateUserRecipeArgs {
     )]
     #[schemars(with = "crate::recipe_library::RecipeSettings")]
     pub settings: Option<crate::recipe_library::RecipeSettings>,
+    /// Settings for the material's other process types, each given once.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Vec<crate::recipe_library::RecipeSettings>", length(max = 3))]
+    pub other_settings: Option<Vec<crate::recipe_library::RecipeSettings>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -7527,9 +7527,19 @@ fn the_automatically_selected_catalogue_settings_can_be_starred(cx: &mut TestApp
     bounds(cx, "catalogue-favourite-0");
 }
 
-/// Add Material saves a typed-in material, lists it, and it can be applied.
+/// Types `values` into the elements with these selectors.
+fn type_into(cx: &mut VisualTestContext, values: &[(&str, &str)]) {
+    for (selector, value) in values {
+        click(cx, selector);
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+    }
+}
+
+/// Add Material saves one material with settings for several processes; it is
+/// listed, edited and applied as a whole.
 #[gpui::test]
-fn a_material_is_added_listed_and_applied(cx: &mut TestAppContext) {
+fn a_material_is_added_edited_and_applied(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());
     draw_rectangle(cx, &view);
     let handle = view.read_with(cx, |studio, _| studio.handle.clone());
@@ -7539,65 +7549,79 @@ fn a_material_is_added_listed_and_applied(cx: &mut TestAppContext) {
         studio.material.origin.is_some() && !studio.material.opening && !studio.material.busy
     });
     let form_error = |studio: &Studio| studio.recipe_form.as_ref().unwrap().error.clone();
-    let fill = |cx: &mut VisualTestContext, values: &[(usize, &str)]| {
-        for (field, value) in values {
-            click(cx, &format!("recipe-field-{field}"));
-            cx.simulate_keystrokes("secondary-a");
-            cx.simulate_input(value);
-        }
-        click(cx, "recipe-form-save");
-    };
     click(cx, "material-add");
-    // Nothing is suggested for the settings, so they must be typed.
-    fill(cx, &[(0, "Poplar 5 mm"), (2, "5")]);
+    type_into(
+        cx,
+        &[("recipe-field-0", "Wood 4 mm"), ("recipe-field-2", "4")],
+    );
+    click(cx, "recipe-form-save");
     assert_eq!(
         view.read_with(cx, |studio, _| form_error(studio))
             .as_deref(),
-        Some("Enter a number for Power (%)")
+        Some("Enter the settings of at least one process")
     );
-    fill(cx, &[(4, "60"), (5, "90"), (6, "1")]);
-    settle(cx, &view, "score listed", |studio| {
+    type_into(cx, &[("recipe-score-0", "60"), ("recipe-score-1", "90")]);
+    click(cx, "recipe-form-save");
+    assert_eq!(
+        view.read_with(cx, |studio, _| form_error(studio))
+            .as_deref(),
+        Some("Score: enter a number for Passes")
+    );
+    type_into(
+        cx,
+        &[
+            ("recipe-score-2", "1"),
+            ("recipe-fill-0", "40"),
+            ("recipe-fill-1", "180"),
+            ("recipe-fill-2", "1"),
+            ("recipe-fill-3", "120"),
+            ("recipe-cut-0", "95"),
+            ("recipe-cut-1", "3"),
+            ("recipe-cut-2", "2"),
+        ],
+    );
+    click(cx, "recipe-form-save");
+    settle(cx, &view, "material listed", |studio| {
         studio.recipe_form.is_none()
             && studio.material.user_view == Some(false)
             && studio.material.user_recipes.len() == 1
     });
-    click(cx, "material-add");
-    click(cx, "recipe-operation-fill");
-    fill(
-        cx,
-        &[
-            (0, "Poplar engrave"),
-            (4, "40"),
-            (5, "180"),
-            (6, "1"),
-            (7, "120"),
-        ],
-    );
-    settle(cx, &view, "engrave listed", |studio| {
-        studio.recipe_form.is_none() && studio.material.user_recipes.len() == 2
-    });
-    let saved = action(&handle, "user_recipes", json!({}));
-    let named = |name: &str| {
-        saved["recipes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["details"]["name"] == name)
-            .unwrap()
-            .clone()
-    };
-    let score = named("Poplar 5 mm");
-    assert_eq!(score["details"]["material"], "Poplar 5 mm");
-    assert_eq!(score["process"]["operation"], "score");
-    let engrave = named("Poplar engrave");
-    assert_eq!(engrave["process"]["operation"], "fill");
-    assert_eq!(engrave["process"]["settings"]["density_lines_per_cm"], 120);
 
-    click(cx, &format!("user-recipe-apply-{}", score["id"]));
+    // Editing shows every process and keeps the ones left alone.
+    click(cx, "user-recipe-edit-1");
+    type_into(cx, &[("recipe-cut-1", "3.5")]);
+    click(cx, "recipe-form-save");
+    settle(cx, &view, "material edited", |studio| {
+        studio.recipe_form.is_none()
+            && studio.material.user_recipes[0]["other_processes"][1]["settings"]["speed_mm_s"]
+                == 3.5
+    });
+
+    let active = handle
+        .document()
+        .vector_assignment(id)
+        .unwrap()
+        .active_operation;
+    click(cx, "user-recipe-apply-1");
     settle(cx, &view, "applied", |studio| !studio.material.open);
     let document = handle.document();
-    let settings = document.vector_assignment(id).unwrap().score.settings;
-    assert_eq!((settings.power_percent, settings.speed_mm_s), (60., 90.));
+    let assignment = document.vector_assignment(id).unwrap();
+    let (score, fill, cut) = (
+        assignment.score.settings,
+        &assignment.fill.settings,
+        assignment.cut.settings,
+    );
+    assert_eq!(assignment.active_operation, active);
+    assert_eq!((score.power_percent, score.speed_mm_s), (60., 90.));
+    assert_eq!((fill.power_percent, fill.density_lines_per_cm), (40., 120));
+    assert_eq!(
+        (cut.power_percent, cut.speed_mm_s, cut.passes),
+        (95., 3.5, 2)
+    );
+    action(&handle, "undo", json!({}));
+    let document = handle.document();
+    let undone = document.vector_assignment(id).unwrap();
+    assert_ne!(undone.cut.settings, cut, "one Undo step");
 }
 
 /// Without a machine, the Material window keeps the laser module the design
@@ -7647,36 +7671,39 @@ fn material_window_states_the_laser_module_without_a_choice(cx: &mut TestAppCont
     bounds(cx, "material-module");
     bounds(cx, "material-library-update");
     // The owner's version starts from the 10 W setting and keeps its changes.
-    click(cx, "material-derive-cut");
-    for (field, value) in [(0, "My birch cut"), (4, "95"), (5, "3.5"), (6, "2.5")] {
-        click(cx, &format!("recipe-field-{field}"));
-        cx.simulate_keystrokes("secondary-a");
-        cx.simulate_input(value);
-    }
-    click(cx, "recipe-form-save");
-    view.read_with(cx, |studio, _| {
-        let form = studio.recipe_form.as_ref().unwrap();
-        assert_eq!(form.error.as_deref(), Some("Enter a number for Passes"));
-    });
-    click(cx, "recipe-field-6");
-    cx.simulate_keystrokes("secondary-a");
-    cx.simulate_input("3");
+    click(cx, "material-derive");
+    type_into(
+        cx,
+        &[("recipe-field-0", "My birch"), ("recipe-cut-0", "95")],
+    );
     click(cx, "recipe-form-save");
     settle(cx, &view, "own version saved", |studio| {
         studio.recipe_form.is_none()
     });
     let saved = action(&handle, "user_recipes", json!({}));
     let saved = &saved["recipes"][0];
-    assert_eq!(saved["details"]["name"], "My birch cut");
-    assert_eq!(saved["process"]["operation"], "cut");
-    let settings = &saved["process"]["settings"];
+    assert_eq!(saved["details"]["name"], "My birch");
+    assert_eq!(saved["details"]["thickness_mm"], 3.);
+    let numbers = |process: &serde_json::Value| {
+        let settings = &process["settings"];
+        json!([
+            process["operation"],
+            settings["power_percent"],
+            settings["speed_mm_s"],
+            settings["passes"]
+        ])
+    };
     assert_eq!(
         [
-            &settings["power_percent"],
-            &settings["speed_mm_s"],
-            &settings["passes"]
+            numbers(&saved["process"]),
+            numbers(&saved["other_processes"][0]),
+            numbers(&saved["other_processes"][1])
         ],
-        [&json!(95.), &json!(3.5), &json!(3)]
+        [
+            json!(["score", 70., 75., 1]),
+            json!(["fill", 80., 200., 1]),
+            json!(["cut", 95., 4., 2])
+        ]
     );
     assert_eq!(
         action(

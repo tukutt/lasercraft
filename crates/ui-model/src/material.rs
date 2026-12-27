@@ -806,7 +806,7 @@ fn name_contains_mm(name: &str, thickness: &str) -> bool {
         })
 }
 
-fn material_name(row: &Value) -> Option<String> {
+pub fn material_name(row: &Value) -> Option<String> {
     row["names"]["en"]
         .as_str()
         .or_else(|| {

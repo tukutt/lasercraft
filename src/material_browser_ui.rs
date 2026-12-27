@@ -1245,23 +1245,29 @@ impl Studio {
                 details = details.child(self.starred_variant(index, row, cx));
             }
         }
-        let previewed = self.material.default_variants();
-        if !previewed.is_empty() {
-            let mut actions = div().flex().items_center().gap(px(4.)).child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(palette().text_muted))
-                    .child("Make my own version:"),
+        if self.material.material_id.is_some() && !self.material.busy {
+            details = details.child(
+                div().flex().child(
+                    div()
+                        .id("material-derive")
+                        .debug_selector(|| "material-derive".into())
+                        .focusable()
+                        .tab_stop(true)
+                        .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                        .px(px(10.))
+                        .py(px(6.))
+                        .border_1()
+                        .border_color(rgb(palette().divider))
+                        .rounded(px(5.))
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .child("Make my own version…")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.derive_material(window, cx);
+                            cx.notify();
+                        })),
+                ),
             );
-            for (key, label, index) in previewed {
-                actions = actions.child(self.recipe_action(
-                    format!("material-derive-{key}"),
-                    label,
-                    cx,
-                    move |this, window, cx| this.derive_recipe(key, index, window, cx),
-                ));
-            }
-            details = details.child(actions);
         }
         if self.material.material_id.is_some() {
             let precautions = self
