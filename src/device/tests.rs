@@ -4837,7 +4837,7 @@ fn enrolled_module_is_detected_and_ten_watts_is_read_only() {
             assert_eq!(
                 require_qualified_module(&state),
                 if read_only {
-                    Err(Refused("laser_module_read_only"))
+                    Err(Refused("laser_module_unsupported"))
                 } else {
                     Ok(())
                 }
@@ -4847,7 +4847,7 @@ fn enrolled_module_is_detected_and_ten_watts_is_read_only() {
             let edit = crate::device_settings::DeviceSettingEdit::PurifierTimeout(20);
             assert_eq!(
                 device.set_device_setting_connected(epoch, edit),
-                Err(Refused("laser_module_read_only"))
+                Err(Refused("laser_module_unsupported"))
             );
             assert!(receiver.try_recv().is_err(), "a refused write was queued");
         }
@@ -4900,7 +4900,7 @@ fn ten_watt_module_refuses_uploads_and_frames_with_any_authority() {
         profile.expected_identity.as_mut().unwrap().laser_power = 10.0;
         state.profile = Some(Arc::new(profile));
     };
-    let read_only = Some(Refused("laser_module_read_only"));
+    let read_only = Some(Refused("laser_module_unsupported"));
     let (handle_owner, device, candidate, _receiver) =
         crate::session::SessionHandle::physical_upload_fixture_for_test();
     let handle = handle_owner.client();

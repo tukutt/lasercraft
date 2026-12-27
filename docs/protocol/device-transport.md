@@ -52,9 +52,10 @@ real admission and physical lifecycle still require further evidence.
 ## Discovered physical devices — 24 October 2026
 
 The normal device picker supports M1 Ultra first-use enrollment. The 20 W
-module is fully supported; the 10 W module connects read-only: identity, status,
-position and settings can be read, while motion, framing, uploads and settings
-writes are refused with `laser_module_read_only`. Discovery does not report the
+module is fully supported. The 10 W module can be read, homed, jogged and used to
+measure Distance, for which Studio 1.9.36 applies the same offsets to every laser
+module; framing, uploads and settings writes are refused with
+`laser_module_unsupported`. Discovery does not report the
 module, so its power is read from the device at each connection and then pinned
 for that connection. UDP
 names, serials and firmware remain unverified metadata. Selecting a new physical

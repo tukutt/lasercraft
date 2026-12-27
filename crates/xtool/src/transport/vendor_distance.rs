@@ -411,6 +411,17 @@ fn compatible_head(data: &Value) -> Result<bool, RetainedError> {
     Ok(values[0] == 3 && values[2] == 1 && values[3] == 0)
 }
 
+/// A laser module that may home, jog and measure Distance: 3 and 16 are 20 W,
+/// 15 is 10 W. Studio 1.9.36 gives them the same touch offset (-16.5 mm) and
+/// measure offset (6.83 mm). Focus differs, so jobs use [`compatible_head`].
+fn motion_head(data: &Value) -> Result<bool, RetainedError> {
+    let mut head = data.clone();
+    if matches!(head["driving"].as_i64(), Some(15 | 16)) {
+        head["driving"] = json!(3);
+    }
+    compatible_head(&head)
+}
+
 /// The accessory-side code the laser reports with the hot foil pen fitted.
 const HOT_PEN_DRIVED: i64 = 44;
 
@@ -658,7 +669,7 @@ impl RetainedInstructionSession {
         if !support(&drawer, &riser)? {
             return Ok(Some("support_unavailable"));
         }
-        if !compatible_head(&read(self, Command::InstalledHead, "head")?)? {
+        if !motion_head(&read(self, Command::InstalledHead, "head")?)? {
             return Ok(Some("head_incompatible"));
         }
         if read(self, Command::Homing, "active")?["state"].as_u64() != Some(0) {
@@ -1143,7 +1154,7 @@ impl RetainedInstructionSession {
             &mut send,
             diagnostics,
         )?;
-        if !compatible_head(&head)? {
+        if !motion_head(&head)? {
             return Ok(outcome("head_incompatible", None, None, true, false));
         }
         if interrupted {
@@ -1507,6 +1518,22 @@ mod tests {
             Ok(false)
         );
         assert!(compatible_head(&json!({"driving":3})).is_err());
+        for (driving, moves, jobs) in [
+            (3, true, true),
+            (15, true, false),
+            (16, true, false),
+            (14, false, false),
+            (29, false, false),
+            (31, false, false),
+        ] {
+            let head = json!({"driving":driving,"drived":41,"drivingLock":1,"drivingError":0});
+            assert_eq!(motion_head(&head), Ok(moves), "{driving}");
+            assert_eq!(compatible_head(&head), Ok(jobs), "{driving}");
+        }
+        assert_eq!(
+            motion_head(&json!({"driving":15,"drived":41,"drivingLock":0,"drivingError":0})),
+            Ok(false)
+        );
         let pen = json!({"driving":3,"drived":44,"drivingLock":1,"drivingError":0});
         let bare = json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0});
         assert_eq!(tool_fitted(&pen, TaskTool::HotPen), Ok(true));

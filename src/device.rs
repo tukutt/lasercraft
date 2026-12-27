@@ -4907,7 +4907,6 @@ impl DeviceService {
             if state.closing || self.retained_work_closed() {
                 return Err(Refused("device_shutting_down"));
             }
-            require_qualified_module(&state)?;
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
             let endpoint = prepare_read(profile)
                 .map_err(|_| Refused("invalid_endpoint"))?
@@ -4928,7 +4927,10 @@ impl DeviceService {
                             state.identity.state == IdentityState::Succeeded
                                 && observed.identity.machine_type.as_deref()
                                     == Some(M1_ULTRA_20W.machine_type)
-                                && observed.identity.laser_power == Some(M1_ULTRA_20W.laser_power_w)
+                                && observed
+                                    .identity
+                                    .laser_power
+                                    .is_some_and(|power| SUPPORTED_MODULES_W.contains(&power))
                         }))
             {
                 return Err(Refused("measurement_identity_required"));
@@ -7058,12 +7060,13 @@ pub const M1_ULTRA_20W: Capabilities = Capabilities {
     laser_power_w: 20.0,
 };
 
-/// Laser modules this app can connect to. Only [`M1_ULTRA_20W`] may move the
-/// head, frame, process or change settings; see [`require_qualified_module`].
+/// Laser modules this app can connect to. All may home, jog and measure
+/// Distance, which Studio does alike for each. Only [`M1_ULTRA_20W`] may frame,
+/// process or change settings; see [`require_qualified_module`].
 const SUPPORTED_MODULES_W: [f64; 2] = [M1_ULTRA_20W.laser_power_w, 10.0];
 
-/// Every physical operation is characterized for the 20 W module: its head
-/// code, optical offsets, focus and G-code. Other modules are read-only.
+/// Frames, jobs and settings writes are characterized for the 20 W module: its
+/// focus, recipes and G-code. Other modules are refused.
 fn require_qualified_module(state: &State) -> Result<(), DeviceError> {
     match state
         .profile
@@ -7071,7 +7074,7 @@ fn require_qualified_module(state: &State) -> Result<(), DeviceError> {
         .and_then(|profile| profile.expected_identity.as_ref())
     {
         Some(identity) if identity.laser_power != M1_ULTRA_20W.laser_power_w => {
-            Err(Refused("laser_module_read_only"))
+            Err(Refused("laser_module_unsupported"))
         }
         _ => Ok(()),
     }

@@ -1,5 +1,6 @@
-//! An enrolled M1 Ultra with the 10 W module connects and reads, and every
-//! physical operation or write is refused before anything reaches it.
+//! An enrolled M1 Ultra with the 10 W module connects, reads, jogs, homes and
+//! measures Distance; frames, jobs and writes are refused before anything
+//! reaches it.
 #[path = "../verification/src/support/unverified_device.rs"]
 mod unverified_device;
 use lasercraft::{
@@ -14,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const READ_ONLY: &str = "laser_module_read_only";
+const UNSUPPORTED: &str = "laser_module_unsupported";
 
 struct Peer(std::process::Child);
 impl Drop for Peer {
@@ -85,9 +86,9 @@ fn power(h: &SessionHandle) -> Option<f64> {
 }
 
 #[test]
-fn ten_watt_module_connects_read_only() {
+fn ten_watt_module_moves_and_measures_but_runs_no_job() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let out = root.join(format!("target/read-only-module-{}", rand::random::<u32>()));
+    let out = root.join(format!("target/ten-watt-module-{}", rand::random::<u32>()));
     let binary = std::env::current_exe()
         .unwrap()
         .ancestors()
@@ -135,35 +136,53 @@ fn ten_watt_module_connects_read_only() {
     idle(&h);
     assert!(h.hardware_position_status().is_some());
 
-    // Nothing that moves, marks or writes leaves the app.
+    // Jog, Distance and Home run exactly as with the 20 W module.
+    operator(port, json!({"action":"move","units":"mm","x":100,"y":80}));
+    let status = || {
+        h.action("preparation_distance_status", json!({}), false)
+            .result
+            .unwrap()["preparation"]
+            .clone()
+    };
+    let run = |action: &str, extra: Value| {
+        let mut arguments = json!({"expected_connection_epoch":epoch,
+            "expected_preparation_revision":status()["revision"]});
+        for (key, value) in extra.as_object().unwrap() {
+            arguments[key] = value.clone();
+        }
+        let reply = h.action(action, arguments, false);
+        assert!(reply.ok, "{action}: {reply:?}");
+        wait(action, || {
+            matches!(
+                status()["attempt"]["phase"].as_str(),
+                Some("complete" | "failed")
+            )
+        });
+        idle(&h);
+        assert_eq!(status()["attempt"]["phase"], "complete", "{}", status());
+    };
+    run("jog_device", json!({"dx_mm":1.0,"dy_mm":0.0}));
+    run("automatic_distance_begin", json!({}));
+    // The simulated probe reads 298.3 by default: 298.3 / 10 - 6.83.
+    assert_eq!(status()["value_mm"], 23.0);
+    let trace = || std::fs::read_to_string(out.join("trace.jsonl")).unwrap();
+    // The simulator accepts the touch move only 16.5 mm left of the head.
+    for action in ["touch_move", "probe", "return_absolute"] {
+        assert!(
+            trace().contains(&format!("\"action\":\"{action}\"")),
+            "{action}"
+        );
+    }
+    run("home_device", json!({}));
+
+    // Nothing that marks or writes leaves the app.
     let sent = || {
-        let trace = std::fs::read_to_string(out.join("trace.jsonl")).unwrap();
-        trace.lines().filter(|l| l.contains("\"request\"")).count()
+        trace()
+            .lines()
+            .filter(|l| l.contains("\"request\""))
+            .count()
     };
     let before = sent();
-    let revision = h
-        .action("preparation_distance_status", json!({}), false)
-        .result
-        .unwrap()["preparation"]["revision"]
-        .clone();
-    let guards =
-        json!({"expected_connection_epoch":epoch,"expected_preparation_revision":revision});
-    let mut jog = guards.clone();
-    jog["dx_mm"] = json!(1.0);
-    jog["dy_mm"] = json!(0.0);
-    for (action, arguments) in [
-        ("home_device", guards.clone()),
-        ("jog_device", jog),
-        ("automatic_distance_begin", guards),
-    ] {
-        let reply = h.action(action, arguments, false);
-        assert_eq!(
-            reply.code.as_deref(),
-            Some(READ_ONLY),
-            "{action}: {reply:?}"
-        );
-        assert!(reply.error.unwrap().contains("20W"));
-    }
     let opened = h.action(
         "mark_area_open",
         json!({"shape":"rectangle","expected_connection_epoch":epoch}),
@@ -178,12 +197,12 @@ fn ten_watt_module_connects_read_only() {
         let start = json!({"marking_id":marking["draft"]["id"],"shape":"rectangle",
             "expected_marking_revision":marking["marking_revision"]});
         let reply = h.action("mark_area_start", start, false);
-        assert_eq!(reply.code.as_deref(), Some(READ_ONLY), "{reply:?}");
+        assert_eq!(reply.code.as_deref(), Some(UNSUPPORTED), "{reply:?}");
     } else {
-        assert_eq!(opened.code.as_deref(), Some(READ_ONLY), "{opened:?}");
+        assert_eq!(opened.code.as_deref(), Some(UNSUPPORTED), "{opened:?}");
     }
     let write = h.set_device_setting_connected(epoch, DeviceSettingEdit::PurifierTimeout(20));
-    assert_eq!(write.unwrap_err().code, READ_ONLY);
+    assert_eq!(write.unwrap_err().code, UNSUPPORTED);
     assert_eq!(sent(), before, "a refused operation reached the device");
 
     // Swapping in the 20 W module needs no new enrollment.

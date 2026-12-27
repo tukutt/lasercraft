@@ -347,12 +347,12 @@ fn duration_label(seconds: u64) -> String {
     format!("{} h {:02} min", seconds / 3600, seconds / 60 % 60)
 }
 
-/// The laser module, saying when it can only be read.
+/// The laser module, saying when it cannot run jobs.
 fn module_label(power_w: f64) -> String {
     if power_w == lasercraft::device::M1_ULTRA_20W.laser_power_w {
         format!("{power_w} W laser")
     } else {
-        format!("{power_w} W laser · read-only")
+        format!("{power_w} W laser · jobs not supported yet")
     }
 }
 

@@ -2918,8 +2918,8 @@ impl SessionHandle {
 
 /// A refused device operation: `message`, or why the fitted module blocks it.
 fn device_refusal(error: DeviceError, message: &str) -> ActionError {
-    let message = if error.code() == "laser_module_read_only" {
-        "This laser module can be connected and read, but moving, framing, processing and changing settings support only the 20W module so far"
+    let message = if error.code() == "laser_module_unsupported" {
+        "Framing, processing and changing settings support only the 20W module so far. This module can move the head and measure Distance"
     } else {
         message
     };
