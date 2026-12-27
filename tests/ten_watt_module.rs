@@ -122,7 +122,7 @@ fn ten_watt_module_moves_measures_and_swaps() {
     assert_eq!(power(&h), Some(10.0));
     let epoch = h.device_connection_snapshot().epoch;
 
-    // A material takes the connected module's recipe without being told.
+    // A material takes the connected module's recipe, whatever the request says.
     let load = json!({"path":root.join("crates/model/assets/materials/starter-m1-ultra-20w.json")});
     assert!(h.action("load_material_catalogue", load, false).ok);
     let page = h.action(
@@ -142,7 +142,7 @@ fn ten_watt_module_moves_measures_and_swaps() {
     let reply = h.action(
         "apply_canvas_material",
         json!({"scope":lasercraft::output::OutputScope::PRIMARY,"material_choice":{"kind":"catalogue","material_id":1137},
-            "explicit_variants":[],"expected_catalogue_sha256":digest,
+            "explicit_variants":[],"laser_power_code":"20","expected_catalogue_sha256":digest,
             "expected_selection_epoch":state["selection_epoch"],
             "expected_context_fingerprint":state["context_fingerprint"]}),
         false,

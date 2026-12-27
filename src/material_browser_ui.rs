@@ -133,46 +133,19 @@ impl Studio {
             })
             .unwrap_or_default()
     }
-    /// Which laser module the offered settings are for.
-    fn material_module_picker(&self, interactive: bool, cx: &mut Context<Self>) -> Div {
-        use lasercraft::material_context::LaserModule;
-        let mut picker = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child("Settings for the laser module:");
-        for module in [LaserModule::W10, LaserModule::W20] {
-            let selected = self.material.module == module;
-            let code = module.code();
-            picker = picker.child(
-                div()
-                    .id(SharedString::from(format!("material-module-{code}")))
-                    .debug_selector(move || format!("material-module-{code}"))
-                    .focusable()
-                    .tab_stop(true)
-                    .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
-                    .px(px(10.))
-                    .py(px(4.))
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(rgb(if selected {
-                        palette().success
-                    } else {
-                        palette().divider
-                    }))
-                    .child(format!("{code} W"))
-                    .when(interactive, |d| {
-                        d.cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.material.select_module(module) {
-                                    this.material_preview(cx);
-                                    cx.notify();
-                                }
-                            }))
-                    }),
-            );
-        }
-        picker
+    /// States which laser module the settings are for. The machine decides it.
+    fn material_module_note(&self) -> Div {
+        let code = self.material.module.code();
+        let configured = self.handle.device().connection.configured;
+        div()
+            .debug_selector(|| "material-module".into())
+            .text_size(px(12.))
+            .text_color(rgb(palette().text_muted))
+            .child(if configured {
+                format!("Settings for your {code} W laser.")
+            } else {
+                format!("Settings for the {code} W laser. Connect your machine to use the settings of its laser.")
+            })
     }
     pub(super) fn material_origin_current(&self) -> bool {
         self.material.origin.as_ref().is_some_and(|o| {
@@ -187,6 +160,8 @@ impl Studio {
         if !self.material.open || self.material.applying || !self.material_origin_current() {
             return;
         }
+        // The machine may have connected since the window opened.
+        self.material.select_module(self.material_module());
         let Some(arguments) = self.material.global_arguments() else {
             return;
         };
@@ -232,6 +207,12 @@ impl Studio {
     }
     pub(super) fn apply_canvas_material(&mut self, cx: &mut Context<Self>) {
         if self.material.busy || self.material.applying || !self.material_origin_current() {
+            return;
+        }
+        // Another module was connected: show its settings before applying them.
+        if self.material.select_module(self.material_module()) {
+            self.material_preview(cx);
+            cx.notify();
             return;
         }
         let Some(arguments) = self
@@ -1056,7 +1037,7 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(self.material_module_picker(interactive, cx));
+            .child(self.material_module_note());
         if self.material.material_id.is_some()
             && !self.material.choices.is_empty()
             && self.material.choice_count() < 3

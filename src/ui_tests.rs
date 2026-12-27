@@ -7532,9 +7532,11 @@ fn the_automatically_selected_catalogue_settings_can_be_starred(cx: &mut TestApp
     bounds(cx, "catalogue-favourite-0");
 }
 
-/// The Material window applies the chosen laser module's settings.
+/// Without a machine, the Material window keeps the laser module the design
+/// already uses. It states the module and offers no choice.
 #[gpui::test]
-fn material_module_switch_applies_the_ten_watt_recipe(cx: &mut TestAppContext) {
+fn material_window_states_the_laser_module_without_a_choice(cx: &mut TestAppContext) {
+    use lasercraft::material_context::LaserModule;
     let (view, cx) = open(cx, Studio::new());
     draw_rectangle(cx, &view);
     let handle = view.read_with(cx, |studio, _| studio.handle.clone());
@@ -7544,18 +7546,26 @@ fn material_module_switch_applies_the_ten_watt_recipe(cx: &mut TestAppContext) {
         "load_material_catalogue",
         json!({"path":concat!(env!("CARGO_MANIFEST_DIR"), "/crates/model/assets/materials/starter-m1-ultra-20w.json")}),
     );
-    let score = |handle: &SessionHandle| {
-        let document = handle.document();
-        let settings = document.vector_assignment(id).unwrap().score.settings;
-        (settings.power_percent, settings.speed_mm_s)
-    };
-    view.update(cx, |studio, cx| studio.open_materials(cx));
-    settle(cx, &view, "materials listed", |studio| {
-        !studio.material.opening && !studio.material.busy && !studio.material.materials.is_empty()
+    let page = action(
+        &handle,
+        "material_recipes",
+        json!({"material_id":1137,"offset":0,"limit":20}),
+    );
+    let scope = lasercraft::output::OutputScope::PRIMARY;
+    let state = action(&handle, "canvas_material_state", json!({"scope":scope}));
+    action(
+        &handle,
+        "apply_canvas_material",
+        json!({"scope":scope,"material_choice":{"kind":"catalogue","material_id":1137},
+            "explicit_variants":[],"laser_power_code":"10",
+            "expected_catalogue_sha256":page["snapshot_sha256"],
+            "expected_selection_epoch":state["selection_epoch"],
+            "expected_context_fingerprint":state["context_fingerprint"]}),
+    );
+    let revision = handle.metadata().revision;
+    settle(cx, &view, "material observed", |studio| {
+        studio.metadata.revision == revision
     });
-    click(cx, "material-1137");
-    settle(cx, &view, "20 W applied", |studio| !studio.material.open);
-    assert_eq!(score(&handle), (50., 75.));
     view.update(cx, |studio, cx| studio.open_materials(cx));
     settle(cx, &view, "material restored", |studio| {
         studio
@@ -7563,16 +7573,15 @@ fn material_module_switch_applies_the_ten_watt_recipe(cx: &mut TestAppContext) {
             .ready_to_apply(studio.material_origin_current())
             && studio.material.material_id == Some(1137)
     });
-    click(cx, "material-module-10");
-    settle(cx, &view, "10 W previewed", |studio| {
-        studio
-            .material
-            .ready_to_apply(studio.material_origin_current())
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.material.module, LaserModule::W10);
     });
-    assert_eq!(score(&handle), (50., 75.), "nothing changes before Apply");
+    bounds(cx, "material-module");
     click(cx, "material-apply");
-    settle(cx, &view, "10 W applied", |studio| !studio.material.open);
-    assert_eq!(score(&handle), (70., 75.));
+    settle(cx, &view, "applied", |studio| !studio.material.open);
+    let document = handle.document();
+    let settings = document.vector_assignment(id).unwrap().score.settings;
+    assert_eq!((settings.power_percent, settings.speed_mm_s), (70., 75.));
 }
 
 /// The attended session: the canvas material was another material while the

@@ -2152,11 +2152,12 @@ impl SessionHandle {
         self.with_state(|s| (s.document.controller.document().clone(), s.metadata()))
     }
 
-    /// A recipe is made for one laser module: use the configured one unless the
-    /// request names it. Takes the device lock, so call it before the session's.
+    /// A recipe is made for one laser module, and the configured machine decides
+    /// which; a request's own choice only counts without a machine. Takes the
+    /// device lock, so call it before the session's.
     fn resolve_laser_module(&self, command: &mut Command) {
         if let Command::PreviewCanvasMaterial(args) | Command::ApplyCanvasMaterial(args) = command
-            && args.laser_power_code.is_none()
+            && self.device.connection_snapshot().configured
         {
             args.laser_power_code = Some(crate::material_context::LaserModule::from_power_w(
                 self.module_power_w(),
