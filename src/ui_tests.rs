@@ -8205,6 +8205,61 @@ fn the_selection_mirrors_across_its_line(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn text_gets_stencil_bridges_and_bolder_outlines_from_the_object_menu(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(900.)));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    action(
+        &handle,
+        "add_text",
+        json!({"spec":{"text":"O","font":{"family":"Lato"},"font_size_pt":144},
+            "placement":{"center_x_mm":100,"baseline_y_mm":100}}),
+    );
+    settle(cx, &view, "text selected", |studio| {
+        studio.selection.observed.targets.len() == 1
+    });
+    let menu = |cx: &mut VisualTestContext, action: &'static str| {
+        cx.update(|window, cx| {
+            view.update(cx, |studio, cx| {
+                studio.activate_editor_menu(super::EditorMenu::BarObject, action, window, cx)
+            })
+        });
+        cx.run_until_parked();
+    };
+    let contours = |studio: &Studio| match &studio.document.shapes[0] {
+        Shape::Outline { outline, .. } => outline.contours.len(),
+        _ => 0,
+    };
+    menu(cx, "stencil-bridges");
+    // The panel says beforehand that the text becomes an outline.
+    center(cx, "outline-text-notice");
+    click(cx, "outline-horizontal");
+    type_into(cx, &[("outline-size", "2")]);
+    click(cx, "outline-confirm");
+    settle(cx, &view, "bridged", |studio| contours(studio) == 2);
+    view.read_with(cx, |studio, _| {
+        assert!(studio.message.text.contains("now an outline"));
+        assert!(studio.outline_panel.is_none());
+    });
+    // Nothing left to bridge: the reason shows and nothing changes.
+    menu(cx, "stencil-bridges");
+    click(cx, "outline-confirm");
+    settle(cx, &view, "refused", |studio| {
+        studio.message.text.contains("no holes") && contours(studio) == 2
+    });
+    let width = |studio: &Studio| studio.document.shapes[0].bounds().2;
+    let before = view.read_with(cx, |studio, _| width(studio));
+    menu(cx, "bolden-thin");
+    click(cx, "outline-thinner");
+    type_into(cx, &[("outline-size", "0.5")]);
+    click(cx, "outline-confirm");
+    settle(cx, &view, "thinner", |studio| {
+        // 0.5 mm off each side, and a little more where the bridges end.
+        (0.99..1.2).contains(&(before - width(studio)))
+    });
+}
+
+#[gpui::test]
 fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(cx: &mut TestAppContext) {
     use lasercraft::corners::{CornerStyle, RectangleCorners};
     let (view, cx) = open(cx, Studio::new());

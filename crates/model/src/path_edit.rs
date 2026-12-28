@@ -5,7 +5,7 @@ use crate::curves::CurveError;
 use kurbo::{BezPath, PathEl};
 
 /// Each closed subpath of `paths` on its own.
-fn subpaths(paths: &[BezPath]) -> Vec<BezPath> {
+pub(crate) fn subpaths(paths: &[BezPath]) -> Vec<BezPath> {
     let mut out: Vec<BezPath> = Vec::new();
     for el in paths.iter().flat_map(|p| p.elements()) {
         if matches!(el, PathEl::MoveTo(_)) || out.is_empty() {

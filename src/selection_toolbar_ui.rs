@@ -55,6 +55,7 @@ impl Studio {
             && notice.is_none()
             && self.pen.edit.is_none()
             && self.offset_dialog.is_none()
+            && self.outline_panel.is_none()
         {
             return None;
         }
@@ -94,6 +95,10 @@ impl Studio {
                         .map(|row| match self.node_toolbar(cx) {
                             Some(nodes) => row.child(nodes),
                             None if has_selection => row.child(self.transform(cx)),
+                            None => row,
+                        })
+                        .map(|row| match self.outline_panel(cx) {
+                            Some(panel) => row.child(panel),
                             None => row,
                         })
                         .map(|row| match self.offset_dialog {

@@ -185,6 +185,8 @@ mod observed_frame_arguments;
 mod off_bed_output;
 #[path = "ordinary_process_admission.rs"]
 mod ordinary_process_admission;
+#[path = "outline_edits.rs"]
+mod outline_edits;
 #[path = "output.rs"]
 mod output;
 #[path = "parity.rs"]

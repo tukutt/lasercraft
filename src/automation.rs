@@ -119,6 +119,18 @@ fn bitmap_path(path: &str) -> ActionResult<()> {
     Ok(())
 }
 
+fn outline_edit_reply(
+    controller: &Controller,
+    edit: crate::controller::OutlineEdit,
+) -> Result<Value, ActionError> {
+    Ok(json!({
+        "ids": edit.ids,
+        "converted": edit.converted,
+        "document": controller.document(),
+        "vector_state": controller.vector_state(),
+    }))
+}
+
 fn composition_guard(
     controller: &Controller,
     targets: &[crate::composition::SelectionTarget],
@@ -1431,6 +1443,17 @@ fn run_labelled_command(
             Ok(
                 json!({"id":id,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
+        }
+        Command::BridgeTargets(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let edit =
+                controller.bridge_targets(&args.targets, args.width_mm, args.angle_degrees)?;
+            outline_edit_reply(controller, edit)
+        }
+        Command::BoldenTargets(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let edit = controller.bolden_targets(&args.targets, args.distance_mm, args.corner)?;
+            outline_edit_reply(controller, edit)
         }
         Command::OffsetTargets(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;

@@ -10,6 +10,7 @@ mod mirror;
 mod nesting;
 mod node_edit;
 mod object_state;
+mod outline_edit;
 mod path_edit;
 mod path_ops;
 mod recipes;
@@ -39,6 +40,7 @@ pub use history::{HistoryJumpError, HistoryPositionArgs, HistoryStep, UndoHistor
 pub use layer_defaults::LayerDefault;
 use layer_defaults::NewLayers;
 pub use nesting::NestResult;
+pub use outline_edit::OutlineEdit;
 pub use recipes::shared_recipe_settings;
 use serde::{Deserialize, Serialize};
 pub use sheets::{SheetChange, SheetError, SheetSummary};

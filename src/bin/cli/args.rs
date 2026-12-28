@@ -593,6 +593,18 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "bridge",
+        "bridge_targets",
+        "Leave stencil bridges across the holes of shapes or text",
+    ),
+    (
+        "object",
+        "bolden",
+        "bolden_targets",
+        "Make shapes or text bolder or thinner by a distance",
+    ),
+    (
+        "object",
         "array",
         "array_targets",
         "Copy objects into a grid or round a circle",
