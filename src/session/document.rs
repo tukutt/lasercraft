@@ -490,6 +490,7 @@ impl SessionHandle {
                 | Command::SetFillSettings(_)
                 | Command::PatchTargetsFillSettings(_)
                 | Command::PatchTargetsFoilSettings(_)
+                | Command::PatchTargetsBladeSettings(_)
                 | Command::SetObjectState(_)
                 | Command::SelectSame(_)
                 | Command::DeleteDuplicates(_)

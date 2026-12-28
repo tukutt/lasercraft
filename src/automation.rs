@@ -1033,6 +1033,9 @@ fn run_labelled_command(
         Command::PatchTargetsFillSettings(args) => Ok(
             json!({"changed":controller.patch_targets_fill_settings(&args.targets, args.patch, args.expected_selection_epoch)?,"state":controller.canvas_material_state()}),
         ),
+        Command::PatchTargetsBladeSettings(args) => Ok(
+            json!({"changed":controller.patch_targets_blade_settings(&args.targets, args.patch, args.expected_selection_epoch)?,"state":controller.canvas_material_state()}),
+        ),
         Command::PatchTargetsFoilSettings(args) => Ok(
             json!({"changed":controller.patch_targets_foil_settings(&args.targets, args.patch, args.expected_selection_epoch)?,"state":controller.canvas_material_state()}),
         ),
@@ -1518,7 +1521,7 @@ fn run_labelled_command(
             )
         }
         Command::SetTool(args) => {
-            let changed = controller.set_tool(args.tool)?;
+            let changed = controller.set_tool(args.tool, args.electrostatic_mat)?;
             Ok(json!({"changed":changed,"document":controller.document()}))
         }
         Command::SetProcessingOrdering(args) => {

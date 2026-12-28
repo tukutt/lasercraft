@@ -313,7 +313,37 @@ impl Geometry {
         Self { outlines, error }
     }
 
+    /// What an accessory-side tool will follow, once per object.
+    fn tool_paths(document: &Document) -> Self {
+        match lasercraft::foil::accessory_paths(document) {
+            Ok(paths) => Self {
+                outlines: paths
+                    .into_iter()
+                    .map(|(id, contours)| Outline {
+                        image: None,
+                        id,
+                        filled: false,
+                        contours,
+                        bounds: document
+                            .shapes
+                            .iter()
+                            .find(|shape| shape.id() == id)
+                            .map_or((0., 0., 0., 0.), Shape::bounds),
+                    })
+                    .collect(),
+                error: None,
+            },
+            Err(error) => Self {
+                outlines: Vec::new(),
+                error: Some(format!("Processing preview unavailable: {error}")),
+            },
+        }
+    }
+
     pub fn compiled(document: &Document) -> Self {
+        if !document.tool.is_laser() {
+            return Self::tool_paths(document);
+        }
         match compile_processing_document(document, PlanarTranslation::document_coordinates()) {
             Ok(compiled) => {
                 let mut outlines: Vec<Outline> = compiled
@@ -411,6 +441,30 @@ impl Viewport {
 #[cfg(test)]
 mod fill_tests {
     use super::*;
+
+    #[test]
+    fn the_preview_follows_the_tool_of_the_sheet() {
+        use lasercraft::{material_context::FoilStyle, tool::Tool};
+        let mut document = Document::default();
+        document.shapes.push(
+            serde_json::from_str(
+                r#"{"kind":"rectangle","id":1,"x":20.0,"y":30.0,"width":10.0,"height":6.0}"#,
+            )
+            .unwrap(),
+        );
+        document.initialize_vector_bindings();
+        document.processing_settings[0].foil.settings.style = FoilStyle::Fill;
+        document.tool = Tool::FineBlade;
+        let blade = Geometry::compiled(&document);
+        assert_eq!(blade.error, None);
+        assert_eq!(blade.outlines[0].contours.len(), 1);
+        assert_eq!(blade.outlines[0].contours[0].len(), 5);
+        // The pen's Fill adds its hatch to the outline.
+        document.tool = Tool::HotFoilPen;
+        let pen = Geometry::compiled(&document);
+        assert_eq!(pen.error, None);
+        assert_eq!(pen.outlines[0].contours.len(), 2);
+    }
 
     #[test]
     fn compiled_fill_preview_preserves_powered_rows_without_joining_transits() {

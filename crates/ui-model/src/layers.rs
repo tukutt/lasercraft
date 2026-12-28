@@ -42,6 +42,10 @@ pub fn summary(tool: Tool, row: &CutListRow) -> String {
         let foil = &s.foil.settings;
         return format!("{} g · {:.0} mm/s", foil.pressure_g, foil.speed_mm_s);
     }
+    if tool == Tool::FineBlade && s.active_operation.is_output() {
+        let blade = &s.blade.settings;
+        return format!("{} g · {:.0} mm/s", blade.pressure_g, blade.speed_mm_s);
+    }
     let (power, speed) = match s.active_operation {
         VectorOperation::Score => (s.score.settings.power_percent, s.score.settings.speed_mm_s),
         VectorOperation::Cut => (s.cut.settings.power_percent, s.cut.settings.speed_mm_s),

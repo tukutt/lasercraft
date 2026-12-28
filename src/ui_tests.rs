@@ -1002,6 +1002,80 @@ fn foil_settings_in_properties_reach_the_simulator_as_a_hot_pen_task(cx: &mut Te
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// The blade through the window: its settings and the mat height reach the
+/// simulator in a blade task.
+#[gpui::test]
+fn blade_settings_in_properties_reach_the_simulator_as_a_blade_task(cx: &mut TestAppContext) {
+    use lasercraft::tool::Tool;
+    use std::io::Read;
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    simulator
+        .operator(json!({"action":"head","value":{"driving":3,"drived":43,"drivingLock":1,"drivingError":0}}))
+        .unwrap();
+    for (offset, point) in [
+        ("1", json!({"X":-0.3,"Y":-0.2,"Z":0.0})),
+        ("3", json!({"X":0.0,"Y":0.0,"Z":23.8})),
+        ("4", json!({"X":0.0,"Y":0.0,"Z":12.0})),
+    ] {
+        simulator
+            .operator(json!({"action":"calibration_point","type":"Zcontrol","offset":offset,"point":point}))
+            .unwrap();
+    }
+    action(
+        &owner.client(),
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":0}),
+    );
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    cx.run_until_parked();
+    draw_rectangle(cx, &view);
+    let id = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
+    let blade = |studio: &Studio| {
+        studio
+            .document
+            .vector_assignment(id)
+            .unwrap()
+            .blade
+            .settings
+    };
+    click(cx, "tool-2");
+    settle(cx, &view, "blade chosen", |studio| {
+        studio.document.tool == Tool::FineBlade
+    });
+    for selector in ["blade-pressure-up", "blade-speed-up", "blade-passes-up"] {
+        let before = view.read_with(cx, |studio, _| blade(studio));
+        click(cx, selector);
+        settle(cx, &view, selector, |studio| blade(studio) != before);
+    }
+    let end = view.read_with(cx, |studio, _| blade(studio));
+    assert_eq!((end.pressure_g, end.speed_mm_s, end.passes), (105, 25., 2));
+    click(cx, "electrostatic-mat");
+    settle(cx, &view, "mat on", |studio| {
+        studio.document.electrostatic_mat
+    });
+    let description = process_on_simulator(cx, &view, &simulator, &output);
+    assert!(
+        description.contains(r#""tool_type":"Knife_Drived""#),
+        "{description}"
+    );
+    let raw = std::fs::read(output.join("last-transfer.bin")).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+    let mut gcode = String::new();
+    archive
+        .by_name("1-passive_knife_gcode.txt")
+        .unwrap()
+        .read_to_string(&mut gcode)
+        .unwrap();
+    // 105 g is 1.44 mm on a reference of 23.8, less the 12 mm mat.
+    assert!(gcode.contains("G1 S0 F1500\n"), "{gcode}");
+    assert!(gcode.contains("G0 V13.240\n"), "{gcode}");
+    assert!(gcode.contains("G0 V4.000\n"), "{gcode}");
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// Presses Process and Start, then returns the `describe.json` of the job
 /// the simulator received.
 fn process_on_simulator(

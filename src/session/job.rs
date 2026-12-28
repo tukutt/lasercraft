@@ -1884,21 +1884,21 @@ impl SessionHandle {
             token,
             active: true,
         };
-        // A foil job needs the laser's pen offset and height, read fresh like
+        // An accessory-side job needs the tool's offset and height, read fresh like
         // Studio does; offline previews use Studio's uncalibrated values.
         let hot_pen = match observed_head_air.as_ref() {
-            Some(air) if crate::foil::uses_foil(&source) => {
+            Some(air) if crate::foil::uses_accessory(&source) => {
                 Some(self.read_hot_pen_calibration(air.connection_epoch, cancellation)?)
             }
             _ => None,
         };
         if hot_pen.is_none()
-            && crate::foil::uses_foil(&source)
+            && crate::foil::uses_accessory(&source)
             && self.device.connection_snapshot().state == ConnectionState::Connected
         {
             return Err(ActionError::new(
                 "hot_pen_calibration_unavailable",
-                "Foil jobs for the connected laser use its document coordinates. Choose document coordinates and try again.",
+                "Jobs for this tool use the document coordinates of the connected laser. Choose document coordinates and try again.",
             ));
         }
         let mut resolved = selection
@@ -2552,10 +2552,10 @@ impl SessionHandle {
         Ok(summary)
     }
 
-    /// A frame for a Foil design follows the pen, as in xTool Studio: its
-    /// block carries the pen offset read from the laser.
+    /// A frame for an accessory-side tool follows it, as in xTool Studio: its
+    /// block carries the tool offset read from the laser.
     fn frame_tool_offset(&self, epoch: u64) -> Result<[f64; 2], ActionError> {
-        let foil = crate::foil::uses_foil(self.state().document.controller.document());
+        let foil = crate::foil::uses_accessory(self.state().document.controller.document());
         if !foil {
             return Ok([0.0; 2]);
         }

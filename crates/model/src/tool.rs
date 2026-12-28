@@ -12,17 +12,20 @@ use serde::{Deserialize, Serialize};
 pub enum Tool {
     #[default]
     Laser,
-    /// On the accessory side; no laser output.
+    /// On the accessory side, like every tool below; no laser output.
     HotFoilPen,
+    /// The fine-point drag blade.
+    FineBlade,
 }
 
 impl Tool {
-    pub const ALL: [Self; 2] = [Self::Laser, Self::HotFoilPen];
+    pub const ALL: [Self; 3] = [Self::Laser, Self::HotFoilPen, Self::FineBlade];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Laser => "Laser",
             Self::HotFoilPen => "Hot foil pen",
+            Self::FineBlade => "Fine-point blade",
         }
     }
     pub fn is_laser(&self) -> bool {
@@ -33,6 +36,7 @@ impl Tool {
     pub fn operation_label(self, operation: VectorOperation) -> &'static str {
         match self {
             Self::HotFoilPen if operation.is_output() => "Foil",
+            Self::FineBlade if operation.is_output() => "Cut",
             _ => operation.label(),
         }
     }

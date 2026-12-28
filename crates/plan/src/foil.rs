@@ -204,6 +204,23 @@ pub struct HotPenCalibration {
     pub red_cross_x_um: i32,
     pub red_cross_y_um: i32,
     pub passive_z_um: i32,
+    /// Height of the electrostatic mat (`Zcontrol` offset 4).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mat_height_um: i32,
+}
+
+fn is_zero(value: &i32) -> bool {
+    *value == 0
+}
+
+/// A calibration value in micrometres; zero when it makes no sense.
+fn um(value: f64) -> i32 {
+    let scaled = (value * 1000.).round();
+    if scaled.is_finite() && scaled.abs() <= 1_000_000. {
+        scaled as i32
+    } else {
+        0
+    }
 }
 
 impl HotPenCalibration {
@@ -211,20 +228,22 @@ impl HotPenCalibration {
     /// `X…Y…Z…` grammar. A missing or unreadable value counts as zero, like
     /// Studio's fallback.
     pub fn from_values(red_cross: Option<&str>, passive_z: Option<&str>) -> Self {
-        let um = |value: f64| {
-            let scaled = (value * 1000.).round();
-            if scaled.is_finite() && scaled.abs() <= 1_000_000. {
-                scaled as i32
-            } else {
-                0
-            }
-        };
         let [x, y, _] = studio_xyz(red_cross.unwrap_or(""));
         let [_, _, z] = studio_xyz(passive_z.unwrap_or(""));
         Self {
             red_cross_x_um: um(x),
             red_cross_y_um: um(y),
             passive_z_um: um(z),
+            mat_height_um: 0,
+        }
+    }
+
+    /// The same with the electrostatic mat's own reply value.
+    pub fn with_mat(self, mat: Option<&str>) -> Self {
+        let [_, _, z] = studio_xyz(mat.unwrap_or(""));
+        Self {
+            mat_height_um: um(z),
+            ..self
         }
     }
 
@@ -323,13 +342,51 @@ fn round3(value: f64) -> f64 {
     (value * 1000.).round() / 1000.
 }
 
-/// Whether the document's output uses the hot foil pen.
-pub fn uses_foil(document: &Document) -> bool {
-    document.tool == Tool::HotFoilPen
+/// Whether the document's output uses a tool on the accessory side.
+pub fn uses_accessory(document: &Document) -> bool {
+    !document.tool.is_laser()
         && document
             .output_shapes(crate::output::OutputScope::PRIMARY)
             .next()
             .is_some()
+}
+
+/// Lines a tool follows on one object.
+pub type ToolPaths = (u64, Vec<FoilStroke>);
+
+/// The lines an accessory-side tool follows on each output object, in job
+/// order and document millimetres. Empty for a laser sheet.
+pub fn accessory_paths(document: &Document) -> Result<Vec<ToolPaths>, PlanarJobError> {
+    if !uses_accessory(document) {
+        return Ok(Vec::new());
+    }
+    let masked = document
+        .masked()
+        .map_err(|_| PlanarJobError::Processing(crate::processing::ProcessingError::ClipMask))?;
+    let document = &*masked;
+    let mut shapes: Vec<&Shape> = document
+        .output_shapes(crate::output::OutputScope::PRIMARY)
+        .collect();
+    let rank = document.output_rank();
+    shapes.sort_by_key(|shape| rank(shape.id()));
+    shapes
+        .into_iter()
+        .map(|shape| {
+            let object_id = shape.id();
+            let binding = document
+                .processing_settings
+                .iter()
+                .find(|binding| binding.shape_id == object_id)
+                .ok_or(PlanarJobError::ImageNeedsLaser { object_id })?;
+            let paths = if document.tool == Tool::HotFoilPen {
+                shape_strokes(shape, &binding.foil.settings)
+                    .map_err(|cause| PlanarJobError::Foil { object_id, cause })?
+            } else {
+                crate::blade::shape_outlines(shape).ok_or(PlanarJobError::Blade { object_id })?
+            };
+            Ok((object_id, paths))
+        })
+        .collect()
 }
 
 /// A hot foil pen job for a sheet that uses the pen; `None` for another tool
@@ -338,7 +395,7 @@ pub(crate) fn prepare_foil_job(
     document: &Document,
     context: &PlanarJobContext,
 ) -> Result<Option<PreparedPlanarJob>, PlanarJobError> {
-    if !uses_foil(document) {
+    if document.tool != Tool::HotFoilPen || !uses_accessory(document) {
         return Ok(None);
     }
     let foil: std::collections::HashMap<u64, _> = document
@@ -389,31 +446,7 @@ pub(crate) fn prepare_foil_job(
         };
         let strokes = shape_strokes(shape, &settings).map_err(foil)?;
         for point in strokes.iter().flatten() {
-            // The pen's own travel, after its offset, must stay on the bed too.
-            let head = Point {
-                x: point.x - offset_x,
-                y: point.y - offset_y,
-            };
-            let machine = crate::bed_clip::BedRect {
-                min_x: 0.,
-                min_y: 0.,
-                max_x: crate::job::MACHINE_BED_MM,
-                max_y: crate::job::MACHINE_BED_MM,
-            };
-            if !machine.contains(head) {
-                return Err(PlanarJobError::OutsideBed {
-                    object_id: id,
-                    overrun_um: overrun_um(&machine, head),
-                    scan: false,
-                });
-            }
-            if !bed.contains(*point) {
-                return Err(PlanarJobError::OutsideBed {
-                    object_id: id,
-                    overrun_um: overrun_um(&bed, *point),
-                    scan: false,
-                });
-            }
+            check_on_bed(&bed, *point, *point, (offset_x, offset_y), id)?;
         }
         length += stroke_length(&strokes) * f64::from(settings.passes);
         let down = calibration.pen_down_v(settings.pressure_g);
@@ -452,7 +485,51 @@ pub(crate) fn prepare_foil_job(
         }
     }
     gcode.push_str(crate::job::GENERAL_TAIL);
-    Ok(Some(PreparedPlanarJob {
+    Ok(Some(accessory_job(
+        document, context, gcode, metadata, length,
+    )))
+}
+
+/// Refuse a point outside the bed, or that takes the head off the machine:
+/// `head` is where the tool's axis is for `point`, before the tool's offset.
+pub(crate) fn check_on_bed(
+    bed: &crate::bed_clip::BedRect,
+    point: Point,
+    head: Point,
+    (offset_x, offset_y): (f64, f64),
+    object_id: u64,
+) -> Result<(), PlanarJobError> {
+    let machine = crate::bed_clip::BedRect {
+        min_x: 0.,
+        min_y: 0.,
+        max_x: crate::job::MACHINE_BED_MM,
+        max_y: crate::job::MACHINE_BED_MM,
+    };
+    let head = Point {
+        x: head.x - offset_x,
+        y: head.y - offset_y,
+    };
+    for (rect, p) in [(&machine, head), (bed, point)] {
+        if !rect.contains(p) {
+            return Err(PlanarJobError::OutsideBed {
+                object_id,
+                overrun_um: overrun_um(rect, p),
+                scan: false,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A finished job for a tool on the accessory side.
+pub(crate) fn accessory_job(
+    document: &Document,
+    context: &PlanarJobContext,
+    gcode: String,
+    motion_line_metadata: Vec<MotionLineMetadata>,
+    length: f64,
+) -> PreparedPlanarJob {
+    PreparedPlanarJob {
         output_scope: context.profile.output_scope(),
         context: *context,
         processing: crate::prepared_processing::PreparedDocument {
@@ -469,10 +546,10 @@ pub(crate) fn prepare_foil_job(
                 crate::vector_planning::VectorPlanQualification::ExplicitLegacy,
         },
         gcode,
-        motion_line_metadata: metadata,
+        motion_line_metadata,
         machine_sequence_verified: false,
         device_acceptance_verified: false,
-    }))
+    }
 }
 
 fn overrun_um(bed: &crate::bed_clip::BedRect, p: Point) -> u32 {

@@ -425,11 +425,12 @@ fn compatible_head(data: &Value, power_w: f64) -> Result<bool, RetainedError> {
     Ok(ready_laser_power_w(data)? == Some(power_w))
 }
 
-/// The accessory-side code the laser reports with the hot foil pen fitted.
+/// The accessory-side codes the laser reports with these tools fitted.
+const FINE_BLADE_DRIVED: i64 = 43;
 const HOT_PEN_DRIVED: i64 = 44;
 
 /// Whether the tool a job needs is fitted. A laser job runs with or without
-/// an accessory; a hot foil pen job needs the pen.
+/// an accessory; the others need their own tool.
 fn tool_fitted(data: &Value, tool: TaskTool) -> Result<bool, RetainedError> {
     let drived = data["drived"]
         .as_i64()
@@ -437,6 +438,7 @@ fn tool_fitted(data: &Value, tool: TaskTool) -> Result<bool, RetainedError> {
     Ok(match tool {
         TaskTool::Laser => true,
         TaskTool::HotPen => drived == HOT_PEN_DRIVED,
+        TaskTool::FineBlade => drived == FINE_BLADE_DRIVED,
     })
 }
 
@@ -1043,7 +1045,10 @@ impl RetainedInstructionSession {
         let supported = support(&drawer, &riser)?;
         let head_ok = compatible_head(&head, power_w)?;
         if head_ok && !tool_fitted(&head, tool)? {
-            return Err(ProcessPreflightError::Refused("foil_pen_not_fitted"));
+            return Err(ProcessPreflightError::Refused(match tool {
+                TaskTool::FineBlade => "fine_blade_not_fitted",
+                _ => "foil_pen_not_fitted",
+            }));
         }
         let homing = homing["state"]
             .as_u64()
@@ -1566,6 +1571,10 @@ mod tests {
         let bare = json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0});
         assert_eq!(tool_fitted(&pen, TaskTool::HotPen), Ok(true));
         assert_eq!(tool_fitted(&bare, TaskTool::HotPen), Ok(false));
+        let blade = json!({"driving":15,"drived":43,"drivingLock":1,"drivingError":0});
+        assert_eq!(tool_fitted(&blade, TaskTool::FineBlade), Ok(true));
+        assert_eq!(tool_fitted(&pen, TaskTool::FineBlade), Ok(false));
+        assert_eq!(tool_fitted(&blade, TaskTool::HotPen), Ok(false));
         assert_eq!(tool_fitted(&pen, TaskTool::Laser), Ok(true));
         assert_eq!(tool_fitted(&bare, TaskTool::Laser), Ok(true));
     }

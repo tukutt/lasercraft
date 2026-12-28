@@ -43,6 +43,7 @@ pub enum PlacementRead {
     /// Passive-head calibration for hot foil pen jobs; never placement evidence.
     HotPenRedCross,
     HotPenZ,
+    MatHeight,
 }
 
 pub fn start_placement_read(
@@ -57,6 +58,7 @@ pub fn start_placement_read(
         PlacementRead::LaserPointTwo => FixedGet::LaserPointTwo,
         PlacementRead::HotPenRedCross => FixedGet::HotPenRedCross,
         PlacementRead::HotPenZ => FixedGet::HotPenZ,
+        PlacementRead::MatHeight => FixedGet::ToolPointFour,
     };
     let (frame, pending) = identity::start_fixed_get(getter, timestamp_ms, transaction_id)?;
     Ok((frame, PendingPlacementRead(pending)))

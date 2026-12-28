@@ -2,13 +2,16 @@
 use super::*;
 
 impl Studio {
-    fn set_sheet_tool(&mut self, tool: SheetTool) {
+    pub(super) fn set_sheet_tool(&mut self, tool: SheetTool, electrostatic_mat: Option<bool>) {
         if self.editor_settings_pending() || self.queued_history.is_some() {
             self.message = Notice::info("Apply or reset pending settings before changing the tool");
             return;
         }
         let request = CommandRequest {
-            command: cmd::Command::SetTool(cmd::SetToolArgs { tool }),
+            command: cmd::Command::SetTool(cmd::SetToolArgs {
+                tool,
+                electrostatic_mat,
+            }),
             expected_document_id: Some(self.metadata.document_id.clone()),
             expected_revision: Some(self.metadata.revision),
             discard_document_id: None,
@@ -27,8 +30,9 @@ impl Studio {
 
     pub(super) fn tool_row(&self, cx: &mut Context<Self>) -> Div {
         let mut choices = div()
-            .h(px(26.))
+            .w_full()
             .flex()
+            .flex_wrap()
             .bg(rgb(palette().raised))
             .rounded(px(6.));
         for (i, tool) in SheetTool::ALL.into_iter().enumerate() {
@@ -37,9 +41,12 @@ impl Studio {
                 div()
                     .id(SharedString::from(format!("tool-{i}")))
                     .debug_selector(move || format!("tool-{i}"))
-                    .px(px(10.))
+                    .h(px(26.))
+                    .px(px(8.))
+                    .flex_grow(1.)
                     .flex()
                     .items_center()
+                    .justify_center()
                     .rounded(px(5.))
                     .border_1()
                     .border_color(rgb(if selected {
@@ -61,7 +68,7 @@ impl Studio {
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                             if !selected {
-                                this.set_sheet_tool(tool);
+                                this.set_sheet_tool(tool, None);
                             }
                             cx.stop_propagation();
                             cx.notify();
@@ -69,20 +76,16 @@ impl Studio {
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !selected {
-                            this.set_sheet_tool(tool);
+                            this.set_sheet_tool(tool, None);
                         }
                         cx.notify();
                     })),
             );
         }
         div()
-            .h(px(38.))
             .px(px(16.))
-            .flex()
-            .items_center()
-            .justify_between()
+            .py(px(6.))
             .text_size(px(11.))
-            .child(div().text_color(rgb(palette().text_muted)).child("Tool"))
             .child(choices)
     }
 }

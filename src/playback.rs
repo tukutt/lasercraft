@@ -393,6 +393,8 @@ fn generated_program(
     // presses whenever its V height is below the rest height.
     let mut pen_block = false;
     let mut pen_down = false;
+    // The blade's rest height varies; it cuts on every G1.
+    let mut blade_block = false;
     let mut vertices: Vec<PlaybackVertex> = Vec::new();
     // Accepted model moves before each vertex, to place it in modelled time.
     let mut vertex_moves: Vec<usize> = Vec::new();
@@ -408,11 +410,18 @@ fn generated_program(
     let mut absolute = false;
     let mut total = 0.0;
     for (line_index, line) in program.lines().enumerate() {
-        if line == "# M1 LITE HOT GOLD PEN START" {
+        if matches!(
+            line,
+            "# M1 LITE HOT GOLD PEN START" | "# M1 LITE KNIFE VECTOR START"
+        ) {
             pen_block = true;
+            blade_block = line == "# M1 LITE KNIFE VECTOR START";
             continue;
         }
-        if line == "# M1 LITE HOT GOLD PEN END" {
+        if matches!(
+            line,
+            "# M1 LITE HOT GOLD PEN END" | "# M1 LITE KNIFE VECTOR TAIL"
+        ) {
             pen_block = false;
             pen_down = false;
             continue;
@@ -558,7 +567,9 @@ fn generated_program(
                     z = value;
                 }
                 b'U' | b'W' => {} // accessory axes run alongside XY
-                b'V' if pen_block => pen_down = value > crate::foil::PEN_UP_V_MM,
+                b'V' if pen_block => {
+                    pen_down = blade_block || value > crate::foil::PEN_UP_V_MM;
+                }
                 _ => modelled = None,
             }
         }

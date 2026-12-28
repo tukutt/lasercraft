@@ -591,6 +591,9 @@ commands! {
     /// uses the pen; unnamed fields keep
     /// each object's value.
     PatchTargetsFoilSettings(PatchTargetsFoilSettingsArgs) = EDIT.guarded(),
+    /// Change only the named fine-point blade settings of explicit targets on a sheet that uses
+    /// the blade; unnamed fields keep each object's value.
+    PatchTargetsBladeSettings(PatchTargetsBladeSettingsArgs) = EDIT.guarded(),
     /// Hide or show, lock or unlock explicit targets in one undoable edit. Hidden objects are not
     /// drawn or output; locked ones cannot be picked on the canvas or changed until unlocked.
     /// Both stay in the object list and are saved. An omitted state is left unchanged.
@@ -874,9 +877,10 @@ commands! {
     /// contours; unsupported geometry refuses without fallback. Does not prepare, upload or start a
     /// device.
     SetProcessingOrdering(ProcessingOrderingArgs) = SET.guarded(),
-    /// Choose the tool the active sheet is made with: laser or hot_foil_pen. Objects keep their
-    /// laser operation and every tool's settings. A pen job is refused when the pen is not
-    /// fitted. One undoable edit.
+    /// Choose the tool the active sheet is made with: laser, hot_foil_pen or fine_blade. Objects
+    /// keep their laser operation and every tool's settings. A job is refused when its tool is
+    /// not fitted. electrostatic_mat says whether the material lies on that mat, which changes
+    /// the blade's height; omitted, it keeps its value. One undoable edit.
     SetTool(SetToolArgs) = SET.guarded(),
     /// Find artwork intersecting a document-space marquee; returns logical targets without changing
     /// selection.
@@ -1745,6 +1749,13 @@ pub struct PatchTargetsFillSettingsArgs {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct PatchTargetsBladeSettingsArgs {
+    pub targets: Vec<SelectionTarget>,
+    pub patch: crate::material_context::BladeSettingsPatch,
+    pub expected_selection_epoch: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PatchTargetsFoilSettingsArgs {
     pub targets: Vec<SelectionTarget>,
     pub patch: crate::material_context::FoilSettingsPatch,
@@ -2481,6 +2492,8 @@ pub struct PlanningKeysArgs {
 #[serde(deny_unknown_fields)]
 pub struct SetToolArgs {
     pub tool: crate::tool::Tool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electrostatic_mat: Option<bool>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

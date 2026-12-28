@@ -222,9 +222,9 @@ pub enum PlanarJobError {
         "Kerf offset is too large for this shape (object #{object_id}). Use a smaller Kerf offset or turn it off."
     )]
     KerfTooLarge { object_id: u64 },
-    /// The hot foil pen follows lines; images are laser work.
+    /// The other tools follow lines; images are laser work.
     #[error(
-        "The hot foil pen can't transfer images (object #{object_id}). Turn off its output, or choose the Laser tool."
+        "Images need the laser (object #{object_id}). Turn off its output, or choose the Laser tool."
     )]
     ImageNeedsLaser { object_id: u64 },
     /// One job uses one pen tip; changing tips needs hands on the machine.
@@ -238,6 +238,8 @@ pub enum PlanarJobError {
         object_id: u64,
         cause: crate::foil::FoilError,
     },
+    #[error("The blade can't cut object #{object_id}. Check that it has an outline.")]
+    Blade { object_id: u64 },
 }
 fn foil_message(object_id: u64, cause: crate::foil::FoilError) -> String {
     use crate::foil::FoilError;
@@ -498,6 +500,9 @@ fn prepare_planar_job_with_context(
         .map_err(|_| PlanarJobError::Processing(ProcessingError::ClipMask))?;
     let document = &*masked;
     if let Some(job) = crate::foil::prepare_foil_job(document, &context)? {
+        return Ok(job);
+    }
+    if let Some(job) = crate::blade::prepare_blade_job(document, &context)? {
         return Ok(job);
     }
     if document.processing_ordering == crate::model::ProcessingDocumentOrdering::AutoContainedNearby
@@ -783,6 +788,7 @@ impl ErrorCode for PlanarJobError {
             Self::ImageNeedsLaser { .. } => "job_image_needs_laser",
             Self::MixedFoilTips => "job_foil_mixed_tips",
             Self::Foil { .. } => "job_foil_invalid",
+            Self::Blade { .. } => "job_blade_invalid",
             _ => "validation_error",
         }
     }

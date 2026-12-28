@@ -355,7 +355,10 @@ impl Studio {
             .flex_col()
             .text_color(rgb(palette().text))
             .child(self.device_card(cx))
-            .child(self.tool_row(cx));
+            .child(self.tool_row(cx))
+            .when(self.document.tool == SheetTool::FineBlade, |panel| {
+                panel.child(self.mat_row(cx))
+            });
         p = p.child(
             div()
                 .h(px(34.))
@@ -684,6 +687,10 @@ impl Studio {
             p = p
                 .child(self.vector_operation_controls(cx))
                 .child(self.foil_controls(foil, cx));
+        } else if let Some(blade) = self.active_blade() {
+            p = p
+                .child(self.vector_operation_controls(cx))
+                .child(self.blade_controls(blade, cx));
         } else if all_info {
             p = p.child(self.vector_operation_controls(cx)).child(
                 div()
