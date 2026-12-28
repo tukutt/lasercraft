@@ -271,6 +271,8 @@ mod score;
 mod score_document;
 #[path = "score_path.rs"]
 mod score_path;
+#[path = "shape_warp.rs"]
+mod shape_warp;
 #[path = "shortcuts.rs"]
 mod shortcuts;
 #[path = "simulator_corpus.rs"]

@@ -456,6 +456,11 @@ impl Studio {
                 ("Bolden or thin…", "bolden-thin", self.offset_enabled()),
                 ("Resize slots…", "resize-slots", self.offset_enabled()),
                 (
+                    "Warp…",
+                    "warp",
+                    self.composition_enabled(CompositionAction::Duplicate),
+                ),
+                (
                     "Make clipping mask",
                     "make-clipping-mask",
                     self.make_clip_mask_enabled(),
@@ -785,6 +790,7 @@ impl Studio {
             "stencil-bridges" => self.open_outline_panel(true, window, cx),
             "bolden-thin" => self.open_outline_panel(false, window, cx),
             "resize-slots" => self.open_slots_dialog(window, cx),
+            "warp" => self.open_warp_panel(window, cx),
             "make-clipping-mask" => self.make_clip_mask(false),
             "make-outside-mask" => self.make_clip_mask(true),
             "release-clipping-mask" => self.release_clip_mask(),

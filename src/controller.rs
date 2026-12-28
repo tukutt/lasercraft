@@ -15,6 +15,7 @@ mod path_edit;
 mod path_ops;
 mod recipes;
 mod shape_nesting;
+mod shape_warp;
 mod sheets;
 mod slots;
 use crate::ErrorCode;
@@ -5068,6 +5069,7 @@ mod tests {
             locked_shape_ids: Vec::new(),
             power_scales: Vec::new(),
             clip_masks: Vec::new(),
+            warped_shapes: Vec::new(),
             layers: Vec::new(),
             bed_photo: None,
 
@@ -5787,6 +5789,7 @@ pub fn duplicated_document(
         }
     }
     next.copy_clip_masks(document, &shape_map);
+    next.copy_warps(document, &shape_map);
     let selected_groups: Vec<_> = document
         .groups
         .iter()

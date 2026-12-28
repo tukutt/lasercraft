@@ -133,15 +133,21 @@ impl Studio {
             _ => None,
         })
     }
-    /// The custom warp's eight handles on the bed, in mm.
-    pub(super) fn custom_warp_handles(&self) -> Option<[(f64, f64); 8]> {
+    /// The custom warp's eight handles on the bed, in mm; or those of the
+    /// shapes being warped.
+    pub(super) fn custom_warp_handles(&self) -> Option<Vec<(f64, f64)>> {
+        if self.shape_warp.is_some() {
+            return self.shape_warp_handles();
+        }
         let (source, transform, warp) = self.custom_warp_target()?;
         let affine = transform.affine();
         let handles = warp.handles(source).ok()?;
-        Some(handles.map(|p| {
-            let p = affine * kurbo::Point::new(p.x, p.y);
-            (p.x, p.y)
-        }))
+        Some(
+            (handles.into_iter())
+                .map(|p| affine * kurbo::Point::new(p.x, p.y))
+                .map(|p| (p.x, p.y))
+                .collect(),
+        )
     }
     /// Moves the dragged custom warp handle to a window position, bending
     /// the preview with it.
@@ -149,14 +155,18 @@ impl Studio {
         let Some((index, layout)) = self.text_warp_drag else {
             return;
         };
+        let bed = (
+            f64::from((position.0 - layout.origin.0) / layout.scale),
+            f64::from((position.1 - layout.origin.1) / layout.scale),
+        );
+        if self.shape_warp.is_some() {
+            self.drag_shape_warp(index, bed);
+            return;
+        }
         let Some((source, transform, warp)) = self.custom_warp_target() else {
             return;
         };
-        let at = transform.affine().inverse()
-            * kurbo::Point::new(
-                f64::from((position.0 - layout.origin.0) / layout.scale),
-                f64::from((position.1 - layout.origin.1) / layout.scale),
-            );
+        let at = transform.affine().inverse() * kurbo::Point::from(bed);
         let at = lasercraft::model::Point { x: at.x, y: at.y };
         let Ok(warp) = warp.with_handle_at(source, index, at) else {
             return;

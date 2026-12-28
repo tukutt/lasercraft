@@ -923,14 +923,16 @@ pub fn decode_png(bytes: &[u8]) -> Result<Arc<RasterAsset>, RasterError> {
         rgba: Arc::from(rgba),
     }))
 }
-/// Every image the document holds: its bitmaps and its bed photo.
+/// Every image the document holds: its bitmaps, the originals of warped ones
+/// and its bed photo.
 pub fn assets(document: &Document) -> Result<HashMap<String, Arc<RasterAsset>>, RasterError> {
     let mut out = HashMap::new();
     let bitmaps = document.shapes.iter().filter_map(|s| match s {
         Shape::Bitmap { asset, .. } => Some(asset),
         _ => None,
     });
-    for asset in bitmaps.chain(document.bed_photo.as_ref().map(|photo| &photo.asset)) {
+    let photo = document.bed_photo.as_ref().map(|photo| &photo.asset);
+    for asset in bitmaps.chain(document.warped_images()).chain(photo) {
         let a = asset.asset()?;
         if let Some(old) = out.insert(a.info.sha256.clone(), a.clone())
             && old.info != a.info

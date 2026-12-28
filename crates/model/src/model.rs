@@ -1747,6 +1747,9 @@ pub struct Document {
     /// Closed shapes that clip images and other shapes (Studio's Mask).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clip_masks: Vec<crate::clip_mask::ClipMask>,
+    /// The originals of warped shapes and images, sorted by shape.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warped_shapes: Vec<crate::shape_warp::WarpedShape>,
     /// The tool the whole sheet is made with.
     #[serde(default, skip_serializing_if = "crate::tool::Tool::is_laser")]
     pub tool: crate::tool::Tool,
@@ -1813,6 +1816,7 @@ impl Default for Document {
             locked_shape_ids: Vec::new(),
             power_scales: Vec::new(),
             clip_masks: Vec::new(),
+            warped_shapes: Vec::new(),
             layers: Vec::new(),
             several_operations: false,
             bed_photo: None,
@@ -1850,6 +1854,7 @@ impl Document {
         self.validate_object_state()?;
         self.validate_power_scales()?;
         self.validate_clip_masks()?;
+        self.validate_warps()?;
         self.validate_layers()?;
         if let Some(photo) = &self.bed_photo {
             photo.validate()?;
@@ -2309,6 +2314,16 @@ impl Document {
                 .attach(payload.clone())
                 .map_err(DocumentError::Raster)?;
         }
+        for warped in &mut doc.warped_shapes {
+            if let Shape::Bitmap { asset, .. } = &mut warped.original {
+                let payload = assets.get(&asset.info.sha256).ok_or(DocumentError::Raster(
+                    crate::raster::RasterError::MissingAsset,
+                ))?;
+                asset
+                    .attach(payload.clone())
+                    .map_err(DocumentError::Raster)?;
+            }
+        }
         let mut resolved_points = 0usize;
         for shape in &mut doc.shapes {
             let count = match shape {
@@ -2725,6 +2740,7 @@ mod tests {
             locked_shape_ids: Vec::new(),
             power_scales: Vec::new(),
             clip_masks: Vec::new(),
+            warped_shapes: Vec::new(),
             layers: Vec::new(),
             several_operations: false,
             bed_photo: None,

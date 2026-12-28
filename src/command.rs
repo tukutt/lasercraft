@@ -796,6 +796,13 @@ commands! {
     /// outlines. Targets without holes stay as they are. One undoable edit; returns the ids
     /// changed and how many texts and codes were `converted`.
     BridgeTargets(BridgeTargetsArgs) = NONE.guarded(),
+    /// Warp shapes and groups as one with a preset, a custom envelope or a four-corner perspective,
+    /// or an image with the perspective. The originals are kept: warping again starts from them and
+    /// release_warp brings them back. One undoable edit; returns the ids changed.
+    WarpTargets(WarpTargetsArgs) = NONE.guarded(),
+    /// Give warped objects their original shape back, where and at the size they are now. One
+    /// undoable edit; returns the ids released.
+    ReleaseWarp(TargetsArgs<1>) = NONE.guarded(),
     /// Make closed shapes and text bolder or thinner by moving their outlines out or in, each in
     /// place. Text becomes outlines. One undoable edit; returns the ids changed and how many texts
     /// and codes were `converted`.
@@ -2372,6 +2379,22 @@ pub struct CombineTargetsArgs {
     pub operation: crate::path_ops::BooleanOperation,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
     /// for select_targets only the prior epoch is checked.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WarpTargetsArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    /// `bend` with a preset or custom envelope, or `perspective` with four corners.
+    pub warp: crate::shape_warp::ShapeWarp,
+    /// Optional selection guard: ordered normalized targets and epoch must match.
     #[serde(
         default,
         deserialize_with = "present",

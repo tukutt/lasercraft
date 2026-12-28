@@ -444,6 +444,7 @@ pub(crate) fn candidate(
         next.copy_shape_state(&fragment.artwork, *old, &[*fresh]);
     }
     next.copy_clip_masks(&fragment.artwork, &shape_map);
+    next.copy_warps(&fragment.artwork, &shape_map);
     // Deduplicate equal immutable raster assets and enforce aggregate limits on the complete candidate.
     let assets = raster::assets(&next).map_err(|e| invalid(e.to_string()))?;
     for shape in &mut next.shapes {

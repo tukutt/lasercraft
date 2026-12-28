@@ -55,6 +55,7 @@ pub mod recipe_library;
 pub mod score;
 pub mod session_reply;
 pub mod shape_nesting;
+pub mod shape_warp;
 pub mod slots;
 pub mod snapping;
 pub mod stencil;

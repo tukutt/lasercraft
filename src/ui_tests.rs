@@ -8444,6 +8444,95 @@ fn slots_light_up_and_resize_from_the_dialog(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn shapes_and_images_warp_with_a_live_preview_and_release(cx: &mut TestAppContext) {
+    use lasercraft::shape_warp::ShapeWarp;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    // Clear of the panel, which lies over the top left of the canvas.
+    handle.add_rectangle(200., 200., 40., 30.).unwrap();
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":1}],"change":"replace"}),
+    );
+    settle(cx, &view, "rectangle", |studio| {
+        studio.selection.observed.targets.len() == 1
+    });
+    let before = view.read_with(cx, |studio, _| studio.document.clone());
+    let menu = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            view.update(cx, |studio, cx| {
+                studio.activate_editor_menu(super::EditorMenu::BarObject, "warp", window, cx)
+            })
+        });
+        cx.run_until_parked();
+    };
+    let previewed = |studio: &Studio| studio.warp_preview().first().map(|o| o.bounds);
+    menu(cx);
+    type_into(cx, &[("warp-value", "0"), ("warp-v", "100")]);
+    // The bottom edge grows by half: seen on the canvas, not yet done.
+    settle(cx, &view, "preset previewed", |studio| {
+        previewed(studio).is_some_and(|b| b.2 > 50.)
+    });
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.document.clone()),
+        before
+    );
+    click(cx, "warp-tab-perspective");
+    settle(cx, &view, "flat again", |studio| {
+        previewed(studio).is_some_and(|b| (b.2 - 40.).abs() < 1e-6)
+    });
+    let from = center(cx, "text-warp-handle-0");
+    let to = point(from.x + px(15.), from.y);
+    drag(cx, from, to);
+    assert!((center(cx, "text-warp-handle-0").x - to.x).abs() < px(1.));
+    click(cx, "warp-confirm");
+    settle(cx, &view, "warped", |studio| {
+        studio.shape_warp.is_none()
+            && matches!(studio.document.shapes[0], Shape::Outline { .. })
+            && matches!(
+                studio.document.warped_shapes.as_slice(),
+                [w] if matches!(w.warp, ShapeWarp::Perspective(p) if p.corners[0][0] > 0.)
+            )
+    });
+    // The panel opens again on the warp it made, and can take it back.
+    menu(cx);
+    assert!(view.read_with(cx, |studio, _| studio.custom_warp_handles().is_some()));
+    click(cx, "warp-release");
+    settle(cx, &view, "released", |studio| {
+        studio.document.shapes == before.shapes && studio.document.warped_shapes.is_empty()
+    });
+    // An image has corners only; a change of selection closes the panel.
+    let image = image::RgbaImage::from_pixel(20, 20, image::Rgba([0, 0, 0, 255]));
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-trace");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{}-warp.png", std::process::id()));
+    image.save(&file).unwrap();
+    action(
+        &handle,
+        "import_bitmap_file",
+        json!({"path": file, "width_mm": 40}),
+    );
+    settle(cx, &view, "image selected", |studio| {
+        studio.document.shapes.len() == 2 && studio.selected == 2
+    });
+    menu(cx);
+    settle(cx, &view, "image previewed", |studio| {
+        studio
+            .warp_preview()
+            .first()
+            .is_some_and(|o| o.image.is_some())
+    });
+    assert!(cx.debug_bounds("warp-tab-preset").is_none());
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":1}],"change":"replace"}),
+    );
+    settle(cx, &view, "closed", |studio| studio.shape_warp.is_none());
+}
+
+#[gpui::test]
 fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(cx: &mut TestAppContext) {
     use lasercraft::corners::{CornerStyle, RectangleCorners};
     let (view, cx) = open(cx, Studio::new());

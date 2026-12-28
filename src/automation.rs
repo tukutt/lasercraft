@@ -1428,6 +1428,16 @@ fn run_labelled_command(
                 json!({"ids":ids,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::WarpTargets(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let ids = controller.warp_targets(&args.targets, args.warp)?;
+            Ok(json!({"ids":ids,"vector_state":controller.vector_state()}))
+        }
+        Command::ReleaseWarp(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let ids = controller.release_warp(&args.targets)?;
+            Ok(json!({"ids":ids,"vector_state":controller.vector_state()}))
+        }
         Command::MakeClippingMask(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
             let id = controller.make_clip_mask(args.mask, args.outside, &args.targets)?;

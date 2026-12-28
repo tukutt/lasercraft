@@ -694,6 +694,11 @@ impl Studio {
             outline.contours = preview.clone();
             outline.bounds = (x, y, right - x, bottom - y);
         }
+        for preview in self.warp_preview() {
+            if let Some(outline) = outlines.iter_mut().find(|o| o.id == preview.id) {
+                *outline = preview.clone();
+            }
+        }
         if self.array_dialog.is_some() {
             let preview = self.array_preview(&outlines, cx);
             outlines.extend(preview);
@@ -1032,7 +1037,7 @@ impl Studio {
             }
         }
         let warp_handles = self.custom_warp_handles();
-        for (index, (x, y)) in warp_handles.into_iter().flatten().enumerate() {
+        for (index, &(x, y)) in warp_handles.iter().flatten().enumerate() {
             bed = bed.child(
                 div()
                     .absolute()

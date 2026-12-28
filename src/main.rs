@@ -91,6 +91,7 @@ mod recovery_ui;
 mod selection_toolbar_ui;
 mod selection_ui;
 mod shape_options_ui;
+mod shape_warp_ui;
 mod sheet_nesting_ui;
 mod sheet_tabs_ui;
 mod shortcuts_ui;
@@ -1535,6 +1536,7 @@ struct Studio {
     offset_dialog: Option<lasercraft::path_ops::OffsetSettings>,
     outline_panel: Option<outline_ui::OutlinePanel>,
     slots_dialog: Option<slots_ui::SlotsDialog>,
+    shape_warp: Option<shape_warp_ui::ShapeWarpPanel>,
     /// The pen draft and the node editor.
     pen: pen_ui::PenUi,
     transform_focused: Option<usize>,
@@ -2029,6 +2031,7 @@ impl Studio {
             offset_dialog: None,
             outline_panel: None,
             slots_dialog: None,
+            shape_warp: None,
             pen: Default::default(),
             transform_focused: None,
             pending_transform: None,
@@ -3684,6 +3687,7 @@ impl Studio {
             .child(top)
             .child(left)
             .children(self.slots_panel(cx))
+            .children(self.shape_warp_panel(cx))
             .when(self.array_dialog.is_some(), |el| {
                 el.child(self.array_panel(cx))
             })
@@ -4218,6 +4222,7 @@ impl Render for Studio {
         self.ensure_offset_field(window, cx);
         self.ensure_outline_field(window, cx);
         self.ensure_slot_fields(window, cx);
+        self.ensure_warp_preview(cx);
         self.ensure_sheet_preview(cx);
         if !FIRST_RENDER.swap(true, Ordering::Relaxed) {
             eprintln!("Lasercraft GPUI: first Studio::render");

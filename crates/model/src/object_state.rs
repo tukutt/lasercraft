@@ -100,7 +100,7 @@ impl Document {
             set_ids(&mut self.locked_shape_ids, ids, on);
         }
     }
-    /// Keep the Output, Hide, Lock, power scale and clipping mask state of only
+    /// Keep the Output, Hide, Lock, power scale, warp and clipping mask state of only
     /// the shapes `keep` accepts.
     pub fn retain_shape_state(&mut self, keep: impl Fn(u64) -> bool) {
         for entry in &mut self.output_scopes {
@@ -111,6 +111,7 @@ impl Document {
         self.hidden_shape_ids.retain(|id| keep(*id));
         self.locked_shape_ids.retain(|id| keep(*id));
         self.power_scales.retain(|entry| keep(entry.shape_id));
+        self.warped_shapes.retain(|entry| keep(entry.shape_id));
         for clip in &mut self.clip_masks {
             clip.members.retain(|id| keep(*id));
         }

@@ -853,6 +853,8 @@ impl SessionState {
                 | Command::CombineTargets(_)
                 | Command::OffsetTargets(_)
                 | Command::BridgeTargets(_)
+                | Command::WarpTargets(_)
+                | Command::ReleaseWarp(_)
                 | Command::BoldenTargets(_)
                 | Command::ResizeSlots(_)
                 | Command::MakeCompound(_)
