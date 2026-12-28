@@ -1,5 +1,6 @@
 //! Generators (Studio's Applications): a finger-joint box with optional
-//! dividers and a closed, sliding or hinged lid, a hexagon box, a joint fit test, a jigsaw puzzle and a tag, as named compound
+//! dividers and a closed, sliding or hinged lid, a hexagon box, a joint fit
+//! test, a jigsaw puzzle, a tag and a living hinge, as named compound
 //! outlines in millimetres with their top-left at (0, 0), each set to Cut or,
 //! for labels, Score. A box's parts are packed onto as many bed-sized sheets
 //! as they need. Pure; the controller places them on the canvas.
@@ -26,6 +27,12 @@ const FIT_PIECE_MM: f64 = 30.;
 const LABEL_EM_MM: f64 = 6.;
 /// Smaller differences (mm) count as equal when packing.
 const EPS: f64 = 1e-6;
+/// Least material a living hinge keeps between slits, end to end and side
+/// to side: less burns through.
+const MIN_HINGE_MATERIAL_MM: f64 = 0.5;
+/// Most slits in a hinge: a job orders fewer than 1000 cuts from the inside
+/// out, and past that would cut a panel free before its slits.
+const MAX_SLITS: usize = 900;
 /// The hinge pin's diameter: a 3 mm dowel or filament.
 const PIN_MM: f64 = 3.;
 
@@ -37,6 +44,7 @@ pub enum Generator {
     FitTest(FitTestParams),
     Puzzle(PuzzleParams),
     Tag(TagParams),
+    Hinge(HingeParams),
 }
 
 /// A finger-joint box, its parts laid out flat, with optional dividers.
@@ -223,6 +231,35 @@ impl Default for TagParams {
     }
 }
 
+/// A living hinge: columns of slits, every other column half a step along,
+/// that let the sheet bend around a line parallel to the slits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct HingeParams {
+    /// The area the slits fill.
+    pub width_mm: f64,
+    pub height_mm: f64,
+    /// Slits run side to side instead of up and down.
+    pub sideways: bool,
+    pub slit_mm: f64,
+    /// Material left between two slits in line.
+    pub gap_mm: f64,
+    /// Distance from one column of slits to the next.
+    pub column_mm: f64,
+}
+impl Default for HingeParams {
+    fn default() -> Self {
+        Self {
+            width_mm: 40.,
+            height_mm: 80.,
+            sideways: false,
+            slit_mm: 20.,
+            gap_mm: 3.,
+            column_mm: 2.,
+        }
+    }
+}
+
 /// One shape to add, with the name it gets in the object list and how it is
 /// processed: Cut for parts, Score for labels.
 #[derive(Clone, Debug, PartialEq)]
@@ -250,6 +287,7 @@ impl Generator {
             Self::FitTest(_) => "Joint fit test",
             Self::Puzzle(_) => "Puzzle",
             Self::Tag(_) => "Tag",
+            Self::Hinge(_) => "Living hinge",
         }
     }
 
@@ -278,6 +316,7 @@ impl Generator {
                 Ok((parts.map(|(name, o)| Part::cut(name, o)).collect(), 1))
             }
             Self::Tag(p) => Ok((vec![Part::cut("Tag", tag(p)?)], 1)),
+            Self::Hinge(p) => Ok((vec![Part::cut(self.title(), hinge(p)?)], 1)),
         }
     }
 }
@@ -1323,6 +1362,97 @@ fn tag(p: &TagParams) -> Result<CompoundOutline, DocumentError> {
     Ok(outline)
 }
 
+/// The slits, each one open line. The first column and every second one after
+/// it have a slit in the middle, the others a gap. A slit that meets the
+/// area's edge runs out through it, and one that would stop just short keeps
+/// a whole gap to it.
+fn hinge(p: &HingeParams) -> Result<CompoundOutline, DocumentError> {
+    let (w, h) = (p.width_mm, p.height_mm);
+    if !size_ok(w, 2.) || !size_ok(h, 2.) {
+        return Err(format!("Hinge sides must be between 2 and {MAX_SIZE_MM} mm").into());
+    }
+    let (across, along) = if p.sideways { (h, w) } else { (w, h) };
+    let (slit, gap, spacing) = (p.slit_mm, p.gap_mm, p.column_mm);
+    for (name, value) in [("gap", gap), ("column spacing", spacing)] {
+        if !(value.is_finite() && value >= MIN_HINGE_MATERIAL_MM) {
+            return Err(format!(
+                "The {name} must be at least {MIN_HINGE_MATERIAL_MM} mm, or no material is left between slits"
+            )
+            .into());
+        }
+    }
+    if !(slit.is_finite() && slit > gap) {
+        return Err("The slits must be longer than the gap, or the sheet won't bend".into());
+    }
+    if slit + 2. * gap > along + EPS {
+        return Err(format!(
+            "The slits must be at most {:.1} mm to keep a gap at both ends of the {along:.1} mm area",
+            (along - 2. * gap).max(0.)
+        )
+        .into());
+    }
+    let columns = (across / spacing + EPS).floor();
+    if columns < 2. {
+        return Err(format!(
+            "The columns must be at most {:.1} mm apart to fit two in the {across:.1} mm area",
+            across / 2.
+        )
+        .into());
+    }
+    let step = slit + gap;
+    let expected = columns * (along / step);
+    if expected > MAX_SLITS as f64 {
+        return Err(format!(
+            "That makes about {expected:.0} slits (at most {MAX_SLITS}); use longer slits or wider column spacing"
+        )
+        .into());
+    }
+    let reach = (along / step).ceil() as i32 + 1;
+    let mut contours = Vec::new();
+    for column in 0..columns as usize {
+        let x = across / 2. + (column as f64 - (columns - 1.) / 2.) * spacing;
+        let middle = along / 2. + if column % 2 == 0 { 0. } else { step / 2. };
+        // Every other column is drawn back, for less travel.
+        let mut slits = Vec::new();
+        for k in -reach..=reach {
+            let centre = middle + f64::from(k) * step;
+            let (mut from, mut to) = (centre - slit / 2., centre + slit / 2.);
+            // An end inside the area stays a whole gap from its edge.
+            from = if from <= EPS { 0. } else { from.max(gap) };
+            to = if to >= along - EPS {
+                along
+            } else {
+                to.min(along - gap)
+            };
+            if to - from >= MIN_HINGE_MATERIAL_MM {
+                slits.push((from, to));
+            }
+        }
+        if column % 2 == 1 {
+            slits = slits
+                .into_iter()
+                .rev()
+                .map(|(from, to)| (to, from))
+                .collect();
+        }
+        contours.extend(slits.into_iter().map(|(from, to)| {
+            let at = |along: f64| {
+                if p.sideways {
+                    point(along, x)
+                } else {
+                    point(x, along)
+                }
+            };
+            OutlineContour {
+                start: at(from),
+                segments: vec![CurveSegment::Line { to: at(to) }],
+                closed: false,
+            }
+        }));
+    }
+    Ok(CompoundOutline { contours })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2082,5 +2212,116 @@ mod tests {
         let square = Generator::Tag(square).outlines().unwrap();
         assert_eq!(square[0].contours.len(), 1);
         assert_eq!(square[0].contours[0].segments.len(), 4);
+    }
+
+    /// Every column of a hinge as its slits' (from, to), left to right.
+    fn columns(p: &HingeParams) -> Vec<(f64, Vec<(f64, f64)>)> {
+        let mut columns: Vec<(f64, Vec<(f64, f64)>)> = Vec::new();
+        for contour in &hinge(p).unwrap().contours {
+            let [CurveSegment::Line { to }] = contour.segments[..] else {
+                panic!("one line per slit");
+            };
+            let (a, b) = match p.sideways {
+                true => (point(contour.start.y, contour.start.x), point(to.y, to.x)),
+                false => (contour.start, to),
+            };
+            assert!(!contour.closed && (a.x - b.x).abs() < 1e-9);
+            if columns.last().is_none_or(|(x, _)| (x - a.x).abs() > 1e-9) {
+                columns.push((a.x, Vec::new()));
+            }
+            let slit = (a.y.min(b.y), a.y.max(b.y));
+            columns.last_mut().unwrap().1.push(slit);
+        }
+        columns
+    }
+
+    #[test]
+    fn hinge_columns_alternate_and_always_leave_material() {
+        let p = HingeParams::default();
+        let got = columns(&p);
+        assert_eq!(got.len(), 20);
+        assert!((got[0].0 - 1.).abs() < 1e-9 && (got[19].0 - 39.).abs() < 1e-9);
+        // 80 mm tall: a 20 mm slit in the middle, 3 mm gaps, and the rest
+        // of the next slits out through both edges.
+        assert_eq!(
+            got[0].1,
+            [(0., 4.), (7., 27.), (30., 50.), (53., 73.), (76., 80.)]
+        );
+        // Half a step along, drawn back; a gap in the middle.
+        assert_eq!(
+            got[1].1,
+            [(64.5, 80.), (41.5, 61.5), (18.5, 38.5), (0., 15.5)]
+        );
+        // Any accepted hinge keeps a whole gap in every column, slits inside
+        // the area, and columns their spacing apart, either way round.
+        let mut accepted = 0;
+        for (along, slit, gap) in [10., 23., 57.3, 80., 299.]
+            .into_iter()
+            .flat_map(|h| [2., 8., 20., 45.].map(|s| (h, s)))
+            .flat_map(|(h, s)| [0.5, 1.7, 3., 7.].map(|g| (h, s, g)))
+        {
+            for sideways in [false, true] {
+                let (width_mm, height_mm) = if sideways { (along, 20.) } else { (20., along) };
+                let p = HingeParams {
+                    width_mm,
+                    height_mm,
+                    sideways,
+                    slit_mm: slit,
+                    gap_mm: gap,
+                    ..p.clone()
+                };
+                if hinge(&p).is_err() {
+                    continue;
+                }
+                accepted += 1;
+                let got = columns(&p);
+                assert_eq!(got.len(), 10, "{p:?}");
+                assert!(got.windows(2).all(|c| (c[1].0 - c[0].0 - 2.).abs() < 1e-9));
+                assert!(got[0].0 >= 1. - 1e-9 && got[9].0 <= 19. + 1e-9);
+                for (_, mut slits) in got {
+                    slits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    assert!(
+                        slits
+                            .iter()
+                            .all(|s| s.0 >= 0. && s.1 <= along && s.1 - s.0 >= 0.5)
+                    );
+                    let mut edges = vec![0.];
+                    edges.extend(slits.iter().flat_map(|s| [s.0, s.1]));
+                    edges.push(along);
+                    // Material pieces: each at least a gap, or none at an open edge.
+                    let kept: Vec<_> = edges.chunks(2).map(|m| m[1] - m[0]).collect();
+                    assert!(
+                        kept.iter().all(|&m| m == 0. || m >= gap - 1e-9),
+                        "{p:?} {kept:?}"
+                    );
+                    assert!(kept.iter().any(|&m| m >= gap - 1e-9), "{p:?} severed");
+                }
+            }
+        }
+        assert!(accepted > 60, "{accepted}");
+    }
+
+    #[test]
+    fn hinge_refuses_values_that_leave_no_material() {
+        let error = |change: fn(&mut HingeParams)| {
+            let mut p = HingeParams::default();
+            change(&mut p);
+            Generator::Hinge(p).parts(BED).unwrap_err().to_string()
+        };
+        assert!(error(|p| p.gap_mm = 0.).starts_with("The gap must be at least 0.5 mm"));
+        assert!(error(|p| p.gap_mm = f64::NAN).starts_with("The gap must be at least 0.5 mm"));
+        assert!(error(|p| p.column_mm = 0.1).starts_with("The column spacing must be at least"));
+        assert!(error(|p| p.slit_mm = 3.).contains("longer than the gap"));
+        assert_eq!(
+            error(|p| p.slit_mm = 80.),
+            "The slits must be at most 74.0 mm to keep a gap at both ends of the 80.0 mm area"
+        );
+        assert!(error(|p| p.column_mm = 30.).contains("at most 20.0 mm apart"));
+        assert!(error(|p| p.width_mm = -4.).contains("between 2 and 1000 mm"));
+        let many = error(|p| {
+            (p.width_mm, p.height_mm) = (290., 290.);
+            (p.slit_mm, p.column_mm) = (4., 0.5);
+        });
+        assert!(many.contains("(at most 900)"), "{many}");
     }
 }

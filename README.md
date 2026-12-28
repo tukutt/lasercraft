@@ -35,7 +35,7 @@ an AI assistant can work on the same project you see on screen.
   QR codes and barcodes. Group, align, distribute, array, nest and arrange
   objects, and split a project across several sheets.
 - **Templates and generators.** Start from editable boxes, coasters, gift tags
-  and place mats, or generate a box or a jigsaw puzzle to size.
+  and place mats, or generate a box, a jigsaw puzzle or a living hinge to size.
 - **Set up the job.** Choose the tool (laser or hot foil pen), mark
   each object as Score, Engrave, Cut or Info (notes that never reach the laser), set power, speed and
   passes per layer, pick a material, and burn a material test grid to find
