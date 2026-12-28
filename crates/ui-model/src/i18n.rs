@@ -110,8 +110,72 @@ pub fn tr_text(text: &str) -> String {
         Some(found) if word.len() < text.len() && word.starts_with(' ') => {
             format!("{} {found}", &text[..text.len() - word.len()])
         }
-        _ => tr_name(text),
+        _ => by_pattern(text).unwrap_or_else(|| tr_name(text)),
     }
+}
+
+/// A sentence the engine already put its values in, such as `Width must be
+/// 1 to 9`, found again through its translation's `{a} must be {b} to {c}`.
+fn by_pattern(text: &str) -> Option<String> {
+    PATTERNS.iter().find_map(|(english, parts)| {
+        let mut rest = text.strip_prefix(parts[0].1.as_str())?;
+        let mut values: Vec<(&str, &str)> = Vec::new();
+        for (index, (name, after)) in parts.iter().enumerate().skip(1) {
+            let end = match (after.is_empty(), index + 1 == parts.len()) {
+                (true, true) => rest.len(),
+                (_, true) => rest.strip_suffix(after.as_str())?.len(),
+                _ => rest.find(after.as_str())?,
+            };
+            if end == 0 {
+                return None;
+            }
+            values.push((name, &rest[..end]));
+            rest = &rest[end + after.len()..];
+        }
+        let values: Vec<(&str, &dyn Display)> = values
+            .iter()
+            .map(|(name, value)| (*name, value as &dyn Display))
+            .collect();
+        Some(fill_shown(find(english)?, &values))
+    })
+}
+
+/// The French sentences with values, cut at each one: its name and the text
+/// after it. Those with too few words of their own would match anything.
+type Pattern = (String, Vec<(String, String)>);
+static PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    let mut patterns: Vec<Pattern> = FRENCH
+        .keys()
+        .filter(|key| key.contains('{') && !key.contains('|'))
+        .map(|key| {
+            let mut pieces = key.split('{');
+            let mut parts = vec![(String::new(), pieces.next().unwrap_or("").to_owned())];
+            parts.extend(pieces.map(|piece| {
+                let (name, after) = piece.split_once('}').unwrap_or((piece, ""));
+                (name.to_owned(), after.to_owned())
+            }));
+            (key.clone(), parts)
+        })
+        .filter(|(_, parts)| {
+            let own = parts.iter().map(|(_, after)| after);
+            own.flat_map(|after| after.chars())
+                .filter(|c| c.is_alphabetic())
+                .count()
+                >= 8
+        })
+        .collect();
+    // The most specific first, and always in the same order.
+    patterns.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+    patterns
+});
+
+/// Runs `work` in `locale`, for a thread that draws for the window: the
+/// phone's page, or the camera's refusal.
+pub fn with_locale<T>(locale: Locale, work: impl FnOnce() -> T) -> T {
+    let before = LOCALE.replace(locale);
+    let result = work();
+    LOCALE.set(before);
+    result
 }
 
 /// The name of an object, layer or sheet: only the app's own numbered ones
@@ -186,6 +250,15 @@ pub struct Message {
     pub shown: String,
 }
 
+impl Message {
+    /// Adds a sentence, in both languages.
+    pub fn push(&mut self, more: impl Into<Message>) {
+        let more = more.into();
+        self.english += &more.english;
+        self.shown += &more.shown;
+    }
+}
+
 impl From<&str> for Message {
     fn from(text: &str) -> Self {
         Self {
@@ -256,10 +329,10 @@ mod tests {
         assert_eq!(fill("{missing} {", &[]), "{missing} {");
         assert_eq!(t!("{name}: on", name = "Snap"), "Snap: on");
         set_locale(Locale::French);
-        assert_eq!(t!("{name}: on", name = "Snap"), "Snap : oui");
+        assert_eq!(t!("{name}: on", name = "Snap"), "Aimant : oui");
         let message = message!("{name}: on", name = "Snap");
         assert_eq!(message.english, "Snap: on");
-        assert_eq!(message.shown, "Snap : oui");
+        assert_eq!(message.shown, "Aimant : oui");
     }
 
     #[test]
@@ -278,6 +351,15 @@ mod tests {
         );
         assert_eq!(tr_name("Layer 2"), "Calque 2");
         assert_eq!(tr_name("Undo"), "Undo");
+        // The engine's sentences, with the values it put in them.
+        assert_eq!(
+            tr_text("Diameter (mm) must be 20 to 300"),
+            "Diamètre (mm) doit aller de 20 à 300"
+        );
+        assert_eq!(
+            tr_text("Paste failed: disk full"),
+            "Échec du collage : disk full"
+        );
         // A person's own names are left alone.
         for name in ["Porte 2", "12", "#3", "", "Layer two", "Layers2"] {
             assert_eq!(tr_text(name), name);

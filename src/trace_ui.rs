@@ -127,14 +127,14 @@ impl Studio {
                     palette().panel
                 }))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let row = |label: &'static str| {
             div().flex().items_center().gap(px(8.)).child(
                 div()
                     .w(px(110.))
                     .text_color(rgb(palette().text_muted))
-                    .child(label),
+                    .child(tr(label)),
             )
         };
         div()
@@ -156,9 +156,9 @@ impl Studio {
                     .bg(rgb(palette().panel))
                     .rounded(px(10.))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(div().text_size(px(17.)).child("Trace image"))
+                    .child(div().text_size(px(17.)).child(tr("Trace image")))
                     .child(div().text_size(px(12.)).text_color(rgb(palette().text_muted)).child(
-                        "Adds a path over the image. The image stays; Undo removes the path.",
+                        tr("Adds a path over the image. The image stays; Undo removes the path."),
                     ))
                     .child(
                         row("Type")
@@ -226,11 +226,11 @@ impl Studio {
                                     .bg(rgb(palette().primary))
                                     .text_color(rgb(palette().on_accent))
                                     .cursor_pointer()
-                                    .child(if dialog.tracing {
+                                    .child(tr(if dialog.tracing {
                                         "Tracing…"
                                     } else {
                                         "Trace"
-                                    })
+                                    }))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.confirm_trace(cx);
                                         cx.notify();

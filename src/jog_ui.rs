@@ -85,7 +85,7 @@ impl Studio {
                     .flex_1()
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Move head"),
+                    .child(tr("Move head")),
             )
             .child(
                 div()
@@ -301,7 +301,7 @@ impl Studio {
                     .text_color(rgb(if active { p.text } else { p.text_muted }))
                     .when(active, |el| el.bg(rgb(p.panel)).shadow_sm())
                     .when(!active, |el| el.hover(|s| s.text_color(rgb(p.text))))
-                    .child(label)
+                    .child(tr(label))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.jog_step_mm = step;
                         cx.notify();

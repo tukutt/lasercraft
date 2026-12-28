@@ -92,17 +92,22 @@ impl Studio {
     /// registration marks are on the sheet.
     pub(super) fn export_notice(&self, result: Option<&serde_json::Value>) -> Notice {
         let format = self.export_choice.format.label();
-        let mut text = format!("{format} exported; text is outlines, project unchanged");
+        let mut text = message!(
+            "{format} exported; text is outlines, project unchanged",
+            format = format
+        );
         let centre = |index: usize| {
             let mark = &result?["registration_marks"][index];
             let length = |axis: &str| Some(self.display_units.format_length(mark[axis].as_f64()?));
             Some(format!("X {} Y {}", length("x")?, length("y")?))
         };
         if let (Some(first), Some(last)) = (centre(0), centre(2)) {
-            text += &format!(
-                " · Registration marks from {first} to {last} {} on the sheet",
-                self.display_units.label()
-            );
+            text.push(message!(
+                " · Registration marks from {first} to {last} {a} on the sheet",
+                first = first,
+                last = last,
+                a = self.display_units.label()
+            ));
         }
         let warnings = result.and_then(|result| result["warnings"].as_array());
         let warnings: Vec<_> = (warnings.into_iter().flatten())
@@ -111,7 +116,9 @@ impl Studio {
         if warnings.is_empty() {
             Notice::done(text)
         } else {
-            Notice::warning(format!("{text} · {}", warnings.join(" · ")))
+            text.push(" · ");
+            text.push(warnings.join(" · "));
+            Notice::warning(text)
         }
     }
 
@@ -136,14 +143,20 @@ impl Studio {
                         .bg(rgb(palette().accent_soft))
                         .border_color(rgb(palette().accent))
                 })
-                .child(label)
+                .child(tr(label))
         };
-        let row = |label: &'static str| div().flex().items_center().justify_between().child(label);
+        let row = |label: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(tr(label))
+        };
         let muted = |text: String| {
             div()
                 .text_color(rgb(palette().text_muted))
                 .whitespace_normal()
-                .child(text)
+                .child(tr(text))
         };
         let mut formats = div().flex().gap(px(4.));
         for format in ExportFormat::ALL {
@@ -200,7 +213,7 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child("Export")
+            .child(tr("Export"))
             .child(row("Format").child(formats))
             .child(row("Export").child(scopes))
             .when(choice.format == ExportFormat::Png, |panel| {
@@ -236,10 +249,10 @@ impl Studio {
                 ExportFormat::Dxf => {
                     "Real size, in mm. Text becomes outlines; images are left out.".into()
                 }
-                ExportFormat::Png if !ready => format!(
-                    "Enter a resolution from {} to {} DPI",
-                    DPI_RANGE.start(),
-                    DPI_RANGE.end()
+                ExportFormat::Png if !ready => t!(
+                    "Enter a resolution from {a} to {b} DPI",
+                    a = DPI_RANGE.start(),
+                    b = DPI_RANGE.end()
                 ),
                 _ => {
                     "Real size. Text becomes outlines; save the project to keep it editable.".into()

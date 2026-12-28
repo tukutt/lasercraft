@@ -836,7 +836,7 @@ impl Studio {
                         cx.stop_propagation();
                         cx.notify();
                     }))
-                    .child(div().flex_1().child(label))
+                    .child(div().flex_1().child(tr(label)))
                     .child(shortcut),
             );
         }

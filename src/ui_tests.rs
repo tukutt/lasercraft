@@ -12952,3 +12952,34 @@ fn properties_tabs_follow_the_selection(cx: &mut TestAppContext) {
     assert_eq!(shown(cx), PropertiesTab::Machine);
     assert!(cx.debug_bounds("process").is_some());
 }
+
+/// In French the window draws French, while what the CLI and MCP read of it
+/// (its message, its menu entries) stays English.
+#[gpui::test]
+fn french_is_drawn_and_never_reported(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!(
+        "lc-ui-language-{}-{:016x}.json",
+        std::process::id(),
+        rand::random::<u64>()
+    ));
+    let owner = SessionOwner::new_with_preferences(path.clone()).unwrap();
+    let (view, cx) = open(cx, Studio::new_with_handle(false, owner));
+    let width =
+        |cx: &mut VisualTestContext| cx.debug_bounds("bed-photo-button").unwrap().size.width;
+    let english = width(cx);
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let reply = handle.action("set_language", json!({"language": "french"}), false);
+    assert!(reply.ok, "{:?}", reply.error);
+    settle(cx, &view, "French chosen", |studio| {
+        studio.language == lasercraft::app_preferences::Language::French
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_ne!(width(cx), english, "Photo is not as wide as Bed photo");
+    draw_rectangle(cx, &view);
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.message, "Rectangle created");
+        assert_eq!(studio.message.shown, "Rectangle créé");
+    });
+    let _ = std::fs::remove_file(path);
+}

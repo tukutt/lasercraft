@@ -5,7 +5,6 @@
 //! the `org.freedesktop.portal.FileChooser` portal directly. macOS and Windows
 //! use GPUI's prompts, which open the system's own panels.
 
-#[cfg(target_os = "linux")]
 use ashpd::WindowIdentifier;
 #[cfg(target_os = "linux")]
 use ashpd::desktop::ResponseError;
@@ -15,6 +14,8 @@ use ashpd::desktop::file_chooser::{FileFilter, SelectedFiles};
 use gpui_kit::AnyWindowHandle;
 use gpui_kit::AsyncApp;
 use lasercraft::export::ExportFormat;
+#[cfg(target_os = "linux")]
+use lasercraft_ui_model::t;
 #[cfg(target_os = "linux")]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::path::{Path, PathBuf};
@@ -73,8 +74,12 @@ impl Chooser {
             Self::SaveProject => FileFilter::new("Lasercraft project (.lcraft)").glob("*.lcraft"),
             Self::Export(format) => {
                 let extension = format.extension();
-                FileFilter::new(&format!("{} file (.{extension})", format.label()))
-                    .glob(&format!("*.{extension}"))
+                FileFilter::new(&t!(
+                    "{a} file (.{extension})",
+                    a = format.label(),
+                    extension = extension
+                ))
+                .glob(&format!("*.{extension}"))
             }
             Self::ImportImage => IMPORT_EXTENSIONS.iter().fold(
                 FileFilter::new("Artwork and images (SVG, DXF, PDF, AI, PNG, JPEG, WebP)"),
@@ -135,7 +140,7 @@ pub(super) fn failure_message(error: &ashpd::Error) -> String {
         ashpd::Error::Response(ResponseError::Other) => {
             "The file chooser closed unexpectedly. Check that your desktop portal is working, then try again".into()
         }
-        error => format!("The file chooser failed: {error}"),
+        error => t!("The file chooser failed: {error}", error = error),
     }
 }
 

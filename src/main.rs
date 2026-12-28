@@ -41,7 +41,7 @@ mod inspector_ui;
 mod jog_ui;
 mod kerf_test_ui;
 mod language_ui;
-use lasercraft_ui_model::i18n::{Message, tr, tr_in, tr_name, tr_text};
+use lasercraft_ui_model::i18n::{Message, locale, tr, tr_in, tr_name, tr_text, with_locale};
 use lasercraft_ui_model::{message, t};
 mod layer_material_ui;
 mod layer_names_ui;

@@ -134,7 +134,7 @@ impl Studio {
             |reason| reason,
             |(copies, _)| match copies.len() {
                 1 => "Adds 1 copy".into(),
-                n => format!("Adds {n} copies"),
+                n => t!("Adds {n} copies", n = n),
             },
         )
     }
@@ -163,7 +163,7 @@ impl Studio {
             );
         }
         let path = self.document.shapes.iter().find(|s| s.id() == dialog.path);
-        let follows = path.map(|shape| format!("Follows {}", objects_ui::name(shape)));
+        let follows = path.map(|shape| t!("Follows {a}", a = objects_ui::name(shape)));
         let several = self.array_path_choices().len() > 1;
         div()
             .flex()
@@ -254,7 +254,7 @@ impl Studio {
                 .flex_wrap()
                 .items_center()
                 .gap(px(6.))
-                .child(format!("Array of {items}"))
+                .child(t!("Array of {items}", items = items))
                 .child(
                     shape_options_ui::option_button("array-edit", "Edit array…").on_click(
                         cx.listener(|this, _, window, cx| {
@@ -548,7 +548,7 @@ impl Studio {
                         .bg(rgb(palette().accent_soft))
                         .border_color(rgb(palette().accent))
                 })
-                .child(label)
+                .child(tr(label))
         };
         let mut panel = div()
             .id("array-panel")
@@ -568,11 +568,11 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(match dialog.kind {
+            .child(tr(match dialog.kind {
                 ArrayKind::Grid => "Grid array",
                 ArrayKind::Circular => "Circular array",
                 ArrayKind::Path => "Array along path",
-            })
+            }))
             .when(dialog.kind == ArrayKind::Path, |panel| {
                 panel.child(self.array_path_rows(dialog, button, cx))
             });
@@ -594,7 +594,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(label)
+                    .child(tr(label))
                     .child(
                         div()
                             .id(name)
@@ -618,9 +618,12 @@ impl Studio {
         let options = if dialog.kind != ArrayKind::Grid {
             let step = match layout {
                 Some(ArrayLayout::Circular(c)) => {
-                    format!(
-                        "Step {:.1}°",
-                        circular_step(c.start_degrees, c.end_degrees, c.copies)
+                    t!(
+                        "Step {a}°",
+                        a = format!(
+                            "{:.1}",
+                            circular_step(c.start_degrees, c.end_degrees, c.copies)
+                        )
                     )
                 }
                 Some(ref layout @ ArrayLayout::Path(_)) => self.array_note(layout),

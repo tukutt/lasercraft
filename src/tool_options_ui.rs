@@ -233,7 +233,7 @@ impl Studio {
             .flex_col()
             .text_color(rgb(palette().text_muted));
         for line in hints.iter().copied() {
-            hint = hint.child(line);
+            hint = hint.child(tr(line));
         }
         (title, options.child(hint))
     }

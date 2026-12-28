@@ -147,7 +147,7 @@ impl Studio {
                     palette().panel
                 }))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let choices: Vec<(&str, &str, OutlineKind)> = match panel.kind {
             OutlineKind::Bridge(_) => DIRECTIONS
@@ -178,11 +178,11 @@ impl Studio {
             .gap(px(6.))
             .text_size(px(11.))
             .text_color(rgb(palette().text))
-            .child(if bridge {
+            .child(tr(if bridge {
                 "Stencil bridges"
             } else {
                 "Bolden or thin"
-            });
+            }));
         for (id, label, kind) in choices {
             // The current choice of each pair or set is lit.
             let on = match (kind, panel.kind) {
@@ -205,7 +205,7 @@ impl Studio {
             );
         }
         Some(
-            row.child(if bridge { "Width" } else { "Distance" })
+            row.child(tr(if bridge { "Width" } else { "Distance" }))
                 .child(
                     div()
                         .id("outline-size")
@@ -225,7 +225,7 @@ impl Studio {
                             .id("outline-text-notice")
                             .debug_selector(|| "outline-text-notice".into())
                             .text_color(rgb(palette().text_muted))
-                            .child("Text becomes an outline"),
+                            .child(tr("Text becomes an outline")),
                     )
                 })
                 .child(

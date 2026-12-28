@@ -183,11 +183,11 @@ impl Studio {
         let units = self.display_units;
         self.pen_command("align_to_marks", arguments, move |studio| {
             studio.print_cut = None;
-            studio.message = Notice::done(format!(
-                "Design aligned: turned {:.2}°, marks {} {} off · Undo puts it back",
-                fit.rotation_degrees,
-                units.format_length(fit.error_mm),
-                units.label()
+            studio.message = Notice::done(message!(
+                "Design aligned: turned {a}°, marks {b} {c} off · Undo puts it back",
+                a = format!("{:.2}", fit.rotation_degrees),
+                b = units.format_length(fit.error_mm),
+                c = units.label()
             ));
         });
     }
@@ -203,7 +203,7 @@ impl Studio {
             div()
                 .text_color(rgb(palette().text_muted))
                 .whitespace_normal()
-                .child(text)
+                .child(tr(text))
         };
         let button = |id: &'static str, label: &'static str, enabled: bool| {
             div()
@@ -218,17 +218,17 @@ impl Studio {
                 .when(!enabled, |button| {
                     button.text_color(rgb(palette().text_muted))
                 })
-                .child(label)
+                .child(tr(label))
         };
         let marks = |points: &[Point], missing: &str| {
             let rows = (0..2).map(|index| {
-                let text = points.get(index).map_or(missing.to_owned(), |&p| place(p));
+                let text = points.get(index).map_or(tr_text(missing), |&p| place(p));
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
                     .child(div().size(px(8.)).bg(rgb(mark_colour(index))))
-                    .child(format!("Mark {}", index + 1))
+                    .child(t!("Mark {a}", a = index + 1))
                     .child(muted(text))
             });
             div().flex().flex_col().gap(px(2.)).children(rows)
@@ -243,16 +243,16 @@ impl Studio {
                 .rounded(px(4.))
                 .bg(rgb(palette().danger_soft))
                 .whitespace_normal()
-                .child(error),
+                .child(tr(error)),
             Ok(fit) => {
                 let difference = fit.measured_distance_mm - fit.design_distance_mm;
                 let left = if print_cut.scale {
-                    format!("Scaled to {:.2}%", fit.scale * 100.)
+                    t!("Scaled to {a}%", a = format!("{:.2}", fit.scale * 100.))
                 } else {
-                    format!(
-                        "{} {} off at each mark",
-                        length(fit.error_mm),
-                        units.label()
+                    t!(
+                        "{a} {b} off at each mark",
+                        a = length(fit.error_mm),
+                        b = units.label()
                     )
                 };
                 div()
@@ -260,15 +260,15 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(format!(
-                        "Distance {} {} in the design, {} measured ({}{})",
-                        length(fit.design_distance_mm),
-                        units.label(),
-                        length(fit.measured_distance_mm),
-                        if difference < 0. { "-" } else { "+" },
-                        length(difference.abs()),
+                    .child(t!(
+                        "Distance {a} {b} in the design, {c} measured ({d}{e})",
+                        a = length(fit.design_distance_mm),
+                        b = units.label(),
+                        c = length(fit.measured_distance_mm),
+                        d = if difference < 0. { "-" } else { "+" },
+                        e = length(difference.abs())
                     ))
-                    .child(format!("Turn {:.2}°", fit.rotation_degrees))
+                    .child(t!("Turn {a}°", a = format!("{:.2}", fit.rotation_degrees)))
                     .child(left)
             }
         });
@@ -291,7 +291,7 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child("Print and cut")
+            .child(tr("Print and cut"))
             .child(muted(
                 "1. Click two marks of the design, far apart. Small crosses are the registration marks an export prints. Scroll to move the bed from under this panel."
                     .into(),
@@ -330,7 +330,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("Scale to the measured distance")
+                    .child(tr("Scale to the measured distance"))
                     .child(
                         button("print-cut-scale", if scale { "On" } else { "Off" }, true).on_click(
                             cx.listener(|this, _, _, cx| {

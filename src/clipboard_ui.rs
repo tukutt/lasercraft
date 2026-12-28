@@ -276,7 +276,7 @@ impl Studio {
             discard_document_id: None,
         }
     }
-    fn clipboard_error(&mut self, serial: u64, message: String) {
+    fn clipboard_error(&mut self, serial: u64, message: Message) {
         if self
             .clipboard
             .active
@@ -351,7 +351,7 @@ impl Studio {
                     Ok(context) => context,
                     Err(error) => {
                         let _ = view.update(cx, |studio, cx| {
-                            studio.clipboard_error(operation.serial, error);
+                            studio.clipboard_error(operation.serial, error.into());
                             cx.notify();
                         });
                         return;
@@ -378,7 +378,7 @@ impl Studio {
                         }
                         match result {
                             Err(error) => {
-                                studio.clipboard_error(operation.serial, error);
+                                studio.clipboard_error(operation.serial, error.into());
                                 cx.notify();
                                 None
                             }
@@ -432,7 +432,7 @@ impl Studio {
             let capture = view
                 .update(cx, |studio, cx| match capture {
                     Err(error) => {
-                        studio.clipboard_error(operation.serial, error);
+                        studio.clipboard_error(operation.serial, error.into());
                         cx.notify();
                         None
                     }
@@ -472,7 +472,7 @@ impl Studio {
                     }
                     match encoded {
                         Err(error) => {
-                            studio.clipboard_error(operation.serial, error);
+                            studio.clipboard_error(operation.serial, error.into());
                             cx.notify();
                             None
                         }
@@ -497,7 +497,10 @@ impl Studio {
                 match result {
                     Err(error) => studio.clipboard_error(
                         operation.serial,
-                        format!("Copy failed; artwork retained: {}", transport_error(&error)),
+                        message!(
+                            "Copy failed; artwork retained: {a}",
+                            a = transport_error(&error)
+                        ),
                     ),
                     Ok(publication) => studio.finish_clipboard_publication(
                         &operation,
@@ -587,15 +590,14 @@ impl Studio {
             } else {
                 "Lasercraft is busy; artwork was not pasted"
             }),
-            Some(reply) if !reply.ok => Notice::error(format!(
-                "{}{}",
-                if cut {
-                    "Copied, not cut; "
+            Some(reply) if !reply.ok => {
+                let error = reply.error.unwrap_or_else(|| "edit refused".into());
+                Notice::error(if cut {
+                    message!("Copied, not cut; {a}", a = error)
                 } else {
-                    "Paste failed: "
-                },
-                reply.error.unwrap_or_else(|| "edit refused".into())
-            )),
+                    message!("Paste failed: {a}", a = error)
+                })
+            }
             Some(reply) => {
                 let mismatch = reply
                     .result

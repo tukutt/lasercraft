@@ -197,14 +197,15 @@ impl Studio {
             Some(Err(reason)) => Err(reason.clone()),
             Some(Ok(plan)) => {
                 let count = plan.placements.len();
-                let mut note = format!(
-                    "{count} part{}, {:.0}% of the sheet used",
-                    if count == 1 { "" } else { "s" },
-                    plan.used_percent
+                let mut note = t!(
+                    "{count} {parts}, {b}% of the sheet used",
+                    count = count,
+                    parts = if count == 1 { "part" } else { "parts" },
+                    b = format!("{:.0}", plan.used_percent)
                 );
                 let missing: u32 = plan.missing.iter().map(|m| m.count).sum();
                 if missing > 0 {
-                    note.push_str(&format!("; no room for {missing}"));
+                    note.push_str(&t!("; no room for {missing}", missing = missing));
                 }
                 Ok(note)
             }
@@ -223,7 +224,7 @@ impl Studio {
             .flex()
             .items_center()
             .gap(px(6.))
-            .child("Fill")
+            .child(tr("Fill"))
             .child(
                 button("nesting-in-box", "A box", nest.is_none()).on_click(cx.listener(
                     |this, _, _, cx| {
@@ -253,7 +254,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .children(shape.map(|s| format!("Sheet: {}", objects_ui::name(s))))
+                    .children(shape.map(|s| t!("Sheet: {a}", a = objects_ui::name(s))))
                     .when(more, |row| {
                         row.child(button("nesting-next-sheet", "Change", false).on_click(
                             cx.listener(|this, _, _, cx| {
@@ -263,7 +264,7 @@ impl Studio {
                         ))
                     }),
             );
-        let mut amount = div().flex().items_center().gap(px(6.)).child("Copies");
+        let mut amount = div().flex().items_center().gap(px(6.)).child(tr("Copies"));
         for (fill, id, label) in [
             (false, "nesting-number", "Number of each"),
             (true, "nesting-fill", "Fill the sheet"),

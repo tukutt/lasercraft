@@ -259,7 +259,7 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child("Warp");
+            .child(tr("Warp"));
         let perspective = matches!(warp, ShapeWarp::Perspective(_));
         body = body.child(
             row()
@@ -307,7 +307,7 @@ impl Studio {
                     ShapeWarp::Bend(Warp { style, ..warp }),
                 ));
             }
-            let mut directions = row().child("Direction");
+            let mut directions = row().child(tr("Direction"));
             for (direction, label, name) in [
                 (WarpDirection::Horizontal, "Horizontal", "warp-horizontal"),
                 (WarpDirection::Vertical, "Vertical", "warp-vertical"),
@@ -326,7 +326,7 @@ impl Studio {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(label)
+                        .child(tr(label))
                         .child(
                             div()
                                 .id(name)
@@ -342,16 +342,16 @@ impl Studio {
                 );
             }
         } else {
-            body = body.child(if perspective {
+            body = body.child(tr(if perspective {
                 "Drag the four corners on the canvas."
             } else {
                 "Drag the corner and edge handles on the canvas."
-            });
+            }));
         }
         let ready = panel.preview.is_ok();
         Some(
             body.when_some(panel.preview.as_ref().err().cloned(), |body, reason| {
-                body.child(div().text_color(rgb(palette().danger)).child(reason))
+                body.child(div().text_color(rgb(palette().danger)).child(tr(reason)))
             })
             .child(
                 row()

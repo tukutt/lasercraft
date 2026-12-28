@@ -104,7 +104,7 @@ impl Studio {
                 el.bg(rgb(palette().accent_soft))
             })
             .child(icon(Icon::Path, color))
-            .child("Offset")
+            .child(tr("Offset"))
             .on_hover(Studio::hint("Add an offset path around the selection", cx))
             .when(enabled, |el| {
                 el.cursor_pointer()
@@ -148,7 +148,7 @@ impl Studio {
                     palette().panel
                 }))
                 .cursor_pointer()
-                .child(label)
+                .child(tr_text(&label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(settings) = this.offset_dialog.as_mut() {
                         change(settings);
@@ -179,7 +179,11 @@ impl Studio {
                 cx,
                 |s| s.inner = !s.inner,
             ))
-            .child(div().text_color(rgb(palette().text_muted)).child("Corner"))
+            .child(
+                div()
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr("Corner")),
+            )
             .child(chip(
                 "offset-corner-miter",
                 "Miter".into(),

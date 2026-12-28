@@ -50,7 +50,7 @@ impl Studio {
             } else {
                 palette().text_muted
             }))
-            .child(label)
+            .child(tr(label))
             .on_hover(Studio::hint(hint, cx))
             .when_some(action, |el, action| {
                 el.cursor_pointer()

@@ -15,7 +15,7 @@ const OPACITIES: [u8; 4] = [25, 50, 75, 100];
 /// The largest the photo shows while marking.
 const MARK_W: f32 = 640.;
 const MARK_H: f32 = 400.;
-const CORNER_NAMES: [&str; 4] = ["top-left", "top-right", "bottom-right", "bottom-left"];
+const CORNER_NAMES: [&str; 4] = ["top left", "top right", "bottom right", "bottom left"];
 
 /// What a straightened picture is made from.
 #[derive(Clone, PartialEq)]
@@ -262,7 +262,7 @@ impl Studio {
             .text_color(rgb(if on { palette().accent } else { palette().text }))
             .when(on, |button| button.bg(rgb(palette().accent_soft)))
             .cursor_pointer()
-            .child("Bed photo")
+            .child(tr_in("canvas", "Bed photo"))
             .on_hover(Studio::hint(
                 "A photo of the bed under your design, to place it on scrap",
                 cx,
@@ -290,7 +290,7 @@ impl Studio {
                 .rounded(px(4.))
                 .cursor_pointer()
                 .when(chosen, |b| b.bg(rgb(palette().accent_soft)))
-                .child(label)
+                .child(tr(label))
         };
         let choose = button(
             "bed-photo-choose",
@@ -404,12 +404,12 @@ impl Studio {
                 }
                 cx.notify();
             }))
-            .child("Bed photo")
-            .child(div().text_color(rgb(palette().text_muted)).child(
+            .child(tr("Bed photo"))
+            .child(div().text_color(rgb(palette().text_muted)).child(tr(
                 "A photo of the bed shown under your design, to place it on scrap. \
                  It is only a picture: it is never cut or sent to the laser. \
                  You can also drop a photo here.",
-            ));
+            )));
         let Some(photo) = photo else {
             return panel.child(sources).children(phone);
         };
@@ -417,10 +417,10 @@ impl Studio {
             panel = panel.child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child("Mark the bed's four corners to place the photo."),
+                    .child(tr("Mark the bed's four corners to place the photo.")),
             );
         }
-        let mut opacities = div().flex().gap(px(4.)).items_center().child("Opacity");
+        let mut opacities = div().flex().gap(px(4.)).items_center().child(tr("Opacity"));
         for percent in OPACITIES {
             let name: &'static str = match percent {
                 25 => "bed-photo-opacity-25",
@@ -496,7 +496,10 @@ impl Studio {
             match phone_photo::start(ip, phone_photo::MAX_BYTES, phone_photo::LIFETIME) {
                 Ok(started) => started,
                 Err(error) => {
-                    self.message = Notice::error(format!("Couldn't open the phone page: {error}"));
+                    self.message = Notice::error(message!(
+                        "Couldn't open the phone page: {error}",
+                        error = error
+                    ));
                     return;
                 }
             };
@@ -576,10 +579,12 @@ impl Studio {
                             .size_full(),
                         ),
                 )
-                .child(div().text_color(rgb(palette().text_muted)).child(
-                    "Scan with your phone's camera, then take the photo. \
-                     The phone must be on the same network.",
-                ))
+                .child(
+                    div()
+                        .text_color(rgb(palette().text_muted))
+                        .child(tr("Scan with your phone's camera, then take the photo. \
+                     The phone must be on the same network.")),
+                )
                 .child(div().text_size(px(10.)).child(phone.upload.url.clone()))
                 .child(
                     div()
@@ -591,7 +596,7 @@ impl Studio {
                         .border_color(rgb(palette().border))
                         .rounded(px(4.))
                         .cursor_pointer()
-                        .child("Stop")
+                        .child(tr("Stop"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.bed_photo.phone = None;
                             cx.notify();
@@ -635,7 +640,10 @@ impl Studio {
         self.bed_photo.camera_busy = true;
         self.message = Notice::progress("Taking a photo with the camera…");
         let document = self.metadata.document_id.clone();
-        let task = cx.background_executor().spawn(async move { capture() });
+        let locale = locale();
+        let task = cx
+            .background_executor()
+            .spawn(async move { with_locale(locale, capture) });
         cx.spawn(async move |view, cx| {
             let photo = task.await;
             let _ = view.update(cx, |studio, cx| {
@@ -670,7 +678,8 @@ impl Studio {
             std::process::id()
         ));
         if let Err(error) = std::fs::write(&path, bytes) {
-            self.message = Notice::error(format!("Couldn't keep the photo: {error}"));
+            self.message =
+                Notice::error(message!("Couldn't keep the photo: {error}", error = error));
             return;
         }
         self.import_bed_photo_file(path, cx);
@@ -767,12 +776,12 @@ impl Studio {
         let place = self.bed_photo.marker_place.clone();
         let points = marks.clone();
         let prompt = match marks.len() {
-            n @ 0..4 => format!(
-                "Click the {} corner of the {} × {} mm work area ({} of 4)",
-                CORNER_NAMES[n],
-                self.document.width_mm,
-                self.document.height_mm,
-                n + 1
+            n @ 0..4 => t!(
+                "Click the {a} corner of the {b} × {c} mm work area ({d} of 4)",
+                a = tr(CORNER_NAMES[n]),
+                b = self.document.width_mm,
+                c = self.document.height_mm,
+                d = n + 1
             ),
             _ => "Use these corners, or start over".into(),
         };
@@ -795,7 +804,7 @@ impl Studio {
                 }))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let picture = div()
             .id("bed-photo-picture")

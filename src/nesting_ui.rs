@@ -145,7 +145,7 @@ impl Studio {
             .is_some_and(|queued| queued.dialog_create());
         if !queued && let Some(dialog) = self.nesting.as_mut().filter(|d| d.pending) {
             dialog.pending = false;
-            dialog.error = Some(std::mem::take(&mut self.message).text);
+            dialog.error = Some(std::mem::take(&mut self.message).shown);
         }
     }
 
@@ -166,28 +166,32 @@ impl Studio {
                         format!("{n} objects")
                     }
                 };
-                let mut message = format!(
-                    "Nested {} using {:.0}% of the area",
-                    objects(count("placed")),
-                    result["utilisation_percent"].as_f64().unwrap_or(0.)
+                let mut message = message!(
+                    "Nested {a} using {b}% of the area",
+                    a = objects(count("placed")),
+                    b = format!(
+                        "{:.0}",
+                        result["utilisation_percent"].as_f64().unwrap_or(0.)
+                    )
                 );
                 match count("unplaced") {
                     0 => {}
-                    1 => message.push_str("; 1 object did not fit and stayed where it was"),
-                    n => message.push_str(&format!(
-                        "; {n} objects did not fit and stayed where they were"
+                    1 => message.push("; 1 object did not fit and stayed where it was"),
+                    n => message.push(message!(
+                        "; {n} objects did not fit and stayed where they were",
+                        n = n
                     )),
                 }
                 let missing: u64 = (result["missing"].as_array().into_iter().flatten())
                     .filter_map(|part| part["count"].as_u64())
                     .sum();
                 if missing > 0 {
-                    message.push_str(&format!("; no room for {missing} more"));
+                    message.push(message!("; no room for {missing} more", missing = missing));
                 }
                 self.message = Notice::done(message);
                 self.nesting = None;
             }
-            Some((false, _)) => dialog.error = Some(std::mem::take(&mut self.message).text),
+            Some((false, _)) => dialog.error = Some(std::mem::take(&mut self.message).shown),
             None => {}
         }
     }
@@ -379,7 +383,7 @@ impl Studio {
                             .border_1()
                             .border_color(rgb(palette().accent))
                             .text_size(px(12.))
-                            .child("Drag a box on the canvas for the nesting area")
+                            .child(tr("Drag a box on the canvas for the nesting area"))
                             .child(
                                 div()
                                     .id("nesting-pick-cancel")
@@ -390,7 +394,7 @@ impl Studio {
                                         cx.stop_propagation()
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| back(this, cx)))
-                                    .child("Cancel"),
+                                    .child(tr("Cancel")),
                             ),
                     ),
             )
@@ -422,7 +426,7 @@ impl Studio {
                 }))
                 .when(chosen, |b| b.bg(rgb(palette().accent_soft)))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let mut grid = div().flex().flex_wrap().gap(px(8.));
         let in_shape = dialog.sheet.is_some();
@@ -442,7 +446,11 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().text_color(rgb(palette().text_muted)).child(*label))
+                    .child(
+                        div()
+                            .text_color(rgb(palette().text_muted))
+                            .child(tr(*label)),
+                    )
                     .child(
                         div()
                             .debug_selector(move || format!("nesting-field-{index}"))
@@ -464,7 +472,7 @@ impl Studio {
             .flex_wrap()
             .items_center()
             .gap(px(6.))
-            .child("Direction");
+            .child(tr("Direction"));
         for (direction, id, label) in [
             (
                 NestDirection::Horizontal,
@@ -482,7 +490,7 @@ impl Studio {
                 }),
             ));
         }
-        let mut modes = div().flex().items_center().gap(px(6.)).child("Mode");
+        let mut modes = div().flex().items_center().gap(px(6.)).child(tr("Mode"));
         for (mode, id, label) in [
             (NestMode::Standard, "nesting-standard", "Standard"),
             (NestMode::Compact, "nesting-compact", "Compact"),
@@ -542,11 +550,11 @@ impl Studio {
             .id("nesting-panel")
             .track_focus(&dialog.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child("Smart nesting"))
+            .child(div().text_size(px(14.)).child(tr("Smart nesting")))
             .child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child("Packs the selected objects into the area, the whole bed by default. Standard packs their boxes, Compact their outlines so they fit into each other's gaps, Matrix lines them up in rows. Objects that don't fit stay where they are. A selected closed shape can be filled instead, with copies."),
+                    .child(tr("Packs the selected objects into the area, the whole bed by default. Standard packs their boxes, Compact their outlines so they fit into each other's gaps, Matrix lines them up in rows. Objects that don't fit stay where they are. A selected closed shape can be filled instead, with copies.")),
             )
             .child(self.sheet_nest_rows(button, cx))
             .child(grid)
@@ -557,10 +565,10 @@ impl Studio {
                     Ok(note) => (palette().text_muted, note),
                     Err(reason) => (palette().danger, reason),
                 };
-                panel.child(div().text_color(rgb(color)).child(note))
+                panel.child(div().text_color(rgb(color)).child(tr(note)))
             })
             .when_some(dialog.error.clone(), |panel, error| {
-                panel.child(div().text_color(rgb(palette().danger)).child(error))
+                panel.child(div().text_color(rgb(palette().danger)).child(tr(error)))
             })
             .child(
                 div()

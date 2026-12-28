@@ -1452,7 +1452,7 @@ impl Studio {
                                     palette().text_muted
                                 },
                             ))
-                            .child(label)
+                            .child(tr(label))
                             .when(enabled, |button| {
                                 button
                                     .cursor_pointer()
