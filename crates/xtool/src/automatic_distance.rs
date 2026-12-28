@@ -121,6 +121,15 @@ pub struct AutomaticDistanceAttempt {
     pub recovery_confirmed: bool,
 }
 
+impl AutomaticDistanceAttempt {
+    pub fn observed(&mut self, diagnostics: &DistanceDiagnostics) {
+        self.diagnostics = diagnostics.clone();
+        if diagnostics.return_position.is_some() {
+            self.return_position = diagnostics.return_position.clone();
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct PreparationDistance {
     #[serde(skip)]

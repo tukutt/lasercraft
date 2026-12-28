@@ -1622,10 +1622,7 @@ impl AutomaticDistanceSourceGuard {
                 .as_mut()
                 .filter(|a| a.id == self.attempt_id)
         {
-            attempt.diagnostics = diagnostics.clone();
-            if diagnostics.return_position.is_some() {
-                attempt.return_position = diagnostics.return_position.clone();
-            }
+            attempt.observed(diagnostics);
         }
     }
 
@@ -1685,9 +1682,11 @@ impl AutomaticDistanceSourceGuard {
     }
 
     /// Completes a verified Home or jog. Home also retires Distance.
-    /// `release` frees the device in the same step.
+    /// `release` frees the device in the same step, so what the attempt
+    /// observed is published with it: nobody sees it complete without.
     pub(crate) fn commit_motion(
         &self,
+        diagnostics: &crate::automatic_distance::DistanceDiagnostics,
         owner_current: impl FnOnce() -> bool,
         release: impl FnOnce(),
     ) -> Result<(), crate::transport::RetainedError> {
@@ -1739,6 +1738,7 @@ impl AutomaticDistanceSourceGuard {
         if let Some(attempt) = state.job.preparation_distance.attempt.as_mut() {
             attempt.phase = AutomaticDistancePhase::Complete;
             attempt.position_known = true;
+            attempt.observed(diagnostics);
         }
         release();
         Ok(())
@@ -1751,6 +1751,7 @@ impl AutomaticDistanceSourceGuard {
         raw: f64,
         candidate: f64,
         clock: PlacementClock,
+        diagnostics: &crate::automatic_distance::DistanceDiagnostics,
         owner_current: impl FnOnce() -> bool,
         release: impl FnOnce(),
     ) -> Result<(), crate::transport::RetainedError> {
@@ -1783,6 +1784,9 @@ impl AutomaticDistanceSourceGuard {
             clock,
         )
         .map_err(|_| stale())?;
+        if let Some(attempt) = state.job.preparation_distance.attempt.as_mut() {
+            attempt.observed(diagnostics);
+        }
         state.job.sheet_distances.accepted();
         state.job.upload_candidate = None;
         state.job.frame_candidate = None;

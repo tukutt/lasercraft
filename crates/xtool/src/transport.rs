@@ -5715,7 +5715,8 @@ pub mod tests {
                             }
                         },
                         |_, _| {},
-                        |_, value| {
+                        |_, value, seen: &crate::automatic_distance::DistanceDiagnostics| {
+                            assert!(seen.return_position.is_some());
                             assert_eq!(value, 26.2);
                             commits.fetch_add(1, Ordering::SeqCst);
                             Ok(())

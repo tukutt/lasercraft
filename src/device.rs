@@ -5105,8 +5105,14 @@ impl DeviceService {
 
     /// The last exchange of a measurement, Home or jog succeeded: free the
     /// device. Runs while the session publishes that it is complete, so
-    /// nobody sees one without the other. The worker's records follow.
-    fn automatic_distance_settled(&self, flight: InFlight, id: &str) {
+    /// nobody sees one without the other, nor without what it observed.
+    fn automatic_distance_settled(
+        &self,
+        flight: InFlight,
+        id: &str,
+        measured: Option<(f64, f64)>,
+        diagnostics: &crate::automatic_distance::DistanceDiagnostics,
+    ) {
         let mut state = self.lock_state();
         if state.in_flight != Some(flight) {
             return;
@@ -5116,6 +5122,12 @@ impl DeviceService {
         if let Some(snapshot) = state.automatic_distance.as_mut().filter(|s| s.id == id) {
             snapshot.phase = AutomaticDistancePhase::Complete;
             snapshot.position_known = true;
+            if let Some((raw, candidate)) = measured {
+                snapshot.raw_value = Some(raw);
+                snapshot.candidate_mm = Some(candidate);
+            }
+            snapshot.diagnostics = diagnostics.clone();
+            snapshot.return_position = diagnostics.return_position.clone();
         }
     }
 
@@ -5245,7 +5257,7 @@ impl DeviceService {
                                 last_candidate = Some((raw, candidate));
                                 automatic.source.record_candidate(raw, candidate);
                             };
-                            let commit = |raw, candidate| {
+                            let commit = |raw, candidate, diagnostics: &crate::automatic_distance::DistanceDiagnostics| {
                                 let clock = crate::placement_reads::PlacementClock::at(
                                     now_ms().map_err(|_| {
                                         RetainedError::new(
@@ -5259,11 +5271,14 @@ impl DeviceService {
                                     raw,
                                     candidate,
                                     clock,
+                                    diagnostics,
                                     || self.current_connected_flight(command.flight, token),
                                     || {
                                         self.automatic_distance_settled(
                                             command.flight,
                                             &automatic.id,
+                                            Some((raw, candidate)),
+                                            diagnostics,
                                         )
                                     },
                                 )
@@ -5274,13 +5289,16 @@ impl DeviceService {
                                     automatic.source.cancelled(),
                                     send,
                                     stage,
-                                    || {
+                                    |diagnostics| {
                                         automatic.source.commit_motion(
+                                            diagnostics,
                                             || self.current_connected_flight(command.flight, token),
                                             || {
                                                 self.automatic_distance_settled(
                                                     command.flight,
                                                     &automatic.id,
+                                                    None,
+                                                    diagnostics,
                                                 )
                                             },
                                         )
@@ -5292,13 +5310,16 @@ impl DeviceService {
                                     automatic.source.cancelled(),
                                     send,
                                     stage,
-                                    || {
+                                    |diagnostics| {
                                         automatic.source.commit_motion(
+                                            diagnostics,
                                             || self.current_connected_flight(command.flight, token),
                                             || {
                                                 self.automatic_distance_settled(
                                                     command.flight,
                                                     &automatic.id,
+                                                    None,
+                                                    diagnostics,
                                                 )
                                             },
                                         )
@@ -5322,7 +5343,7 @@ impl DeviceService {
                                     send,
                                     stage,
                                     candidate,
-                                    commit,
+                                    |raw, candidate| commit(raw, candidate, &Default::default()),
                                 )
                             }
                         })();
