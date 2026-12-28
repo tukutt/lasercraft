@@ -936,14 +936,13 @@ fn websocket_bridge(
             Err(tungstenite::HandshakeError::Failure(error)) => {
                 // Failed handshakes drop their stream, which also closes the
                 // shared Pipe. That side effect must not hide malformed HTTP.
-                let eof = matches!(
-                    &error,
-                    tungstenite::Error::ConnectionClosed
-                        | tungstenite::Error::AlreadyClosed
-                        | tungstenite::Error::Protocol(
+                let eof = peer_gone(&error)
+                    || matches!(
+                        &error,
+                        tungstenite::Error::Protocol(
                             tungstenite::error::ProtocolError::HandshakeIncomplete
                         )
-                ) || matches!(&error,tungstenite::Error::Io(e) if e.kind()==io::ErrorKind::UnexpectedEof);
+                    );
                 if closure.is_closed() && eof {
                     return Ok(());
                 }

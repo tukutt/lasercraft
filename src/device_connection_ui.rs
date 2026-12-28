@@ -686,15 +686,17 @@ impl Studio {
                     );
                 } else {
                     match result {
-                        Ok(snapshot) => studio.device_connection.state.settings = Some(snapshot),
+                        Ok(_) => studio.show_current_settings(),
                         Err(_) => {
                             studio.device_connection.state.settings_edit_error = Some(
                                 "The edit was not admitted. Refresh settings before trying again."
                                     .into(),
-                            )
+                            );
                         }
                     }
                 }
+                // Asked now: no other update may follow.
+                studio.request_device_details();
                 cx.notify();
             });
         })
@@ -976,6 +978,13 @@ impl Studio {
             .is_ok();
     }
 
+    /// A settings request was admitted. The device may have finished it before
+    /// this answer arrived, with its update skipped as still pending: show
+    /// what it holds now, not the copy taken at admission.
+    pub(super) fn show_current_settings(&mut self) {
+        self.device_connection.state.settings = Some(self.handle.device().settings.clone());
+    }
+
     fn refresh_device_settings(&mut self, cx: &mut Context<Self>) {
         if self.device_connection.state.dialog != Some(Dialog::Settings)
             || self.device_connection.state.settings_request_pending
@@ -1027,7 +1036,7 @@ impl Studio {
                         Some("Connection changed. Reopen Device settings.".into());
                 } else {
                     match result {
-                        Ok(snapshot) => studio.device_connection.state.settings = Some(snapshot),
+                        Ok(_) => studio.show_current_settings(),
                         Err(error) if error.code == "device_busy" => {
                             let snapshot = studio.handle.device().settings.clone();
                             studio
@@ -1041,6 +1050,8 @@ impl Studio {
                         }
                     }
                 }
+                // Asked now: no other update may follow.
+                studio.request_device_details();
                 cx.notify();
             });
         })

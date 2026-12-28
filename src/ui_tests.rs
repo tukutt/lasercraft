@@ -1600,6 +1600,22 @@ fn device_settings_dialog_reads_and_edits_the_simulator(cx: &mut TestAppContext)
     settle(cx, &view, "cut air assist changed", |studio| {
         cut_level(studio).as_deref() == Some(format!("Value({level})").as_str())
     });
+    // An answer that arrives after the machine has finished: the dialog shows
+    // the machine's settings, not older ones.
+    settle(cx, &view, "device idle", |studio| {
+        studio
+            .handle
+            .device()
+            .connection
+            .pending_operation
+            .is_none()
+            && !studio.device_connection.state.settings_request_pending
+    });
+    view.update(cx, |studio, _| {
+        studio.device_connection.state.settings = None;
+        studio.show_current_settings();
+        assert_eq!(cut_level(studio), Some(format!("Value({level})")));
+    });
     click(cx, "device-settings-tab-1");
     click(cx, "device-settings-tab-4");
     click(cx, "device-settings-tab-0");
