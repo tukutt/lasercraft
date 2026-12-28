@@ -800,6 +800,13 @@ commands! {
     /// place. Text becomes outlines. One undoable edit; returns the ids changed and how many texts
     /// and codes were `converted`.
     BoldenTargets(BoldenTargetsArgs) = NONE.guarded(),
+    /// Slots, tabs and finger joints of the targets that are `width_mm` wide or deep within a
+    /// tolerance, with the edges that would move. Reads only.
+    FindSlots(FindSlotsArgs) = READ,
+    /// Resize the slots, tabs and finger joints find_slots reports to `new_width_mm`, such as a
+    /// box drawn for 3 mm that is cut from a 3.2 mm sheet. The outside of every part stays as it
+    /// is; a width that does not fit is refused. One undoable edit; returns the ids changed.
+    ResizeSlots(ResizeSlotsArgs) = NONE.guarded(),
     /// Join two or more closed vector shapes into one compound path that fills even-odd (a
     /// contour inside another is a hole), in the back-most shape's place with its id and
     /// settings; one undoable edit. The compound is selected.
@@ -2383,6 +2390,34 @@ pub struct BridgeTargetsArgs {
 }
 fn upright() -> f64 {
     90.
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FindSlotsArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    pub search: crate::slots::SlotSearch,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResizeSlotsArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    pub search: crate::slots::SlotSearch,
+    /// The width or depth every match gets, in mm: the thickness of the sheet at hand.
+    #[schemars(range(min = 0.0, max = crate::slots::MAX_SLOT_MM))]
+    pub new_width_mm: f64,
+    /// Which wall of a slot or tab moves; the floor moves for a depth. Default both.
+    #[serde(default)]
+    pub side: crate::slots::MovingSide,
+    /// Optional selection guard: ordered normalized targets and epoch must match.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

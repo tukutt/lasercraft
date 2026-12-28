@@ -46,6 +46,7 @@ impl Studio {
         if self.print_cut.is_some()
             || self.array_dialog.is_some()
             || self.crop_dialog.is_some()
+            || self.slots_dialog.is_some()
             || self.export_dialog.is_some()
         {
             return None;

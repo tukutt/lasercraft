@@ -59,6 +59,7 @@ fn set_corner_radius_clamps_keeps_style_and_undoes() {
     )
     .unwrap();
     assert_eq!(r["changed"], true);
+    assert_eq!(r["limited_to_mm"], 15.);
     assert_eq!(
         corners(&c, id),
         RectangleCorners {
@@ -67,12 +68,13 @@ fn set_corner_radius_clamps_keeps_style_and_undoes() {
             ..Default::default()
         }
     );
-    run_action(
+    let r = run_action(
         &mut c,
         "set_corner_radius",
         json!({"targets":target,"radius":5,"style":"inverted_round"}),
     )
     .unwrap();
+    assert_eq!(r["limited_to_mm"], Value::Null);
     assert_eq!(corners(&c, id).style, CornerStyle::InvertedRound);
     assert!(c.undo());
     assert_eq!(corners(&c, id).radius, 15.);

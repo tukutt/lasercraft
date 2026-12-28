@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-190 tools (* marks a required argument), full list sha256 c51cb39c3b29333776c81a0d1379296d189140aac872c6a4a6bdc7b0e40a784f
+192 tools (* marks a required argument), full list sha256 60d4bc299e99e31bc817e91195ac7d99d9676445f130bf6be087490b554e4907
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -489,6 +489,18 @@ Make closed shapes and text bolder or thinner by moving their outlines out or in
 arguments: targets*, distance_mm*, corner, expected_selection_epoch
 annotations: none
 schema sha256: ce2168596b776d01
+
+## find_slots
+Slots, tabs and finger joints of the targets that are `width_mm` wide or deep within a tolerance, with the edges that would move. Reads only.
+arguments: targets*, search*
+annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
+schema sha256: e15e5b282a283d1c
+
+## resize_slots
+Resize the slots, tabs and finger joints find_slots reports to `new_width_mm`, such as a box drawn for 3 mm that is cut from a 3.2 mm sheet. The outside of every part stays as it is; a width that does not fit is refused. One undoable edit; returns the ids changed.
+arguments: targets*, search*, new_width_mm*, side, expected_selection_epoch
+annotations: none
+schema sha256: bf0a726f2630983c
 
 ## make_compound
 Join two or more closed vector shapes into one compound path that fills even-odd (a contour inside another is a hole), in the back-most shape's place with its id and settings; one undoable edit. The compound is selected.

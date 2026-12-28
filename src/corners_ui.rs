@@ -4,7 +4,7 @@
 use super::*;
 use crate::length_field_ui::LengthField;
 use crate::number_step_ui::{NumberStep, stepped_input};
-use lasercraft::corners::{BedCorner, CornerStyle, RectangleCorners};
+use lasercraft::corners::{BedCorner, CornerStyle, RectangleCorners, largest_radius};
 use lasercraft::model::MAX_CANVAS_MM;
 
 /// The toggles' order, id and hint.
@@ -92,6 +92,18 @@ impl Studio {
         {
             if let Some(field) = self.corner_field.as_mut() {
                 field.forget();
+            }
+            let targets = &self.selection.observed.targets;
+            if let Some(limit) = largest_radius(&self.document, targets).filter(|l| radius > *l) {
+                // Shown once the edit applies.
+                self.dropped_draft_notice = Some((
+                    self.selection.observed.clone(),
+                    format!(
+                        "That corner radius is too large: limited to {} {}, half the shorter side",
+                        self.display_units.format_length(limit),
+                        self.display_units.label()
+                    ),
+                ));
             }
             self.apply_corners(json!({}));
         }

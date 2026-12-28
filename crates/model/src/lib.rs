@@ -53,6 +53,7 @@ pub mod raster_preprocess;
 pub mod recipe_library;
 pub mod score;
 pub mod session_reply;
+pub mod slots;
 pub mod snapping;
 pub mod stencil;
 pub mod svg_import;

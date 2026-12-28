@@ -15,6 +15,7 @@ mod path_edit;
 mod path_ops;
 mod recipes;
 mod sheets;
+mod slots;
 use crate::ErrorCode;
 use crate::composition::{self, SelectionTarget, TargetBounds};
 pub use crate::composition::{

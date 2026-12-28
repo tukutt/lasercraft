@@ -281,6 +281,8 @@ mod singleton_group_controllers;
 mod singleton_groups;
 #[path = "skew.rs"]
 mod skew;
+#[path = "slots.rs"]
+mod slots;
 #[path = "snapping.rs"]
 mod snapping;
 #[path = "snapshots.rs"]

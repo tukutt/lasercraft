@@ -974,6 +974,9 @@ impl Studio {
                 .inset_0(),
             );
         }
+        if let Some(overlay) = self.slots_overlay() {
+            bed = bed.child(overlay);
+        }
         if let Some(overlay) = self.pen_overlay() {
             bed = bed.child(overlay);
         }

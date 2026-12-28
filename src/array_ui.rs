@@ -163,6 +163,7 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.slots_dialog = None;
         let Ok(bounds) = lasercraft::controller::targets_bounds_in(
             &self.document,
             &self.selection.observed.targets,

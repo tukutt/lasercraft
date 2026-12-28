@@ -8260,6 +8260,58 @@ fn text_gets_stencil_bridges_and_bolder_outlines_from_the_object_menu(cx: &mut T
 }
 
 #[gpui::test]
+fn slots_light_up_and_resize_from_the_dialog(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    // A plate with a 3 mm wide hole drawn as a shape of its own.
+    let plate = handle.add_rectangle(100., 40., 80., 50.).unwrap();
+    let slot = handle.add_rectangle(120., 60., 20., 3.).unwrap();
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":plate},{"kind":"shape","id":slot}],
+            "change":"replace"}),
+    );
+    settle(cx, &view, "both selected", |studio| {
+        studio.selection.observed.targets.len() == 2
+    });
+    cx.update(|window, cx| {
+        view.update(cx, |studio, cx| {
+            let menu = super::EditorMenu::BarObject;
+            studio.activate_editor_menu(menu, "resize-slots", window, cx)
+        })
+    });
+    cx.run_until_parked();
+    let matches = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |studio, _| studio.slot_matches().map(|m| m.len()))
+    };
+    assert_eq!(matches(cx), Ok(1));
+    let revision = view.read_with(cx, |studio, _| studio.metadata.revision);
+    type_into(cx, &[("slots-width", "5")]);
+    assert_eq!(matches(cx), Ok(0));
+    click(cx, "slots-confirm");
+    type_into(cx, &[("slots-width", "3")]);
+    // Wider than the plate can hold: nothing to press.
+    type_into(cx, &[("slots-new-width", "0")]);
+    click(cx, "slots-confirm");
+    assert!(view.read_with(cx, |studio, _| {
+        studio.slots_dialog.is_some() && studio.metadata.revision == revision
+    }));
+    type_into(cx, &[("slots-new-width", "3.4")]);
+    click(cx, "slots-side-right");
+    click(cx, "slots-confirm");
+    settle(cx, &view, "resized", |studio| {
+        let (x, y, w, h) = studio.document.shapes[1].bounds();
+        studio.slots_dialog.is_none()
+            && (x - 120.).abs() + (y - 60.).abs() + (w - 20.).abs() + (h - 3.4).abs() < 1e-6
+    });
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.document.shapes[0].bounds()),
+        (100., 40., 80., 50.)
+    );
+}
+
+#[gpui::test]
 fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(cx: &mut TestAppContext) {
     use lasercraft::corners::{CornerStyle, RectangleCorners};
     let (view, cx) = open(cx, Studio::new());
@@ -8269,6 +8321,18 @@ fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(cx: &mu
         Some(Shape::Rectangle { corners, .. }) => Some(*corners),
         _ => None,
     };
+    click(cx, "corner-radius");
+    // Half the shorter side is the most a rectangle takes, and it says so.
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("500");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "radius limited", |studio| {
+        let Shape::Rectangle { width, height, .. } = studio.document.shapes[0] else {
+            return false;
+        };
+        corners(studio, 0).is_some_and(|c| c.radius == width.min(height) / 2.)
+            && studio.message.text.contains("too large: limited to")
+    });
     click(cx, "corner-radius");
     cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("6");

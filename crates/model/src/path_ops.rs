@@ -379,7 +379,7 @@ pub(crate) fn path_contours(path: &BezPath) -> Result<Vec<OutlineContour>, Curve
 
 /// Remove the points where an operand's straight edge was cut but its
 /// direction did not change, so a kept square still has four corners.
-fn drop_collinear(mut c: OutlineContour) -> OutlineContour {
+pub(crate) fn drop_collinear(mut c: OutlineContour) -> OutlineContour {
     c.closed = true;
     if c.segments.last().map(CurveSegment::to) != Some(c.start) {
         c.segments.push(CurveSegment::Line { to: c.start });
