@@ -1448,6 +1448,21 @@ fn run_labelled_command(
                 json!({"id":id,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::FindSlots(args) => Ok(json!({
+            "matches": crate::slots::find_slots(controller.document(), &args.targets, &args.search)?
+        })),
+        Command::ResizeSlots(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let ids = controller.resize_slots(
+                &args.targets,
+                &args.search,
+                args.new_width_mm,
+                args.side,
+            )?;
+            Ok(
+                json!({"ids":ids,"document":controller.document(),"vector_state":controller.vector_state()}),
+            )
+        }
         Command::BridgeTargets(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
             let edit =
@@ -1508,9 +1523,15 @@ fn run_labelled_command(
                 args.style,
                 args.corners.as_deref(),
             )?;
-            Ok(
-                json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
-            )
+            // The outline takes at most half the shorter side: say when it did.
+            let limit = crate::corners::largest_radius(controller.document(), &args.targets)
+                .filter(|limit| args.radius > *limit);
+            Ok(json!({
+                "changed": changed,
+                "limited_to_mm": limit,
+                "document": controller.document(),
+                "vector_state": controller.vector_state(),
+            }))
         }
         Command::SetLine(args) => {
             composition_guard(

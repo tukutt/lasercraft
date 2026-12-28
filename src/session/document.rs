@@ -590,6 +590,7 @@ impl SessionHandle {
                 | Command::OffsetTargets(_)
                 | Command::BridgeTargets(_)
                 | Command::BoldenTargets(_)
+                | Command::ResizeSlots(_)
                 | Command::MakeCompound(_)
                 | Command::ReleaseCompound(_)
                 | Command::MakeClippingMask(_)

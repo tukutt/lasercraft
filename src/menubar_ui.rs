@@ -85,6 +85,7 @@ fn items(menu: EditorMenu) -> Option<&'static [Item]> {
             Sep,
             A(X::StencilBridges),
             A(X::BoldenThin),
+            A(X::ResizeSlots),
             Sep,
             A(X::TraceImage),
             A(X::CropImage),

@@ -623,6 +623,18 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "find-slots",
+        "find_slots",
+        "Find slots, tabs and finger joints of a material width",
+    ),
+    (
+        "object",
+        "resize-slots",
+        "resize_slots",
+        "Resize slots, tabs and finger joints to another material width",
+    ),
+    (
+        "object",
         "array",
         "array_targets",
         "Copy objects into a grid or round a circle",

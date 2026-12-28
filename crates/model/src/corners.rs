@@ -95,6 +95,20 @@ impl RectangleCorners {
     }
 }
 
+/// The largest radius every targeted rectangle can take: half the shorter side
+/// of the narrowest. `None` without a rectangle.
+pub fn largest_radius(document: &Document, targets: &[SelectionTarget]) -> Option<f64> {
+    let ids = resolve_targets(document, targets).ok()?;
+    (document.shapes.iter())
+        .filter_map(|shape| match shape {
+            Shape::Rectangle {
+                id, width, height, ..
+            } if ids.contains(id) => Some(width.min(*height) / 2.),
+            _ => None,
+        })
+        .reduce(f64::min)
+}
+
 /// The document with the corners of every targeted rectangle set to `radius`
 /// (clamped to half its shorter side) and `style`, on the corners `only`
 /// names, the others left sharp. Each rectangle keeps its own style and
