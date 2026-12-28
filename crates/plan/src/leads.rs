@@ -10,6 +10,7 @@ use crate::job::MACHINE_BED_MM;
 use crate::model::{Point, ProcessingMode};
 use crate::score::quantize;
 use crate::shared_edges::Outline;
+use lasercraft_model::layer_operations::source_id;
 use std::f64::consts::{PI, TAU};
 
 /// A lead keeps this far from its own object, or half the room if there is
@@ -157,14 +158,16 @@ pub(crate) fn add_leads(outline: &Outline, path: &mut CutPath, areas: &[Area]) -
         return report;
     };
     let item = outline.item;
+    // Outlines another operation of this object follows are not in the way.
     let id = item.source.id();
+    let other = |a: &Area| source_id(a.object_id) != source_id(id);
     let ring = &places.outline;
     let options = &item.settings.cut_options;
     // Each object around this one that cuts makes its inside a hole, and the
     // hole in that one a part again.
     let within = areas
         .iter()
-        .filter(|a| a.cuts && a.object_id != id && a.encloses(outline.points))
+        .filter(|a| a.cuts && other(a) && a.encloses(outline.points))
         .count();
     let hole = is_hole(item, outline.contour, outline.points[0]) ^ (within % 2 == 1);
     let side = twice_area(ring).signum() * if hole { 1.0 } else { -1.0 };
@@ -249,7 +252,7 @@ pub(crate) fn add_leads(outline: &Outline, path: &mut CutPath, areas: &[Area]) -
             return None;
         }
         let (near, inside) = (offset(at, u, PROBE_MM), offset(at, u, -PROBE_MM));
-        let crosses = areas.iter().filter(|a| a.object_id != id).any(|a| {
+        let crosses = areas.iter().filter(|a| other(a)).any(|a| {
             let (low, high) = a.bounds;
             if low.x > at.x.max(tip.x)
                 || high.x < at.x.min(tip.x)

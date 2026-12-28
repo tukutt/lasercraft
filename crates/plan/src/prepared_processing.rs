@@ -204,7 +204,7 @@ pub fn compile_prepared_document(
     document: &Document,
     translation: PlanarTranslation,
 ) -> Result<PreparedDocument, PreparedProcessingError> {
-    let masked = document.masked().map_err(|_| {
+    let masked = document.for_output().map_err(|_| {
         PreparedProcessingError::Vector(crate::processing::ProcessingError::ClipMask)
     })?;
     let document = &*masked;

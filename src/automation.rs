@@ -579,6 +579,7 @@ pub const MAX_JOB_EXPORT_PATH_BYTES: usize = 4096;
 pub(crate) fn job_summary(
     job: &crate::job::PreparedPlanarJob,
 ) -> ActionResult<JobPreparationSummary> {
+    use crate::layer_operations::source_id;
     let object_pass_count = job
         .processing
         .items
@@ -587,18 +588,21 @@ pub(crate) fn job_summary(
             count.checked_add(u64::from(item.passes()))
         })
         .ok_or_else(|| ActionError::new("validation_error", "Job pass count overflow"))?;
+    let mut objects: Vec<u64> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in &job.processing.items {
+        // An object is one object, however many operations its layer runs.
+        let id = source_id(item.id());
+        if seen.insert(id) {
+            objects.push(id);
+        }
+    }
     let summary = JobPreparationSummary {
         output_scope: job.output_scope,
         context: job.context,
-        object_count: job.processing.items.len(),
+        object_count: objects.len(),
         object_pass_count,
-        ordered_object_ids: job
-            .processing
-            .items
-            .iter()
-            .take(SUMMARY_OBJECT_IDS)
-            .map(|item| item.id())
-            .collect(),
+        ordered_object_ids: objects.into_iter().take(SUMMARY_OBJECT_IDS).collect(),
         vector_execution_count: job
             .processing
             .vector_execution_plan
@@ -618,7 +622,7 @@ pub(crate) fn job_summary(
                     .map(|run| {
                         let record = &plan.records[run.record_index];
                         VectorExecutionSummary {
-                            source_id: record.source_id,
+                            source_id: source_id(record.source_id),
                             contour_index: record.original_contour_index,
                             sampling: record.sampling_provenance.summary(),
                             sampling_fallback_reason: record.sampling_provenance.fallback_reason(),
@@ -642,7 +646,7 @@ pub(crate) fn job_summary(
                     return None;
                 };
                 Some(FillPreparationSummary {
-                    source_id: f.source_id,
+                    source_id: source_id(f.source_id),
                     operation: f.operation,
                     settings: f.settings.clone(),
                     pixel_width: f.pixel_width,
@@ -1630,6 +1634,24 @@ fn run_labelled_command(
         }
         Command::SetLayer(args) => {
             let changed = controller.set_layer(&args)?;
+            Ok(
+                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
+        Command::AddLayerOperation(args) => {
+            let changed = controller.add_layer_operation(args.layer, args.operation)?;
+            Ok(
+                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
+        Command::RemoveLayerOperation(args) => {
+            let changed = controller.remove_layer_operation(args.layer, args.number)?;
+            Ok(
+                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
+        Command::MoveLayerOperation(args) => {
+            let changed = controller.move_layer_operation(args.layer, args.number, args.to)?;
             Ok(
                 json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
             )

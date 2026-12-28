@@ -902,6 +902,17 @@ commands! {
     SetLayer(crate::layers::LayerEdit) = SET.guarded(),
     /// Move a layer to a position in the cut list (0 runs first). One undoable edit.
     MoveLayer(MoveLayerArgs) = SET.guarded(),
+    /// Run another laser operation (score, fill or cut) on a layer's objects, after the ones the
+    /// layer has: engrave a shape, then cut its outline. It starts with the settings the layer
+    /// keeps for that operation; change them with set_layer and `number`. The job then follows
+    /// the cut list strictly, operation by operation. Objects with their own settings run those
+    /// only. Up to 8 operations. One undoable edit.
+    AddLayerOperation(AddLayerOperationArgs) = EDIT.guarded(),
+    /// Remove one operation of a layer that runs several. One undoable edit.
+    RemoveLayerOperation(LayerOperationArgs) = EDIT.guarded(),
+    /// Move one operation of a layer to another place in the layer's list; the layer's objects
+    /// follow the settings of the first. One undoable edit.
+    MoveLayerOperation(MoveLayerOperationArgs) = EDIT.guarded(),
     /// The saved default settings of each colour for the machine's laser module (20 W until a
     /// machine is configured). A colour takes its default when it is first used on a sheet.
     ListLayerDefaults(NoArgs) = READ,
@@ -2675,6 +2686,38 @@ pub struct MoveLayerArgs {
     pub layer: u8,
     /// New place in the cut list, 0 first.
     pub position: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddLayerOperationArgs {
+    /// Colour number, 1-16.
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: u8,
+    /// score, fill (Engrave) or cut.
+    pub operation: crate::material_context::VectorOperation,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayerOperationArgs {
+    /// Colour number, 1-16.
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: u8,
+    /// The operation's place in the layer, 1 first.
+    #[schemars(range(min = 1, max = 8))]
+    pub number: usize,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MoveLayerOperationArgs {
+    /// Colour number, 1-16.
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: u8,
+    /// The operation's place in the layer, 1 first.
+    #[schemars(range(min = 1, max = 8))]
+    pub number: usize,
+    /// Its new place, 1 first.
+    #[schemars(range(min = 1, max = 8))]
+    pub to: usize,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

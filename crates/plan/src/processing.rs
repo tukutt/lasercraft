@@ -395,7 +395,7 @@ pub enum ProcessingError {
         cause: crate::vector_fill::FillError,
     },
     #[error(
-        "Automatic ordering works on one layer at a time; turn Output off for the other layers or use document order"
+        "Automatic ordering works on one layer with one operation; turn Output off for the other layers or use document order"
     )]
     AutomaticOrderingSpansLayers,
     #[error("stable_grouping_requires_explicit_layer_priority")]
@@ -428,6 +428,20 @@ pub enum ProcessingError {
     JobPlanTooLarge,
 }
 
+impl ProcessingError {
+    /// Names the object itself, not the copy one of its operations runs on.
+    pub(crate) fn for_object(mut self) -> Self {
+        if let Self::ActiveFillUnsupported { id }
+        | Self::Fill { id, .. }
+        | Self::CutOptionsOffBed { id }
+        | Self::Item { id, .. } = &mut self
+        {
+            *id = lasercraft_model::layer_operations::source_id(*id);
+        }
+        self
+    }
+}
+
 impl ErrorCode for ProcessingError {
     fn code(&self) -> &'static str {
         match self {
@@ -451,7 +465,7 @@ pub fn validate_processing_ordering(document: &Document) -> Result<(), Processin
             .output_shapes(crate::output::OutputScope::PRIMARY)
             .filter_map(|shape| layers.get(&shape.id()))
             .collect();
-        if used.len() > 1 {
+        if used.len() > 1 || document.several_operations {
             return Err(ProcessingError::AutomaticOrderingSpansLayers);
         }
     }
@@ -529,7 +543,19 @@ pub fn compile_processing_reply(
     document: &Document,
     translation: PlanarTranslation,
 ) -> Result<ProcessingDocumentPreview, ProcessingError> {
-    compile_whole_document(document, translation, ProcessingBudget::Reply)
+    let mut preview = compile_whole_document(document, translation, ProcessingBudget::Reply)?;
+    let object = lasercraft_model::layer_operations::source_id;
+    for item in &mut preview.items {
+        item.source.set_id(object(item.source.id()));
+    }
+    for fill in &mut preview.fill_items {
+        fill.source_id = object(fill.source_id);
+    }
+    for id in &mut preview.off_bed_ids {
+        *id = object(*id);
+    }
+    preview.off_bed_ids.dedup();
+    Ok(preview)
 }
 
 fn compile_whole_document(
@@ -537,12 +563,14 @@ fn compile_whole_document(
     translation: PlanarTranslation,
     budget: ProcessingBudget,
 ) -> Result<ProcessingDocumentPreview, ProcessingError> {
-    let masked = document.masked().map_err(|_| ProcessingError::ClipMask)?;
-    let document = &*masked;
+    let expanded = document
+        .for_output()
+        .map_err(|_| ProcessingError::ClipMask)?;
+    let document = &*expanded;
     if document.processing_ordering == ProcessingDocumentOrdering::AutoContainedNearby {
         return Err(ProcessingError::AutomaticRoutingStartRequired);
     }
-    compile_document(document, translation, budget, false)
+    compile_document(document, translation, budget, false).map_err(ProcessingError::for_object)
 }
 
 pub(crate) fn compile_vectors_for_prepared(

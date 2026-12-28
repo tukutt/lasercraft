@@ -228,8 +228,12 @@ impl PreparedUpload {
         document: &Document,
         processing: &PreparedDocument,
     ) -> Self {
-        // The settings shown are those burned, with each power scale applied.
-        let document = &*document.with_scaled_power();
+        // The settings shown are those burned: each power scale applied, and
+        // each operation of a layer with its own.
+        let Ok(document) = document.for_output() else {
+            return self;
+        };
+        let document = &*document;
         self.fill_attribution = processing
             .items
             .iter()
@@ -243,7 +247,7 @@ impl PreparedUpload {
                     .find(|binding| binding.shape_id == fill.source_id)?;
                 Some(FillRecipeAttribution {
                     applied_settings: fill.settings.clone(),
-                    shape_id: fill.source_id,
+                    shape_id: crate::layer_operations::source_id(fill.source_id),
                     operation: crate::material_context::VectorOperation::Fill,
                     origin: binding.fill.origin.clone(),
                 })

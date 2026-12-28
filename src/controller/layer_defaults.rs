@@ -2,7 +2,8 @@
 //! takes its default when it is first used on a sheet; layers already in use
 //! never change by themselves.
 use super::*;
-use crate::layers::{DEFAULT_LAYER, validate_layer_number};
+use crate::layer_operations::LayerOperation;
+use crate::layers::{DEFAULT_LAYER, Layer, validate_layer_number};
 use crate::material_context::{
     LaserModule, ProfileOrigin, RetainedProfile, VectorAssignment, VectorOperation,
 };
@@ -17,6 +18,25 @@ pub struct LayerDefault {
     /// Colour number 1-16.
     pub layer: u8,
     pub settings: VectorAssignment,
+    /// Whether its first operation goes out; only off beside others.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub first_output: bool,
+    /// The operations run after the first, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<LayerOperation>,
+}
+fn yes() -> bool {
+    true
+}
+impl LayerDefault {
+    pub(super) fn entry(&self) -> Layer {
+        Layer::with_operations(
+            self.layer,
+            &self.settings,
+            self.first_output,
+            self.more.clone(),
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,6 +63,7 @@ impl LayerDefaults {
         for entry in &value.entries {
             validate_layer_number(entry.layer)?;
             entry.settings.validate()?;
+            entry.entry().validate_operations()?;
             if !seen.insert((entry.module.code(), entry.layer)) {
                 return Err("A colour default is saved twice".into());
             }
@@ -111,7 +132,7 @@ impl Controller {
             .collect()
     }
 
-    pub(super) fn layer_default(&self, layer: u8) -> Option<VectorAssignment> {
+    pub(super) fn layer_default(&self, layer: u8) -> Option<LayerDefault> {
         let module = self.laser_module();
         let shared = self.layer_defaults.0.lock().expect("colour defaults lock");
         let defaults = shared.as_ref().ok()?;
@@ -119,7 +140,7 @@ impl Controller {
             .entries
             .iter()
             .find(|entry| entry.module == module && entry.layer == layer)
-            .map(|entry| entry.settings.clone())
+            .cloned()
     }
 
     /// Store the changed list before publishing it, so a failed write changes
@@ -147,13 +168,13 @@ impl Controller {
     /// fitted laser module. The document stays as it is.
     pub fn save_layer_default(&mut self, layer: u8) -> Result<bool, DocumentError> {
         validate_layer_number(layer)?;
-        let mut settings = self
+        let row = self
             .document()
             .cut_list()
             .into_iter()
             .find(|row| row.layer == layer)
-            .ok_or("No objects are on that layer")?
-            .settings;
+            .ok_or("No objects are on that layer")?;
+        let mut settings = row.settings;
         // A default serves every project, whatever its material.
         detach(&mut settings.score);
         detach(&mut settings.fill);
@@ -168,6 +189,8 @@ impl Controller {
                 module,
                 layer,
                 settings,
+                first_output: row.first_output,
+                more: row.more,
             });
             entries.sort_by_key(|entry| (entry.module.code(), entry.layer));
         })
@@ -189,15 +212,17 @@ impl Controller {
         validate_layer_number(layer)?;
         let mut next = self.document().clone();
         next.list_layers();
-        let settings = self
-            .layer_default(layer)
-            .unwrap_or_else(|| VectorAssignment::defaults(0));
-        next.layers
-            .iter_mut()
+        let default = self.layer_default(layer).map(|default| default.entry());
+        let settings = default.as_ref().map_or_else(
+            || VectorAssignment::defaults(0),
+            |entry| entry.settings.clone(),
+        );
+        let entry = (next.layers.iter_mut())
             .find(|entry| entry.layer == layer)
-            .ok_or(DocumentError::from("No objects are on that layer"))?
-            .settings
-            .take_settings(&settings);
+            .ok_or(DocumentError::from("No objects are on that layer"))?;
+        entry.settings.take_settings(&settings);
+        (entry.first_output, entry.more) =
+            default.map_or((true, Vec::new()), |entry| (entry.first_output, entry.more));
         for binding in &mut next.processing_settings {
             if binding.layer == layer && binding.follow_layer {
                 binding.take_settings(&settings);
@@ -242,9 +267,13 @@ impl Controller {
                 NewLayers::Each(map) => map.get(&id).copied().unwrap_or(DEFAULT_LAYER),
             };
             let row = used.iter().find(|row| row.layer == layer);
-            let default = fresh
-                .entry(layer)
-                .or_insert_with(|| self.layer_default(layer).filter(|_| row.is_none()));
+            let default = fresh.entry(layer).or_insert_with(|| {
+                let default = self.layer_default(layer).filter(|_| row.is_none())?;
+                if !default.more.is_empty() {
+                    next.layers.push(default.entry());
+                }
+                Some(default.settings)
+            });
             *binding = default.as_ref().unwrap_or(&remembered).clone();
             binding.shape_id = id;
             binding.layer = layer;

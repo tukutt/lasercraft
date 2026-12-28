@@ -4,7 +4,7 @@
 use lasercraft_model::{
     composition::{SelectionTarget, resolve_targets},
     layers::{CutListRow, LAYER_COUNT},
-    material_context::VectorOperation,
+    material_context::{VectorAssignment, VectorOperation},
     model::Document,
     output::OutputScope,
     tool::Tool,
@@ -26,6 +26,40 @@ pub struct LayerRow {
     /// Run-order positions the up and down arrows move it to, if any.
     pub up: Option<usize>,
     pub down: Option<usize>,
+    /// Its operations in run order, when it has several.
+    pub operations: Vec<OperationRow>,
+}
+
+/// One operation of a layer that runs several.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OperationRow {
+    /// Its place, 1 first.
+    pub number: usize,
+    pub operation: VectorOperation,
+    pub summary: String,
+    pub output: bool,
+}
+
+fn operation_rows(tool: Tool, row: &CutListRow) -> Vec<OperationRow> {
+    let more = (row.more.iter()).map(|operation| (&operation.settings, operation.output));
+    std::iter::once((&row.settings, row.first_output))
+        .chain(more)
+        .enumerate()
+        .map(|(index, (settings, output))| OperationRow {
+            number: index + 1,
+            operation: settings.active_operation,
+            summary: summary(tool, settings),
+            output,
+        })
+        .collect()
+}
+
+/// The operations of `layer` in run order; one for most layers.
+pub fn operations(document: &Document, layer: u8) -> Vec<OperationRow> {
+    (document.cut_list().iter())
+        .find(|row| row.layer == layer)
+        .map(|row| operation_rows(document.tool, row))
+        .unwrap_or_default()
 }
 
 /// The layer list as drawn.
@@ -38,9 +72,8 @@ pub struct LayersView {
     pub can_add: bool,
 }
 
-/// Power and speed of a layer's active operation, or the pen's pressure and speed.
-pub fn summary(tool: Tool, row: &CutListRow) -> String {
-    let s = &row.settings;
+/// Power and speed of the active operation, or the pen's pressure and speed.
+pub fn summary(tool: Tool, s: &VectorAssignment) -> String {
     if tool == Tool::HotFoilPen && s.active_operation.is_output() {
         let foil = &s.foil.settings;
         return format!("{} g · {:.0} mm/s", foil.pressure_g, foil.speed_mm_s);
@@ -125,8 +158,13 @@ pub fn view(document: &Document, targets: &[SelectionTarget]) -> LayersView {
             layer: row.layer,
             title: document.layer_title(row.layer),
             operation: document.tool_operation(row.settings.active_operation),
-            summary: summary(document.tool, row),
+            summary: summary(document.tool, &row.settings),
             output: row.output,
+            operations: if row.more.is_empty() || !document.tool.is_laser() {
+                Vec::new()
+            } else {
+                operation_rows(document.tool, row)
+            },
             selected: selected == Some(row.layer),
             up: index.checked_sub(1),
             down: (index + 1 < count).then_some(index + 1),

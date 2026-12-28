@@ -187,6 +187,18 @@ impl ScoreSource {
             | Self::Ellipse { id, .. } => *id,
         }
     }
+    pub fn set_id(&mut self, new: u64) {
+        let (Self::Text { id, .. }
+        | Self::Rectangle { id, .. }
+        | Self::Path { id, .. }
+        | Self::Line { id, .. }
+        | Self::RegularPolygon { id, .. }
+        | Self::Star { id, .. }
+        | Self::CurvePath { id, .. }
+        | Self::Outline { id, .. }
+        | Self::Ellipse { id, .. }) = self;
+        *id = new;
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

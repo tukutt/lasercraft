@@ -47,6 +47,24 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "layer",
+        "add-operation",
+        "add_layer_operation",
+        "Run another laser operation on a layer after the ones it has",
+    ),
+    (
+        "layer",
+        "remove-operation",
+        "remove_layer_operation",
+        "Remove one of a layer's operations",
+    ),
+    (
+        "layer",
+        "move-operation",
+        "move_layer_operation",
+        "Move one of a layer's operations to another place in its list",
+    ),
+    (
+        "layer",
         "defaults",
         "list_layer_defaults",
         "Show the settings each colour starts with on this laser module",

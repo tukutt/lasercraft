@@ -4,6 +4,56 @@
 use crate::air_tests::{action, finish, fixture, prepare, upload_preview};
 use serde_json::json;
 
+/// The estimated seconds of the job just prepared.
+fn estimate(handle: &lasercraft::session::SessionHandle) -> f64 {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let status = serde_json::to_value(handle.ordinary_process_estimate_status()).unwrap();
+        if status["state"] == "ready" {
+            return status["duration"]["raw_seconds"].as_f64().unwrap();
+        }
+        assert!(std::time::Instant::now() < deadline, "{status}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// One square whose layer cuts, then engraves: the job on the simulator runs
+/// both, in that order, although a job otherwise engraves first.
+#[test]
+fn the_simulator_job_runs_a_layers_operations_as_listed() {
+    let (harness, handle, output, owner) = fixture("cut");
+    action(
+        &handle,
+        "set_layer",
+        json!({"layer":1,"cut":{"power_percent":60}}),
+    );
+    prepare(&handle);
+    let cut_only = estimate(&handle);
+    action(
+        &handle,
+        "add_layer_operation",
+        json!({"layer":1,"operation":"fill"}),
+    );
+    action(
+        &handle,
+        "set_layer",
+        json!({"layer":1,"number":2,"fill":{"power_percent":25}}),
+    );
+    let prepared = prepare(&handle);
+    let both = estimate(&handle);
+    assert!(both > cut_only, "{both} s after {cut_only} s");
+    let preview = upload_preview(&handle, &output, &prepared);
+    let mut burned: Vec<i64> = (preview.segments.iter())
+        .filter(|segment| segment.laser && segment.power > 0.)
+        .map(|segment| (segment.power * 100.).round() as i64)
+        .collect();
+    burned.dedup();
+    assert_eq!(burned, [60, 25]);
+    let state = harness.operator(json!({"action":"query"})).unwrap();
+    assert_eq!(state["state"]["status"], "WORK_PREPARED", "{state}");
+    finish(harness, &owner);
+}
+
 #[test]
 fn the_simulator_job_follows_the_cut_list_order_and_output() {
     let (harness, handle, output, owner) = fixture("cut");

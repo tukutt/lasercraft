@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-187 tools (* marks a required argument), full list sha256 1c4c3d7b77cb61105fc827fcd8ea33b69a422e3e6b5699d91e0fb67a96724930
+190 tools (* marks a required argument), full list sha256 c51cb39c3b29333776c81a0d1379296d189140aac872c6a4a6bdc7b0e40a784f
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -642,15 +642,33 @@ schema sha256: 30579a51350afca0
 
 ## set_layer
 Change one layer: its name, output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
-arguments: layer*, name, output, operation, score, cut, fill, foil, blade, pen
+arguments: layer*, name, output, number, operation, score, cut, fill, foil, blade, pen
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 24a7c8a1fb2cdd8c
+schema sha256: 677ab8e1afd57854
 
 ## move_layer
 Move a layer to a position in the cut list (0 runs first). One undoable edit.
 arguments: layer*, position*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
 schema sha256: 9858430f9b7cf3fd
+
+## add_layer_operation
+Run another laser operation (score, fill or cut) on a layer's objects, after the ones the layer has: engrave a shape, then cut its outline. It starts with the settings the layer keeps for that operation; change them with set_layer and `number`. The job then follows the cut list strictly, operation by operation. Objects with their own settings run those only. Up to 8 operations. One undoable edit.
+arguments: layer*, operation*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 2d03444c71f88616
+
+## remove_layer_operation
+Remove one operation of a layer that runs several. One undoable edit.
+arguments: layer*, number*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: b0800d632ec72afc
+
+## move_layer_operation
+Move one operation of a layer to another place in the layer's list; the layer's objects follow the settings of the first. One undoable edit.
+arguments: layer*, number*, to*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 241f843b86a683cb
 
 ## list_layer_defaults
 The saved default settings of each colour for the machine's laser module (20 W until a machine is configured). A colour takes its default when it is first used on a sheet.

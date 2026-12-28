@@ -2,6 +2,7 @@
 //! colour in use is a layer with its own settings and Output switch. Objects
 //! follow their layer's settings unless they have their own (a per-object
 //! override). The order of `Document::layers` is the order the job runs in.
+use crate::layer_operations::{LayerOperation, MAX_OPERATIONS, operation_index};
 use crate::material_context::{
     FillSettingsPatch, ProfileOrigin, VectorAssignment, VectorOperation,
 };
@@ -117,10 +118,29 @@ pub struct Layer {
     pub output: bool,
     /// The settings following objects take; `shape_id` is 0.
     pub settings: VectorAssignment,
+    /// Whether the first operation, `settings`, goes out; only off beside others.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub first_output: bool,
+    /// The operations run after the first, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<LayerOperation>,
 }
 
 impl Layer {
-    fn new(layer: u8, settings: &VectorAssignment) -> Self {
+    /// A layer with a whole list of operations, as a colour's default gives it.
+    pub fn with_operations(
+        layer: u8,
+        settings: &VectorAssignment,
+        first_output: bool,
+        more: Vec<LayerOperation>,
+    ) -> Self {
+        Self {
+            first_output,
+            more,
+            ..Self::new(layer, settings)
+        }
+    }
+    pub(crate) fn new(layer: u8, settings: &VectorAssignment) -> Self {
         let mut settings = settings.clone();
         settings.shape_id = 0;
         settings.layer = layer;
@@ -132,6 +152,8 @@ impl Layer {
             name: None,
             output: true,
             settings,
+            first_output: true,
+            more: Vec::new(),
         }
     }
 }
@@ -146,6 +168,12 @@ pub struct CutListRow {
     pub colour: String,
     pub output: bool,
     pub settings: VectorAssignment,
+    /// Whether the first operation goes out; only off beside others.
+    #[serde(skip_serializing_if = "is_yes")]
+    pub first_output: bool,
+    /// The operations run after the first, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<LayerOperation>,
     pub objects: usize,
     /// Objects on the layer with their own settings.
     pub own_settings: usize,
@@ -161,9 +189,15 @@ pub struct LayerEdit {
     /// A name for the layer, up to 64 characters; an empty one removes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Whether the layer's objects go out with the job.
+    /// Whether the layer's objects go out with the job; with `number`, whether
+    /// that operation does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<bool>,
+    /// The operation to change, 1 first; needed only when the layer runs
+    /// several. Without it the first one changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 8))]
+    pub number: Option<usize>,
     /// The layer's operation: score, fill (Engrave), cut
     /// or info (notes that never reach the laser).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -212,10 +246,25 @@ impl LayerEdit {
         if let Some(name) = &self.name {
             entry.name = normalize_layer_name(name)?;
         }
+        let several = !entry.more.is_empty();
+        let index = match self.number {
+            Some(number) if number == 0 || number > entry.operation_count() => {
+                return Err("The layer has no operation with that number".into());
+            }
+            Some(number) => number - 1,
+            None => 0,
+        };
         if let Some(output) = self.output {
-            entry.output = output;
+            *match (self.number, index.checked_sub(1)) {
+                (_, Some(later)) => &mut entry.more[later].output,
+                (Some(_), None) if several => &mut entry.first_output,
+                _ => &mut entry.output,
+            } = output;
         }
-        let s = &mut entry.settings;
+        let s = match index.checked_sub(1) {
+            Some(later) => &mut entry.more[later].settings,
+            None => &mut entry.settings,
+        };
         if let Some(operation) = self.operation {
             s.active_operation = operation;
         }
@@ -257,7 +306,8 @@ impl LayerEdit {
             }
         }
         s.validate()?;
-        let settings = s.clone();
+        entry.validate_operations()?;
+        let settings = entry.settings.clone();
         for a in &mut document.processing_settings {
             if a.layer == layer && a.follow_layer {
                 a.take_settings(&settings);
@@ -326,7 +376,10 @@ impl Document {
             .unwrap_or_else(|| format!("Layer {layer}"))
     }
     pub fn layer_output(&self, layer: u8) -> bool {
-        self.layer(layer).is_none_or(|entry| entry.output)
+        self.layer(layer).is_none_or(|entry| {
+            let more = || self.tool.is_laser() && entry.more.iter().any(|o| o.output);
+            entry.output && (entry.first_output || more())
+        })
     }
     /// The layer of each vector shape.
     pub fn shape_layers(&self) -> HashMap<u64, u8> {
@@ -338,7 +391,17 @@ impl Document {
     /// The output rank of each vector shape; images share the first layer's.
     pub fn output_rank(&self) -> impl Fn(u64) -> usize + '_ {
         let layers = self.shape_layers();
-        move |id| layers.get(&id).map_or(0, |layer| self.layer_rank(*layer))
+        move |id| {
+            let Some(layer) = layers.get(&id) else {
+                return 0;
+            };
+            let rank = self.layer_rank(*layer);
+            if self.several_operations {
+                rank * MAX_OPERATIONS + operation_index(id)
+            } else {
+                rank
+            }
+        }
     }
     /// The layers in use, in output order.
     pub fn cut_list(&self) -> Vec<CutListRow> {
@@ -351,11 +414,16 @@ impl Document {
                         layer: a.layer,
                         name: self.layer(a.layer).and_then(|entry| entry.name.clone()),
                         colour: format!("#{:06X}", colour(a.layer)),
-                        output: self.layer_output(a.layer),
+                        output: self.layer(a.layer).is_none_or(|entry| entry.output),
                         settings: self.layer(a.layer).map_or_else(
                             || Layer::new(a.layer, a).settings,
                             |entry| entry.settings.clone(),
                         ),
+                        first_output: self.layer(a.layer).is_none_or(|entry| entry.first_output),
+                        more: self
+                            .layer(a.layer)
+                            .map(|entry| entry.more.clone())
+                            .unwrap_or_default(),
                         objects: 0,
                         own_settings: 0,
                     });
@@ -381,8 +449,9 @@ impl Document {
                 return Err("Layer names must not start or end with a space".into());
             }
             entry.settings.validate()?;
+            entry.validate_operations()?;
         }
-        Ok(())
+        self.validate_layer_operations()
     }
 
     /// Bring the layers in line with an edit from `prev` to `self`:
@@ -442,7 +511,9 @@ impl Document {
                 Some(j) if self.layers[j].settings.same_settings(a) => {}
                 // A new follower joins the layer that has its settings.
                 Some(_) if !followed.contains(&(a.shape_id, a.layer)) => {
-                    match self.layers.iter().find(|e| e.settings.same_settings(a)) {
+                    // Not one with further operations, which nobody asked for.
+                    let mut single = self.layers.iter().filter(|e| e.more.is_empty());
+                    match single.find(|e| e.settings.same_settings(a)) {
                         Some(entry) => a.layer = entry.layer,
                         None => a.follow_layer = false,
                     }

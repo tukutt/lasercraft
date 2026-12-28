@@ -121,7 +121,9 @@ pub fn prepare(
     context: PlanarJobContext,
     start: GridPoint,
 ) -> Result<AutomaticJob, MappingError> {
-    let masked = document.masked().map_err(|_| MappingError::InvalidSource)?;
+    let masked = document
+        .for_output()
+        .map_err(|_| MappingError::InvalidSource)?;
     let document = &*masked;
     let shapes: Vec<_> = document
         .output_shapes(crate::output::OutputScope::PRIMARY)

@@ -23,6 +23,7 @@ pub mod handles;
 pub mod history;
 pub mod index;
 pub mod io;
+pub mod layer_operations;
 pub mod layer_ordering;
 pub mod layers;
 pub mod lbrn_import;

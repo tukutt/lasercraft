@@ -6,6 +6,7 @@ use crate::model::{Document, ProcessingMode};
 use crate::processing::{ProcessingError, ProcessingItem};
 use crate::score::{PlanarTranslation, TranslationProvenance, plain_decimal, push_plain_decimal};
 use crate::shared_edges::{Outline, cut_paths, item_outlines};
+use lasercraft_model::layer_operations::source_id;
 use serde::{Deserialize, Serialize};
 
 /// Largest G-code job this app writes: a local resource cap, not a claimed
@@ -525,10 +526,25 @@ fn prepare_planar_job_with_context(
     ordinary: bool,
     automatic: Option<crate::prepared_processing::PreparedDocument>,
 ) -> Result<PreparedPlanarJob, PlanarJobError> {
-    let masked = document
-        .masked()
+    let expanded = document
+        .for_output()
         .map_err(|_| PlanarJobError::Processing(ProcessingError::ClipMask))?;
-    let document = &*masked;
+    prepare_expanded_job(&expanded, context, ordinary, automatic)
+        .map_err(PlanarJobError::for_object)
+}
+
+/// What the job writes next: a whole object, or one planned outline.
+enum JobStep<'a> {
+    Item(&'a crate::prepared_processing::PreparedItem),
+    Run(&'a crate::vector_planning::VectorRun),
+}
+
+fn prepare_expanded_job(
+    document: &Document,
+    context: PlanarJobContext,
+    ordinary: bool,
+    automatic: Option<crate::prepared_processing::PreparedDocument>,
+) -> Result<PreparedPlanarJob, PlanarJobError> {
     if let Some(job) = crate::foil::prepare_foil_job(document, &context)? {
         return Ok(job);
     }
@@ -586,7 +602,7 @@ fn prepare_planar_job_with_context(
     let CheckedCuts {
         blocks,
         shared_edges_mm,
-        lead_crossings,
+        mut lead_crossings,
     } = check_bed_bounds(&processing)?;
     let mut blocks = blocks.into_iter();
     let mut next_paths = || {
@@ -659,7 +675,7 @@ fn prepare_planar_job_with_context(
     // Like Studio, a planned job writes Fills and images first, by layer,
     // then the planned vector runs.
     let items: Vec<_> = match &processing.vector_execution_plan {
-        Some(_) => {
+        Some(plan) => {
             let rank = document.output_rank();
             let mut others: Vec<_> = processing
                 .items
@@ -667,16 +683,80 @@ fn prepare_planar_job_with_context(
                 .filter(|item| item.as_vector().is_none())
                 .collect();
             others.sort_by_key(|item| rank(item.id()));
-            others
+            let mut steps: Vec<_> = (others.into_iter().map(JobStep::Item))
+                .chain(plan.runs.iter().map(JobStep::Run))
+                .collect();
+            // A layer with several operations runs them as listed, so the
+            // whole job keeps the cut list's order.
+            if document.several_operations {
+                steps.sort_by_key(|step| match step {
+                    JobStep::Item(item) => (rank(item.id()), false),
+                    JobStep::Run(run) => (rank(plan.records[run.record_index].source_id), true),
+                });
+            }
+            steps
         }
-        None => processing.items.iter().collect(),
+        None => processing.items.iter().map(JobStep::Item).collect(),
     };
     // Studio starts each Offset Fill loop nearest the head, and after an
     // Offset Fill leaves Z where it is when the next section works at the
     // same height.
     let mut at = crate::model::Point { x: 0., y: 0. };
     let mut after_offset_fill = false;
-    for item in items {
+    // Like Studio, each planned bucket is one section. Inside it a new
+    // head is written only when the head changes (power or air), without
+    // a tail, and Z only when the focus offset changes.
+    let mut open: Option<(_, String, f64)> = None;
+    for step in items {
+        let item = match step {
+            JobStep::Item(item) => {
+                if open.take().is_some() {
+                    append_job(&mut gcode, ELEMENT_TAIL)?;
+                }
+                item
+            }
+            JobStep::Run(run) => {
+                let invalid = PlanarJobError::Processing(ProcessingError::InvalidDocument);
+                let plan = processing.vector_execution_plan.as_ref().ok_or(invalid)?;
+                let record = &plan.records[run.record_index];
+                let Some(item) = processing.items[record.source_item_index].as_vector() else {
+                    return Err(invalid);
+                };
+                let paths = next_paths()?;
+                if paths.is_empty() {
+                    continue;
+                }
+                let bucket = (
+                    record.effective_layer,
+                    record.effective_priority,
+                    record.planning_mode,
+                );
+                let head = vector_head(item);
+                let options = &item.settings.cut_options;
+                let (focus, last_focus) = (
+                    options.pass_focus_mm(0),
+                    options.pass_focus_mm(item.settings.passes - 1),
+                );
+                let previous = open.take();
+                let same = previous.as_ref().filter(|(open, ..)| *open == bucket);
+                if previous.is_some() && same.is_none() {
+                    append_job(&mut gcode, ELEMENT_TAIL)?;
+                }
+                if same.is_none_or(|(_, previous, _)| *previous != head) {
+                    append_job(&mut gcode, &head)?;
+                }
+                let move_z = match same {
+                    Some((.., z)) => *z != focus,
+                    None => !(std::mem::take(&mut after_offset_fill) && focus == 0.),
+                };
+                let (body, metadata) =
+                    motion_outlines(item, &paths, context.manual_distance_mm, move_z)?;
+                motion_lines.append(&mut gcode, &body, &metadata)?;
+                last_position(&body, &mut at);
+                open = Some((bucket, head, last_focus));
+                continue;
+            }
+        };
         match item {
             crate::prepared_processing::PreparedItem::Vector(item) => {
                 let paths = next_paths()?;
@@ -761,54 +841,21 @@ fn prepare_planar_job_with_context(
             }
         }
     }
-    if let Some(plan) = &processing.vector_execution_plan {
-        // Like Studio, each planned bucket is one section. Inside it a new
-        // head is written only when the head changes (power or air), without
-        // a tail, and Z only when the focus offset changes.
-        let mut open: Option<(_, String, f64)> = None;
-        for run in &plan.runs {
-            let record = &plan.records[run.record_index];
-            let Some(item) = processing.items[record.source_item_index].as_vector() else {
-                return Err(PlanarJobError::Processing(ProcessingError::InvalidDocument));
-            };
-            let paths = next_paths()?;
-            if paths.is_empty() {
-                continue;
-            }
-            let bucket = (
-                record.effective_layer,
-                record.effective_priority,
-                record.planning_mode,
-            );
-            let head = vector_head(item);
-            let options = &item.settings.cut_options;
-            let (focus, last_focus) = (
-                options.pass_focus_mm(0),
-                options.pass_focus_mm(item.settings.passes - 1),
-            );
-            let previous = open.take();
-            let same = previous.as_ref().filter(|(open, ..)| *open == bucket);
-            if previous.is_some() && same.is_none() {
-                append_job(&mut gcode, ELEMENT_TAIL)?;
-            }
-            if same.is_none_or(|(_, previous, _)| *previous != head) {
-                append_job(&mut gcode, &head)?;
-            }
-            let move_z = match same {
-                Some((.., z)) => *z != focus,
-                None => !(std::mem::take(&mut after_offset_fill) && focus == 0.),
-            };
-            let (body, metadata) =
-                motion_outlines(item, &paths, context.manual_distance_mm, move_z)?;
-            motion_lines.append(&mut gcode, &body, &metadata)?;
-            open = Some((bucket, head, last_focus));
-        }
-        if open.is_some() {
-            append_job(&mut gcode, ELEMENT_TAIL)?;
-        }
+    if open.is_some() {
+        append_job(&mut gcode, ELEMENT_TAIL)?;
     }
     append_job(&mut gcode, GENERAL_TAIL)?;
     append_job(&mut gcode, "\n")?;
+    if document.several_operations {
+        for line in &mut motion_lines.metadata {
+            line.object_id = source_id(line.object_id);
+        }
+        for id in &mut lead_crossings {
+            *id = source_id(*id);
+        }
+        lead_crossings.sort_unstable();
+        lead_crossings.dedup();
+    }
     Ok(PreparedPlanarJob {
         output_scope: context.profile.output_scope(),
         context,
@@ -820,6 +867,24 @@ fn prepare_planar_job_with_context(
         machine_sequence_verified: false,
         device_acceptance_verified: false,
     })
+}
+
+impl PlanarJobError {
+    /// Names the object itself, not the copy one of its operations runs on.
+    fn for_object(mut self) -> Self {
+        match &mut self {
+            Self::OutsideBed { object_id, .. }
+            | Self::FocusOutOfRange { object_id }
+            | Self::KerfTooLarge { object_id }
+            | Self::SharedEdgesTooDetailed { object_id } => *object_id = source_id(*object_id),
+            Self::Processing(error) => *error = error.for_object(),
+            Self::Prepared(crate::prepared_processing::PreparedProcessingError::Vector(error)) => {
+                *error = error.for_object();
+            }
+            _ => {}
+        }
+        self
+    }
 }
 
 impl ErrorCode for PlanarJobError {

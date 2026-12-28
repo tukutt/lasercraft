@@ -386,18 +386,19 @@ impl Geometry {
                 let mut crossing_leads = Vec::new();
                 let mut shortened_leads = 0;
                 for cut in cuts {
+                    let id = lasercraft::layer_operations::source_id(cut.object_id);
                     shared_edges.extend(cut.shared);
                     crossing_leads.extend(cut.crossing_leads);
                     shortened_leads += cut.shortened_leads;
                     outlines.push(Outline {
                         image: None,
-                        id: cut.object_id,
+                        id,
                         filled: false,
                         contours: cut.cut,
                         bounds: document
                             .shapes
                             .iter()
-                            .find(|shape| shape.id() == cut.object_id)
+                            .find(|shape| shape.id() == id)
                             .map_or((0., 0., 0., 0.), Shape::bounds),
                     });
                 }
@@ -425,7 +426,7 @@ impl Geometry {
                     if !contours.is_empty() {
                         outlines.push(Outline {
                             image: None,
-                            id: fill.source_id,
+                            id: lasercraft::layer_operations::source_id(fill.source_id),
                             filled: false,
                             contours,
                             bounds: (min_x, min_y, max_x - min_x, max_y - min_y),
