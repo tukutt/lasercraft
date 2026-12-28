@@ -1,0 +1,14 @@
+# Lasercraft over HTTPS. Set LASERCRAFT_SITE to the name other computers use, and
+# LASERCRAFT_ADDRESS to this computer's own address on the local network.
+# docker compose -f compose.yml -f compose.https.yml up -d
+services:
+  https:
+    image: docker.io/library/caddy:2
+    restart: unless-stopped
+    environment:
+      LASERCRAFT_SITE: ${LASERCRAFT_SITE:-localhost}
+    ports:
+      - "${LASERCRAFT_ADDRESS:-127.0.0.1}:${LASERCRAFT_PORT:-443}:443"
+    volumes:
+      - ./https.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./https:/data
