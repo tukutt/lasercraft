@@ -6,6 +6,7 @@ mod hand_tabs;
 mod history;
 mod layer_defaults;
 mod layers;
+mod mirror;
 mod nesting;
 mod node_edit;
 mod object_state;

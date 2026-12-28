@@ -71,6 +71,8 @@ fn items(menu: EditorMenu) -> Option<&'static [Item]> {
             Sep,
             A(X::FlipHorizontal),
             A(X::FlipVertical),
+            A(X::MirrorCopy),
+            A(X::MirrorMove),
             Sub("Combine", "submenu-combine"),
             Sep,
             A(X::GridArray),

@@ -159,6 +159,8 @@ mod material_test_grid;
 mod mcp_resources;
 #[path = "measure.rs"]
 mod measure;
+#[path = "mirror.rs"]
+mod mirror;
 #[path = "native_arcs.rs"]
 mod native_arcs;
 #[path = "native_numeric_transforms.rs"]

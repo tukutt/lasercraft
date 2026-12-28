@@ -52,6 +52,7 @@ mod material_thumbnail_ui;
 mod material_ui;
 mod measure_ui;
 mod menubar_ui;
+mod mirror_ui;
 mod nesting_ui;
 mod node_corner_ui;
 mod notice_ui;

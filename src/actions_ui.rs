@@ -108,6 +108,8 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         A::GridArray => "grid-array",
         A::CircularArray => "circular-array",
         A::PathArray => "path-array",
+        A::MirrorCopy => "mirror-copy",
+        A::MirrorMove => "mirror-move",
         A::MakeClippingMask => "make-clipping-mask",
         A::MakeOutsideMask => "make-outside-mask",
         A::ReleaseClippingMask => "release-clipping-mask",

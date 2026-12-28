@@ -1525,6 +1525,13 @@ fn run_labelled_command(
             result["vector_state"] = json!(controller.vector_state());
             Ok(result)
         }
+        Command::MirrorTargets(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let result = controller.mirror_targets(&args.targets, args.line, args.copy)?;
+            let mut result = json!(result);
+            result["vector_state"] = json!(controller.vector_state());
+            Ok(result)
+        }
         Command::ArrayTargets(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
             let result = controller.array_targets(&args.targets, &args.layout)?;

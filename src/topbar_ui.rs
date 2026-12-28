@@ -504,6 +504,12 @@ impl Studio {
                 ("Circular array…", "circular-array", self.array_enabled()),
                 ("Array along path…", "path-array", self.path_array_enabled()),
                 (
+                    "Mirror copy across line",
+                    "mirror-copy",
+                    self.mirror_enabled(),
+                ),
+                ("Mirror across line", "mirror-move", self.mirror_enabled()),
+                (
                     "Bring to front",
                     "front",
                     !self.selection.observed.targets.is_empty()
@@ -767,6 +773,8 @@ impl Studio {
             "grid-array" => self.open_array_dialog(array_ui::ArrayKind::Grid, window, cx),
             "circular-array" => self.open_array_dialog(array_ui::ArrayKind::Circular, window, cx),
             "path-array" => self.open_array_dialog(array_ui::ArrayKind::Path, window, cx),
+            "mirror-copy" => self.mirror_selected(true),
+            "mirror-move" => self.mirror_selected(false),
             "convert-to-path" => self.convert_selected_text(false),
             "split-text" => self.convert_selected_text(true),
             "trace-image" => self.open_trace_dialog(),
