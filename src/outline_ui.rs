@@ -43,7 +43,7 @@ impl Studio {
             self.message = Notice::info("Select text or closed shapes first");
             return;
         }
-        self.offset_dialog = None;
+        self.close_canvas_panel();
         let (kind, size_mm) = if bridge {
             (OutlineKind::Bridge(90.), 1.)
         } else {

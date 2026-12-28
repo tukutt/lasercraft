@@ -737,6 +737,7 @@ impl Studio {
                             }))
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
+                        this.hover_hint = None;
                         match i {
                             0 | 12 => {
                                 this.change_draw_tool(if i == 0 {
@@ -765,7 +766,8 @@ impl Studio {
                     }))
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         // A neighbour's leave may arrive after this enter.
-                        if *hovered {
+                        // An open menu is not covered by the hint of its button.
+                        if *hovered && !this.applications_open && !this.shape_menu_open {
                             this.hover_hint = Some(hint);
                         } else if this.hover_hint == Some(hint) {
                             this.hover_hint = None;

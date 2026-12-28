@@ -6810,6 +6810,17 @@ fn applications_smart_nesting_packs_the_selection_and_reports_what_did_not_fit(
     settle(cx, &view, "selection shown", |studio| {
         studio.selection.observed.targets.len() == 2
     });
+    // The button's hint makes room for the menu, and Escape closes the menu
+    // without touching the selection.
+    click(cx, "rail-9");
+    assert!(view.read_with(cx, |studio, _| {
+        studio.applications_open && studio.hover_hint.is_none()
+    }));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |studio, _| {
+        !studio.applications_open && studio.selection.observed.targets.len() == 2
+    }));
     click(cx, "rail-9");
     click(cx, "applications-nesting");
     view.read_with(cx, |studio, _| {
@@ -8544,6 +8555,22 @@ fn slots_light_up_and_resize_from_the_dialog(cx: &mut TestAppContext) {
         view.read_with(cx, |studio, _| studio.slot_matches().map(|m| m.len()))
     };
     assert_eq!(matches(cx), Ok(1));
+    // Escape leaves the panel, not the selection.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |studio, _| {
+        studio.slots_dialog.is_none() && studio.selection.observed.targets.len() == 2
+    }));
+    cx.update(|window, cx| {
+        view.update(cx, |studio, cx| {
+            studio.open_outline_panel(true, window, cx);
+            assert!(studio.outline_panel.is_some());
+            // One such panel at a time.
+            studio.open_slots_dialog(window, cx);
+            assert!(studio.outline_panel.is_none());
+        })
+    });
+    cx.run_until_parked();
     let revision = view.read_with(cx, |studio, _| studio.metadata.revision);
     type_into(cx, &[("slots-width", "5")]);
     assert_eq!(matches(cx), Ok(0));
@@ -12036,6 +12063,30 @@ fn layout_presets_fit_small_and_big_windows_and_reset_to_the_default(cx: &mut Te
     bounds(cx, "panel-tab-history");
     assert!(cx.debug_bounds("split-left-0").is_none());
     let compact_canvas = bounds(cx, "canvas-area").size.width;
+    // The narrower panel still shows whole fields, and the zoom bar does not
+    // cover the bed size.
+    let status = bounds(cx, "canvas-status");
+    assert!(!status.intersects(&bounds(cx, "canvas-bar")), "{status:?}");
+    let shape = handle.add_rectangle(20., 20., 70., 45.).unwrap();
+    let targets = json!([{"kind":"shape","id":shape}]);
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets": targets, "change": "replace"}),
+    );
+    settle(cx, &view, "selected", |s| {
+        s.selection.observed.targets.len() == 1
+    });
+    let right = bounds(cx, "properties-panel").right();
+    for field in [
+        "transform-input-1",
+        "transform-input-3",
+        "transform-input-6",
+    ] {
+        let field = bounds(cx, field);
+        assert!(field.right() <= right, "{field:?} passes {right:?}");
+        assert!(field.size.width >= px(50.));
+    }
 
     // Wide gives the docks more room and the tools a row at the top.
     run(cx, "view.wide_layout");

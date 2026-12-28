@@ -1786,6 +1786,19 @@ struct Studio {
     message_details_open: bool,
 }
 impl Studio {
+    /// Closes the Applications menu or the panel that edits the selection, if
+    /// one is open: Escape leaves it before it clears the selection.
+    fn close_canvas_panel(&mut self) -> bool {
+        let closed = [
+            std::mem::take(&mut self.applications_open),
+            self.array_dialog.take().is_some(),
+            self.slots_dialog.take().is_some(),
+            self.shape_warp.take().is_some(),
+            self.outline_panel.take().is_some(),
+            self.offset_dialog.take().is_some(),
+        ];
+        closed.contains(&true)
+    }
     /// Shows `text` in the status bar while the pointer is over an element.
     fn hint(
         text: &'static str,
@@ -3736,200 +3749,219 @@ impl Studio {
             })
             .children(self.bed_photo_marker(cx))
             .children(self.message_area(cx))
+            // The bed size and head position go above the zoom bar where they
+            // don't fit beside it.
             .child(
                 div()
                     .absolute()
                     .bottom(px(CANVAS_STATUS_INSET))
                     .left(px(32.))
-                    .px(px(8.))
-                    .h(px(CANVAS_STATUS_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .bg(rgb(palette().panel))
-                    .rounded(px(7.))
-                    .text_size(px(10.))
-                    .text_color(rgb(palette().text_muted))
-                    .child(self.canvas_extent_label())
-                    .child(
-                        self.hardware_position
-                            .as_ref()
-                            .map(|p| {
-                                format!(
-                                    "  Head X {:.1}  Y {:.1}{}",
-                                    p.xy[0],
-                                    p.xy[1],
-                                    if p.modeled_mm {
-                                        " mm"
-                                    } else {
-                                        " (approximate)"
-                                    }
-                                )
-                            })
-                            .unwrap_or_else(|| "  Head position not known".into()),
-                    ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom(px(CANVAS_STATUS_INSET))
                     .right(px(12.))
-                    .h(px(CANVAS_STATUS_HEIGHT))
-                    .px(px(5.))
                     .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .bg(rgb(palette().panel))
-                    .rounded(px(7.))
-                    .occlude()
-                    .child(self.jog_button(cx))
-                    .child(separator())
-                    .child(self.bed_photo_button(cx))
-                    .child(separator())
-                    .child(self.snap_toggle(cx))
-                    .child(separator())
-                    .child(
-                        icon_button(
-                            Icon::Undo,
-                            if self.metadata.can_undo {
-                                palette().text
-                            } else {
-                                palette().text_muted
-                            },
-                        )
-                        .id("click-5")
-                        .focusable()
-                        .tab_stop(true)
-                        .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
-                        .cursor_pointer()
-                        .on_hover(Studio::hint("Undo last edit", cx))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.undo();
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        icon_button(
-                            Icon::Redo,
-                            if self.metadata.can_redo {
-                                palette().text
-                            } else {
-                                palette().text_muted
-                            },
-                        )
-                        .id("redo")
-                        .focusable()
-                        .tab_stop(true)
-                        .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
-                        .cursor_pointer()
-                        .on_hover(Studio::hint("Redo last edit", cx))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.redo();
-                            cx.notify();
-                        })),
-                    )
-                    .child(separator())
-                    .child(
-                        icon_button(
-                            Icon::Pan,
-                            if self.canvas_pan.tool {
-                                palette().accent
-                            } else {
-                                palette().text
-                            },
-                        )
-                        .id("canvas-pan")
-                        .debug_selector(|| "canvas-pan".into())
-                        .when(self.canvas_pan.tool, |button| {
-                            button.bg(rgb(palette().accent_soft))
-                        })
-                        .focusable()
-                        .tab_stop(true)
-                        .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
-                        .cursor_pointer()
-                        .on_hover(Studio::hint(
-                            "Pan: drag to move the view (middle-drag pans with any tool)",
-                            cx,
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_pan_tool();
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        icon_button(Icon::Minus, palette().text)
-                            .id("click-10")
-                            .focusable()
-                            .tab_stop(true)
-                            .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.fit_view_blocker().is_none() {
-                                    this.zoom = this.zoom.saturating_sub(10).max(25);
-                                }
-                                cx.notify();
-                            })),
-                    )
+                    .flex_row_reverse()
+                    .flex_wrap_reverse()
+                    .justify_between()
+                    .gap(px(6.))
                     .child(
                         div()
-                            .id("fit-view")
-                            .focusable()
-                            .tab_stop(true)
-                            .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
-                            .h(px(32.))
+                            .debug_selector(|| "canvas-bar".into())
+                            .flex_shrink_0()
+                            .h(px(CANVAS_STATUS_HEIGHT))
                             .px(px(5.))
                             .flex()
                             .items_center()
-                            .text_size(px(11.))
-                            .cursor_pointer()
-                            .child(self.zoom_label())
-                            .on_hover(Studio::hint(
-                                "Zoom relative to fitted bed · click to fit view",
-                                cx,
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.fit_view();
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        icon_button(Icon::Plus, palette().text)
-                            .id("click-11")
-                            .focusable()
-                            .tab_stop(true)
-                            .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.fit_view_blocker().is_none() {
-                                    this.zoom = (this.zoom + 10).min(400);
-                                }
-                                cx.notify();
-                            })),
+                            .gap(px(2.))
+                            .bg(rgb(palette().panel))
+                            .rounded(px(7.))
+                            .occlude()
+                            .child(self.jog_button(cx))
+                            .child(separator())
+                            .child(self.bed_photo_button(cx))
+                            .child(separator())
+                            .child(self.snap_toggle(cx))
+                            .child(separator())
+                            .child(
+                                icon_button(
+                                    Icon::Undo,
+                                    if self.metadata.can_undo {
+                                        palette().text
+                                    } else {
+                                        palette().text_muted
+                                    },
+                                )
+                                .id("click-5")
+                                .focusable()
+                                .tab_stop(true)
+                                .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
+                                .cursor_pointer()
+                                .on_hover(Studio::hint("Undo last edit", cx))
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.undo();
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                icon_button(
+                                    Icon::Redo,
+                                    if self.metadata.can_redo {
+                                        palette().text
+                                    } else {
+                                        palette().text_muted
+                                    },
+                                )
+                                .id("redo")
+                                .focusable()
+                                .tab_stop(true)
+                                .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
+                                .cursor_pointer()
+                                .on_hover(Studio::hint("Redo last edit", cx))
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.redo();
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(separator())
+                            .child(
+                                icon_button(
+                                    Icon::Pan,
+                                    if self.canvas_pan.tool {
+                                        palette().accent
+                                    } else {
+                                        palette().text
+                                    },
+                                )
+                                .id("canvas-pan")
+                                .debug_selector(|| "canvas-pan".into())
+                                .when(self.canvas_pan.tool, |button| {
+                                    button.bg(rgb(palette().accent_soft))
+                                })
+                                .focusable()
+                                .tab_stop(true)
+                                .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
+                                .cursor_pointer()
+                                .on_hover(Studio::hint(
+                                    "Pan: drag to move the view (middle-drag pans with any tool)",
+                                    cx,
+                                ))
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.toggle_pan_tool();
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                icon_button(Icon::Minus, palette().text)
+                                    .id("click-10")
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if this.fit_view_blocker().is_none() {
+                                            this.zoom = this.zoom.saturating_sub(10).max(25);
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("fit-view")
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
+                                    .h(px(32.))
+                                    .px(px(5.))
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(11.))
+                                    .cursor_pointer()
+                                    .child(self.zoom_label())
+                                    .on_hover(Studio::hint(
+                                        "Zoom relative to fitted bed · click to fit view",
+                                        cx,
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.fit_view();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                icon_button(Icon::Plus, palette().text)
+                                    .id("click-11")
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if this.fit_view_blocker().is_none() {
+                                            this.zoom = (this.zoom + 10).min(400);
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .w(px(32.))
+                                    .h(px(32.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(5.))
+                                    .text_size(px(11.))
+                                    .text_color(rgb(palette().text))
+                                    .child(self.display_units.label())
+                                    .id("canvas-display-units")
+                                    .debug_selector(|| "canvas-display-units".into())
+                                    .focusable()
+                                    .tab_stop(true)
+                                    .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
+                                    .cursor_pointer()
+                                    .on_hover(Studio::hint(
+                                        "Switch ruler and geometry units: mm / inches",
+                                        cx,
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_display_units(cx);
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(
                         div()
-                            .w(px(32.))
-                            .h(px(32.))
+                            .debug_selector(|| "canvas-status".into())
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .px(px(8.))
+                            .h(px(CANVAS_STATUS_HEIGHT))
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .rounded(px(5.))
-                            .text_size(px(11.))
-                            .text_color(rgb(palette().text))
-                            .child(self.display_units.label())
-                            .id("canvas-display-units")
-                            .debug_selector(|| "canvas-display-units".into())
-                            .focusable()
-                            .tab_stop(true)
-                            .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
-                            .cursor_pointer()
-                            .on_hover(Studio::hint(
-                                "Switch ruler and geometry units: mm / inches",
-                                cx,
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_display_units(cx);
-                                cx.notify();
-                            })),
+                            .bg(rgb(palette().panel))
+                            .rounded(px(7.))
+                            .text_size(px(10.))
+                            .text_color(rgb(palette().text_muted))
+                            .child(self.canvas_extent_label())
+                            .child(
+                                self.hardware_position
+                                    .as_ref()
+                                    .map(|p| {
+                                        format!(
+                                            "  Head X {:.1}  Y {:.1}{}",
+                                            p.xy[0],
+                                            p.xy[1],
+                                            if p.modeled_mm {
+                                                " mm"
+                                            } else {
+                                                " (approximate)"
+                                            }
+                                        )
+                                    })
+                                    .unwrap_or_else(|| "  Head position not known".into()),
+                            ),
                     ),
             )
     }
@@ -4462,6 +4494,11 @@ impl Render for Studio {
                         return;
                     }
                 }
+                if event.keystroke.key == "escape" && this.close_canvas_panel() {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if this.print_cut.is_some()
                     && this.marking.modal == MarkingModal::Closed
                     && event.keystroke.key == "escape"
@@ -4641,6 +4678,7 @@ impl Render for Studio {
                 if this.cancel_processing_draft()
                     || this.cancel_queued_selection()
                     || this.cancel_output()
+                    || this.close_canvas_panel()
                 {
                     cx.stop_propagation();
                     cx.notify();

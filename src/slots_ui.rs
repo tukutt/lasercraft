@@ -41,7 +41,7 @@ impl Studio {
         }
         let mut field =
             |set: fn(&mut Studio, Option<f64>, &str)| LengthField::new(true, set, window, cx);
-        self.array_dialog = None;
+        self.close_canvas_panel();
         self.slots_dialog = Some(SlotsDialog {
             kinds: vec![SlotKind::Slot, SlotKind::Depth],
             side: MovingSide::Both,

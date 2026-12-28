@@ -393,6 +393,7 @@ impl Studio {
             .child(
                 row().child(self.anchor_picker(false, cx)).child(
                     div()
+                        .min_w(px(0.))
                         .flex()
                         .flex_col()
                         .gap(px(4.))
@@ -420,6 +421,7 @@ impl Studio {
             .child(
                 row().child(self.anchor_picker(true, cx)).child(
                     div()
+                        .min_w(px(0.))
                         .flex()
                         .flex_col()
                         .gap(px(4.))
@@ -596,8 +598,9 @@ impl Studio {
         div()
             .id(SharedString::from(format!("transform-input-{field}")))
             .debug_selector(move || format!("transform-input-{field}"))
+            // Narrower in a narrow panel, such as the compact layout's.
             .w(px(78.))
-            .flex_shrink_0()
+            .min_w(px(50.))
             .h(px(28.))
             .flex()
             .items_center()

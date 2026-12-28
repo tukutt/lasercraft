@@ -135,10 +135,11 @@ impl SessionHandle {
             None => false,
         }
     }
-    pub fn has_ui_requests(&self) -> bool {
-        self.state
-            .try_lock()
-            .is_some_and(|guard| !guard.ui.pending.is_empty())
+    /// Whether actions are queued; `None` when the session is busy, as it
+    /// still is while it announces a new one, so the window looks again.
+    pub fn has_ui_requests(&self) -> Option<bool> {
+        let guard = self.state.try_lock()?;
+        Some(!guard.ui.pending.is_empty())
     }
     /// Actions attached sessions queued for the window, oldest first.
     pub fn take_ui_requests(&self) -> Vec<(u64, UiRequest)> {
@@ -147,5 +148,22 @@ impl SessionHandle {
     /// Changes when an attached session queues an action.
     pub fn subscribe_ui_requests(&self) -> tokio::sync::watch::Receiver<u64> {
         self.state.lock().ui.requests.subscribe()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_session_is_not_mistaken_for_one_without_requests() {
+        let owner = crate::session::SessionOwner::new().unwrap();
+        let handle = owner.client();
+        assert_eq!(handle.has_ui_requests(), Some(false));
+        let mut guard = handle.state.lock();
+        guard.ui.queue(UiRequest::SendToLaser).unwrap();
+        assert_eq!(handle.has_ui_requests(), None);
+        drop(guard);
+        assert_eq!(handle.has_ui_requests(), Some(true));
     }
 }
