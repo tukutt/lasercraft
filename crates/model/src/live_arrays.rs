@@ -104,6 +104,13 @@ fn anchors(shape: &Shape) -> Option<Vec<kurbo::Point>> {
     Some(points.collect())
 }
 
+/// Whether `map` moves anything by more than rounding.
+pub fn moves(map: Affine) -> bool {
+    (map.as_coeffs().iter())
+        .zip(Affine::IDENTITY.as_coeffs())
+        .any(|(a, b)| (a - b).abs() > 1e-6)
+}
+
 /// The one map that took every shape of `ids` from where it was in `before`
 /// to where it is in `after`; `None` when they changed in another way.
 pub fn moved_together(before: &Document, after: &Document, ids: &[u64]) -> Option<Affine> {
@@ -155,6 +162,38 @@ impl Document {
             .or_else(|| self.arrays.iter().rfind(|a| a.source.contains(&id)))
     }
 
+    /// How many numbers one item of `array` uses up for its shape `id`: one,
+    /// or as many as the array copied with it has items.
+    pub fn numbers_before(&self, array: &LiveArray, id: u64) -> u32 {
+        (self.arrays.iter())
+            .take_while(|inner| inner.id != array.id)
+            .filter(|inner| inner.members().contains(&id))
+            .filter(|inner| inner.copy_ids().any(|copy| array.source.contains(&copy)))
+            .map(|inner| inner.items() as u32)
+            .fold(1, u32::saturating_mul)
+    }
+
+    /// How many numbers the text `id` and all its copies use up.
+    pub fn numbers_used(&self, id: u64) -> u32 {
+        let mut offsets = vec![(id, 0u32)];
+        let mut used = 1;
+        for array in &self.arrays {
+            for (k, source) in array.source.iter().enumerate() {
+                let Some(&(_, offset)) = offsets.iter().find(|(id, _)| id == source) else {
+                    continue;
+                };
+                let step = self.numbers_before(array, *source);
+                for (i, copy) in array.copies.iter().enumerate() {
+                    // A gap keeps its number.
+                    let at = (i as u32 + 1).saturating_mul(step).saturating_add(offset);
+                    used = used.max(at.saturating_add(1));
+                    offsets.extend(copy[k].map(|copy| (copy, at)));
+                }
+            }
+        }
+        used
+    }
+
     pub fn next_array_id(&self) -> u64 {
         self.arrays.iter().map(|a| a.id).max().unwrap_or(0) + 1
     }
@@ -180,6 +219,22 @@ impl Document {
                 && array.path().is_none_or(|id| here.contains(&id))
                 && array.copy_ids().next().is_some()
         });
+    }
+
+    /// Take the arrays along that were moved whole since `before`, shapes,
+    /// copies and path alike.
+    pub fn follow_arrays(&mut self, before: &Self) -> Result<(), DocumentError> {
+        let mut arrays = std::mem::take(&mut self.arrays);
+        for array in &mut arrays {
+            let mut all = array.members();
+            all.extend(array.path());
+            let map = moved_together(before, self, &all);
+            if let Some(map) = map.filter(|map| moves(*map)) {
+                array.follow(map)?;
+            }
+        }
+        self.arrays = arrays;
+        Ok(())
     }
 
     /// Give copies the arrays of what they copy: each array of `source`

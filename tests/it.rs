@@ -71,6 +71,10 @@ mod explicit_accessories;
 mod export;
 #[path = "external_owner_lifecycle.rs"]
 mod external_owner_lifecycle;
+#[path = "feature_fuzz.rs"]
+mod feature_fuzz;
+#[path = "feature_mix.rs"]
+mod feature_mix;
 #[path = "file_heartbeat.rs"]
 mod file_heartbeat;
 #[path = "file_transfer.rs"]

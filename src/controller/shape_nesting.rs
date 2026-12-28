@@ -39,6 +39,7 @@ impl Controller {
                 next = copied;
                 added.selection_targets
             };
+            let before = next.clone();
             if p.degrees == 0. {
                 next = translated_targets_document(&next, &moved, p.dx, p.dy)?;
             } else {
@@ -46,6 +47,9 @@ impl Controller {
                 for shape in next.shapes.iter_mut().filter(|s| ids.contains(&s.id())) {
                     shape.retransform(p.affine())?;
                 }
+            }
+            if !p.original {
+                next.follow_arrays(&before)?;
             }
             placed.extend(moved);
         }

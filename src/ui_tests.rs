@@ -2679,6 +2679,104 @@ fn burned_x_span(simulator: &Harness) -> (f64, f64, usize) {
     (left, right, burns)
 }
 
+/// An array of numbered labels and a clipped shape on a layer that fills and
+/// then cuts: the simulator burns what the job planned from the project says,
+/// at the same powers and in the same order.
+#[gpui::test]
+fn processes_arrays_masks_and_layer_operations_to_the_simulator(cx: &mut TestAppContext) {
+    use lasercraft::job::{
+        MaterialCategory, PlanarJobContext, PlanarSetupProfile, prepare_ordinary_planar_job,
+    };
+    use std::io::Read;
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    let handle = owner.client();
+    action(
+        &handle,
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":0}),
+    );
+    let shape = |id: u64| json!({"kind":"shape","id":id});
+    for (name, arguments) in [
+        (
+            "add_rectangle",
+            json!({"x":40,"y":40,"width":30,"height":20}),
+        ),
+        ("add_ellipse", json!({"x":45,"y":35,"width":20,"height":30})),
+        (
+            "add_text",
+            json!({"spec":{"text":"{serial}","font":{"family":"Lato"},"font_size_pt":20,
+                "variables":{"serial_start":7}},"placement":{"center_x_mm":55,"baseline_y_mm":80}}),
+        ),
+        (
+            "set_layer",
+            json!({"layer":1,"operation":"fill","fill":{"power_percent":20}}),
+        ),
+        ("add_layer_operation", json!({"layer":1,"operation":"cut"})),
+        (
+            "set_layer",
+            json!({"layer":1,"number":2,"cut":{"power_percent":60}}),
+        ),
+        (
+            "make_clipping_mask",
+            json!({"targets":[shape(1), shape(2)],"mask":2}),
+        ),
+        (
+            "array_targets",
+            json!({"targets":[shape(1), shape(2), shape(3)],
+                "layout":{"kind":"grid","columns":3,"rows":1,"x_spacing":10,"y_spacing":5}}),
+        ),
+        (
+            "set_power_scale",
+            json!({"targets":[shape(3)],"percent":50}),
+        ),
+    ] {
+        action(&handle, name, arguments);
+    }
+    let planned = prepare_ordinary_planar_job(
+        &handle.document(),
+        PlanarJobContext {
+            profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
+            material_category: MaterialCategory::Plastic,
+            translation: lasercraft::score::PlanarTranslation::document_coordinates(),
+            manual_distance_mm: Some(10.),
+        },
+    )
+    .unwrap()
+    .gcode;
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    process_on_simulator(cx, &view, &simulator, &output);
+    let raw = std::fs::read(output.join("last-transfer.bin")).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+    let name = (0..archive.len())
+        .map(|at| archive.by_index(at).unwrap().name().unwrap().into_owned())
+        .find(|name| name.ends_with("gcode.txt"))
+        .unwrap()
+        .to_owned();
+    let mut sent = String::new();
+    (archive.by_name(&name).unwrap())
+        .read_to_string(&mut sent)
+        .unwrap();
+    // The powers in the order they are used, and how many moves burn.
+    let burns = |gcode: &str| -> Vec<String> {
+        (gcode.lines())
+            .filter(|line| line.starts_with("G1"))
+            .filter_map(|line| line.split_once('S').map(|(_, rest)| rest))
+            .map(|rest| rest.split(|c: char| c != '.' && !c.is_ascii_digit()).next())
+            .map(|power| power.unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(burns(&sent), burns(&planned));
+    for power in ["100", "200", "300", "600"] {
+        assert!(burns(&sent).iter().any(|s| s == power), "{power}");
+    }
+    let (left, right, _) = burned_x_span(&simulator);
+    // Two steps of 40 mm, and the clipped part 20 mm wide.
+    assert!((right - left - 100.).abs() < 0.3, "{left} to {right}");
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// An assistant connected over MCP to the running app follows the `design`
 /// prompt: imports SVG art, adds text, sets operations, looks at the picture
 /// and groups the result; the owner then processes it to the simulator.

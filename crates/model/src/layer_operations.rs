@@ -326,6 +326,10 @@ impl Document {
                     continue;
                 }
                 let id = object.shape_id;
+                // A clipping mask runs none of them.
+                if self.clip_masks.iter().any(|clip| clip.mask == id) {
+                    continue;
+                }
                 let Some(&at) = places.get(&id) else {
                     continue;
                 };
