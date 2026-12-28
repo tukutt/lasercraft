@@ -36,6 +36,30 @@ pub struct EditorSnapshot {
     pub preferences: crate::app_preferences::PreferenceSnapshot,
     /// The material catalogue's identity, which changes apart from the revision.
     pub catalogue_digest: Option<String>,
+    /// The layer an object drawn now goes on when none is chosen.
+    pub new_object_layer: u8,
+}
+
+/// What the drawing tools give the next shape; each kind takes what fits it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NewShapeOptions {
+    pub corners: crate::corners::RectangleCorners,
+    pub polygon_sides: u8,
+    pub star_points: u8,
+    pub star_inner_scale: f64,
+    /// The layer to draw on; `None` goes with the remembered settings.
+    pub layer: Option<u8>,
+}
+impl Default for NewShapeOptions {
+    fn default() -> Self {
+        Self {
+            corners: Default::default(),
+            polygon_sides: 3,
+            star_points: 5,
+            star_inner_scale: 0.382,
+            layer: None,
+        }
+    }
 }
 
 /// What a snapshot is derived from; a change publishes a new snapshot.
@@ -54,6 +78,7 @@ struct EditorKey {
     sheets: Vec<crate::controller::SheetSummary>,
     parked_projects: Vec<workspace::ProjectTab>,
     project_order: Vec<String>,
+    new_object_layer: u8,
 }
 
 pub(super) struct EditorPublisher {
@@ -77,6 +102,7 @@ impl EditorPublisher {
             projects: Vec::new(),
             preferences,
             catalogue_digest: None,
+            new_object_layer: crate::layers::DEFAULT_LAYER,
         };
         Self {
             key: None,
@@ -112,6 +138,7 @@ impl SessionState {
             sheets: document.controller.sheets(),
             parked_projects: self.parked_project_tabs(),
             project_order: document.project_order.clone(),
+            new_object_layer: document.controller.new_object_layer(),
         };
         let shared = document.controller.shared_document();
         let preferences = self.library.preferences.current();
@@ -139,6 +166,7 @@ impl SessionState {
             sheets: key.sheets.clone(),
             preferences,
             catalogue_digest,
+            new_object_layer: key.new_object_layer,
         };
         self.document.editor.key = Some(key);
         self.document.editor.tx.send_replace(Arc::new(snapshot));
@@ -289,18 +317,18 @@ impl SessionHandle {
         width: f64,
         height: f64,
     ) -> Result<u64, ActionError> {
-        self.finish_shape_draw_with_corners(token, x, y, width, height, Default::default())
+        self.finish_shape_draw_with(token, x, y, width, height, NewShapeOptions::default())
     }
 
-    /// Finish a bounds-based shape; a rectangle takes `corners`, other kinds ignore them.
-    pub fn finish_shape_draw_with_corners(
+    /// Finish a bounds-based shape with the options that fit its kind.
+    pub fn finish_shape_draw_with(
         &self,
         token: ShapeDrawToken,
         x: f64,
         y: f64,
         width: f64,
         height: f64,
-        corners: crate::corners::RectangleCorners,
+        options: NewShapeOptions,
     ) -> Result<u64, ActionError> {
         if token.kind == ShapeDrawKind::Line {
             return Err(ActionError::new(
@@ -322,13 +350,8 @@ impl SessionHandle {
         {
             return Err(ActionError::new("stale_draw", "Shape draw origin changed"));
         }
-        let args = CreatePrimitiveArgs {
-            x,
-            y,
-            width,
-            height,
-            expected_selection_epoch: token.selection_epoch,
-        };
+        let expected_selection_epoch = token.selection_epoch;
+        let layer = options.layer;
         let result = state.execute(CommandRequest {
             command: match token.kind {
                 ShapeDrawKind::Ellipse => Command::AddEllipse(EllipseArgs {
@@ -336,18 +359,37 @@ impl SessionHandle {
                     y,
                     width,
                     height,
-                    expected_selection_epoch: Some(token.selection_epoch),
+                    expected_selection_epoch: Some(expected_selection_epoch),
+                    layer,
                 }),
                 ShapeDrawKind::Rectangle => Command::CreateRectangle(CreateRectangleArgs {
                     x,
                     y,
                     width,
                     height,
-                    corners,
-                    expected_selection_epoch: token.selection_epoch,
+                    corners: options.corners,
+                    expected_selection_epoch,
+                    layer,
                 }),
-                ShapeDrawKind::RegularPolygon => Command::CreatePolygon(args),
-                ShapeDrawKind::Star => Command::CreateStar(args),
+                ShapeDrawKind::RegularPolygon => Command::CreatePolygon(CreatePolygonArgs {
+                    x,
+                    y,
+                    width,
+                    height,
+                    count: options.polygon_sides,
+                    expected_selection_epoch,
+                    layer,
+                }),
+                ShapeDrawKind::Star => Command::CreateStar(CreateStarArgs {
+                    x,
+                    y,
+                    width,
+                    height,
+                    count: options.star_points,
+                    inner_scale: options.star_inner_scale,
+                    expected_selection_epoch,
+                    layer,
+                }),
                 ShapeDrawKind::Line => unreachable!("checked above"),
             },
             expected_document_id: Some(token.document_id),
@@ -367,6 +409,17 @@ impl SessionHandle {
         token: ShapeDrawToken,
         start: crate::model::Point,
         end_point: crate::model::Point,
+    ) -> Result<u64, ActionError> {
+        self.finish_line_draw_on(token, start, end_point, None)
+    }
+
+    /// [`Self::finish_line_draw`] on a layer.
+    pub fn finish_line_draw_on(
+        &self,
+        token: ShapeDrawToken,
+        start: crate::model::Point,
+        end_point: crate::model::Point,
+        layer: Option<u8>,
     ) -> Result<u64, ActionError> {
         if token.kind != ShapeDrawKind::Line {
             return Err(ActionError::new(
@@ -393,6 +446,7 @@ impl SessionHandle {
                 start,
                 end_point,
                 expected_selection_epoch: token.selection_epoch,
+                layer,
             }),
             expected_document_id: Some(token.document_id),
             expected_revision: Some(token.revision),

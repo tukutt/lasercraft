@@ -470,10 +470,12 @@ impl Studio {
         } else if drag.kind == lasercraft::session::ShapeDrawKind::Line {
             match gesture_line(drag.layout, drag.anchor, drag.current, drag.shift) {
                 Ok(Some(line)) => {
-                    match self
-                        .handle
-                        .finish_line_draw(drag.token, line.start, line.end_point)
-                    {
+                    match self.handle.finish_line_draw_on(
+                        drag.token,
+                        line.start,
+                        line.end_point,
+                        self.new_shapes.layer,
+                    ) {
                         Ok(_) => {
                             self.message = Notice::done("Line created");
                             self.refresh();
@@ -509,13 +511,13 @@ impl Studio {
                 _ => gesture_bounds(drag.layout, drag.anchor, drag.current, drag.shift),
             };
             match bounds {
-                Ok(Some(bounds)) => match self.handle.finish_shape_draw_with_corners(
+                Ok(Some(bounds)) => match self.handle.finish_shape_draw_with(
                     drag.token,
                     bounds.x,
                     bounds.y,
                     bounds.width,
                     bounds.height,
-                    self.rectangle_corners,
+                    self.new_shapes,
                 ) {
                     Ok(_) => {
                         self.message = Notice::done(match drag.kind {

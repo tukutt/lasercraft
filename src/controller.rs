@@ -175,6 +175,8 @@ struct VectorDraft {
     nodes: Vec<crate::node_edit::Node>,
     active_node: Option<usize>,
     group: u64,
+    /// The layer the finished path goes on.
+    layer: Option<u8>,
 }
 
 #[derive(Clone)]
@@ -633,6 +635,8 @@ pub struct Controller {
     sheets: sheets::ProjectSheets,
     /// Names the history entries of the command being run.
     edit_label: Arc<str>,
+    /// The layer objects made by the running command go on (see `on_layer`).
+    new_object_layer: Option<u8>,
 }
 
 /// The local wall clock in seconds since 1970, as `{date}` fields show it.
@@ -834,6 +838,7 @@ impl Controller {
             next_vector_group: 1,
             history: EditorHistory::default(),
             edit_label: history::default_label(),
+            new_object_layer: None,
             playback: None,
             prepared_slot_revision: 0,
             retained_edit_history_revision: 0,
@@ -2464,7 +2469,20 @@ impl Controller {
         height: f64,
         expected_selection_epoch: u64,
     ) -> Result<u64, CompositionError> {
-        self.create_retained_primitive(x, y, width, height, expected_selection_epoch, false)
+        self.create_polygon_with(x, y, width, height, 3, expected_selection_epoch)
+    }
+
+    /// [`Self::create_polygon`] with `count` corners.
+    pub fn create_polygon_with(
+        &mut self,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        count: u8,
+        expected_selection_epoch: u64,
+    ) -> Result<u64, CompositionError> {
+        self.create_retained_primitive(x, y, width, height, (count, None), expected_selection_epoch)
     }
 
     pub fn create_star(
@@ -2475,7 +2493,27 @@ impl Controller {
         height: f64,
         expected_selection_epoch: u64,
     ) -> Result<u64, CompositionError> {
-        self.create_retained_primitive(x, y, width, height, expected_selection_epoch, true)
+        self.create_star_with(x, y, width, height, (5, 0.382), expected_selection_epoch)
+    }
+
+    /// [`Self::create_star`] with a number of points and an inner scale.
+    pub fn create_star_with(
+        &mut self,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        (count, inner_scale): (u8, f64),
+        expected_selection_epoch: u64,
+    ) -> Result<u64, CompositionError> {
+        self.create_retained_primitive(
+            x,
+            y,
+            width,
+            height,
+            (count, Some(inner_scale)),
+            expected_selection_epoch,
+        )
     }
 
     fn create_retained_primitive(
@@ -2484,8 +2522,8 @@ impl Controller {
         y: f64,
         width: f64,
         height: f64,
+        (count, inner): (u8, Option<f64>),
         expected_selection_epoch: u64,
-        star: bool,
     ) -> Result<u64, CompositionError> {
         self.composition_edit()?;
         if self.selection_epoch != expected_selection_epoch {
@@ -2509,7 +2547,6 @@ impl Controller {
             translate_x: x,
             translate_y: y,
         };
-        let (count, inner) = if star { (5, Some(0.382)) } else { (3, None) };
         crate::primitives::checked_world_bounds(
             width,
             height,
@@ -2522,13 +2559,13 @@ impl Controller {
         .map_err(|e| CompositionError::validation(e.to_string()))?;
         let mut next = self.document.as_ref().clone();
         let id = next.next_id()?;
-        next.shapes.push(if star {
+        next.shapes.push(if let Some(inner_scale) = inner {
             Shape::Star {
                 id,
                 nominal_width: width,
                 nominal_height: height,
                 count,
-                inner_scale: 0.382,
+                inner_scale,
                 transform,
             }
         } else {
@@ -3158,6 +3195,14 @@ impl Controller {
     }
 
     pub fn vector_begin(&mut self) -> Result<VectorState, VectorError> {
+        self.vector_begin_on(None)
+    }
+    /// [`Self::vector_begin`] for a path that goes on `layer`.
+    pub fn vector_begin_on(&mut self, layer: Option<u8>) -> Result<VectorState, VectorError> {
+        if let Some(layer) = layer {
+            crate::layers::validate_layer_number(layer)
+                .map_err(|e| VectorError::Invalid(e.to_string()))?;
+        }
         if self.vector.is_some() {
             return Err(VectorError::AlreadyActive);
         }
@@ -3190,6 +3235,7 @@ impl Controller {
             nodes: Vec::new(),
             active_node: None,
             group,
+            layer,
         });
         self.selected_id = None;
         self.selection = None;
@@ -3289,7 +3335,7 @@ impl Controller {
             outline,
             transform: Default::default(),
         });
-        self.initialize_new_vector_bindings(&mut next);
+        self.bind_new_objects(&mut next, draft.layer);
         self.validate_document_candidate(&mut next)
             .map_err(|e| VectorError::Invalid(e.to_string()))?;
         let next_epoch = self

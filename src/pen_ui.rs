@@ -388,7 +388,11 @@ impl Studio {
     ) -> bool {
         if self.drawing.tool == Tool::Vector {
             if self.pen.draft.is_none() {
-                self.pen_command("vector_begin", json!({}), |_| {});
+                self.pen_command(
+                    "vector_begin",
+                    json!({ "layer": self.new_shapes.layer }),
+                    |_| {},
+                );
                 // Refused, or waiting for the editor: this press places nothing.
                 if self.pen.draft.is_none() {
                     return true;

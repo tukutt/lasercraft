@@ -456,7 +456,7 @@ impl Studio {
             .overflow_y_scroll()
             .border_1()
             .border_color(rgb(palette().border));
-        for (index, choice) in self.text_creation.fonts.iter().enumerate() {
+        for (index, choice) in self.text_fonts().iter().enumerate() {
             if Some(choice.family.as_str()) != family {
                 continue;
             }
@@ -466,16 +466,10 @@ impl Studio {
                     .px(px(8.))
                     .py(px(5.))
                     .cursor_pointer()
-                    .child(text_creation_ui::font_row_label(
-                        &self.text_creation.fonts,
-                        index,
-                    ))
+                    .child(text_creation_ui::font_row_label(self.text_fonts(), index))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.text_creation.busy {
-                            this.text_creation.font_index = Some(index);
-                            this.text_creation.error = None;
-                            this.text_panel.close(TextDrawer::Styles);
-                        }
+                        this.pick_text_font(index);
+                        this.text_panel.close(TextDrawer::Styles);
                         cx.stop_propagation();
                         cx.notify();
                     })),
@@ -489,11 +483,8 @@ impl Studio {
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll();
-        let fonts = &self.text_creation.fonts;
-        let current = self
-            .text_creation
-            .font_index
-            .and_then(|index| fonts.get(index));
+        let fonts = self.text_fonts();
+        let current = self.text_font_index().and_then(|index| fonts.get(index));
         let used: Vec<String> = self
             .document
             .shapes
@@ -570,21 +561,13 @@ impl Studio {
                                 })),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.text_creation.busy {
-                                // Keep the chosen style when its family is picked again.
-                                let same = this
-                                    .text_creation
-                                    .font_index
-                                    .and_then(|i| this.text_creation.fonts.get(i))
-                                    .is_some_and(|font| {
-                                        font.family == this.text_creation.fonts[index].family
-                                    });
-                                if !same {
-                                    this.text_creation.font_index = Some(index);
-                                }
-                                this.text_creation.error = None;
-                                this.text_panel.close(TextDrawer::Fonts);
-                            }
+                            // Keep the chosen style when its family is picked again.
+                            let fonts = this.text_fonts();
+                            let current = this.text_font_index();
+                            let family = |index: usize| fonts.get(index).map(|font| &font.family);
+                            let same = current.is_some_and(|i| family(i) == family(index));
+                            this.pick_text_font(current.filter(|_| same).unwrap_or(index));
+                            this.text_panel.close(TextDrawer::Fonts);
                             cx.stop_propagation();
                             cx.notify();
                         })),

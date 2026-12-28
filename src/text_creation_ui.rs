@@ -357,12 +357,14 @@ pub fn commit_registered(
     origin: &TextOrigin,
     spec: TextSpec,
     placement: TextPlacement,
+    layer: Option<u8>,
 ) -> LiveReply {
     handle.request(CommandRequest {
         command: Command::AddText(AddTextArgs {
             spec,
             placement,
             expected_selection_epoch: Some(origin.selection_epoch),
+            layer,
         }),
         expected_document_id: Some(origin.document_id.clone()),
         expected_revision: Some(origin.revision),
@@ -1123,7 +1125,7 @@ pub(crate) mod registration_tests {
                 )
                 .is_err()
         );
-        let reply = commit_registered(&handle, &origin, spec, placement);
+        let reply = commit_registered(&handle, &origin, spec, placement, None);
         assert!(reply.ok, "{reply:?}");
         assert_eq!(preview, handle.document());
         handle
@@ -1244,7 +1246,13 @@ pub(crate) mod registration_tests {
         let handle = handle_owner.client();
         let mut draft = registered(&handle);
         let (spec, placement) = draft.candidate().unwrap();
-        let reply = commit_registered(&handle, draft.origin.as_ref().unwrap(), spec, placement);
+        let reply = commit_registered(
+            &handle,
+            draft.origin.as_ref().unwrap(),
+            spec,
+            placement,
+            None,
+        );
         assert!(reply.ok);
         let id = reply.result.unwrap()["id"].as_u64().unwrap();
         draft.cancel();
@@ -1303,7 +1311,8 @@ pub(crate) mod registration_tests {
         }
         ui.replace(0, "refused\ttab");
         let (spec, placement) = ui.candidate().unwrap();
-        let rejected = commit_registered(&handle, ui.origin.as_ref().unwrap(), spec, placement);
+        let rejected =
+            commit_registered(&handle, ui.origin.as_ref().unwrap(), spec, placement, None);
         assert!(!rejected.ok);
         assert_eq!(handle.metadata().revision, before.revision);
         assert!(handle.document_snapshot().0.shapes.is_empty());
@@ -1316,7 +1325,7 @@ pub(crate) mod registration_tests {
         );
         ui.replace(0, "AV O8 i");
         let (spec, placement) = ui.candidate().unwrap();
-        let reply = commit_registered(&handle, ui.origin.as_ref().unwrap(), spec, placement);
+        let reply = commit_registered(&handle, ui.origin.as_ref().unwrap(), spec, placement, None);
         assert!(reply.ok, "{:?}", reply.error);
         assert_eq!(handle.metadata().revision, before.revision + 1);
         let (doc, vector, _) = handle.editor_snapshot();
@@ -1353,7 +1362,13 @@ pub(crate) mod registration_tests {
         assert!(load_for_intent(&handle, &handle.metadata(), 1, true).is_err());
         let mut create = registered(&handle);
         let (spec, placement) = create.candidate().unwrap();
-        let reply = commit_registered(&handle, create.origin.as_ref().unwrap(), spec, placement);
+        let reply = commit_registered(
+            &handle,
+            create.origin.as_ref().unwrap(),
+            spec,
+            placement,
+            None,
+        );
         assert!(reply.ok);
         let id = reply.result.unwrap()["id"].as_u64().unwrap();
         create.cancel();
@@ -1400,7 +1415,13 @@ pub(crate) mod registration_tests {
         let handle = handle_owner.client();
         let mut created = registered(&handle);
         let (spec, placement) = created.candidate().unwrap();
-        let reply = commit_registered(&handle, created.origin.as_ref().unwrap(), spec, placement);
+        let reply = commit_registered(
+            &handle,
+            created.origin.as_ref().unwrap(),
+            spec,
+            placement,
+            None,
+        );
         assert!(reply.ok);
         created.cancel();
         let id = reply.result.unwrap()["id"].as_u64().unwrap();
@@ -1472,7 +1493,7 @@ pub(crate) mod registration_tests {
         );
         let (spec, placement) = ui.candidate().unwrap();
         assert_eq!(
-            commit_registered(&handle, ui.origin.as_ref().unwrap(), spec, placement)
+            commit_registered(&handle, ui.origin.as_ref().unwrap(), spec, placement, None)
                 .code
                 .as_deref(),
             Some("stale_revision")
@@ -1498,7 +1519,7 @@ pub(crate) mod registration_tests {
         );
         let (spec, placement) = ui.candidate().unwrap();
         assert_eq!(
-            commit_registered(&handle, ui.origin.as_ref().unwrap(), spec, placement)
+            commit_registered(&handle, ui.origin.as_ref().unwrap(), spec, placement, None)
                 .code
                 .as_deref(),
             Some("selection_changed")

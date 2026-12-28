@@ -1022,8 +1022,13 @@ mod tests {
         let origin = studio.text_creation.origin.clone().unwrap();
         studio.text_creation.busy = true;
         studio.text_operations.fetch_add(1, super::Ordering::AcqRel);
-        let reply =
-            crate::text_creation_ui::commit_registered(&studio.handle, &origin, spec, placement);
+        let reply = crate::text_creation_ui::commit_registered(
+            &studio.handle,
+            &origin,
+            spec,
+            placement,
+            None,
+        );
         assert!(reply.ok, "{reply:?}");
         assert!(studio.finish_text_creation(generation, reply));
         studio.text_operations.fetch_sub(1, super::Ordering::AcqRel);
@@ -1060,8 +1065,13 @@ mod tests {
         spec.text.clear();
         let origin = studio.text_creation.origin.clone().unwrap();
         studio.text_creation.busy = true;
-        let reply =
-            crate::text_creation_ui::commit_registered(&studio.handle, &origin, spec, placement);
+        let reply = crate::text_creation_ui::commit_registered(
+            &studio.handle,
+            &origin,
+            spec,
+            placement,
+            None,
+        );
         assert!(!reply.ok);
         assert!(studio.finish_text_creation(generation, reply));
         assert!(studio.text_creation.active);

@@ -1776,24 +1776,60 @@ fn run_labelled_command(
         Command::AddRectangle(a) => {
             Ok(json!({"id": controller.add_rectangle(a.x, a.y, a.width, a.height)?}))
         }
-        Command::CreateRectangle(a) => Ok(
-            json!({"id": controller.create_rectangle(a.x, a.y, a.width, a.height, a.corners, a.expected_selection_epoch)?}),
-        ),
+        Command::CreateRectangle(a) => {
+            let id = controller.on_layer(a.layer, |controller| {
+                controller.create_rectangle(
+                    a.x,
+                    a.y,
+                    a.width,
+                    a.height,
+                    a.corners,
+                    a.expected_selection_epoch,
+                )
+            })?;
+            Ok(json!({ "id": id }))
+        }
         Command::CreateMaterialTestGrid(a) => Ok(
             json!({"ids": controller.create_material_test_grid(&a.grid, a.position, a.expected_selection_epoch)?, "vector_state": controller.vector_state()}),
         ),
         Command::CreateArc(a) => {
-            Ok(json!({"id": controller.create_arc(&a.arc, a.expected_selection_epoch)?}))
+            let id = controller.on_layer(a.layer, |controller| {
+                controller.create_arc(&a.arc, a.expected_selection_epoch)
+            })?;
+            Ok(json!({ "id": id }))
         }
-        Command::CreateLine(a) => Ok(
-            json!({"id": controller.create_line(a.start, a.end_point, a.expected_selection_epoch)?}),
-        ),
-        Command::CreatePolygon(a) => Ok(
-            json!({"id": controller.create_polygon(a.x, a.y, a.width, a.height, a.expected_selection_epoch)?}),
-        ),
-        Command::CreateStar(a) => Ok(
-            json!({"id": controller.create_star(a.x, a.y, a.width, a.height, a.expected_selection_epoch)?}),
-        ),
+        Command::CreateLine(a) => {
+            let id = controller.on_layer(a.layer, |controller| {
+                controller.create_line(a.start, a.end_point, a.expected_selection_epoch)
+            })?;
+            Ok(json!({ "id": id }))
+        }
+        Command::CreatePolygon(a) => {
+            let id = controller.on_layer(a.layer, |controller| {
+                controller.create_polygon_with(
+                    a.x,
+                    a.y,
+                    a.width,
+                    a.height,
+                    a.count,
+                    a.expected_selection_epoch,
+                )
+            })?;
+            Ok(json!({ "id": id }))
+        }
+        Command::CreateStar(a) => {
+            let id = controller.on_layer(a.layer, |controller| {
+                controller.create_star_with(
+                    a.x,
+                    a.y,
+                    a.width,
+                    a.height,
+                    (a.count, a.inner_scale),
+                    a.expected_selection_epoch,
+                )
+            })?;
+            Ok(json!({ "id": id }))
+        }
         Command::SetPolygonCount(a) => Ok(
             json!({"changed": controller.set_polygon_count(a.id, a.count, a.expected_selection_epoch)?}),
         ),
@@ -1812,7 +1848,10 @@ fn run_labelled_command(
                     "Selection changed during Ellipse creation",
                 ));
             }
-            Ok(json!({"id": controller.add_ellipse(a.x, a.y, a.width, a.height)?}))
+            let id = controller.on_layer(a.layer, |controller| {
+                controller.add_ellipse(a.x, a.y, a.width, a.height)
+            })?;
+            Ok(json!({ "id": id }))
         }
         Command::JobTimeHistory(_) => {
             use crate::application_storage::{MAX_JOB_TIMES, application_path, job_time_history};
@@ -1835,7 +1874,9 @@ fn run_labelled_command(
                     "Selection changed during text creation",
                 ));
             }
-            let id = controller.add_text(a.spec, a.placement)?;
+            let id = controller.on_layer(a.layer, |controller| {
+                controller.add_text(a.spec, a.placement)
+            })?;
             Ok(json!({"id": id}))
         }
         Command::SetText(a) => {
@@ -1954,8 +1995,8 @@ fn run_labelled_command(
         }
         Command::PathNodes(a) => Ok(json!({"nodes": controller.path_nodes(a.id)?})),
         Command::VectorState(_) => Ok(json!({"vector_state": controller.vector_state()})),
-        Command::VectorBegin(_) => {
-            let state = controller.vector_begin()?;
+        Command::VectorBegin(a) => {
+            let state = controller.vector_begin_on(a.layer)?;
             Ok(json!({"vector_state": state}))
         }
         Command::VectorAddPoint(a) => {

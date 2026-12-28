@@ -193,7 +193,7 @@ pub struct SessionDescriptor {
 
 mod connection;
 mod document;
-pub use document::EditorSnapshot;
+pub use document::{EditorSnapshot, NewShapeOptions};
 pub use job::JobSnapshot;
 mod firmware;
 mod job;

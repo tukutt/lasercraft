@@ -654,17 +654,25 @@ impl Studio {
                 .child(title)
         };
         if self.text_creating() {
-            return tab.child(heading("New text".into())).child(
-                div()
-                    .px(px(16.))
-                    .py(px(12.))
-                    .children(self.text_options(cx)),
-            );
+            return tab
+                .child(heading("New text".into()))
+                .child(self.new_object_layer_row(cx))
+                .child(
+                    div()
+                        .px(px(16.))
+                        .py(px(12.))
+                        .children(self.text_options(cx)),
+                );
+        }
+        if self.tool_options_shown() {
+            let (title, options) = self.tool_options(cx);
+            return tab
+                .child(heading(title.into()))
+                .child(self.new_object_layer_row(cx))
+                .children(self.arc_controls(cx))
+                .child(options);
         }
         tab = tab.children(self.arc_controls(cx));
-        if targets.is_empty() && self.arc_tool() {
-            return tab;
-        }
         if targets.is_empty() {
             return tab.child(
                 div()
@@ -710,11 +718,13 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .when(selected, |row| row.child(self.layer_button(cx)))
+                    .when(selected, |row| {
+                        row.child(self.layer_button(self.selection_layer(), cx))
+                    })
                     .child(self.output_control(cx)),
             )
             .when(self.layer_menu_open && selected, |el| {
-                el.child(self.layer_picker(cx))
+                el.child(self.layer_picker(self.selection_layer(), cx))
             })
     }
 

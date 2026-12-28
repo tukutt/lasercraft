@@ -62,13 +62,16 @@ impl Studio {
     }
 
     /// The selection's layer when it is on one.
-    fn selection_layer(&self) -> Option<u8> {
+    pub(super) fn selection_layer(&self) -> Option<u8> {
         layers::selection_layer(&self.document, &self.selection.observed.targets)
     }
 
     /// The selection's layer; a click shows the 16 colours.
-    pub(super) fn layer_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let current = self.selection_layer();
+    pub(super) fn layer_button(
+        &self,
+        current: Option<u8>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         div()
             .id("layer-button")
             .debug_selector(|| "layer-button".into())
@@ -90,8 +93,7 @@ impl Studio {
     }
 
     /// Studio's Move to: the 16 layer colours, the selection's own marked.
-    pub(super) fn layer_picker(&self, cx: &mut Context<Self>) -> Div {
-        let current = self.selection_layer();
+    pub(super) fn layer_picker(&self, current: Option<u8>, cx: &mut Context<Self>) -> Div {
         let mut grid = div().flex().flex_wrap().gap(px(3.));
         for layer in 1..=LAYER_COUNT {
             let id = format!("layer-pick-{layer}");
@@ -111,7 +113,11 @@ impl Studio {
                     .child(swatch(layer))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.layer_menu_open = false;
-                        this.pick_layer(layer);
+                        if this.text_creating() || this.selection.observed.targets.is_empty() {
+                            this.new_shapes.layer = Some(layer);
+                        } else {
+                            this.pick_layer(layer);
+                        }
                         cx.notify();
                     })),
             );

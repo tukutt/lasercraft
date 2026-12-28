@@ -173,13 +173,15 @@ impl Studio {
     }
 
     /// Opens a list in the draft, starting one for a selected text.
-    fn toggle_text_drawer(
+    pub(super) fn toggle_text_drawer(
         &mut self,
         control: TextEntryControl,
         drawer: TextDrawer,
         cx: &mut Context<Self>,
     ) {
-        if !self.text_creation.active {
+        if self.tool_options_shown() {
+            self.text_panel.toggle(drawer);
+        } else if !self.text_creation.active {
             self.start_selected_text_control(control, cx);
         } else if !self.text_creation.busy {
             self.text_panel.toggle(drawer);
@@ -188,7 +190,12 @@ impl Studio {
         cx.notify();
     }
 
-    fn text_font_section(&self, draft: &TextCreationUi, live: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn text_font_section(
+        &self,
+        draft: &TextCreationUi,
+        live: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         // A font the text names but that isn't installed is shown with a
         // badge until another font is picked.
         let named = draft.font_index.and_then(|index| draft.fonts.get(index));
@@ -290,7 +297,7 @@ impl Studio {
             })
     }
 
-    fn text_size_list(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn text_size_list(&self, cx: &mut Context<Self>) -> Div {
         let mut choices = div().flex().flex_wrap().gap(px(4.));
         for size in [
             8, 10, 12, 14, 18, 24, 36, 48, 60, 72, 96, 120, 160, 240, 320, 500, 1000,
@@ -299,7 +306,9 @@ impl Studio {
                 text_button(format!("text-size-{size}"), format!("{size}"), false).on_click(
                     cx.listener(move |this, _, window, cx| {
                         let value = size.to_string();
-                        if this.text_creation.replace(1, &value)
+                        if this.tool_options_shown() {
+                            this.new_text.size_pt = f64::from(size);
+                        } else if this.text_creation.replace(1, &value)
                             && let Some(inputs) = &this.text_inputs
                         {
                             inputs[0].update(cx, |state, cx| state.set_value(value, window, cx));
@@ -718,7 +727,7 @@ pub(super) fn text_button(
 }
 
 /// A button showing the current choice of a list.
-fn drop_button(name: &'static str, label: String) -> Stateful<Div> {
+pub(super) fn drop_button(name: &'static str, label: String) -> Stateful<Div> {
     div()
         .id(name)
         .debug_selector(move || name.into())
@@ -735,7 +744,7 @@ fn drop_button(name: &'static str, label: String) -> Stateful<Div> {
         .child("▾")
 }
 
-fn option_row(label: &'static str, control: Div) -> Div {
+pub(super) fn option_row(label: &'static str, control: Div) -> Div {
     div()
         .flex()
         .items_center()

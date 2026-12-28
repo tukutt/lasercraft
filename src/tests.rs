@@ -3563,6 +3563,7 @@ fn text_commit_poll_before_completion_preserves_acceptance_and_created_selection
         studio.text_creation.origin.as_ref().unwrap(),
         spec,
         placement,
+        None,
     );
     assert!(reply.ok);
     let id = reply.result.as_ref().unwrap()["id"].as_u64().unwrap();
@@ -3616,6 +3617,7 @@ fn accepted_text_completes_from_published_snapshot_then_allows_undo() {
         studio.text_creation.origin.as_ref().unwrap(),
         spec,
         placement,
+        None,
     );
     assert!(reply.ok, "{:?}", reply.error);
     let created_id = reply.result.as_ref().unwrap()["id"].as_u64().unwrap();
@@ -3670,6 +3672,7 @@ fn accepted_text_reports_confirmed_newer_document() {
         studio.text_creation.origin.as_ref().unwrap(),
         spec,
         placement,
+        None,
     );
     assert!(reply.ok);
     assert!(studio.handle.action("new_document", json!({}), true).ok);
@@ -3706,6 +3709,7 @@ fn successful_text_completion_does_not_select_old_ids_after_external_replacement
             studio.text_creation.origin.as_ref().unwrap(),
             spec,
             placement,
+            None,
         );
         assert!(reply.ok);
         let id = reply.result.as_ref().unwrap()["id"].as_u64().unwrap();
@@ -7850,6 +7854,7 @@ fn native_acceptance_gap_discards_cache_and_text_selection_intent() {
         studio.text_creation.origin.as_ref().unwrap(),
         spec,
         placement,
+        None,
     );
     assert!(reply.ok);
     assert!(
@@ -7899,6 +7904,7 @@ fn text_click_selection_waits_for_operation_barrier_and_discards_newer_state() {
             studio.text_creation.origin.as_ref().unwrap(),
             spec,
             placement,
+            None,
         );
         assert!(reply.ok);
         let created = reply.result.as_ref().unwrap()["id"].as_u64().unwrap();
