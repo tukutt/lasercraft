@@ -503,6 +503,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "mirror",
+        "mirror_targets",
+        "Mirror objects, or copies of them, across a drawn straight line",
+    ),
+    (
+        "object",
         "corner-radius",
         "set_corner_radius",
         "Set the corner radius and style of rectangles",

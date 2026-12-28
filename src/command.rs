@@ -776,6 +776,10 @@ commands! {
     /// Reflect retained targets horizontally or vertically around their shared projected local-box
     /// center in one history step, preserving editable data and selection.
     FlipTargets(FlipTargetsArgs) = NONE.guarded(),
+    /// Mirror targets across a straight line drawn on the bed, at any angle, in one undoable edit:
+    /// in place, or as copies with `copy`. The line may be among the targets and stays as it is.
+    /// Text, images and shapes stay editable; mirrored text reads backwards.
+    MirrorTargets(MirrorTargetsArgs) = NONE.guarded(),
     /// Combine closed vector shapes, back-most first, into one compound path in one undoable
     /// edit: union (weld), subtract (back-most minus the rest), intersect, exclude (overlaps
     /// become holes) or remove_overlap (each shape trimmed by those in front of it). The result
@@ -2277,6 +2281,26 @@ pub struct SkewTargetsArgs {
     pub pivot: crate::handles::ResizeAnchor,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
     /// for select_targets only the prior epoch is checked.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MirrorTargetsArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    /// The id of the line: a shape that is one straight line.
+    #[schemars(range(min = 1))]
+    pub line: u64,
+    /// Add mirrored copies and keep the originals, instead of moving them.
+    #[serde(default)]
+    pub copy: bool,
+    /// Optional selection guard: ordered normalized targets and epoch must match.
     #[serde(
         default,
         deserialize_with = "present",

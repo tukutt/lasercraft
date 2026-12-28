@@ -8161,6 +8161,50 @@ fn objects_are_arrayed_along_a_selected_path(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_selection_mirrors_across_its_line(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let square = handle.add_rectangle(20., 20., 10., 10.).unwrap();
+    action(
+        &handle,
+        "create_line",
+        json!({"start": {"x": 50, "y": 10}, "end_point": {"x": 0, "y": 60},
+            "expected_selection_epoch": view.read_with(cx, |s, _| s.selection.observed.epoch)}),
+    );
+    settle(cx, &view, "line drawn", |studio| {
+        studio.document.shapes.len() == 2
+    });
+    // Alone, the line has nothing to mirror.
+    assert!(view.read_with(cx, |studio, _| !studio.mirror_enabled()));
+    let targets = json!([{"kind": "shape", "id": square}, {"kind": "shape", "id": 2}]);
+    let select = |cx: &mut VisualTestContext| {
+        action(
+            &handle,
+            "select_targets",
+            json!({"targets": targets, "change": "replace"}),
+        );
+        settle(cx, &view, "both selected", |studio| {
+            studio.selection.observed.targets.len() == 2 && studio.mirror_enabled()
+        });
+    };
+    select(cx);
+    click(cx, "object-Arrange");
+    click(cx, "editor-menu-mirror-copy");
+    settle(cx, &view, "copy mirrored", |studio| {
+        studio.document.shapes.len() == 3
+            && studio.document.shapes[2].bounds() == (70., 20., 10., 10.)
+            && studio.document.shapes[0].bounds() == (20., 20., 10., 10.)
+    });
+    select(cx);
+    click(cx, "object-Arrange");
+    click(cx, "editor-menu-mirror-move");
+    settle(cx, &view, "square mirrored", |studio| {
+        studio.document.shapes.len() == 3
+            && studio.document.shapes[0].bounds() == (70., 20., 10., 10.)
+    });
+}
+
+#[gpui::test]
 fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(cx: &mut TestAppContext) {
     use lasercraft::corners::{CornerStyle, RectangleCorners};
     let (view, cx) = open(cx, Studio::new());
