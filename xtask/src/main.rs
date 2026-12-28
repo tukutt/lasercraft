@@ -27,6 +27,7 @@ enum Task {
     },
     /// Package release binaries for one target into target/dist: a tarball on
     /// Linux, a zip on Windows and a .dmg holding Lasercraft.app on macOS.
+    /// release.yml packages Linux only.
     PackageRelease {
         /// Rust target triple the binaries were built for.
         target: String,

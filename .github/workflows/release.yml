@@ -1,10 +1,10 @@
 name: release
-# A version tag (v0.1.1) builds release artefacts for Linux, Windows and
-# macOS, publishes the crates to crates.io, then creates the GitHub Release
-# with the artefacts attached. The tag must match the workspace version
-# (docs/guides/releasing.md). Builds are
-# unsigned: Windows SmartScreen and macOS Gatekeeper warn on first launch
-# (see docs/guides/install.md). Run by hand to build the artefacts without a release.
+# A version tag (v0.1.1) builds the Linux release artefact, publishes the
+# crates to crates.io, then creates the GitHub Release with the artefact
+# attached. The tag must match the workspace version
+# (docs/guides/releasing.md). Linux only, so that a Windows or macOS build that
+# fails cannot hold up a Linux release (see platforms.yml).
+# Run by hand to build the artefact without a release.
 on:
   push:
     tags: ["v*"]
@@ -21,37 +21,25 @@ env:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-26
-            target: aarch64-apple-darwin
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
+    env:
+      TARGET: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v5
-      - if: runner.os == 'Linux'
-        run: ./scripts/bootstrap-ubuntu.sh
+      - run: ./scripts/bootstrap-ubuntu.sh
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: release-${{ matrix.target }}
+          shared-key: release-${{ env.TARGET }}
       - run: >-
-          cargo build --release --locked --target ${{ matrix.target }}
+          cargo build --release --locked --target "$TARGET"
           -p lasercraft -p lasercraft-simulator --bin lasercraft --bin lasercraft-cli
           --bin lasercraft-mcp --bin lasercraft-simulator
       - id: package
-        run: cargo xtask package-release ${{ matrix.target }} "${GITHUB_REF_NAME}"
+        run: cargo xtask package-release "$TARGET" "${GITHUB_REF_NAME}"
       - uses: actions/upload-artifact@v4
         with:
-          name: lasercraft-${{ matrix.target }}
+          name: lasercraft-${{ env.TARGET }}
           path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
 

@@ -1,8 +1,8 @@
 # Releasing a version
 
 A release goes to two places: crates.io, so `cargo install lasercraft` works,
-and a GitHub release with prebuilt downloads (`.github/workflows/release.yml`
-builds those when a `v*` tag is pushed).
+and a GitHub release with a prebuilt Linux download
+(`.github/workflows/release.yml` builds it when a `v*` tag is pushed).
 
 ## What is published to crates.io
 
@@ -29,10 +29,14 @@ published workspace crate shares one version.
    git tag v0.1.1 && git push origin v0.1.1
    ```
 
-3. `.github/workflows/release.yml` then builds the Linux, Windows and macOS
-   downloads, checks that the tag matches the workspace version, runs
+3. `.github/workflows/release.yml` then builds the Linux download, checks that
+   the tag matches the workspace version, runs
    `cargo publish --workspace --locked`, and creates the GitHub release with
-   the downloads attached and generated notes.
+   the download attached and generated notes.
+
+Windows and macOS are left out: they are checked only by hand, with
+`.github/workflows/platforms.yml`. `cargo xtask package-release` can still
+package them on a computer of that kind.
 
 Publishing uses the repository secret `CARGO_REGISTRY_TOKEN`: a crates.io API
 token with the `publish-update` scope (and `publish-new` while new crates

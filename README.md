@@ -25,8 +25,8 @@ an AI assistant can work on the same project you see on screen.
 | xTool M1 Ultra | Supported and tested on a real machine |
 | Other xTool lasers | Not supported yet |
 | Linux (Ubuntu 24.04 or 26.04, Debian 13; X11 or Wayland) | Supported |
-| Windows 10 (1803 or later) and 11 | Builds and passes the test suite in CI; not yet checked against a real laser |
-| macOS 12 or later on Apple silicon | Builds and passes the test suite in CI; not yet checked against a real laser |
+| Windows 10 (1803 or later) and 11 | Not tested at the moment, and has no download; never checked against a real laser |
+| macOS 12 or later on Apple silicon | Not tested at the moment, and has no download; never checked against a real laser |
 
 ## Features
 
@@ -99,8 +99,7 @@ On Windows, install the Visual Studio C++ build tools; on macOS, the Xcode
 command line tools (`xcode-select --install`). Then `cargo run --release` as
 above. On macOS the first search for a laser asks for local network
 permission; on Windows only the simulator, which accepts connections, gets a
-firewall prompt. Release downloads, and the first-launch warnings
-on unsigned Windows and macOS builds, are covered in
+firewall prompt. Release downloads are for Linux only: see
 [docs/guides/install.md](docs/guides/install.md).
 
 ### Try it without a laser
