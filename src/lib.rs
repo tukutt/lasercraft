@@ -7,7 +7,7 @@ pub use lasercraft_model::{
     material_catalogue, material_context, material_test, measure, model, native_spaced,
     native_uniform, nesting, node_edit, object_state, output, path_edit, path_ops, pdf_import,
     picture, power_scale, primitives, print_and_cut, project, raster, raster_preprocess,
-    recipe_library, score, snapping, svg_import, text, text_variables, tool, trace, trim,
+    recipe_library, score, snapping, stencil, svg_import, text, text_variables, tool, trace, trim,
     vector_fill, warp, xs_import,
 };
 pub use lasercraft_plan::{

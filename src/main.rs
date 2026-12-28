@@ -62,6 +62,7 @@ mod object_tree_ui;
 mod objects_ui;
 mod ordinary_process_estimate_ui;
 mod ordinary_process_ui;
+mod outline_ui;
 mod palette_ui;
 mod panels_ui;
 mod path_edit_ui;
@@ -1515,6 +1516,7 @@ struct Studio {
     transform_reference: transform_ui::Reference,
     /// The Offset panel's choices while it is open.
     offset_dialog: Option<lasercraft::path_ops::OffsetSettings>,
+    outline_panel: Option<outline_ui::OutlinePanel>,
     /// The pen draft and the node editor.
     pen: pen_ui::PenUi,
     transform_focused: Option<usize>,
@@ -2005,6 +2007,7 @@ impl Studio {
             transform_aspect: false,
             transform_reference: Default::default(),
             offset_dialog: None,
+            outline_panel: None,
             pen: Default::default(),
             transform_focused: None,
             pending_transform: None,
@@ -4180,6 +4183,7 @@ impl Render for Studio {
         self.ensure_node_corner_input(window, cx);
         self.ensure_tool_fields(window, cx);
         self.ensure_offset_field(window, cx);
+        self.ensure_outline_field(window, cx);
         if !FIRST_RENDER.swap(true, Ordering::Relaxed) {
             eprintln!("Lasercraft GPUI: first Studio::render");
         }

@@ -115,6 +115,8 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         A::ReleaseClippingMask => "release-clipping-mask",
         A::TraceImage => "trace-image",
         A::CropImage => "crop-image",
+        A::StencilBridges => "stencil-bridges",
+        A::BoldenThin => "bolden-thin",
         A::ToggleLocked => "toggle-locked",
         A::ToggleHidden => "toggle-hidden",
         A::BringToFront => "front",

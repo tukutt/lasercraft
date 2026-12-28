@@ -255,6 +255,7 @@ impl Studio {
         };
         self.change_draw_tool(Tool::Select);
         self.offset_dialog = None;
+        self.outline_panel = None;
         self.pen.edit = Some(NodeEditUi {
             id,
             ..Default::default()

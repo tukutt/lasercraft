@@ -154,6 +154,8 @@ actions! {
     ReleaseClippingMask "object.release_clipping_mask" [] "Release clipping mask" Object Editor [],
     TraceImage "object.trace_image" [] "Trace image…" Object Editor [],
     CropImage "object.crop_image" [] "Crop image…" Object Editor [],
+    StencilBridges "object.stencil_bridges" [] "Stencil bridges…" Object Editor [],
+    BoldenThin "object.bolden_thin" [] "Bolden or thin…" Object Editor [],
     ToggleLocked "object.toggle_locked" ["toggle_locked"] "Lock or unlock" Object Editor ["ctrl-alt-l"],
     ToggleHidden "object.toggle_hidden" ["toggle_hidden"] "Hide or show" Object Editor ["ctrl-alt-h"],
     BringToFront "arrange.bring_to_front" [] "Bring to front" Arrange Editor ["ctrl-shift-]"],

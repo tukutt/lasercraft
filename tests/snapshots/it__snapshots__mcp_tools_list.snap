@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-185 tools (* marks a required argument), full list sha256 8f9b1bbb24e3f4b53a5762f02a3f0d86007045081db2a3a7690dc2d5c174ae01
+187 tools (* marks a required argument), full list sha256 1c4c3d7b77cb61105fc827fcd8ea33b69a422e3e6b5699d91e0fb67a96724930
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -477,6 +477,18 @@ Add a new offset path around closed vector shapes or text, keeping them: externa
 arguments: targets*, settings, expected_selection_epoch
 annotations: none
 schema sha256: 9b2fc06574e41368
+
+## bridge_targets
+Turn cut-out shapes and text into a stencil: leave a bridge of uncut material on both sides of every hole, so that the middles of letters such as O and A stay in place. Text becomes outlines. Targets without holes stay as they are. One undoable edit; returns the ids changed and how many texts and codes were `converted`.
+arguments: targets*, width_mm*, angle_degrees, expected_selection_epoch
+annotations: none
+schema sha256: 13fb64dcf98d10b0
+
+## bolden_targets
+Make closed shapes and text bolder or thinner by moving their outlines out or in, each in place. Text becomes outlines. One undoable edit; returns the ids changed and how many texts and codes were `converted`.
+arguments: targets*, distance_mm*, corner, expected_selection_epoch
+annotations: none
+schema sha256: ce2168596b776d01
 
 ## make_compound
 Join two or more closed vector shapes into one compound path that fills even-odd (a contour inside another is a hole), in the back-most shape's place with its id and settings; one undoable edit. The compound is selected.

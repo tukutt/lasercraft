@@ -452,6 +452,8 @@ impl Studio {
                 ("Split text", "split-text", self.text_conversion_enabled()),
                 ("Trace image", "trace-image", self.trace_enabled()),
                 ("Crop image…", "crop-image", self.trace_enabled()),
+                ("Stencil bridges…", "stencil-bridges", self.offset_enabled()),
+                ("Bolden or thin…", "bolden-thin", self.offset_enabled()),
                 (
                     "Make clipping mask",
                     "make-clipping-mask",
@@ -779,6 +781,8 @@ impl Studio {
             "split-text" => self.convert_selected_text(true),
             "trace-image" => self.open_trace_dialog(),
             "crop-image" => self.open_crop_dialog(window, cx),
+            "stencil-bridges" => self.open_outline_panel(true, window, cx),
+            "bolden-thin" => self.open_outline_panel(false, window, cx),
             "make-clipping-mask" => self.make_clip_mask(false),
             "make-outside-mask" => self.make_clip_mask(true),
             "release-clipping-mask" => self.release_clip_mask(),

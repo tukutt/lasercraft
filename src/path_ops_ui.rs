@@ -110,6 +110,7 @@ impl Studio {
                 el.cursor_pointer()
                     .hover(|el| el.bg(rgb(palette().window)))
                     .on_click(cx.listener(|this, _, _, cx| {
+                        this.outline_panel = None;
                         this.offset_dialog = match this.offset_dialog {
                             Some(_) => None,
                             None => Some(OffsetSettings::default()),

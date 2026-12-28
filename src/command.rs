@@ -791,6 +791,15 @@ commands! {
     /// external, round). Overlapping shapes are offset as one; outer_only leaves holes such as
     /// letter counters out. One undoable edit; the new paths are selected.
     OffsetTargets(OffsetTargetsArgs) = NONE.guarded(),
+    /// Turn cut-out shapes and text into a stencil: leave a bridge of uncut material on both sides
+    /// of every hole, so that the middles of letters such as O and A stay in place. Text becomes
+    /// outlines. Targets without holes stay as they are. One undoable edit; returns the ids
+    /// changed and how many texts and codes were `converted`.
+    BridgeTargets(BridgeTargetsArgs) = NONE.guarded(),
+    /// Make closed shapes and text bolder or thinner by moving their outlines out or in, each in
+    /// place. Text becomes outlines. One undoable edit; returns the ids changed and how many texts
+    /// and codes were `converted`.
+    BoldenTargets(BoldenTargetsArgs) = NONE.guarded(),
     /// Join two or more closed vector shapes into one compound path that fills even-odd (a
     /// contour inside another is a hole), in the back-most shape's place with its id and
     /// settings; one undoable edit. The compound is selected.
@@ -2333,6 +2342,50 @@ pub struct CombineTargetsArgs {
     pub operation: crate::path_ops::BooleanOperation,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
     /// for select_targets only the prior epoch is checked.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BridgeTargetsArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    /// How wide each bridge is, in mm: more than 0, at most 25.4.
+    #[schemars(range(min = 0.0, max = crate::stencil::MAX_BRIDGE_MM))]
+    pub width_mm: f64,
+    /// Which way the bridges run, in degrees clockwise from pointing right. Default 90, upright.
+    #[serde(default = "upright")]
+    pub angle_degrees: f64,
+    /// Optional selection guard: ordered normalized targets and epoch must match.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+fn upright() -> f64 {
+    90.
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BoldenTargetsArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    /// How far the outlines move, in mm: outwards when positive (bolder), inwards when negative
+    /// (thinner); not 0, at most 25.4 either way.
+    #[schemars(range(min = -crate::path_ops::MAX_OFFSET_MM, max = crate::path_ops::MAX_OFFSET_MM))]
+    pub distance_mm: f64,
+    /// Default round.
+    #[serde(default)]
+    pub corner: crate::path_ops::Corner,
+    /// Optional selection guard: ordered normalized targets and epoch must match.
     #[serde(
         default,
         deserialize_with = "present",
