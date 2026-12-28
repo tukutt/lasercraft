@@ -2,6 +2,7 @@
 //! options the next object takes, kept from one object to the next.
 use super::*;
 use crate::length_field_ui::LengthField;
+use crate::number_step_ui::NumberStep;
 use crate::text_creation_ui::{DEFAULT_FONT, TextCreationUi};
 use crate::text_options_ui::{drop_button, option_row};
 use lasercraft::primitives::{MAX_COUNT, POLYGON_MIN_COUNT, STAR_MIN_COUNT};
@@ -150,9 +151,16 @@ impl Studio {
     /// Heading and options of the tool in hand.
     pub(super) fn tool_options(&self, cx: &mut Context<Self>) -> (&'static str, Div) {
         let mut options = div().px(px(16.)).py(px(6.)).flex().flex_col().gap(px(8.));
-        let number = |id: &'static str, field: &LengthField, cx: &mut Context<Self>| {
-            shape_options_ui::line_input(id, "Kept for the next shape · Enter to apply", field, cx)
+        let number = |id: &'static str, field: &LengthField, step, cx: &mut Context<Self>| {
+            shape_options_ui::line_input(
+                id,
+                "Kept for the next shape · Enter to apply",
+                field,
+                step,
+                cx,
+            )
         };
+        let count = |min: u8| NumberStep::whole(f64::from(min), f64::from(MAX_COUNT));
         const DRAG: &str = "Drag to draw · Ctrl switches snapping";
         let (title, hints): (_, &[&str]) = if self.text_armed.is_some() {
             options = options.children(self.new_text_options(cx));
@@ -170,7 +178,12 @@ impl Studio {
                     if let Some(fields) = &self.tool_fields {
                         options = options.child(option_row(
                             "Polygon sides",
-                            div().child(number("new-polygon-sides", &fields.sides, cx)),
+                            div().child(number(
+                                "new-polygon-sides",
+                                &fields.sides,
+                                count(POLYGON_MIN_COUNT),
+                                cx,
+                            )),
                         ));
                     }
                     (
@@ -183,11 +196,21 @@ impl Studio {
                         options = options
                             .child(option_row(
                                 "Star points",
-                                div().child(number("new-star-points", &fields.points, cx)),
+                                div().child(number(
+                                    "new-star-points",
+                                    &fields.points,
+                                    count(STAR_MIN_COUNT),
+                                    cx,
+                                )),
                             ))
                             .child(option_row(
                                 "Inner %",
-                                div().child(number("new-star-inner", &fields.inner, cx)),
+                                div().child(number(
+                                    "new-star-inner",
+                                    &fields.inner,
+                                    NumberStep::number(0.1, 100.),
+                                    cx,
+                                )),
                             ));
                     }
                     ("New star", &[DRAG, "Shift makes it as wide as it is high"])

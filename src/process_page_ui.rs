@@ -1,5 +1,7 @@
 //! The Process page: picture, distance, framing, review and Start, with its setup inputs.
 use super::*;
+use crate::number_step_ui::{NumberStep, stepped_input};
+use lasercraft::primitives::{MAX_COUNT, POLYGON_MIN_COUNT, STAR_MIN_COUNT};
 
 impl Studio {
     pub(super) fn overlay(&self, window_size: Size<Pixels>, cx: &mut Context<Self>) -> Div {
@@ -2027,6 +2029,12 @@ impl Studio {
         });
         let paste_input = input.clone();
         let focus_input = input.clone();
+        let star = (self.primitive_draft.as_ref()).is_some_and(|d| d.kind == PrimitiveKind::Star);
+        let step = match field {
+            0 if star => NumberStep::whole(f64::from(STAR_MIN_COUNT), f64::from(MAX_COUNT)),
+            0 => NumberStep::whole(f64::from(POLYGON_MIN_COUNT), f64::from(MAX_COUNT)),
+            _ => NumberStep::number(0.1, 100.),
+        };
         let hint = if field == 0 {
             "Polygon: 3–60 sides · Star: 5–60 points · Enter or leave field to apply"
         } else {
@@ -2034,7 +2042,7 @@ impl Studio {
         };
         div()
             .id(SharedString::from(format!("primitive-input-{field}")))
-            .w(px(56.))
+            .w(px(66.))
             .h(px(25.))
             .border_1()
             .border_color(rgb(if invalid {
@@ -2059,7 +2067,12 @@ impl Studio {
                 }
                 cx.stop_propagation();
             }))
-            .child(Input::new(&input))
+            .child(stepped_input(
+                format!("primitive-step-{field}"),
+                &input,
+                step,
+                cx,
+            ))
     }
 
     pub(super) fn primitive_parameters(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2076,7 +2089,7 @@ impl Studio {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap(px(5.))
+            .gap(px(4.))
             .border_1()
             .border_color(rgb(if stale {
                 palette().danger
@@ -2139,10 +2152,22 @@ impl Studio {
                 .is_some_and(|draft| draft.pending() && draft.field_error(field).is_some());
         let paste_input = input.clone();
         let focus_input = input.clone();
+        let (min, max) = self.processing_domain(field);
+        let (min, max) = (f64::from(min), f64::from(max));
+        let step = match field {
+            0 => NumberStep::number(min, max),
+            // Vector speeds past the slider can be typed, so they can be stepped.
+            1 if self.active_fill().is_none() && self.active_bitmap().is_none() => {
+                NumberStep::number(min, 600.)
+            }
+            1 => NumberStep::number(min, max),
+            4 => NumberStep::tenths(0.01, 20.),
+            _ => NumberStep::whole(min, max),
+        };
         div()
             .id(SharedString::from(format!("processing-input-{field}")))
             .debug_selector(move || format!("processing-input-{field}"))
-            .w(px(66.))
+            .w(px(74.))
             .h(px(26.))
             .border_1()
             .border_color(if invalid {
@@ -2186,7 +2211,12 @@ impl Studio {
                     cx.notify();
                 }
             }))
-            .child(Input::new(input))
+            .child(stepped_input(
+                format!("processing-step-{field}"),
+                input,
+                step,
+                cx,
+            ))
     }
 
     pub(super) fn ensure_planning_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {

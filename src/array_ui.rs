@@ -2,6 +2,7 @@
 //! Studio's fields and defaults, a live preview of the copies on the canvas,
 //! and Confirm, which sends `array_targets` for the current selection.
 use super::*;
+use crate::number_step_ui::{NumberStep, stepped_input};
 use lasercraft::arrays::{
     ArrayLayout, CircularArray, GridArray, GridSpacing, PathArray, array_copies, circular_step,
     default_circle_center, is_array_path,
@@ -458,7 +459,17 @@ impl Studio {
                             .id(name)
                             .debug_selector(move || name.into())
                             .w(px(80.))
-                            .child(Input::new(field)),
+                            .child(stepped_input(
+                                format!("{name}-step"),
+                                field,
+                                if length {
+                                    NumberStep::length(dialog.units, -1e4, 1e4)
+                                } else {
+                                    NumberStep::number(-360., 1e3)
+                                }
+                                .live(),
+                                cx,
+                            )),
                     ),
             );
         }

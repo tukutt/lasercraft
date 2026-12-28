@@ -3,6 +3,8 @@
 //! spacing, mode, direction and Auto-Rotate for the current selection. Packing
 //! lives in the engine's `nest_targets`.
 use super::*;
+use crate::number_step_ui::{NumberStep, stepped_input};
+use lasercraft::app_preferences::decimal;
 use lasercraft::composition::TargetBounds;
 use lasercraft::model::Point as BedPoint;
 use lasercraft::nesting::{NestDirection, NestMode};
@@ -73,7 +75,7 @@ impl Studio {
         let values: Option<Vec<f64>> = dialog
             .inputs
             .iter()
-            .map(|input| input.read(cx).value().trim().parse().ok())
+            .map(|input| decimal(input.read(cx).value().trim()).parse().ok())
             .collect();
         let Some(values) = values else {
             dialog.error = Some("Enter numbers for the area and spacing".into());
@@ -148,7 +150,7 @@ impl Studio {
         let dialog = self.nesting.as_ref()?;
         let v: Vec<f64> = dialog.inputs[..4]
             .iter()
-            .map(|input| input.read(cx).value().trim().parse().ok())
+            .map(|input| decimal(input.read(cx).value().trim()).parse().ok())
             .collect::<Option<_>>()?;
         Some(TargetBounds {
             x: v[0],
@@ -391,7 +393,12 @@ impl Studio {
                             .border_1()
                             .border_color(rgb(palette().border))
                             .px(px(4.))
-                            .child(Input::new(input)),
+                            .child(stepped_input(
+                                format!("nesting-step-{index}"),
+                                input,
+                                NumberStep::number(0., 1e4).live(),
+                                cx,
+                            )),
                     ),
             );
         }

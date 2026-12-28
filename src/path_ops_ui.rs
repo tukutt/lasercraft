@@ -2,6 +2,7 @@
 //! dispatched as `combine_targets` and `offset_targets`.
 use super::*;
 use crate::length_field_ui::LengthField;
+use crate::number_step_ui::{NumberStep, stepped_input};
 use lasercraft::path_ops::{BooleanOperation, Corner, MAX_OFFSET_MM, OffsetSettings};
 
 /// Menu label, menu action (also its keymap action) and operation.
@@ -209,8 +210,13 @@ impl Studio {
                     div()
                         .id("offset-distance")
                         .debug_selector(|| "offset-distance".into())
-                        .w(px(56.))
-                        .child(Input::new(&field.input)),
+                        .w(px(70.))
+                        .child(stepped_input(
+                            "offset-step",
+                            &field.input,
+                            NumberStep::length(self.display_units, 0.1, MAX_OFFSET_MM).live(),
+                            cx,
+                        )),
                 )
                 .child(self.display_units.label())
             })

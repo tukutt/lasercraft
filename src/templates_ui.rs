@@ -3,6 +3,7 @@
 //! generator tile opens its own options. Additions use the ordinary guarded
 //! SVG import.
 use super::*;
+use lasercraft::app_preferences::decimal;
 use lasercraft::templates::{Category, Kind, TEMPLATES, Template};
 
 pub(super) struct TemplateBrowser {
@@ -118,7 +119,8 @@ impl Studio {
             .iter()
             .zip(&browser.inputs)
             .map(|(param, input)| {
-                (input.read(cx).value().trim().parse::<f64>())
+                decimal(input.read(cx).value().trim())
+                    .parse::<f64>()
                     .map_err(|_| format!("Enter a number for {}", param.label))
             })
             .collect::<Result<Vec<_>, _>>()

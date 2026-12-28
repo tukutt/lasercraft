@@ -2,6 +2,7 @@
 //! settings of the selected objects give.
 use super::*;
 use crate::length_field_ui::LengthField;
+use crate::number_step_ui::NumberStep;
 use crate::shape_options_ui::line_input;
 
 impl Studio {
@@ -85,6 +86,7 @@ impl Studio {
                     "power-scale",
                     "Percent of the power set for this object, 1 to 200; the result never goes above 100% power · Enter to apply",
                     field,
+                    NumberStep::number(1., 200.),
                     cx,
                 ))
                 .child("%")

@@ -5,7 +5,9 @@
 //! the arc is drawn. The shared `create_arc` command adds the arc.
 use super::*;
 use crate::length_field_ui::LengthField;
+use crate::number_step_ui::NumberStep;
 use lasercraft::arc::{Arc as CircleArc, MIN_RADIUS_MM};
+use lasercraft::model::MAX_CANVAS_MM;
 use lasercraft::model::Point as Mm;
 
 /// The arc being drawn.
@@ -300,6 +302,7 @@ impl Studio {
                             "arc-radius",
                             "Type a radius to hold it · Enter draws the arc once its points are placed",
                             &fields.radius,
+                            NumberStep::length(self.display_units, 0.1, MAX_CANVAS_MM).live(),
                             cx,
                         ))
                         .child(self.display_units.label())
@@ -308,6 +311,7 @@ impl Studio {
                             "arc-angle",
                             "Type an angle to hold it; from a centre, below 0 runs anticlockwise · Enter draws the arc",
                             &fields.angle,
+                            NumberStep::number(-360., 360.).live(),
                             cx,
                         ))
                         .child("°"),

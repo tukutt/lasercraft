@@ -2,6 +2,7 @@
 //! "My materials" and "Favourites" lists of the Material library. The library
 //! itself, its checks and applying a recipe live in the engine.
 use super::*;
+use lasercraft::app_preferences::decimal;
 use serde_json::Value;
 
 const FIELDS: [&str; 4] = ["Name", "Material", "Thickness (mm, optional)", "Notes"];
@@ -410,7 +411,7 @@ impl Studio {
         let thickness = text(2);
         let thickness = if thickness.is_empty() {
             None
-        } else if let Ok(value) = thickness.parse::<f64>() {
+        } else if let Ok(value) = decimal(&thickness).parse::<f64>() {
             Some(value)
         } else {
             form.error = Some("Enter the thickness in mm, or leave it empty".into());
@@ -440,7 +441,10 @@ impl Studio {
                 let number = if settings[key].is_u64() {
                     values[index].parse::<u64>().ok().map(|n| json!(n))
                 } else {
-                    values[index].parse::<f64>().ok().map(|n| json!(n))
+                    decimal(&values[index])
+                        .parse::<f64>()
+                        .ok()
+                        .map(|n| json!(n))
                 };
                 let Some(number) = number else {
                     form.error = Some(format!(

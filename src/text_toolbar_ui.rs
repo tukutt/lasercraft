@@ -1,7 +1,9 @@
 //! The text being edited in the toolbar, the warp controls, attaching text to
 //! a path and the font drawer. The other text options are in `text_options_ui`.
 use super::*;
+use crate::number_step_ui::{NumberStep, stepped_input};
 use crate::text_options_ui::text_button;
+use lasercraft::app_preferences::decimal;
 
 impl Studio {
     /// The content of the text being placed or selected, with Done and Cancel
@@ -318,7 +320,12 @@ impl Studio {
                             .id(name)
                             .debug_selector(move || name.into())
                             .w(px(70.))
-                            .child(Input::new(field)),
+                            .child(stepped_input(
+                                format!("{name}-step"),
+                                field,
+                                NumberStep::number(-100., 100.).live(),
+                                cx,
+                            )),
                     ),
             );
         }
@@ -332,48 +339,49 @@ impl Studio {
                 },
             ))
         });
-        let panel = panel.child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(4.))
-                .children(release)
-                .child(
-                    button("text-warp-cancel".into(), "Cancel", false).on_click(cx.listener(
-                        |this, _, _, cx| {
+        let panel =
+            panel.child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(4.))
+                    .children(release)
+                    .child(button("text-warp-cancel".into(), "Cancel", false).on_click(
+                        cx.listener(|this, _, _, cx| {
                             this.text_warp = None;
                             cx.stop_propagation();
                             cx.notify();
-                        },
-                    )),
-                )
-                .child(
-                    button("text-warp-confirm".into(), "Confirm", true).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            if let Some((warp, _)) = &this.text_warp
-                                && warp.style == WarpStyle::Custom
-                            {
-                                apply(this, Some(warp.clamped()));
-                            } else if let Some((warp, fields)) = &this.text_warp {
-                                let [value, horizontal, vertical] =
-                                    fields.each_ref().map(|field| {
-                                        field.read(cx).value().trim().parse::<f64>().unwrap_or(0.)
-                                    });
-                                let warp = Warp {
-                                    value,
-                                    horizontal,
-                                    vertical,
-                                    ..*warp
+                        }),
+                    ))
+                    .child(
+                        button("text-warp-confirm".into(), "Confirm", true).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                if let Some((warp, _)) = &this.text_warp
+                                    && warp.style == WarpStyle::Custom
+                                {
+                                    apply(this, Some(warp.clamped()));
+                                } else if let Some((warp, fields)) = &this.text_warp {
+                                    let [value, horizontal, vertical] =
+                                        fields.each_ref().map(|field| {
+                                            decimal(field.read(cx).value().trim())
+                                                .parse::<f64>()
+                                                .unwrap_or(0.)
+                                        });
+                                    let warp = Warp {
+                                        value,
+                                        horizontal,
+                                        vertical,
+                                        ..*warp
+                                    }
+                                    .clamped();
+                                    apply(this, Some(warp));
                                 }
-                                .clamped();
-                                apply(this, Some(warp));
-                            }
-                            cx.stop_propagation();
-                            cx.notify();
-                        },
-                    )),
-                ),
-        );
+                                cx.stop_propagation();
+                                cx.notify();
+                            },
+                        )),
+                    ),
+            );
         div()
             .flex()
             .flex_col()

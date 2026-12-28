@@ -55,6 +55,7 @@ mod menubar_ui;
 mod nesting_ui;
 mod node_corner_ui;
 mod notice_ui;
+mod number_step_ui;
 mod object_state_ui;
 mod object_tree_ui;
 mod objects_ui;
@@ -1490,6 +1491,8 @@ struct Studio {
     transform_subscriptions: Vec<Subscription>,
     /// The selected rectangle's corner radius.
     corner_field: Option<length_field_ui::LengthField>,
+    /// The run of steps in progress in a number field.
+    number_steps: number_step_ui::NumberSteps,
     /// The selected line's length and direction.
     line_fields: Option<shape_options_ui::LineFields>,
     power_scale_field: Option<length_field_ui::LengthField>,
@@ -1982,6 +1985,7 @@ impl Studio {
             transform_inputs: None,
             transform_subscriptions: Vec::new(),
             corner_field: None,
+            number_steps: Default::default(),
             line_fields: None,
             power_scale_field: None,
             layer_names: Default::default(),
@@ -4992,6 +4996,7 @@ fn init_app(cx: &mut App) {
     cx.bind_keys(upload_details_key_bindings());
     cx.bind_keys(framing_panel::key_bindings());
     cx.bind_keys(sheet_tabs_ui::key_bindings());
+    cx.bind_keys(number_step_ui::key_bindings());
 }
 
 /// Command-line options. A normal launch takes none; the native test runner uses

@@ -1,6 +1,7 @@
 //! Selected Polygon/Star parameter drafts. The document and selection binding
 //! is checked again by the shared action; a field never chooses a new target.
 
+use lasercraft::app_preferences::decimal;
 use lasercraft::primitives::{MAX_COUNT, POLYGON_MIN_COUNT, STAR_MIN_COUNT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,8 +88,7 @@ impl Draft {
         // Studio's pinned count input retains digits and the decimal point
         // before rounding/clamping. The actual keyboard commit timing remains
         // a separate reference gate.
-        let filtered: String = self
-            .count
+        let filtered: String = decimal(&self.count)
             .chars()
             .filter(|ch| ch.is_ascii_digit() || *ch == '.')
             .collect();
@@ -110,7 +110,7 @@ impl Draft {
         if self.kind != Kind::Star {
             return Err("Select a Star to edit its inner scale");
         }
-        let text = self.inner_percent.trim().trim_end_matches('%').trim();
+        let text = decimal(self.inner_percent.trim().trim_end_matches('%').trim());
         let percent: f64 = text
             .parse()
             .map_err(|_| "Enter a numeric Star percentage")?;

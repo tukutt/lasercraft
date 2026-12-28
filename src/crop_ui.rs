@@ -3,6 +3,7 @@
 //! the image's pixels and a ratio; the canvas outlines what will be kept.
 //! Confirm sends `crop_bitmap` under the panel's selection guard.
 use super::*;
+use crate::number_step_ui::{NumberStep, stepped_input};
 use lasercraft::raster::{CropRatio, PixelRect};
 
 pub(super) struct CropDialog {
@@ -297,7 +298,12 @@ impl Studio {
                             .id(name)
                             .debug_selector(move || name.into())
                             .w(px(80.))
-                            .child(Input::new(field)),
+                            .child(stepped_input(
+                                format!("{name}-step"),
+                                field,
+                                NumberStep::whole(0., 1e5).live(),
+                                cx,
+                            )),
                     ),
             );
         }

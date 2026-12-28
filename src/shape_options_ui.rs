@@ -3,6 +3,8 @@
 //! for every shape with nodes, and in the toolbar while this panel is closed.
 use super::*;
 use crate::length_field_ui::LengthField;
+use crate::number_step_ui::{NumberStep, stepped_input};
+use lasercraft::model::MAX_CANVAS_MM;
 use lasercraft::node_edit;
 
 /// The length and direction fields of a selected line.
@@ -131,6 +133,7 @@ impl Studio {
                             "line-length",
                             "Length of the line; its start stays put · Enter to apply",
                             &fields.length,
+                            NumberStep::length(self.display_units, 0.1, MAX_CANVAS_MM),
                             cx,
                         ))
                         .child(self.display_units.label())
@@ -139,6 +142,7 @@ impl Studio {
                             "line-angle",
                             "Degrees clockwise from pointing right · Enter to apply",
                             &fields.angle,
+                            NumberStep::number(-360., 360.),
                             cx,
                         ))
                         .child("°"),
@@ -203,13 +207,14 @@ pub(super) fn line_input(
     id: &'static str,
     hint: &'static str,
     field: &LengthField,
+    step: NumberStep,
     cx: &mut Context<Studio>,
 ) -> Stateful<Div> {
     let focus = field.input.clone();
     div()
         .id(id)
         .debug_selector(move || id.into())
-        .w(px(66.))
+        .w(px(76.))
         .h(px(28.))
         .px(px(4.))
         .flex()
@@ -225,7 +230,7 @@ pub(super) fn line_input(
             }),
         )
         .on_hover(Studio::hint(hint, cx))
-        .child(Input::new(&field.input))
+        .child(stepped_input(format!("{id}-step"), &field.input, step, cx))
 }
 
 #[cfg(test)]

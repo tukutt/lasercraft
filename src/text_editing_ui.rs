@@ -1,5 +1,6 @@
 //! Placing, editing and committing text on the canvas, with its live preview and handles.
 use super::*;
+use crate::number_step_ui::{NumberStep, stepped_input};
 
 impl Studio {
     /// Queues the release of a text edit registration; Delete and Close that
@@ -864,7 +865,15 @@ impl Studio {
                 }cx.stop_propagation();cx.notify();
             }))
             .child(match line {
-                Some(input) => Input::new(&input).into_any_element(),
+                Some(input) => {
+                    let step = match field {
+                        1 => NumberStep::number(1., 1000.),
+                        4 | 5 => NumberStep::number(-20., 100.),
+                        6.. => NumberStep::whole(-1e9, 1e9),
+                        _ => NumberStep::number(-1e4, 1e4),
+                    };
+                    stepped_input(format!("text-step-{field}"), &input, step.live(), cx).into_any_element()
+                }
                 None => Textarea::new(&content).into_any_element(),
             })
             .into_any_element()

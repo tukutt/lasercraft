@@ -1,5 +1,6 @@
 //! Local inspector drafts. Accepted settings remain owned by the shared document.
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
+use lasercraft::app_preferences::decimal;
 use lasercraft::{
     composition::SelectionTarget,
     controller::resolve_target_leaf_ids,
@@ -138,8 +139,7 @@ impl ProcessingDraft {
     }
 
     fn power(&self) -> Result<f64, String> {
-        self.values[0]
-            .trim()
+        decimal(self.values[0].trim())
             .parse::<f64>()
             .ok()
             .filter(|value| value.is_finite() && (0.0..=100.0).contains(value))
@@ -147,8 +147,7 @@ impl ProcessingDraft {
     }
 
     fn speed(&self) -> Result<f64, String> {
-        self.values[1]
-            .trim()
+        decimal(self.values[1].trim())
             .parse::<f64>()
             .ok()
             .filter(|value| value.is_finite() && *value > 0.0 && (*value * 60.0).is_finite())

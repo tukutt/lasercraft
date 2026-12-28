@@ -1,4 +1,5 @@
 //! Local creation/edit buffer; shared text services own font resolution and geometry.
+use lasercraft::app_preferences::decimal;
 use lasercraft::command::{AddTextArgs, Command, NoArgs, SetTextArgs};
 use lasercraft::curves::CurveTransform;
 use lasercraft::model::Point;
@@ -674,14 +675,13 @@ impl TextCreationUi {
             .font_index
             .and_then(|index| self.fonts.get(index))
             .ok_or("Choose an admitted font")?;
-        let size = self.values[1]
-            .trim()
+        let size = decimal(self.values[1].trim())
             .parse::<f64>()
             .map_err(|_| "Enter font size from 1 to 1000 pt")?;
         if !size.is_finite() || !(1.0..=1000.0).contains(&size) {
             return Err("Enter font size from 1 to 1000 pt".into());
         }
-        let [x, y] = [2, 3].map(|field| self.values[field].trim().parse::<f64>());
+        let [x, y] = [2, 3].map(|field| decimal(self.values[field].trim()).parse::<f64>());
         let (Ok(x), Ok(y)) = (x, y) else {
             return Err("Enter finite text placement in mm".into());
         };
@@ -707,7 +707,7 @@ impl TextCreationUi {
             let value = if value.is_empty() {
                 0.
             } else {
-                value.parse::<f64>().unwrap_or(f64::NAN)
+                decimal(value).parse::<f64>().unwrap_or(f64::NAN)
             };
             if value.is_finite() && (-20.0..=100.0).contains(&value) {
                 Ok(value)
