@@ -284,4 +284,22 @@ fn cut_options_are_never_dropped_from_an_outline_the_bed_edge_opens() {
     ] {
         assert!(error.to_string().contains("hangs off the bed"), "{error}");
     }
+    // Perforation works on the open line that is left on the bed: 96 mm hold
+    // 20 dashes of 2.939 mm with 1.959 mm between them.
+    settings.cut_options = CutOptions {
+        perforation_enabled: true,
+        perforation_cut_mm: 3.,
+        perforation_skip_mm: 2.,
+        ..CutOptions::OFF
+    };
+    c.set_process_settings(id, ProcessingMode::Cut, settings)
+        .unwrap();
+    let job = prepare_planar_job(c.document(), context(None)).unwrap();
+    assert!(
+        job.gcode
+            .contains("G0X0Y10\nG1X2.939Y10S10F960\nG0X4.898Y10\nG1X7.837Y10S10F960\n"),
+        "{}",
+        job.gcode
+    );
+    assert_eq!(job.gcode.matches("S10F960").count(), 20);
 }

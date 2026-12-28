@@ -1,6 +1,7 @@
 //! Kerf offset, overcut and tabs for closed outlines (xTool Studio's Cut
 //! options; Score has only the kerf offset), and the concentric loops of
-//! Offset Fill. Open outlines keep their planned points unchanged. Polygon offsetting is `i_overlay`'s,
+//! Offset Fill. Perforation applies to open outlines too; otherwise those keep
+//! their planned points unchanged. Polygon offsetting is `i_overlay`'s,
 //! which merges, splits and drops offset fronts where they meet.
 use crate::engraving_geometry::{self, contains_point};
 use crate::job::PlanarJobError;
@@ -20,11 +21,22 @@ use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
 const MITER_LIMIT: f64 = 4.0;
 const EPSILON: f64 = 1e-9;
 
-/// One G1 destination; `tab` marks a stretch cut at the tab power.
+/// What the laser does along one step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stretch {
+    /// Cut at the item's power.
+    Cut,
+    /// Cut at the tab power.
+    Tab,
+    /// A perforation gap: travelled with the laser off.
+    Gap,
+}
+
+/// One destination and what the laser does on the way there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CutStep {
     pub point: Point,
-    pub tab: bool,
+    pub stretch: Stretch,
 }
 
 /// The start point and the moves of one pass over an outline.
@@ -52,10 +64,20 @@ pub(crate) fn cut_path(
         start,
         steps: points[1..]
             .iter()
-            .map(|&point| CutStep { point, tab: false })
+            .map(|&point| CutStep {
+                point,
+                stretch: Stretch::Cut,
+            })
             .collect(),
     };
-    if !options.active() || !closed(points) {
+    let options = &CutOptions {
+        // Kerf offset, overcut and tabs need a closed outline.
+        kerf_enabled: options.kerf_enabled && closed(points),
+        overcut_enabled: options.overcut_enabled && closed(points),
+        tabs_enabled: options.tabs_enabled && closed(points),
+        ..*options
+    };
+    if !options.needs_closed_outline() && !options.perforation_enabled {
         return Ok(plain());
     }
     if !(options.kerf_enabled && options.kerf_distance_mm != 0.0) {
@@ -304,9 +326,29 @@ pub(crate) fn offset_fill(
 /// More tabs than this on one outline is refused before any are made.
 const MAX_TABS: f64 = 10_000.0;
 
-/// Walk a closed outline once, then on past the start by the overcut, marking
-/// the tab stretches centred on evenly spaced points. `None` for an outline
-/// too short to walk. Linear in the edges plus the tabs.
+/// More perforation dashes than this on one outline is refused.
+const MAX_DASHES: f64 = 1_000_000.0;
+
+/// The dash length and period of a perforated outline, stretched so that whole
+/// dashes fit: a closed outline is so many dashes and gaps, an open one starts
+/// and ends with a dash.
+fn dashes(length: f64, closed: bool, options: &CutOptions) -> Result<(f64, f64), PlanarJobError> {
+    let (cut, skip) = (options.perforation_cut_mm, options.perforation_skip_mm);
+    let last_gap = if closed { 0.0 } else { skip };
+    let count = ((length + last_gap) / (cut + skip)).round().max(1.0);
+    if count > MAX_DASHES {
+        return Err(PlanarJobError::OutputTooLarge);
+    }
+    let scale = length / (count * (cut + skip) - last_gap);
+    Ok((cut * scale, (cut + skip) * scale))
+}
+
+/// Walk an outline once, a closed one then on past the start by the overcut,
+/// marking the tab stretches centred on evenly spaced points and the
+/// perforation gaps. Where a gap and a tab meet, the laser is off; the part of
+/// a dash inside a tab keeps the tab power. The overcut repeats the first
+/// dashes and never cuts into a gap. `None` for an outline too short to walk.
+/// Linear in the edges plus the tabs and dashes.
 fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, PlanarJobError> {
     let lengths: Vec<f64> = outline
         .windows(2)
@@ -339,6 +381,19 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
         let d = (u - (nearest + 0.5) * spacing).abs();
         d.min(perimeter - d) < half
     };
+    let perforation = options
+        .perforation_enabled
+        .then(|| dashes(perimeter, closed(outline), options))
+        .transpose()?;
+    let stretch = |s: f64| {
+        let gap = perforation
+            .is_some_and(|(cut, period)| s.rem_euclid(perimeter).rem_euclid(period) > cut);
+        match (gap, in_tab(s)) {
+            (true, _) => Stretch::Gap,
+            (false, true) => Stretch::Tab,
+            (false, false) => Stretch::Cut,
+        }
+    };
     let end = perimeter
         + if options.overcut_enabled {
             options.overcut_mm
@@ -354,6 +409,16 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
             })
         })
         .collect();
+    if let Some((cut, period)) = perforation {
+        for lap in 0..laps {
+            let base = lap as f64 * perimeter;
+            let count = (perimeter / period).ceil() as usize;
+            boundaries.extend((0..count).flat_map(|k| {
+                let start = base + k as f64 * period;
+                [start, start + cut]
+            }));
+        }
+    }
     boundaries.sort_by(f64::total_cmp);
     let interpolate = |a: Point, b: Point, t: f64| -> Option<Point> {
         Some(Point {
@@ -361,7 +426,12 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
             y: quantize(a.y + (b.y - a.y) * t).ok()?,
         })
     };
-    let mut steps = Vec::new();
+    let mut steps: Vec<CutStep> = Vec::new();
+    // A gap is one move, whatever corners the outline has inside it.
+    let mut push = |point, stretch| match steps.last_mut() {
+        Some(last) if stretch == Stretch::Gap && last.stretch == Stretch::Gap => last.point = point,
+        _ => steps.push(CutStep { point, stretch }),
+    };
     let mut at = 0.0;
     // The next boundary not yet passed: boundaries are visited once, in order.
     let mut next = 0;
@@ -382,10 +452,7 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
                 let Some(point) = interpolate(a, b, (x - edge_start) / length) else {
                     return Ok(None);
                 };
-                steps.push(CutStep {
-                    point,
-                    tab: in_tab((at + x) / 2.0),
-                });
+                push(point, stretch((at + x) / 2.0));
                 at = x;
             }
             let point = if stop < edge_end {
@@ -397,14 +464,17 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
                 b
             };
             if stop > at + EPSILON {
-                steps.push(CutStep {
-                    point,
-                    tab: in_tab((at + stop) / 2.0),
-                });
+                push(point, stretch((at + stop) / 2.0));
                 at = stop;
             }
             edge_start = edge_end;
         }
+    }
+    if steps
+        .last()
+        .is_some_and(|step| step.stretch == Stretch::Gap)
+    {
+        steps.pop();
     }
     Ok(Some(CutPath {
         start: outline[0],
@@ -414,6 +484,7 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
 
 #[cfg(test)]
 mod tests {
+    use super::Stretch;
     use crate::compound::{CompoundOutline, OutlineContour};
     use crate::curves::CurveSegment;
     use crate::job::{
@@ -456,7 +527,7 @@ mod tests {
         let tabs = path
             .steps
             .windows(2)
-            .filter(|pair| pair[1].tab && !pair[0].tab)
+            .filter(|pair| pair[1].stretch == Stretch::Tab && pair[0].stretch == Stretch::Cut)
             .count();
         assert!((627..=629).contains(&tabs), "{tabs}");
         // Over 10,000 tabs on one outline is refused before any are made.
@@ -477,8 +548,12 @@ mod tests {
     /// The motion of every element of the job for `document`.
     fn motion(document: &Document, context: PlanarJobContext) -> String {
         let ordinary = prepare_ordinary_planar_job(document, context).unwrap();
-        if !matches!(document.shapes[0], Shape::Outline { .. }) {
-            // A compound outline is one element in the diagnostic route.
+        if !matches!(
+            document.shapes[0],
+            Shape::Outline { .. } | Shape::Ellipse { .. }
+        ) {
+            // A compound outline is one element in the diagnostic route, and
+            // a curve starts elsewhere.
             let diagnostic = prepare_planar_job(document, context).unwrap();
             assert_eq!(ordinary.gcode, diagnostic.gcode);
         }
@@ -788,6 +863,195 @@ mod tests {
             ..kerf(0.5)
         };
         assert_eq!(job(open.clone(), options), job(open, CutOptions::OFF));
+    }
+
+    fn perforated(cut: f64, skip: f64) -> CutOptions {
+        CutOptions {
+            perforation_enabled: true,
+            perforation_cut_mm: cut,
+            perforation_skip_mm: skip,
+            ..CutOptions::OFF
+        }
+    }
+
+    fn box_at(x: f64, y: f64, width: f64, height: f64) -> Shape {
+        Shape::Rectangle {
+            corners: Default::default(),
+            reflection: Default::default(),
+            transform: Default::default(),
+            id: 1,
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn line(length: f64) -> Shape {
+        Shape::Path {
+            id: 1,
+            points: vec![
+                Point { x: 10.0, y: 10.0 },
+                Point {
+                    x: 10.0 + length,
+                    y: 10.0,
+                },
+            ],
+            transform: Default::default(),
+        }
+    }
+
+    /// Every gap is a rapid move, so the laser is off in it, and each dash
+    /// states its power again. A gap that holds a corner goes straight across.
+    #[test]
+    fn perforation_leaves_gaps_with_the_laser_off_round_a_square() {
+        // 40 mm round: eight dashes of 3 mm and gaps of 2 mm. The last gap
+        // ends at the start and needs no move.
+        assert_eq!(
+            job(box_at(10.0, 10.0, 12.0, 8.0), perforated(3.0, 2.0)),
+            "G0X10Y10\nG0Z3.000\nG0X10Y10\nG1X13Y10S10F960\n\
+             G0X15Y10\nG1X18Y10S10F960\n\
+             G0X20Y10\nG1X22Y10S10F960\nG1X22Y11\n\
+             G0X22Y13\nG1X22Y16S10F960\n\
+             G0X22Y18\nG1X19Y18S10F960\n\
+             G0X17Y18\nG1X14Y18S10F960\n\
+             G0X12Y18\nG1X10Y18S10F960\nG1X10Y17\n\
+             G0X10Y15\nG1X10Y12S10F960\n"
+        );
+        // 40 mm round in tens: the second gap turns the corner at 22,18.
+        let motion = job(box_at(10.0, 10.0, 12.0, 8.0), perforated(6.0, 4.0));
+        assert!(
+            motion.contains("G1X22Y10S10F960\nG1X22Y14\nG0X22Y18\nG1X16Y18S10F960\n"),
+            "{motion}"
+        );
+        let motion = job(box_at(10.0, 10.0, 12.0, 8.0), perforated(4.0, 9.0));
+        // Three periods of 13.333 mm; the first gap runs from 4.103 past the
+        // corner at 12 to 13.333.
+        assert!(
+            motion.contains("G1X14.103Y10S10F960\nG0X22Y11.333\nG1X22Y15.436S10F960\n"),
+            "{motion}"
+        );
+    }
+
+    #[test]
+    fn perforation_starts_and_ends_an_open_line_with_a_dash() {
+        assert_eq!(
+            job(line(13.0), perforated(3.0, 2.0)),
+            "G0X10Y10\nG0Z3.000\nG0X10Y10\nG1X13Y10S10F960\nG0X15Y10\nG1X18Y10S10F960\nG0X20Y10\nG1X23Y10S10F960\n"
+        );
+        // A tenth longer: three dashes still, every length a tenth longer.
+        assert_eq!(
+            job(line(14.3), perforated(3.0, 2.0)),
+            "G0X10Y10\nG0Z3.000\nG0X10Y10\nG1X13.3Y10S10F960\nG0X15.5Y10\nG1X18.8Y10S10F960\nG0X21Y10\nG1X24.3Y10S10F960\n"
+        );
+        // A line too short for a gap is one dash.
+        assert_eq!(
+            job(line(3.0), perforated(3.0, 2.0)),
+            job(line(3.0), CutOptions::OFF)
+        );
+        // A closed outline always keeps a gap, so nothing falls out.
+        assert!(
+            job(box_at(10.0, 10.0, 0.5, 0.5), perforated(3.0, 2.0))
+                .ends_with("G1X10.5Y10S10F960\nG1X10.5Y10.5\nG1X10.3Y10.5\n")
+        );
+        // Kerf offset, overcut and tabs still leave an open line alone.
+        let options = CutOptions {
+            overcut_enabled: true,
+            tabs_enabled: true,
+            kerf_enabled: true,
+            kerf_distance_mm: 0.5,
+            ..perforated(3.0, 2.0)
+        };
+        assert_eq!(
+            job(line(13.0), options),
+            job(line(13.0), perforated(3.0, 2.0))
+        );
+    }
+
+    #[test]
+    fn a_perforation_gap_wins_over_a_tab_and_the_overcut_repeats_the_first_dash() {
+        // 40 mm in dashes of 6 and gaps of 4; one 4 mm tab at 18..22 round the
+        // outline, 5 % power. The gap at 16..20 stays off, the tab keeps the
+        // start of the dash at 20..22.
+        let options = CutOptions {
+            tabs_enabled: true,
+            tab_count: 1,
+            tab_size_mm: 4.0,
+            tab_power_percent: 5.0,
+            overcut_enabled: true,
+            overcut_mm: 1.0,
+            ..perforated(6.0, 4.0)
+        };
+        assert_eq!(
+            job(box_at(10.0, 10.0, 12.0, 8.0), options),
+            "G0X10Y10\nG0Z3.000\nG0X10Y10\nG1X16Y10S10F960\n\
+             G0X20Y10\nG1X22Y10S10F960\nG1X22Y14\n\
+             G0X22Y18\n# breakPointStart\nG0X22Y18\nG1X20Y18S50F960\n# breakPointEnd\n\
+             G0X20Y18\nG1X16Y18S10F960\n\
+             G0X12Y18\nG1X10Y18S10F960\nG1X10Y14\n\
+             G0X10Y10\nG1X11Y10S10F960\n"
+        );
+    }
+
+    /// On a circle every dash follows the curve and has the asked length, and
+    /// the dashes add up to their share of the outline.
+    #[test]
+    fn perforation_follows_a_curved_outline() {
+        let circle = Shape::Ellipse {
+            id: 1,
+            radius_x: 20.0,
+            radius_y: 20.0,
+            transform: crate::curves::CurveTransform {
+                translate_x: 50.0,
+                translate_y: 50.0,
+                ..Default::default()
+            },
+        };
+        let motion = job(circle, perforated(2.0, 1.0));
+        let mut dashes: Vec<f64> = Vec::new();
+        let mut at = Point { x: 0.0, y: 0.0 };
+        for text in motion.lines().filter(|l| l.contains('X')) {
+            let end = text.find('S').unwrap_or(text.len());
+            let (x, y) = text[3..end].split_once('Y').unwrap();
+            let to = Point {
+                x: x.parse().unwrap(),
+                y: y.parse().unwrap(),
+            };
+            let radius = (to.x - 50.0).hypot(to.y - 50.0);
+            assert!((radius - 20.0).abs() < 0.03, "{text}: {radius}");
+            if text.starts_with("G0") {
+                dashes.push(0.0);
+            } else {
+                *dashes.last_mut().unwrap() += (to.x - at.x).hypot(to.y - at.y);
+            }
+            at = to;
+        }
+        dashes.retain(|&length| length > 0.0);
+        // 125.66 mm round, so 42 periods of 2.992 mm.
+        assert_eq!(dashes.len(), 42);
+        for length in dashes {
+            assert!((length - 1.995).abs() < 0.01, "{length}");
+        }
+    }
+
+    #[test]
+    fn perforation_applies_to_every_pass_and_after_the_kerf_offset() {
+        let (mut document, context) = prepare(
+            box_at(10.5, 10.5, 11.0, 7.0),
+            CutOptions {
+                kerf_enabled: true,
+                kerf_distance_mm: 0.5,
+                ..perforated(3.0, 2.0)
+            },
+        );
+        document.processing_settings[0].cut.settings.passes = 2;
+        let motion = motion(&document, context);
+        let (_, passes) = motion.split_once("G0Z3.000\n").unwrap();
+        let one = job(box_at(10.0, 10.0, 12.0, 8.0), perforated(3.0, 2.0));
+        let one = one.split_once("G0Z3.000\n").unwrap().1;
+        // Power is modal: only a gap or a new block makes the job repeat it.
+        let again = one.replacen("S10F960", "", 1);
+        assert_eq!(passes, format!("{one}{again}"));
     }
 
     #[test]

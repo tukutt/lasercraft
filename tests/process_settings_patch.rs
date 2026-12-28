@@ -307,13 +307,14 @@ fn patch_json_is_sparse_strict_and_nonnullable() {
 }
 
 #[test]
-fn cut_options_patch_round_trips_and_score_takes_only_the_kerf_offset() {
+fn cut_options_patch_round_trips_and_score_takes_only_kerf_offset_and_perforation() {
     use lasercraft::model::{CutOptions, TabPlacement};
     let (mut c, targets) = fixture(Mode::Cut);
     let patch: Patch = serde_json::from_value(json!({
         "kerf_enabled": true, "kerf_distance_mm": -0.2, "overcut_enabled": true,
         "overcut_mm": 1.0, "tabs_enabled": true, "tab_placement": "spacing",
-        "tab_count": 4, "tab_spacing_mm": 50.0, "tab_size_mm": 0.8, "tab_power_percent": 5.0
+        "tab_count": 4, "tab_spacing_mm": 50.0, "tab_size_mm": 0.8, "tab_power_percent": 5.0,
+        "perforation_enabled": true, "perforation_cut_mm": 4.0, "perforation_skip_mm": 0.5
     }))
     .unwrap();
     assert!(patch.edits_cut_only_options());
@@ -332,6 +333,9 @@ fn cut_options_patch_round_trips_and_score_takes_only_the_kerf_offset() {
         tab_spacing_mm: 50.0,
         tab_size_mm: 0.8,
         tab_power_percent: 5.0,
+        perforation_enabled: true,
+        perforation_cut_mm: 4.0,
+        perforation_skip_mm: 0.5,
         ..CutOptions::OFF
     };
     for binding in &c.document().processing_settings {
@@ -355,6 +359,9 @@ fn cut_options_patch_round_trips_and_score_takes_only_the_kerf_offset() {
         json!({"tab_count": 51}),
         json!({"tab_size_mm": 0.0}),
         json!({"tab_power_percent": 101.0}),
+        json!({"perforation_cut_mm": 0.0}),
+        json!({"perforation_skip_mm": 0.05}),
+        json!({"perforation_skip_mm": 100.5}),
     ] {
         let patch: Patch = serde_json::from_value(bad.clone()).unwrap();
         assert!(
@@ -368,6 +375,7 @@ fn cut_options_patch_round_trips_and_score_takes_only_the_kerf_offset() {
     let kerf = Patch {
         kerf_enabled: Some(true),
         kerf_distance_mm: Some(0.2),
+        perforation_enabled: Some(true),
         ..Patch::default()
     };
     assert!(!kerf.edits_cut_only_options());

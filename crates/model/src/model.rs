@@ -95,7 +95,8 @@ pub enum TabPlacement {
 
 /// Outline options, as in xTool Studio's Cut tab. Disabled options keep their
 /// values. Kerf offset, overcut and tabs apply to closed outlines; overcut and
-/// tabs are Cut-only. The focus offset and step apply to Score and Cut.
+/// tabs are Cut-only. Perforation, the focus offset and step apply to Score
+/// and Cut, perforation on open lines too.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CutOptions {
@@ -117,6 +118,18 @@ pub struct CutOptions {
     pub tab_size_mm: f64,
     #[schemars(range(min = 0, max = 100))]
     pub tab_power_percent: f64,
+    /// Cut dashes with the laser off between them.
+    #[serde(default)]
+    pub perforation_enabled: bool,
+    /// Length of each dash. Both lengths stretch a little so that a whole
+    /// number of dashes fits the line.
+    #[serde(default = "CutOptions::perforation_cut")]
+    #[schemars(range(min = 0.1, max = 100))]
+    pub perforation_cut_mm: f64,
+    /// Length left uncut after each dash.
+    #[serde(default = "CutOptions::perforation_skip")]
+    #[schemars(range(min = 0.1, max = 100))]
+    pub perforation_skip_mm: f64,
     /// Moves the focus down into the material (positive) or up above it
     /// (negative): the job's Z is the Distance plus this, as with Studio's
     /// focus descent. The planner refuses a Z outside the machine's range.
@@ -151,6 +164,9 @@ impl CutOptions {
         tab_spacing_mm: 100.0,
         tab_size_mm: 0.5,
         tab_power_percent: 0.0,
+        perforation_enabled: false,
+        perforation_cut_mm: 2.0,
+        perforation_skip_mm: 1.0,
         focus_offset_mm: 0.0,
         focus_step_mm: 0.0,
         focus_step_passes: 1,
@@ -158,6 +174,12 @@ impl CutOptions {
     pub const MAX_FOCUS_OFFSET_MM: f64 = 12.0;
     fn one_pass() -> u8 {
         1
+    }
+    fn perforation_cut() -> f64 {
+        Self::OFF.perforation_cut_mm
+    }
+    fn perforation_skip() -> f64 {
+        Self::OFF.perforation_skip_mm
     }
     fn is_off(&self) -> bool {
         *self == Self::OFF
@@ -170,8 +192,8 @@ impl CutOptions {
     pub fn pass_focus_mm(&self, pass: u8) -> f64 {
         self.focus_offset_mm + self.focus_step_mm * f64::from(pass / self.focus_step_passes.max(1))
     }
-    /// Any option changes the planned outline.
-    pub fn active(&self) -> bool {
+    /// An option that only closed outlines can take is on.
+    pub fn needs_closed_outline(&self) -> bool {
         (self.kerf_enabled && self.kerf_distance_mm != 0.0)
             || self.overcut_enabled
             || self.tabs_enabled
@@ -183,6 +205,8 @@ impl CutOptions {
             (self.tab_spacing_mm, 1.0, 1000.0),
             (self.tab_size_mm, 0.1, 10.0),
             (self.tab_power_percent, 0.0, 100.0),
+            (self.perforation_cut_mm, 0.1, 100.0),
+            (self.perforation_skip_mm, 0.1, 100.0),
             (
                 self.focus_offset_mm,
                 -Self::MAX_FOCUS_OFFSET_MM,
@@ -196,7 +220,10 @@ impl CutOptions {
             || !(1..=50).contains(&self.tab_count)
             || !(1..=10).contains(&self.focus_step_passes)
         {
-            return Err("Kerf offset, overcut, tab or focus offset settings are invalid".into());
+            return Err(
+                "Kerf offset, overcut, tab, perforation or focus offset settings are invalid"
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -249,7 +276,7 @@ pub struct ProcessSettingsPatch {
     )]
     #[schemars(with = "u8", range(min = 1, max = 10))]
     pub passes: Option<u8>,
-    // Cut options (Cut only).
+    // Cut options. Score takes the kerf offset and perforation.
     #[serde(
         default,
         deserialize_with = "deserialize_present_patch_field",
@@ -320,6 +347,27 @@ pub struct ProcessSettingsPatch {
     )]
     #[schemars(with = "f64", range(min = 0, max = 100))]
     pub tab_power_percent: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    pub perforation_enabled: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "f64", range(min = 0.1, max = 100))]
+    pub perforation_cut_mm: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "f64", range(min = 0.1, max = 100))]
+    pub perforation_skip_mm: Option<f64>,
 }
 
 pub(crate) fn deserialize_present_patch_field<'de, D, T>(
@@ -341,6 +389,9 @@ impl ProcessSettingsPatch {
             passes: self.passes,
             kerf_enabled: self.kerf_enabled,
             kerf_distance_mm: self.kerf_distance_mm,
+            perforation_enabled: self.perforation_enabled,
+            perforation_cut_mm: self.perforation_cut_mm,
+            perforation_skip_mm: self.perforation_skip_mm,
             ..Self::default()
         };
         *self != base
@@ -387,6 +438,15 @@ impl ProcessSettingsPatch {
         }
         if let Some(value) = self.tab_power_percent {
             settings.cut_options.tab_power_percent = value;
+        }
+        if let Some(value) = self.perforation_enabled {
+            settings.cut_options.perforation_enabled = value;
+        }
+        if let Some(value) = self.perforation_cut_mm {
+            settings.cut_options.perforation_cut_mm = value;
+        }
+        if let Some(value) = self.perforation_skip_mm {
+            settings.cut_options.perforation_skip_mm = value;
         }
         settings.validate()?;
         Ok(settings)

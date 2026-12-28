@@ -19,7 +19,7 @@ fn focus_row(handle: &lasercraft::session::SessionHandle, min: f64, max: f64, co
 }
 
 /// The G-code of the job the simulator holds.
-fn uploaded_gcode(output: &std::path::Path) -> String {
+pub(crate) fn uploaded_gcode(output: &std::path::Path) -> String {
     let raw = std::fs::read(output.join("last-transfer.bin")).unwrap();
     let mut gcode = String::new();
     zip::ZipArchive::new(std::io::Cursor::new(raw))
