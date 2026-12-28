@@ -866,11 +866,14 @@ fn websocket_bridge(
 ) -> Result<(), String> {
     let control = stream.handle();
     let closure = stream.control.closure.clone();
+    // A write that times out during the handshake ends it: tungstenite resumes
+    // only WouldBlock. Give both directions the handshake's own budget, not the
+    // short slices of the loop below.
     control
         .set_read_timeout(Some(Duration::from_secs(3)))
         .map_err(|e| e.to_string())?;
     control
-        .set_write_timeout(Some(Duration::from_millis(25)))
+        .set_write_timeout(Some(Duration::from_secs(3)))
         .map_err(|e| e.to_string())?;
     // One handshake budget, retained across MidHandshake resumptions. The real
     // watchdog bounds infrastructure if a controlled driver never advances.
@@ -954,6 +957,9 @@ fn websocket_bridge(
     drop(_infrastructure_guard);
     control
         .set_read_timeout(Some(Duration::from_millis(5)))
+        .map_err(|e| e.to_string())?;
+    control
+        .set_write_timeout(Some(Duration::from_millis(25)))
         .map_err(|e| e.to_string())?;
     let mut held = std::collections::VecDeque::new();
     let mut inbound: Option<Vec<u8>> = None;
@@ -1564,7 +1570,8 @@ mod tests {
             .clone();
         let (done, result) = flume::bounded(1);
         let read = thread::spawn(move || {
-            let observed = session.poll_idle(Duration::from_millis(100));
+            // Outlasts the wait below, so only the host's EOF can end it in time.
+            let observed = session.poll_idle(Duration::from_secs(5));
             let _ = done.send(observed);
         });
         let deadline = Instant::now() + Duration::from_secs(1);
@@ -1695,6 +1702,72 @@ mod tests {
         drop(session);
         assert_eq!(harness.close_connections().unwrap().len(), 1);
         harness.shutdown().unwrap();
+    }
+
+    /// A clock on which 30 ms pass between any two looks, as on a computer
+    /// too busy to run the thread. Its deadlines never fire.
+    struct PausingTime(Mutex<Instant>);
+    impl TransportTime for PausingTime {
+        fn now(&self) -> Instant {
+            let mut now = self.0.lock().unwrap();
+            *now += Duration::from_millis(30);
+            *now
+        }
+        fn is_system(&self) -> bool {
+            false
+        }
+        fn arm_interrupt(
+            &self,
+            _: Instant,
+            control: IoControlHandle,
+        ) -> Result<lasercraft::transport::time::DeadlineLease, TransportError> {
+            Ok(lasercraft::transport::time::DeadlineLease::new(control).0)
+        }
+    }
+    #[test]
+    fn a_bridge_thread_paused_during_the_handshake_still_answers_it() {
+        use tungstenite::client::IntoClientRequest;
+        let (client, server) = byte_pipe::pair();
+        let time: Arc<dyn TransportTime> = Arc::new(PausingTime(Mutex::new(Instant::now())));
+        server.bind_time(Some(time.clone()));
+        client
+            .handle()
+            .set_read_timeout(Some(JOIN_TIMEOUT))
+            .unwrap();
+        let (input, _inbound) = flume::bounded(QUEUE);
+        let (_outgoing, output) = flume::bounded(QUEUE);
+        let backend = Backend {
+            input,
+            output,
+            gate: None,
+            after_output: None,
+        };
+        let endpoint = raw_endpoint();
+        let session = endpoint.session_id.clone();
+        let bridge = thread::spawn(move || {
+            websocket_bridge(
+                server,
+                backend,
+                ConnectionRole::Instruction,
+                "atomm://renderer",
+                &session,
+                time,
+                Arc::new(AtomicUsize::new(0)),
+            )
+        });
+        let mut request = format!(
+            "wss://127.0.0.1:28900/websocket?function=instruction&id={}",
+            endpoint.session_id
+        )
+        .into_client_request()
+        .unwrap();
+        request
+            .headers_mut()
+            .insert("Origin", "atomm://renderer".parse().unwrap());
+        let connected = tungstenite::client(request, client).map(drop);
+        let bridged = bridge.join().unwrap();
+        assert!(connected.is_ok(), "{connected:?}; bridge {bridged:?}");
+        bridged.unwrap();
     }
 
     #[test]
