@@ -26,6 +26,7 @@ fn saved_recipes_apply_edit_star_and_delete_through_the_shared_dispatch() {
     // Library edits need the owner's session, which keeps the library on disk.
     for name in [
         "save_user_recipe",
+        "add_to_user_recipe",
         "update_user_recipe",
         "duplicate_user_recipe",
         "delete_user_recipe",
@@ -88,6 +89,32 @@ fn saved_recipes_apply_edit_star_and_delete_through_the_shared_dispatch() {
     .unwrap()["recipe"]["id"]
         .as_u64()
         .unwrap();
+
+    // One process joins a saved material, or replaces the same type there.
+    let add = |c: &mut Controller, arguments| dispatch(c, "add_to_user_recipe", arguments);
+    let joined = add(&mut c, json!({"id":score,"targets":shape(a)})).unwrap();
+    assert_eq!(joined["recipe"]["details"]["name"], "Light score");
+    assert_eq!(joined["recipe"]["process"]["operation"], "score");
+    assert_eq!(
+        joined["recipe"]["other_processes"],
+        json!([saved["recipe"]["process"]])
+    );
+    for (arguments, code) in [
+        (json!({"id":score}), "invalid_arguments"),
+        (json!({"id":99,"targets":shape(a)}), "recipe_not_found"),
+        (
+            json!({"id":score,"targets":shape(a),"expected_selection_epoch":u64::MAX}),
+            "selection_changed",
+        ),
+    ] {
+        assert_eq!(add(&mut c, arguments).unwrap_err().code, code);
+    }
+    dispatch(
+        &mut c,
+        "update_user_recipe",
+        json!({"id":score,"details":joined["recipe"]["details"],"other_settings":[]}),
+    )
+    .unwrap();
 
     // Applied to an explicit target, the recipe's operation becomes active.
     let applied = dispatch(

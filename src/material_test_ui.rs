@@ -186,8 +186,9 @@ impl Studio {
         match ok {
             Some(true) => {
                 self.material_test = None;
-                self.message =
-                    Notice::done("Material test added; each cell keeps its own settings");
+                self.message = Notice::done(
+                    "Material test added. Once it is burned, select the best square and choose Save as material",
+                );
             }
             Some(false) => dialog.error = Some(std::mem::take(&mut self.message).text),
             None => {}

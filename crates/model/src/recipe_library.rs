@@ -323,6 +323,25 @@ impl RecipeLibrary {
         recipe.other_processes = other_processes;
         Ok(())
     }
+    /// Put one process in a saved material: it replaces the settings of the
+    /// same process type, or joins the others. Everything else is kept.
+    pub fn add_process(&mut self, id: u64, process: RecipeSettings) -> Result<(), RecipeError> {
+        process.validate()?;
+        let recipe = self
+            .recipes
+            .iter_mut()
+            .find(|r| r.id == id)
+            .ok_or(RecipeError::NotFound(id))?;
+        let operation = process.vector_operation();
+        match std::iter::once(&mut recipe.process)
+            .chain(&mut recipe.other_processes)
+            .find(|saved| saved.vector_operation() == operation)
+        {
+            Some(saved) => *saved = process,
+            None => recipe.other_processes.push(process),
+        }
+        Ok(())
+    }
     /// Copy a recipe as "<name> copy"; the copy is not a favourite.
     pub fn duplicate(&mut self, id: u64) -> Result<u64, RecipeError> {
         let source = self.recipe(id)?.clone();
@@ -384,6 +403,42 @@ mod tests {
             thickness_mm: Some(3.),
             notes: String::new(),
         }
+    }
+
+    #[test]
+    fn a_process_joins_its_material_or_replaces_the_same_type() {
+        let mut library = RecipeLibrary::default();
+        let cut = |power_percent| {
+            RecipeSettings::Cut(ProcessSettings {
+                power_percent,
+                ..DEFAULT_CUT_PROCESS_SETTINGS
+            })
+        };
+        let score = RecipeSettings::Score(DEFAULT_SCORE_PROCESS_SETTINGS);
+        let image = RecipeSettings::Bitmap(EngraveSettings::default());
+        let id = library.add(details("Birch"), cut(80.)).unwrap();
+        let other = library.add(details("Other"), cut(10.)).unwrap();
+        library.add_process(id, score.clone()).unwrap();
+        library.add_process(id, image.clone()).unwrap();
+        library.add_process(id, cut(65.)).unwrap();
+        let recipe = library.recipe(id).unwrap();
+        assert_eq!(recipe.details, details("Birch"));
+        assert_eq!(
+            recipe.processes().cloned().collect::<Vec<_>>(),
+            [cut(65.), score.clone(), image]
+        );
+        assert_eq!(library.recipe(other).unwrap().process, cut(10.));
+        assert!(library.recipe(other).unwrap().other_processes.is_empty());
+        assert_eq!(RecipeLibrary::decode(&library.encode()).unwrap(), library);
+
+        // Refused edits change nothing.
+        let before = library.clone();
+        assert_eq!(
+            library.add_process(99, score),
+            Err(RecipeError::NotFound(99))
+        );
+        assert!(library.add_process(id, cut(101.)).is_err());
+        assert_eq!(library, before);
     }
 
     #[test]

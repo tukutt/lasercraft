@@ -560,6 +560,10 @@ commands! {
     /// Rename a saved recipe or change its material, thickness and notes; settings are replaced
     /// only when given.
     UpdateUserRecipe(UpdateUserRecipeArgs) = SET.attached(),
+    /// Put one process in a saved recipe, from the active settings that the targets share or from
+    /// explicit settings: it replaces the recipe's settings of that process type or joins the
+    /// others. Saving from targets checks the document guards.
+    AddToUserRecipe(AddToUserRecipeArgs) = SET.guarded().attached(),
     /// Copy a saved recipe as "<name> copy".
     DuplicateUserRecipe(RecipeIdArgs) = LOCAL.attached(),
     /// Delete a saved recipe and its favourite star.
@@ -1666,6 +1670,34 @@ pub struct SaveUserRecipeArgs {
     )]
     #[schemars(with = "Vec<crate::recipe_library::RecipeSettings>", length(max = 3))]
     pub other_settings: Option<Vec<crate::recipe_library::RecipeSettings>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddToUserRecipeArgs {
+    #[schemars(range(min = 1))]
+    pub id: u64,
+    /// Objects whose shared active settings are saved. Give targets or settings.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Vec<SelectionTarget>", length(min = 1, max = MAX_TARGETS))]
+    pub targets: Option<Vec<SelectionTarget>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "crate::recipe_library::RecipeSettings")]
+    pub settings: Option<crate::recipe_library::RecipeSettings>,
     #[serde(
         default,
         deserialize_with = "present",

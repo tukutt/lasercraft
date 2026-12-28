@@ -599,6 +599,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "material",
+        "add-to-recipe",
+        "add_to_user_recipe",
+        "Put settings in one of your saved recipes",
+    ),
+    (
+        "material",
         "edit-recipe",
         "update_user_recipe",
         "Rename or change a saved recipe",

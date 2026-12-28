@@ -5900,7 +5900,7 @@ fn material_test_dialog_adds_a_labelled_grid_from_the_selected_settings(cx: &mut
     view.read_with(cx, |studio, _| {
         assert_eq!(
             studio.message,
-            "Material test added; each cell keeps its own settings"
+            "Material test added. Once it is burned, select the best square and choose Save as material"
         );
     });
     let document = handle.document();
@@ -8167,6 +8167,135 @@ fn another_tool_ends_node_editing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn another_sheet_ends_node_editing(cx: &mut TestAppContext) {
     node_editing_ends(cx, false);
+}
+
+/// Two test squares, a Cut and an image, end up in one own material with the
+/// settings that were burned.
+#[gpui::test]
+fn test_squares_are_saved_in_one_material(cx: &mut TestAppContext) {
+    use lasercraft::material_test::{MaterialTestGrid, TestOperation};
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(1400.)));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let grid = |cx: &mut VisualTestContext, operation| {
+        let count = handle.document().shapes.len();
+        let mut grid = MaterialTestGrid {
+            operation,
+            ..Default::default()
+        };
+        grid.columns.count = 2;
+        grid.rows.count = 2;
+        let epoch = handle.editor_snapshot().1.selection_epoch;
+        let position = json!({"x":20,"y":if count == 0 { 20 } else { 120 }});
+        action(
+            &handle,
+            "create_material_test_grid",
+            json!({"grid":grid,"position":position,"expected_selection_epoch":epoch}),
+        );
+        settle(cx, &view, "grid added", |studio| {
+            studio.document.shapes.len() > count
+                && studio.selection.observed.targets.len() == studio.document.shapes.len() - count
+        });
+        handle.document().shapes[count].id()
+    };
+    let pick = |cx: &mut VisualTestContext, id: u64| {
+        action(
+            &handle,
+            "select_targets",
+            json!({"targets":[{"kind":"shape","id":id}],"change":"replace"}),
+        );
+        settle(cx, &view, "square selected", |studio| {
+            studio.selection.observed.targets
+                == [lasercraft::composition::SelectionTarget::Shape { id }]
+        });
+        click(cx, "properties-tab-layer");
+        click(cx, "save-recipe");
+    };
+    let recipes = || action(&handle, "user_recipes", json!({}))["recipes"].clone();
+
+    // Two squares have no single settings to save.
+    let first = grid(cx, TestOperation::Cut);
+    let two = json!([{"kind":"shape","id":first},{"kind":"shape","id":first + 1}]);
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":two,"change":"replace"}),
+    );
+    settle(cx, &view, "two squares selected", |studio| {
+        studio.selection.observed.targets.len() == 2
+    });
+    click(cx, "properties-tab-layer");
+    click(cx, "save-recipe");
+    view.read_with(cx, |studio, _| {
+        assert!(studio.recipe_form.is_none());
+        assert_eq!(
+            studio.message,
+            "The selected objects have different settings; select one object"
+        );
+    });
+    // Top row, right column: 100 % at 300 mm/s.
+    pick(cx, first + 1);
+    click(cx, "recipe-field-0");
+    cx.simulate_input("Birch");
+    click(cx, "recipe-field-1");
+    cx.simulate_input("Birch");
+    click(cx, "recipe-form-save");
+    settle(cx, &view, "new material", |studio| {
+        studio.recipe_form.is_none()
+    });
+    let saved = recipes();
+    assert_eq!(saved.as_array().unwrap().len(), 1);
+    assert_eq!(saved[0]["process"]["operation"], "cut");
+    assert_eq!(saved[0]["process"]["settings"]["power_percent"], 100.);
+    assert_eq!(saved[0]["process"]["settings"]["speed_mm_s"], 300.);
+
+    // An image square joins that material.
+    let image = grid(cx, TestOperation::Bitmap);
+    let effect = |studio: &Studio| studio.recipe_form.as_ref().and_then(|f| f.effect());
+    let into_birch = |cx: &mut VisualTestContext| {
+        settle(cx, &view, "materials listed", |studio| {
+            studio
+                .recipe_form
+                .as_ref()
+                .is_some_and(|form| form.materials.len() == 1)
+        });
+        click(cx, "recipe-into-1");
+        assert!(cx.debug_bounds("recipe-field-0").is_none());
+        bounds(cx, "recipe-into-effect");
+    };
+    pick(cx, image + 2);
+    into_birch(cx);
+    assert_eq!(
+        view.read_with(cx, |studio, _| effect(studio)).unwrap(),
+        "Adds this process; the material's other processes stay."
+    );
+    click(cx, "recipe-form-save");
+    settle(cx, &view, "image added", |studio| {
+        studio.recipe_form.is_none()
+    });
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.message.clone()),
+        "Saved in Birch"
+    );
+    // A second Cut square, bottom left, replaces the first one's settings only.
+    pick(cx, first + 2);
+    into_birch(cx);
+    assert_eq!(
+        view.read_with(cx, |studio, _| effect(studio)).unwrap(),
+        "Replaces Cut · 100 % · 300 mm/s · 1 pass. Its other processes stay."
+    );
+    click(cx, "recipe-form-save");
+    settle(cx, &view, "cut replaced", |studio| {
+        studio.recipe_form.is_none()
+    });
+    let saved = recipes();
+    assert_eq!(saved.as_array().unwrap().len(), 1);
+    assert_eq!(saved[0]["process"]["settings"]["power_percent"], 10.);
+    assert_eq!(saved[0]["process"]["settings"]["speed_mm_s"], 10.);
+    let others = saved[0]["other_processes"].as_array().unwrap();
+    assert_eq!(others.len(), 1);
+    assert_eq!(others[0]["operation"], "bitmap");
+    assert_eq!(others[0]["settings"]["power_percent"], 10.);
 }
 
 #[gpui::test]

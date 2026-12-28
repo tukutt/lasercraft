@@ -52,43 +52,12 @@ impl Controller {
         Ok((value, next))
     }
 
-    fn recipe_settings_of(&self, id: u64) -> Result<RecipeSettings, CompositionError> {
-        if let Some(Shape::Bitmap { engrave, .. }) =
-            self.document().shapes.iter().find(|s| s.id() == id)
-        {
-            return Ok(RecipeSettings::Bitmap(*engrave));
-        }
-        self.document().require_laser()?;
-        let binding = self.document().vector_assignment(id)?;
-        Ok(match binding.active_operation {
-            VectorOperation::Score => RecipeSettings::Score(binding.score.settings),
-            VectorOperation::Fill => RecipeSettings::Fill(binding.fill.settings.clone()),
-            VectorOperation::Cut => RecipeSettings::Cut(binding.cut.settings),
-            VectorOperation::Info => {
-                return Err(CompositionError::validation(
-                    "Recipes are for laser settings; Info has none",
-                ));
-            }
-        })
-    }
-
     /// The active processing settings shared by every target.
     pub fn capture_recipe_settings(
         &self,
         targets: &[SelectionTarget],
     ) -> Result<RecipeSettings, CompositionError> {
-        let ids = composition::resolve_targets(self.document(), targets)?;
-        let mut found: Option<RecipeSettings> = None;
-        for id in ids {
-            let settings = self.recipe_settings_of(id)?;
-            if found.as_ref().is_some_and(|f| *f != settings) {
-                return Err(CompositionError::validation(
-                    "The selected objects have different settings; select one object",
-                ));
-            }
-            found = Some(settings);
-        }
-        found.ok_or_else(|| CompositionError::validation("Select artwork to save its settings"))
+        shared_recipe_settings(self.document(), targets)
     }
 
     /// Apply a saved recipe as one Undo step. With targets, vector targets take
@@ -222,6 +191,43 @@ impl Controller {
             skipped,
         })
     }
+}
+
+fn recipe_settings_of(document: &Document, id: u64) -> Result<RecipeSettings, CompositionError> {
+    if let Some(Shape::Bitmap { engrave, .. }) = document.shapes.iter().find(|s| s.id() == id) {
+        return Ok(RecipeSettings::Bitmap(*engrave));
+    }
+    document.require_laser()?;
+    let binding = document.vector_assignment(id)?;
+    Ok(match binding.active_operation {
+        VectorOperation::Score => RecipeSettings::Score(binding.score.settings),
+        VectorOperation::Fill => RecipeSettings::Fill(binding.fill.settings.clone()),
+        VectorOperation::Cut => RecipeSettings::Cut(binding.cut.settings),
+        VectorOperation::Info => {
+            return Err(CompositionError::validation(
+                "Recipes are for laser settings; Info has none",
+            ));
+        }
+    })
+}
+
+/// The active processing settings shared by every target.
+pub fn shared_recipe_settings(
+    document: &Document,
+    targets: &[SelectionTarget],
+) -> Result<RecipeSettings, CompositionError> {
+    let ids = composition::resolve_targets(document, targets)?;
+    let mut found: Option<RecipeSettings> = None;
+    for id in ids {
+        let settings = recipe_settings_of(document, id)?;
+        if found.as_ref().is_some_and(|f| *f != settings) {
+            return Err(CompositionError::validation(
+                "The selected objects have different settings; select one object",
+            ));
+        }
+        found = Some(settings);
+    }
+    found.ok_or_else(|| CompositionError::validation("Select artwork to save its settings"))
 }
 
 fn custom<T>(settings: T) -> RetainedProfile<T> {
