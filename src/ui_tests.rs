@@ -6250,6 +6250,8 @@ fn living_hinge_fills_the_selected_rectangle(cx: &mut TestAppContext) {
         (id, targets_bounds(&studio.document, &targets).unwrap())
     });
     click(cx, "rail-9");
+    // The last row of the menu is inside the 740 px window.
+    assert!(bounds(cx, "applications-hinge").bottom() <= px(740.));
     click(cx, "applications-hinge");
     bounds(cx, "generator-rectangle");
     bounds(cx, "generator-preview");
@@ -8371,6 +8373,130 @@ fn another_tool_ends_node_editing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn another_sheet_ends_node_editing(cx: &mut TestAppContext) {
     node_editing_ends(cx, false);
+}
+
+/// The measured gap becomes a kerf offset on a Cut layer and in an own
+/// material, whose other settings stay.
+#[gpui::test]
+fn a_measured_gap_sets_the_kerf_offset(cx: &mut TestAppContext) {
+    use lasercraft::generators::Generator;
+    let (view, cx) = open(cx, Studio::new());
+    // A laptop's window: the whole dialog must fit.
+    cx.simulate_resize(size(px(1280.), px(760.)));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let score =
+        json!({"operation":"score","settings":{"power_percent":12,"speed_mm_s":200,"passes":1}});
+    let cut = json!({"operation":"cut","settings":{"power_percent":80,"speed_mm_s":6,"passes":2}});
+    for (name, settings, other) in [("Card", &score, json!([])), ("Birch", &score, json!([cut]))] {
+        action(
+            &handle,
+            "save_user_recipe",
+            json!({"details":{"name":name,"material":name},"settings":settings,"other_settings":other}),
+        );
+    }
+    click(cx, "rail-9");
+    click(cx, "applications-kerf-test");
+    click(cx, "generator-create");
+    settle(cx, &view, "strips added", |studio| {
+        studio.generator.is_none() && studio.document.shapes.len() == 2
+    });
+    let strips = handle.document().shapes[0].id();
+    let id = handle.add_rectangle(20., 20., 20., 20.).unwrap();
+    action(
+        &handle,
+        "set_targets_processing_mode",
+        json!({"targets":[{"kind":"shape","id":id}],"mode":"cut"}),
+    );
+    settle(cx, &view, "square drawn", |studio| {
+        studio.document.shapes.len() == 3
+            && studio.metadata.revision == studio.handle.metadata().revision
+    });
+    click(cx, "rail-9");
+    click(cx, "applications-kerf-test");
+    settle(cx, &view, "materials with a Cut", |studio| {
+        let dialog = studio.generator.as_ref().unwrap();
+        dialog.kerf.as_ref().unwrap().materials.len() == 1
+    });
+    assert!(cx.debug_bounds("kerf-result").is_none());
+    type_into(cx, &[("kerf-gap", "25")]);
+    assert!(cx.debug_bounds("kerf-result").is_none(), "2.5 mm of kerf");
+    type_into(cx, &[("kerf-gap", "1.8")]);
+    bounds(cx, "kerf-result");
+    let layer = handle.document().vector_assignment(id).unwrap().layer;
+    action(
+        &handle,
+        "set_layer",
+        json!({"layer":layer,"name":"Outside"}),
+    );
+    settle(cx, &view, "layer named", |studio| {
+        studio.document.layer_title(layer) == "Outside"
+            && studio.metadata.revision == studio.handle.metadata().revision
+    });
+    let notice = |studio: &Studio| {
+        let kerf = studio.generator.as_ref()?.kerf.as_ref()?;
+        kerf.notice.clone()
+    };
+    click(cx, &format!("kerf-layer-{layer}"));
+    settle(cx, &view, "layer set", |studio| notice(studio).is_some());
+    assert_eq!(
+        view.read_with(cx, |studio, _| notice(studio)).unwrap(),
+        Ok("Kerf offset 0.09 mm set on Outside".into())
+    );
+    let options = |id| {
+        let document = handle.document();
+        let cut = &document.vector_assignment(id).unwrap().cut;
+        (
+            cut.settings.cut_options.kerf_enabled,
+            cut.settings.cut_options.kerf_distance_mm,
+        )
+    };
+    assert_eq!(options(id), (true, 0.09));
+    assert!(!options(strips).0, "the test itself keeps no offset");
+    click(cx, "kerf-material-2");
+    let birch = Some(Ok("Kerf offset 0.09 mm set on Birch".into()));
+    settle(cx, &view, "material set", |studio| notice(studio) == birch);
+    // The confirmation stays while the field's cursor blinks.
+    for _ in 0..20 {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    assert_eq!(view.read_with(cx, |studio, _| notice(studio)), birch);
+    let recipes = action(&handle, "user_recipes", json!({}))["recipes"].clone();
+    let birch = recipes
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == 2)
+        .unwrap()
+        .clone();
+    assert_eq!(birch["process"]["settings"]["power_percent"], 12.);
+    let saved = &birch["other_processes"][0]["settings"];
+    assert_eq!(saved["power_percent"], 80.);
+    assert_eq!(saved["passes"], 2);
+    assert_eq!(saved["cut_options"]["kerf_enabled"], true);
+    assert_eq!(saved["cut_options"]["kerf_distance_mm"], 0.09);
+    for part in ["generator-field-0", "kerf-notice", "generator-create"] {
+        let shown = bounds(cx, part);
+        assert!(
+            shown.top() >= px(0.) && shown.bottom() <= px(760.),
+            "{part} {shown:?}"
+        );
+    }
+    // A slot test then opens with the whole kerf.
+    click(cx, "generator-cancel");
+    click(cx, "rail-9");
+    click(cx, "applications-slot-test");
+    view.read_with(cx, |studio, _| {
+        let dialog = studio.generator.as_ref().unwrap();
+        let Generator::SlotTest(p) = &dialog.generator else {
+            panic!("{:?}", dialog.generator);
+        };
+        assert_eq!(p.kerf_mm, 0.18);
+    });
+    click(cx, "generator-create");
+    settle(cx, &view, "slots added", |studio| {
+        studio.generator.is_none() && studio.document.shapes.len() == 5
+    });
 }
 
 /// Two test squares, a Cut and an image, end up in one own material with the

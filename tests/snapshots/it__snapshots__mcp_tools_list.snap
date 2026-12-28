@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-177 tools (* marks a required argument), full list sha256 7e070c026841f8e22d9643763ab9251a33fe49da3334c9eedceb15c182334a40
+178 tools (* marks a required argument), full list sha256 7df8cd174c9ef9e3423dbc71afae83ea121364442d5e7cc8da14b5f94f5f27d3
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -45,6 +45,12 @@ Apply one supported exact catalogue recipe to explicit vector targets as one und
 arguments: targets*, expected_catalogue_sha256*, recipe_key*, variant_id*, expected_selection_epoch
 annotations: none
 schema sha256: 05f979c958ee711b
+
+## kerf_from_gap
+The kerf and the kerf offset (half of it, for a Cut's `kerf_distance_mm`) from the gap in mm that the strips of a generated `kerf_test` leave when pushed together in their frame.
+arguments: gap_mm*
+annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
+schema sha256: 85923d5db6bace46
 
 ## user_recipes
 List the owner's saved recipes, favourites first, and the starred catalogue recipes.
@@ -770,7 +776,7 @@ schema sha256: 85f1e74e00243f16
 Generate a finger-joint box (panels laid out flat; lid closed, open, sliding or hinged), a hexagon box, a joint fit test (finger-joint pairs at several kerfs, labels set to Score), a jigsaw puzzle (border and cut lines), a tag (rounded rectangle with a hole) or a living hinge (staggered slits that let a sheet bend) as compound paths, centred on `center` or the canvas, grouped and selected. One undoable edit; returns the new ids. Omitted parameters take their defaults; unusable ones are refused with what to change.
 arguments: center, area_mm, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 5b8a66baf5602575
+schema sha256: 30172f75f3530321
 
 ## create_line
 Create and select one directed open Line from a start point and signed endpoint delta in one Undo step. A required selection epoch refuses changed selection; attached use also requires current document identity and revision.

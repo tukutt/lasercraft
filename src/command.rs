@@ -551,6 +551,9 @@ commands! {
     /// Apply one supported exact catalogue recipe to explicit vector targets as one undoable
     /// document transaction. Requires the loaded snapshot digest.
     ApplyMaterialRecipe(ApplyMaterialRecipeArgs) = NONE.guarded(),
+    /// The kerf and the kerf offset (half of it, for a Cut's `kerf_distance_mm`) from the gap in mm
+    /// that the strips of a generated `kerf_test` leave when pushed together in their frame.
+    KerfFromGap(KerfFromGapArgs) = READ,
     /// List the owner's saved recipes, favourites first, and the starred catalogue recipes.
     UserRecipes(UserRecipesArgs) = READ,
     /// Save processing settings as a named recipe in the owner's library: the active settings that
@@ -1655,6 +1658,12 @@ pub struct UserRecipesArgs {
     /// List only starred recipes.
     #[serde(default)]
     pub favourites_only: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KerfFromGapArgs {
+    #[schemars(range(min = 0.4, max = 10))]
+    pub gap_mm: f64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

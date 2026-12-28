@@ -36,6 +36,7 @@ mod hand_tabs_ui;
 mod history_ui;
 mod inspector_ui;
 mod jog_ui;
+mod kerf_test_ui;
 mod layer_names_ui;
 mod layers_ui;
 mod length_field_ui;
@@ -1696,6 +1697,8 @@ struct Studio {
     generator: Option<generator_ui::GeneratorDialog>,
     /// The last box created; Box opens with it, on its next sheet.
     last_box: Option<lasercraft::generators::BoxParams>,
+    /// The kerf last measured; a slot test opens with it.
+    measured_kerf_mm: Option<f64>,
     nesting: Option<nesting_ui::NestingDialog>,
     /// The settings panel's layer colours are showing.
     layer_menu_open: bool,
@@ -2171,6 +2174,7 @@ impl Studio {
             applications_open: false,
             generator: None,
             last_box: None,
+            measured_kerf_mm: None,
             nesting: None,
             layer_menu_open: false,
             recipe_form: None,
@@ -4609,7 +4613,7 @@ impl Render for Studio {
             )
             .when(
                 self.applications_open && self.scene == Scene::Editor,
-                |root| root.child(self.applications_menu(cx)),
+                |root| root.child(self.applications_menu(window, cx)),
             )
             .when(
                 self.generator.is_some() && self.scene == Scene::Editor,

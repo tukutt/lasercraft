@@ -1,11 +1,11 @@
 //! Applications menu (left rail) and the box, hexagon box, joint fit test,
-//! puzzle, tag and living hinge dialogs. Each dialog edits a `Generator`,
+//! kerf and slot tests, puzzle, tag and living hinge dialogs. Each dialog edits a `Generator`,
 //! draws it as it is typed and adds it with the shared `generate` command;
 //! checks and geometry live in the engine.
 use super::*;
 use lasercraft::generators::{
-    BoxParams, FitTestParams, Generator, HexagonParams, HingeParams, Lid, Part, PuzzleParams,
-    TagParams,
+    BoxParams, FitTestParams, Generator, HexagonParams, HingeParams, KerfTestParams, Lid, Part,
+    PuzzleParams, SlotTestParams, TagParams,
 };
 use lasercraft::material_context::VectorOperation;
 use lasercraft::model::Point as Mm;
@@ -58,6 +58,16 @@ fn fields(generator: &Generator) -> &'static [(&'static str, &'static str)] {
             ("kerf_step_mm", "Kerf step (mm)"),
             ("pairs", "Pairs"),
         ],
+        Generator::KerfTest(_) => &[
+            ("strip_mm", "Strip width (mm)"),
+            ("length_mm", "Strip length (mm)"),
+        ],
+        Generator::SlotTest(_) => &[
+            ("thickness_mm", "Material thickness (mm)"),
+            ("step_mm", "Step between slots (mm)"),
+            ("slots", "Slots"),
+            ("kerf_mm", "Kerf (mm)"),
+        ],
         Generator::Puzzle(_) => &[
             ("width_mm", "Width (mm)"),
             ("height_mm", "Height (mm)"),
@@ -105,10 +115,15 @@ pub(super) struct GeneratorDialog {
     pub pending: bool,
     /// How many sheets the parts need, as last created.
     sheets: usize,
+    /// The measuring half of a kerf test.
+    pub kerf: Option<kerf_test_ui::KerfReading>,
     _redraw: Vec<Subscription>,
 }
 
 impl GeneratorDialog {
+    pub(super) fn units(&self) -> DisplayUnits {
+        self.units
+    }
     /// The generator as typed, or which field isn't a number.
     fn read(&self, cx: &App) -> Result<Generator, String> {
         let mut value = serde_json::to_value(&self.generator).map_err(|e| e.to_string())?;
@@ -132,7 +147,7 @@ impl GeneratorDialog {
             };
         }
         serde_json::from_value(value).map_err(|_| {
-            "Enter whole numbers for rows, columns, seed, dividers, sheet and pairs (up to 30 rows \
+            "Enter whole numbers for rows, columns, seed, dividers, sheet, pairs and slots (up to 30 rows \
              and columns, 255 dividers, sheets or pairs)"
                 .into()
         })
@@ -163,6 +178,9 @@ impl Studio {
                 });
             }
         }
+        if let (Generator::SlotTest(p), Some(kerf)) = (&mut generator, self.measured_kerf_mm) {
+            p.kerf_mm = kerf;
+        }
         let units = self.display_units;
         let value = serde_json::to_value(&generator).unwrap_or_default();
         let defaults: Vec<_> = fields(&generator)
@@ -189,10 +207,15 @@ impl Studio {
             })
             .collect();
         // Redraw the preview as the fields change.
-        let redraw = inputs
+        let mut redraw: Vec<_> = inputs
             .iter()
             .map(|input| cx.observe(input, |_, _, cx| cx.notify()))
             .collect();
+        let kerf = matches!(generator, Generator::KerfTest(_)).then(|| {
+            let (reading, subscription) = self.new_kerf_reading(window, cx);
+            redraw.push(subscription);
+            reading
+        });
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         self.generator = Some(GeneratorDialog {
@@ -205,6 +228,7 @@ impl Studio {
             error: None,
             pending: false,
             sheets: 1,
+            kerf,
             _redraw: redraw,
         });
     }
@@ -324,6 +348,13 @@ impl Studio {
                         "{title} added: pieces set to Cut, labels to Score. Cut it in scrap and \
                          use the kerf of the pair that fits snugly"
                     ),
+                    Generator::KerfTest(_) => format!(
+                        "{title} added, set to Cut. Once it is cut, open {title} again and type the gap"
+                    ),
+                    Generator::SlotTest(_) => format!(
+                        "{title} added: slots set to Cut, labels to Score. The slot a scrap of the \
+                         sheet fits snugly gives the width to draw"
+                    ),
                     _ => format!("{title} added, set to Cut; Undo removes it"),
                 });
                 // Box opens again with these values, on the next sheet.
@@ -342,9 +373,18 @@ impl Studio {
     }
 
     /// The Applications menu under the rail's Applications button.
-    pub(super) fn applications_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn applications_menu(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        // Raised where its rows would run past the bottom of the window.
+        const ROWS: f32 = 10.;
+        let room = window.viewport_size().height - px(ROWS * 34. + 2. + 6.);
+        let low = self.tool_top(9).is_some_and(|top| top > room);
         let mut menu = self
             .place_tool_menu(div().absolute(), 9, 158.)
+            .when(low, |menu| menu.top(room.max(px(0.))))
             .w(px(158.))
             .bg(rgb(palette().panel))
             .border_1()
@@ -371,6 +411,16 @@ impl Studio {
                 "applications-fit-test",
                 "Joint fit test",
                 Some(Generator::FitTest(FitTestParams::default())),
+            ),
+            (
+                "applications-kerf-test",
+                "Kerf test",
+                Some(Generator::KerfTest(KerfTestParams::default())),
+            ),
+            (
+                "applications-slot-test",
+                "Slot test",
+                Some(Generator::SlotTest(SlotTestParams::default())),
             ),
             (
                 "applications-puzzle",
@@ -663,6 +713,7 @@ impl Studio {
                 },
             )
             .children(preview)
+            .children(self.kerf_section(cx))
             .when(dialog.center.is_some(), |panel| {
                 panel.child(
                     div()

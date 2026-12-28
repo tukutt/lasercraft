@@ -208,6 +208,133 @@ fn joint_fit_test_through_mcp_scores_labels_and_cuts_pieces() {
     );
 }
 
+/// The kerf test burns ten plain cuts whatever the sheet's own Cut options,
+/// and the offset it gives makes a square come out at its drawn size.
+#[test]
+fn a_measured_kerf_makes_parts_come_out_at_their_drawn_size() {
+    let context = || PlanarJobContext {
+        profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
+        material_category: MaterialCategory::Wood,
+        translation: PlanarTranslation::explicit_offline(0., 0.),
+        manual_distance_mm: Some(3.),
+    };
+    // Each burned line: from, to and power (S, in tenths of a percent).
+    type Line = ((f64, f64), (f64, f64), f64);
+    let burned = |c: &lasercraft::Controller| -> Vec<Line> {
+        let job = lasercraft::job::prepare_ordinary_planar_job(c.document(), context()).unwrap();
+        let (mut at, mut power, mut lines) = ((0., 0.), 0., Vec::new());
+        for line in job.gcode.lines() {
+            let word = |letter: char| -> Option<f64> {
+                let rest = &line[line.find(letter)? + 1..];
+                let end = rest.find(|c: char| c.is_ascii_uppercase());
+                rest[..end.unwrap_or(rest.len())].trim().parse().ok()
+            };
+            if !(line.starts_with("G0") || line.starts_with("G1")) {
+                continue;
+            }
+            power = word('S').unwrap_or(power);
+            let to = (word('X').unwrap_or(at.0), word('Y').unwrap_or(at.1));
+            if line.starts_with("G1") && to != at && power > 0. {
+                lines.push((at, to, power));
+            }
+            at = to;
+        }
+        lines
+    };
+    let mut c = lasercraft::Controller::new();
+    let square = c.add_rectangle(20., 20., 20., 20.).unwrap();
+    let target = [SelectionTarget::Shape { id: square }];
+    c.set_targets_processing_mode(&target, lasercraft::model::ProcessingMode::Cut)
+        .unwrap();
+    let patch = |value| serde_json::from_value(value).unwrap();
+    let patch_settings = |value| serde_json::from_value(value).unwrap();
+    // Remembered for new artwork, so the test would start with all of them.
+    c.patch_targets_process_settings(
+        &target,
+        lasercraft::model::ProcessingMode::Cut,
+        patch_settings(json!({
+            "power_percent":70,"kerf_enabled":true,"kerf_distance_mm":0.4,"tabs_enabled":true,
+            "overcut_enabled":true,"perforation_enabled":true,"shared_edges_enabled":true})),
+    )
+    .unwrap();
+    let drawn = c.add_rectangle(60., 60., 5., 5.).unwrap();
+    let drawn = c.document().vector_assignment(drawn).unwrap();
+    assert!(drawn.cut.settings.cut_options.perforation_enabled);
+    assert!(c.undo());
+    let at = lasercraft::model::Point { x: 150., y: 150. };
+    let test = serde_json::from_value(json!({"kind":"kerf_test"})).unwrap();
+    let (ids, _) = c.generate(&test, Some(at), None).unwrap();
+    let kept = c.document().vector_assignment(square).unwrap();
+    assert!(kept.cut.settings.cut_options.kerf_enabled);
+
+    // 54 × 30 mm around the middle: x from 123 to 177, y from 135 to 165.
+    let lines: Vec<_> = burned(&c)
+        .into_iter()
+        .filter(|(from, ..)| from.0 > 100.)
+        .collect();
+    assert!(lines.iter().all(|l| l.2 == lines[0].2), "{lines:?}");
+    let mut upright: Vec<_> = lines
+        .iter()
+        .filter(|(from, to, _)| from.0 == to.0)
+        .map(|(from, to, _)| (from.0, from.1.min(to.1), from.1.max(to.1)))
+        .collect();
+    let order: Vec<f64> = upright.iter().map(|l| l.0).collect();
+    assert!(
+        order[8..].iter().all(|x| [123., 177.].contains(x)),
+        "the frame is cut last: {order:?}"
+    );
+    upright.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let expected: Vec<_> = (0..10)
+        .map(|i| (123. + 6. * f64::from(i), 135., 165.))
+        .collect();
+    assert_eq!(upright, expected);
+    assert_eq!(lines.len(), 12, "the strips and both ends, nothing twice");
+
+    // On its own layers, and artwork drawn later keeps following layer 1.
+    let layers = |c: &lasercraft::Controller| {
+        ids.iter()
+            .map(|&id| {
+                let a = c.document().vector_assignment(id).unwrap();
+                (a.layer, a.follow_layer, a.cut.settings.power_percent)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(layers(&c), [(2, true, 70.), (3, true, 70.)]);
+    let later = c.add_rectangle(60., 20., 5., 5.).unwrap();
+    let later = c.document().vector_assignment(later).unwrap();
+    assert!(later.follow_layer && later.layer == 1, "{later:?}");
+    assert!(c.undo());
+    // The whole test takes new settings together, still without an offset.
+    c.patch_targets_process_settings(
+        &ids.iter()
+            .map(|&id| SelectionTarget::Shape { id })
+            .collect::<Vec<_>>(),
+        lasercraft::model::ProcessingMode::Cut,
+        patch_settings(json!({"power_percent":55})),
+    )
+    .unwrap();
+    assert_eq!(layers(&c), [(2, true, 55.), (3, true, 55.)]);
+
+    // A 1.6 mm gap: 0.16 mm of kerf. The square is cut 0.08 mm outside.
+    let kerf = lasercraft::generators::kerf_from_gap(1.6).unwrap();
+    assert_eq!((kerf.kerf_mm, kerf.kerf_offset_mm), (0.16, 0.08));
+    c.delete_targets(
+        &ids.iter()
+            .map(|&id| SelectionTarget::Shape { id })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    c.set_layer(&patch(json!({"layer":1,"cut":{
+        "kerf_enabled":true,"kerf_distance_mm":kerf.kerf_offset_mm,"tabs_enabled":false,
+        "overcut_enabled":false,"perforation_enabled":false}})))
+        .unwrap();
+    let lines = burned(&c);
+    let xs = || lines.iter().flat_map(|(a, b, _)| [a.0, b.0]);
+    let (left, right) = (xs().fold(f64::MAX, f64::min), xs().fold(f64::MIN, f64::max));
+    assert_eq!((left, right), (19.92, 40.08));
+    assert!((right - left - kerf.kerf_mm - 20.).abs() < 1e-9);
+}
+
 #[test]
 fn generated_puzzles_and_tags_plan_as_cuts() {
     let mut c = lasercraft::Controller::new();

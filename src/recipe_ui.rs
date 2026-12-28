@@ -23,7 +23,7 @@ struct ProcessRow {
 }
 
 /// Every process of a recipe, the first one included.
-fn processes(recipe: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn processes(recipe: &Value) -> impl Iterator<Item = &Value> {
     std::iter::once(&recipe["process"])
         .chain(recipe["other_processes"].as_array().into_iter().flatten())
         .filter(|process| process.is_object())

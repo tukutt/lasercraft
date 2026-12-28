@@ -431,7 +431,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "object",
         "generate",
         "generate",
-        "Add a finger-joint box, joint fit test, jigsaw puzzle or tag",
+        "Add a finger-joint box, joint fit, kerf or slot test, jigsaw puzzle, tag or hinge",
     ),
     (
         "object",
@@ -608,6 +608,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "apply",
         "apply_canvas_material",
         "Apply a reviewed canvas material",
+    ),
+    (
+        "material",
+        "kerf-from-gap",
+        "kerf_from_gap",
+        "Get the kerf offset from a kerf test's measured gap",
     ),
     (
         "material",

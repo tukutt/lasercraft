@@ -1,6 +1,6 @@
 //! Generators (Studio's Applications): a finger-joint box with optional
 //! dividers and a closed, sliding or hinged lid, a hexagon box, a joint fit
-//! test, a jigsaw puzzle, a tag and a living hinge, as named compound
+//! test, kerf and slot tests, a jigsaw puzzle, a tag and a living hinge, as named compound
 //! outlines in millimetres with their top-left at (0, 0), each set to Cut or,
 //! for labels, Score. A box's parts are packed onto as many bed-sized sheets
 //! as they need. Pure; the controller places them on the canvas.
@@ -42,6 +42,8 @@ pub enum Generator {
     Box(BoxParams),
     Hexagon(HexagonParams),
     FitTest(FitTestParams),
+    KerfTest(KerfTestParams),
+    SlotTest(SlotTestParams),
     Puzzle(PuzzleParams),
     Tag(TagParams),
     Hinge(HingeParams),
@@ -176,6 +178,83 @@ impl Default for FitTestParams {
     }
 }
 
+/// Cuts side by side in a kerf test; each takes one kerf from the width.
+pub const KERF_TEST_CUTS: usize = 10;
+
+/// A kerf test: a frame of strips between [`KERF_TEST_CUTS`] parallel cuts.
+/// Pushed together in the frame they leave a gap of that many kerfs; see
+/// [`kerf_from_gap`]. It is added with its Cut options off.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct KerfTestParams {
+    /// Distance between cuts, 3 to 20 mm.
+    pub strip_mm: f64,
+    /// Length of the strips, 10 to 200 mm.
+    pub length_mm: f64,
+}
+impl Default for KerfTestParams {
+    fn default() -> Self {
+        Self {
+            strip_mm: 6.,
+            length_mm: 30.,
+        }
+    }
+}
+
+/// The kerf (full width of a cut) and the kerf offset that makes parts come
+/// out at their drawn size: half of it on every side.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct MeasuredKerf {
+    pub kerf_mm: f64,
+    pub kerf_offset_mm: f64,
+}
+
+/// The kerf from the gap a kerf test's strips leave when pushed together.
+pub fn kerf_from_gap(gap_mm: f64) -> Result<MeasuredKerf, DocumentError> {
+    let round = |v: f64| (v * 1000.).round() / 1000.;
+    let kerf = gap_mm / KERF_TEST_CUTS as f64;
+    if !(gap_mm.is_finite() && gap_mm > 0.) {
+        return Err("The gap must be more than 0 mm".into());
+    }
+    if !(0.04..=1.).contains(&kerf) {
+        return Err(format!(
+            "A gap of {gap_mm} mm would mean a kerf of {} mm; measure it again (0.4 to 10 mm)",
+            round(kerf)
+        )
+        .into());
+    }
+    Ok(MeasuredKerf {
+        kerf_mm: round(kerf),
+        kerf_offset_mm: round(kerf / 2.),
+    })
+}
+
+/// A slot test: one piece with open slots stepped around the sheet's
+/// thickness, each scored with its width. The one a scrap of the sheet fits
+/// snugly gives the slot width to draw. It is added with its Cut options off.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct SlotTestParams {
+    pub thickness_mm: f64,
+    /// Difference between one slot and the next.
+    pub step_mm: f64,
+    /// How many slots; an odd count puts the thickness in the middle.
+    #[schemars(range(min = 3, max = 11))]
+    pub slots: u8,
+    /// Kerf compensation, as for the box: slots are drawn narrower by it.
+    pub kerf_mm: f64,
+}
+impl Default for SlotTestParams {
+    fn default() -> Self {
+        Self {
+            thickness_mm: 3.,
+            step_mm: 0.1,
+            slots: 7,
+            kerf_mm: 0.,
+        }
+    }
+}
+
 /// A jigsaw puzzle: the border and the cut lines between pieces, each line
 /// drawn once.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -285,10 +364,18 @@ impl Generator {
             Self::Box(_) => "Box",
             Self::Hexagon(_) => "Hexagon box",
             Self::FitTest(_) => "Joint fit test",
+            Self::KerfTest(_) => "Kerf test",
+            Self::SlotTest(_) => "Slot test",
             Self::Puzzle(_) => "Puzzle",
             Self::Tag(_) => "Tag",
             Self::Hinge(_) => "Living hinge",
         }
+    }
+
+    /// Whether the sheet's own Cut options (kerf offset, tabs...) must stay off
+    /// because they would spoil what the test measures.
+    pub fn plain_cut(&self) -> bool {
+        matches!(self, Self::KerfTest(_) | Self::SlotTest(_))
     }
 
     /// The parts to add, for a bed `bed` (width, height) mm, and how many
@@ -310,6 +397,12 @@ impl Generator {
             Self::Box(p) => sheet(box_parts(p)?, p.sheet, p.kerf_mm, bed),
             Self::Hexagon(p) => sheet(hexagon_parts(p)?, p.sheet, p.kerf_mm, bed),
             Self::FitTest(p) => Ok((fit_test(p, area)?, 1)),
+            Self::KerfTest(p) => {
+                let names = ["Kerf test strips", "Kerf test frame"];
+                let parts = names.into_iter().zip(kerf_test(p)?);
+                Ok((parts.map(|(name, o)| Part::cut(name, o)).collect(), 1))
+            }
+            Self::SlotTest(p) => Ok((slot_test(p)?, 1)),
             Self::Puzzle(p) => {
                 let names = ["Puzzle border", "Puzzle cuts"];
                 let parts = names.into_iter().zip(puzzle(p)?);
@@ -567,6 +660,107 @@ fn fit_test(p: &FitTestParams, area: Option<(f64, f64)>) -> Result<Vec<Part>, Do
         operation: VectorOperation::Score,
     };
     Ok([labels].into_iter().chain(parts).collect())
+}
+
+/// The cuts between the strips, every other one drawn back, and the frame
+/// around them. They are two parts so that the frame can be cut last, while the
+/// sheet still holds the strips; no line is cut twice.
+fn kerf_test(p: &KerfTestParams) -> Result<[CompoundOutline; 2], DocumentError> {
+    let (strip, length) = (p.strip_mm, p.length_mm);
+    if !(3. ..=20.).contains(&strip) {
+        return Err("Strips must be between 3 and 20 mm wide".into());
+    }
+    if !(10. ..=200.).contains(&length) {
+        return Err("Strips must be between 10 and 200 mm long".into());
+    }
+    let width = strip * (KERF_TEST_CUTS - 1) as f64;
+    let contours = (1..KERF_TEST_CUTS - 1)
+        .map(|i| {
+            let x = i as f64 * strip;
+            let (top, bottom) = (0., length);
+            let (from, to) = if i % 2 == 1 {
+                (top, bottom)
+            } else {
+                (bottom, top)
+            };
+            OutlineContour {
+                start: point(x, from),
+                segments: vec![CurveSegment::Line { to: point(x, to) }],
+                closed: false,
+            }
+        })
+        .collect();
+    let frame = [
+        point(0., 0.),
+        point(width, 0.),
+        point(width, length),
+        point(0., length),
+    ];
+    Ok([CompoundOutline { contours }, polygon(&frame)])
+}
+
+/// How deep the slot test's slots are, and the least material around them.
+const SLOT_DEPTH_MM: f64 = 12.;
+const SLOT_WALL_MM: f64 = 6.;
+
+/// The slot test: scored labels, then the piece with its slots along the top.
+fn slot_test(p: &SlotTestParams) -> Result<Vec<Part>, DocumentError> {
+    check_material(p.thickness_mm, None, p.kerf_mm)?;
+    if !(3..=11).contains(&p.slots) {
+        return Err("Use 3 to 11 slots".into());
+    }
+    if !(0.02..=1.).contains(&p.step_mm) {
+        return Err("The step between slots must be between 0.02 and 1 mm".into());
+    }
+    let widths: Vec<f64> = (0..p.slots)
+        .map(|i| p.thickness_mm + (f64::from(i) - f64::from(p.slots - 1) / 2.) * p.step_mm)
+        .collect();
+    if widths[0] < p.kerf_mm + 0.2 {
+        return Err(format!(
+            "The narrowest slot would be {:.2} mm; use fewer slots or a smaller step",
+            widths[0]
+        )
+        .into());
+    }
+    let texts: Vec<_> = widths
+        .iter()
+        .map(|w| crate::text::single_line_strokes(&format!("{w:.2}"), LABEL_EM_MM))
+        .collect();
+    let widest = texts.iter().map(|(_, w)| *w).fold(0., f64::max);
+    let pitch = (widths[widths.len() - 1] + SLOT_WALL_MM).max(widest + 3.);
+    let height = SLOT_DEPTH_MM + SLOT_WALL_MM + 6.;
+    let mut outline = vec![point(0., 0.)];
+    let mut labels = Vec::new();
+    for (i, (w, (strokes, label))) in widths.iter().zip(&texts).enumerate() {
+        let centre = (i as f64 + 0.5) * pitch;
+        let (left, right) = (centre - w / 2., centre + w / 2.);
+        outline.extend([
+            point(left, 0.),
+            point(left, SLOT_DEPTH_MM),
+            point(right, SLOT_DEPTH_MM),
+            point(right, 0.),
+        ]);
+        let at = |q: &Point| point(centre - label / 2. + q.x, height - 4. + q.y);
+        labels.extend(strokes.iter().map(|stroke| {
+            OutlineContour {
+                start: at(&stroke[0]),
+                segments: stroke[1..]
+                    .iter()
+                    .map(|q| CurveSegment::Line { to: at(q) })
+                    .collect(),
+                closed: false,
+            }
+        }));
+    }
+    let width = widths.len() as f64 * pitch;
+    outline.extend([point(width, 0.), point(width, height), point(0., height)]);
+    let labels = Part {
+        name: "Slot labels".into(),
+        outline: CompoundOutline { contours: labels },
+        operation: VectorOperation::Score,
+    };
+    let piece = polygon(&grown(&outline, p.kerf_mm / 2.));
+    Ok(vec![labels, Part::cut("Slots", piece)])
 }
 
 /// A fit test piece's top-left and whether it is turned a quarter.
@@ -2299,6 +2493,100 @@ mod tests {
             }
         }
         assert!(accepted > 60, "{accepted}");
+    }
+
+    #[test]
+    fn the_gap_between_kerf_test_strips_is_every_cut_s_kerf() {
+        let [strips, frame] = kerf_test(&KerfTestParams::default()).unwrap();
+        assert!(strips.contours.iter().all(|c| !c.closed) && frame.is_closed());
+        // Where the vertical cuts are: 10, none twice.
+        let mut cuts: Vec<f64> = Vec::new();
+        for c in strips.contours.iter().chain(&frame.contours) {
+            let mut from = c.start;
+            for segment in &c.segments {
+                let CurveSegment::Line { to } = *segment else {
+                    panic!("{segment:?}");
+                };
+                if to.x == from.x {
+                    assert_eq!((to.y - from.y).abs(), 30.);
+                    cuts.push(to.x);
+                }
+                from = to;
+            }
+            if c.closed && from.x == c.start.x && from.y != c.start.y {
+                cuts.push(from.x);
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        assert_eq!(cuts, (0..10).map(|i| f64::from(i) * 6.).collect::<Vec<_>>());
+        for kerf in [0.08, 0.15, 0.31] {
+            let opening = cuts[9] - cuts[0] + kerf;
+            let strips: f64 = cuts.windows(2).map(|c| c[1] - c[0] - kerf).sum();
+            let measured = kerf_from_gap(opening - strips).unwrap();
+            assert_eq!(measured.kerf_mm, kerf);
+            assert!((measured.kerf_offset_mm - kerf / 2.).abs() < 0.000501);
+        }
+        for gap in [0., -1., 0.3, 10.5, f64::NAN, f64::INFINITY] {
+            assert!(kerf_from_gap(gap).is_err(), "{gap}");
+        }
+        let thin = KerfTestParams {
+            strip_mm: 1.,
+            ..Default::default()
+        };
+        assert!(kerf_test(&thin).is_err());
+    }
+
+    #[test]
+    fn slots_step_around_the_thickness_and_shrink_by_the_kerf() {
+        let p = SlotTestParams {
+            kerf_mm: 0.2,
+            ..Default::default()
+        };
+        let parts = slot_test(&p).unwrap();
+        assert_eq!(parts[0].operation, VectorOperation::Score);
+        let slots = &parts[1].outline.contours[0];
+        assert!(slots.closed);
+        // Each slot's bottom edge, 12 mm down less half a kerf.
+        let mut widths = Vec::new();
+        let mut from = slots.start;
+        for segment in &slots.segments {
+            let CurveSegment::Line { to } = *segment else {
+                panic!("{segment:?}");
+            };
+            if (to.y - 11.9).abs() < 1e-9 && (from.y - 11.9).abs() < 1e-9 {
+                widths.push(((to.x - from.x) * 1000.).round() / 1000.);
+            }
+            from = to;
+        }
+        assert_eq!(widths, [2.5, 2.6, 2.7, 2.8, 2.9, 3., 3.1]);
+        // Labels stay under the slots, inside the piece.
+        let labels = parts[0]
+            .outline
+            .analytic_bounds(Default::default())
+            .unwrap();
+        let piece = parts[1]
+            .outline
+            .analytic_bounds(Default::default())
+            .unwrap();
+        assert!(labels.y > 12.5 && labels.y + labels.height < piece.y + piece.height - 1.);
+        assert!(labels.x > 0.5 && labels.x + labels.width < piece.width - 0.5);
+        for bad in [
+            SlotTestParams {
+                slots: 2,
+                ..p.clone()
+            },
+            SlotTestParams {
+                step_mm: 0.,
+                ..p.clone()
+            },
+            SlotTestParams {
+                thickness_mm: 1.,
+                step_mm: 0.4,
+                ..p.clone()
+            },
+        ] {
+            assert!(slot_test(&bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
