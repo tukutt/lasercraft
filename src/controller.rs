@@ -1018,6 +1018,9 @@ impl Controller {
             ));
         }
         let mut next = self.document.as_ref().clone();
+        let copies: Vec<u64> = (next.arrays.iter())
+            .flat_map(crate::live_arrays::LiveArray::copy_ids)
+            .collect();
         let mut ids = vec![];
         for shape in &mut next.shapes {
             let Shape::Text { id, spec, .. } = shape else {
@@ -1026,12 +1029,15 @@ impl Controller {
             let Some(variables) = &spec.variables else {
                 continue;
             };
-            // Copies in an array have numbers of their own: the next batch
-            // goes on after the last one.
-            let items = (next.arrays.iter())
-                .find(|array| array.source.contains(id))
-                .filter(|_| crate::text_variables::TextVariables::counts(&spec.text))
-                .map_or(1, |array| array.items() as i64);
+            // Copies in an array follow their source, each with a number of
+            // its own: the next batch goes on after the last one.
+            if copies.contains(id) {
+                continue;
+            }
+            let items = match crate::text_variables::TextVariables::counts(&spec.text) {
+                true => i64::from(self.document.numbers_used(*id)),
+                false => 1,
+            };
             let index = match to {
                 Some(index) => Some(index),
                 None => u32::try_from(

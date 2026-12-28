@@ -38,8 +38,11 @@ impl Controller {
             };
             (self.document().clone(), result)
         };
-        let next = crate::flip::mirrored_candidate(&document, &result.selection_targets, across)?;
+        let mut next =
+            crate::flip::mirrored_candidate(&document, &result.selection_targets, across)?;
         if copy {
+            // An array among the copies goes on in the mirrored direction.
+            next.follow_arrays(&document)?;
             result.selection_targets.splice(0..0, roots);
         }
         self.commit_composition(next, result.selection_targets.clone(), false)?;

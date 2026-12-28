@@ -3,7 +3,7 @@
 //! an edit of the source carries its copies along in the same step.
 use super::*;
 use crate::arrays::{ArrayCopy, ArrayLayout, array_copies, bounds_center, default_circle_center};
-use crate::live_arrays::{LiveArray, moved_together};
+use crate::live_arrays::{LiveArray, moved_together, moves};
 use crate::output::OutputScope;
 
 fn invalid(message: &str) -> CompositionError {
@@ -119,6 +119,13 @@ fn shared_group(document: &Document, array: &LiveArray, root: SelectionTarget) -
         .copy_ids()
         .any(|copy| leaves.contains(&copy))
         .then_some(id)
+}
+
+/// Whether each copy of the shape shows another number or data row.
+fn counts(shape: &Shape) -> bool {
+    matches!(shape, Shape::Text { spec, .. }
+        if spec.variables.is_some()
+            && crate::text_variables::TextVariables::counts(&spec.text))
 }
 
 /// Whether shape `id` has the same settings and power in both.
@@ -305,7 +312,10 @@ impl Controller {
         let grown = old.source.len() < array.source.len();
         let path = array.path();
         let path_changed = path.is_some_and(|id| find(before, id) != find(next, id));
-        if !grown && !path_changed && !source_changed(before, next, &array.source) {
+        // What is left of a source is laid out anew at once, not at some later
+        // edit.
+        let shrunk = kept.contains(&false);
+        if !grown && !shrunk && !path_changed && !source_changed(before, next, &array.source) {
             for copy in &mut array.copies {
                 let own = copy.iter().flatten().any(|&id| {
                     find(before, id).is_some_and(|old| {
@@ -322,20 +332,59 @@ impl Controller {
         }
         let mut all = array.members();
         all.extend(path);
-        let moved = moved_together(before, next, &all).filter(|map| {
-            (map.as_coeffs().iter())
-                .zip(kurbo::Affine::IDENTITY.as_coeffs())
-                .any(|(a, b)| (a - b).abs() > 1e-9)
-        });
+        let moved = moved_together(before, next, &all).filter(|map| !shrunk && moves(*map));
         if let Some(map) = moved {
             array.follow(map)?;
             next.arrays[at] = array;
-        } else {
-            next.arrays[at] = array;
-            self.fill_array(next, at, false)
-                .map_err(|e| e.to_string())?;
+            return Ok(true);
         }
+        // A numbered text that became a path no longer counts: its copies
+        // would all take its number, so they keep their own instead.
+        let counted = |id: u64| {
+            find(before, id).is_some_and(counts)
+                && !matches!(find(next, id), Some(Shape::Text { .. }))
+        };
+        if array.source.iter().any(|id| counted(*id)) {
+            return Ok(false);
+        }
+        next.arrays[at] = array;
+        self.leave_separately_edited(next, at)
+            .and_then(|()| self.fill_array(next, at, false))
+            .map_err(|e| e.to_string())?;
         Ok(true)
+    }
+
+    /// Take out of array `at` the copies this edit itself put somewhere else
+    /// than the array would, such as when its items are nested or aligned one
+    /// by one: they stay where the edit put them.
+    fn leave_separately_edited(
+        &self,
+        next: &mut Document,
+        at: usize,
+    ) -> Result<(), CompositionError> {
+        let edited = |id: u64| {
+            let old = find(self.document(), id);
+            old.is_some() && old != find(next, id)
+        };
+        if !next.arrays[at].copy_ids().any(edited) {
+            return Ok(());
+        }
+        let mut placed = next.clone();
+        self.fill_array(&mut placed, at, false)?;
+        let stays = |id: u64| {
+            !edited(id)
+                || find(next, id) == find(&placed, id)
+                || moved_together(next, &placed, &[id]).is_some_and(|map| !moves(map))
+        };
+        let own: Vec<bool> = (next.arrays[at].copies.iter())
+            .map(|copy| !copy.iter().flatten().all(|id| stays(*id)))
+            .collect();
+        for (copy, own) in next.arrays[at].copies.iter_mut().zip(own) {
+            if own {
+                copy.fill(None);
+            }
+        }
+        Ok(())
     }
 
     /// Make array `at` have the copies its layout asks for, each as its
@@ -370,7 +419,11 @@ impl Controller {
             .collect();
         for i in 0..places.len() {
             let ids: Vec<u64> = (array.source.iter().zip(&fresh).zip(&array.copies[i]))
-                .filter(|((_, fresh), copy)| copy.is_none() && (refill || i >= had || **fresh))
+                .filter(|((_, fresh), copy)| {
+                    // A copy that left the array takes nothing new.
+                    let here = array.copies[i].iter().any(Option::is_some);
+                    copy.is_none() && (refill || i >= had || (**fresh && here))
+                })
                 .map(|((id, _), _)| *id)
                 .collect();
             if ids.is_empty() {
@@ -405,8 +458,9 @@ impl Controller {
         }
         next.processing_settings.sort_by_key(|a| a.shape_id);
         // An array made of this one's items copies the new ones too.
+        let is_new = |id: &u64| result.shape_ids.contains(id);
         for other in next.arrays.iter_mut().skip(at + 1) {
-            if other.source.contains(&array.source[0]) {
+            if (array.copy_ids()).any(|id| !is_new(&id) && other.source.contains(&id)) {
                 other.source.extend(&result.shape_ids);
                 for copy in &mut other.copies {
                     copy.resize(other.source.len(), None);
@@ -437,7 +491,8 @@ impl Controller {
         let sources: Vec<u64> = map.keys().copied().collect();
         let mut own = unframed(now, array, &sources)?;
         for shape in &mut own.shapes {
-            if let Some(numbered) = self.numbered(shape, index as u32 + 1)? {
+            let by = (index as u32 + 1).saturating_mul(now.numbers_before(array, shape.id()));
+            if let Some(numbered) = self.numbered(shape, by)? {
                 *shape = numbered;
             }
         }
@@ -451,7 +506,10 @@ impl Controller {
         }
         let copied = |id: u64| map.values().any(|copy| *copy == id);
         next.warped_shapes.retain(|w| !copied(w.shape_id));
-        next.clip_masks.retain(|clip| !copied(clip.mask));
+        // A copy may also clip artwork that is not the array's.
+        next.clip_masks.retain(|clip| {
+            !copied(clip.mask) || !clip.members.iter().all(|member| copied(*member))
+        });
         next.processing_settings.retain(|a| !copied(a.shape_id));
         next.copy_warps(now, &map);
         next.copy_clip_masks(now, &map);
@@ -468,9 +526,18 @@ impl Controller {
                 next.processing_settings.push(own);
             }
             next.set_power_scale(&[copy], now.power_scale(source));
+            // Switching a copy off or hiding it lasts until that changes for
+            // the source.
+            let before = self.document();
+            let new = find(before, copy).is_none();
             let output = now.output_enabled(OutputScope::PRIMARY, source);
-            next.set_output_ids(OutputScope::PRIMARY, &[copy], output);
-            next.set_object_state(&[copy], Some(now.is_hidden(source)), None);
+            if new || output != before.output_enabled(OutputScope::PRIMARY, source) {
+                next.set_output_ids(OutputScope::PRIMARY, &[copy], output);
+            }
+            let hidden = now.is_hidden(source);
+            if new || hidden != before.is_hidden(source) {
+                next.set_object_state(&[copy], Some(hidden), None);
+            }
         }
         Ok(())
     }

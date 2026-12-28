@@ -353,6 +353,13 @@ pub(crate) fn candidate(
     source.height_mm = source.height_mm.max(document.height_mm);
     source =
         crate::controller::preview_targets_translation(&source, &fragment.roots, delta.x, delta.y)?;
+    source
+        .follow_arrays(&fragment.artwork)
+        .map_err(|e| invalid(e.to_string()))?;
+    let arrays = Document {
+        arrays: std::mem::take(&mut source.arrays),
+        ..Default::default()
+    };
     let mut next = document.clone();
     (next.fit_pasted_operations(&mut source)).map_err(|e| invalid(e.to_string()))?;
     let mut shape_map = HashMap::new();
@@ -444,10 +451,18 @@ pub(crate) fn candidate(
     }
     for (old, fresh) in &shape_map {
         next.copy_shape_state(&fragment.artwork, *old, &[*fresh]);
+        // Left out of the job where it was copied by its layer's switch: it
+        // stays out on a layer that is on here.
+        let goes_out = |document: &Document, id: u64| {
+            (document.vector_assignment(id)).map_or(true, |a| document.layer_output(a.layer))
+        };
+        if !goes_out(&fragment.artwork, *old) && goes_out(&next, *fresh) {
+            next.set_output_ids(crate::output::OutputScope::PRIMARY, &[*fresh], false);
+        }
     }
     next.copy_clip_masks(&fragment.artwork, &shape_map);
     next.copy_warps(&fragment.artwork, &shape_map);
-    next.copy_arrays(&fragment.artwork, &shape_map);
+    next.copy_arrays(&arrays, &shape_map);
     // Deduplicate equal immutable raster assets and enforce aggregate limits on the complete candidate.
     let assets = raster::assets(&next).map_err(|e| invalid(e.to_string()))?;
     for shape in &mut next.shapes {
