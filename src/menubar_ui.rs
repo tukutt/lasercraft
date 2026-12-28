@@ -120,6 +120,7 @@ fn items(menu: EditorMenu) -> Option<&'static [Item]> {
             Sep,
             A(X::SnapObjects),
             A(X::SnapGrid),
+            A(X::ConstructionLines),
             A(X::DisplayUnits),
             Sep,
             A(X::ObjectsPanel),

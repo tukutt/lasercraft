@@ -145,6 +145,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         A::DetachTextFromPath => "detach-text-from-path",
         A::SnapObjects => "snap-objects",
         A::SnapGrid => "snap-grid",
+        A::ConstructionLines => "construction-lines",
         A::DisplayUnits => "units",
         A::SvgImportScale => "pixels",
         A::Autosave => "autosave",
@@ -298,7 +299,7 @@ impl Studio {
             }
             A::NextProject | A::PreviousProject => self.handle.project_tabs().len() > 1,
             A::CloseProject => self.file_action_blocker(FileAction::Close).is_none(),
-            A::Templates => self.editor_activity_blocker(false).is_none(),
+            A::Templates | A::ConstructionLines => self.editor_activity_blocker(false).is_none(),
             A::ZoomIn | A::ZoomOut | A::FitView => self.fit_view_blocker().is_none(),
             A::TextTool
             | A::RectangleTool
@@ -613,6 +614,7 @@ impl Studio {
             (self.crop_dialog.is_some(), "crop_image"),
             (self.export_dialog.is_some(), "export"),
             (self.print_cut.is_some(), "print_and_cut"),
+            (self.construction_panel.is_some(), "construction_lines"),
             (self.rename.is_some(), "rename_project"),
             (self.device_connection.state.dialog.is_some(), "device"),
             (self.sheets.dialog.is_some(), "sheet"),

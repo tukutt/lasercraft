@@ -101,6 +101,9 @@ impl Document {
         for shape in &mut next.shapes {
             shape.retransform(fit.affine)?;
         }
+        for line in &mut next.construction.lines {
+            *line = line.transformed(fit.affine);
+        }
         let masked = next.masked()?;
         let worst = masked
             .output_shapes(OutputScope::PRIMARY)

@@ -1,23 +1,16 @@
 //! Snapping in the editor: the drag hooks that snap moves, resizes and new
-//! shapes, the smart guides and ruler guides drawn on the bed, and the toggle.
-//! The snap itself is `lasercraft::snapping`; settings and guides are
-//! application preferences changed with `set_snapping` and `set_guides`.
+//! shapes, the smart guides drawn on the bed, and the toggle. The snap itself is
+//! `lasercraft::snapping`; `construction_ui` has the construction lines.
 use super::*;
-use lasercraft::snapping::{Guide, Orientation, SNAP_PIXELS, SnapLine, Targets};
+use lasercraft::snapping::{Orientation, SNAP_PIXELS, SnapLine, Targets};
 
 const SMART_GUIDE: u32 = 0xe0409b;
-const RULER_GUIDE: u32 = 0x2f9bd8;
 
 #[derive(Clone, Debug, Default)]
 pub struct SnapAids {
     pub snapping: lasercraft::app_preferences::Snapping,
-    pub guides: Vec<Guide>,
     /// Smart guides of the shape being drawn.
     pub drawing: Vec<SnapLine>,
-    /// A guide being dragged out of a ruler, at the pointer.
-    pub ruler_drag: Option<Guide>,
-    /// The guide a right-click opened the guide menu on.
-    pub menu: Option<Guide>,
 }
 
 impl Studio {
@@ -29,7 +22,6 @@ impl Studio {
             Targets::new(
                 &self.document,
                 moving,
-                &aids.guides,
                 aids.snapping.grid.then_some(self.display_units.grid_mm()),
             )
         })
@@ -92,86 +84,14 @@ impl Studio {
             cx,
         );
     }
-    fn set_guides(&mut self, guides: Vec<Guide>, saved: &'static str, cx: &mut Context<Self>) {
-        self.save_preference("set_guides", json!({"guides": guides}), saved, cx);
-    }
-    /// Delete the guide the guide menu was opened on, or every guide.
-    pub(super) fn delete_guides(&mut self, all: bool, cx: &mut Context<Self>) {
-        let target = self.snap_aids.menu.take();
-        let mut guides = self.snap_aids.guides.clone();
-        guides.retain(|g| !all && Some(*g) != target);
-        self.set_guides(
-            guides,
-            if all {
-                "Guides deleted"
-            } else {
-                "Guide deleted"
-            },
-            cx,
-        );
-    }
-
-    /// Start dragging a guide out of the top (horizontal) or left (vertical) ruler.
-    pub(super) fn begin_ruler_drag(&mut self, orientation: Orientation, position: (f32, f32)) {
-        self.snap_aids.ruler_drag = Some(Guide {
-            orientation,
-            position: f64::NAN,
-        });
-        self.move_ruler_drag(position);
-    }
-    pub(super) fn move_ruler_drag(&mut self, (x, y): (f32, f32)) {
-        let (Some(layout), Some(guide)) = (
-            current_layout(&self.drawing_layout),
-            self.snap_aids.ruler_drag.as_mut(),
-        ) else {
-            return;
-        };
-        guide.position = f64::from(match guide.orientation {
-            Orientation::Horizontal => (y - layout.origin.1) / layout.scale,
-            Orientation::Vertical => (x - layout.origin.0) / layout.scale,
-        });
-    }
-    /// Drop the dragged guide: on the bed it becomes a guide, elsewhere
-    /// (back on the ruler) it is dropped.
-    pub(super) fn finish_ruler_drag(&mut self, position: (f32, f32), cx: &mut Context<Self>) {
-        self.move_ruler_drag(position);
-        let Some(guide) = self.snap_aids.ruler_drag.take() else {
-            return;
-        };
-        let extent = match guide.orientation {
-            Orientation::Horizontal => self.document.height_mm,
-            Orientation::Vertical => self.document.width_mm,
-        };
-        if (0. ..=extent).contains(&guide.position)
-            && self.snap_aids.guides.len() < lasercraft::snapping::MAX_GUIDES
-        {
-            let mut guides = self.snap_aids.guides.clone();
-            guides.push(guide);
-            self.set_guides(guides, "Guide added", cx);
-        }
-    }
-    /// The guide within 3 pixels of a window position on the bed.
-    pub(super) fn guide_at(&self, (x, y): (f32, f32)) -> Option<Guide> {
-        let layout = current_layout(&self.drawing_layout)?;
-        self.snap_aids.guides.iter().copied().find(|g| {
-            let (at, origin) = match g.orientation {
-                Orientation::Horizontal => (y, layout.origin.1),
-                Orientation::Vertical => (x, layout.origin.0),
-            };
-            (origin + g.position as f32 * layout.scale - at).abs() <= 3.
-        })
-    }
-
-    /// Ruler guides, the guide being dragged out and the smart guides of the
-    /// drag or drawing in progress, in bed pixels.
+    /// The smart guides of the drag or drawing in progress, in bed pixels.
     pub(super) fn snap_overlay(&self, viewport: Viewport) -> Vec<Div> {
-        let line = |orientation: Orientation, at: f64, span: Option<(f64, f64)>, color: u32| {
-            let at = viewport.x(at);
-            let (from, length) = span.map_or((0., 100_000.), |(a, b)| {
-                (viewport.x(a), viewport.x(b) - viewport.x(a))
-            });
-            let el = div().absolute().bg(rgb(color));
-            match orientation {
+        let line = |l: &SnapLine| {
+            let at = viewport.x(l.position);
+            let from = viewport.x(l.from);
+            let length = viewport.x(l.to) - from;
+            let el = div().absolute().bg(rgb(SMART_GUIDE));
+            match l.orientation {
                 Orientation::Horizontal => el.top(px(at)).left(px(from)).w(px(length)).h(px(1.)),
                 Orientation::Vertical => el.left(px(at)).top(px(from)).h(px(length)).w(px(1.)),
             }
@@ -183,18 +103,7 @@ impl Studio {
         } else {
             &[]
         };
-        self.snap_aids
-            .guides
-            .iter()
-            .chain(&self.snap_aids.ruler_drag)
-            .filter(|g| g.position.is_finite())
-            .map(|g| line(g.orientation, g.position, None, RULER_GUIDE))
-            .chain(
-                smart
-                    .iter()
-                    .map(|l| line(l.orientation, l.position, Some((l.from, l.to)), SMART_GUIDE)),
-            )
-            .collect()
+        smart.iter().map(line).collect()
     }
 
     /// The Snap tick box beside the canvas readout.
@@ -225,7 +134,7 @@ impl Studio {
             )
             .child("Snap")
             .on_hover(Studio::hint(
-                "Snap to objects and guides · Ctrl+R · hold Ctrl to override",
+                "Snap to objects and construction lines · Ctrl+R · hold Ctrl to override",
                 cx,
             ))
             .on_click(cx.listener(|this, _, _, cx| {

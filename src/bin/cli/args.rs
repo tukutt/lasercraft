@@ -435,6 +435,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "project",
+        "construction-lines",
+        "set_construction_lines",
+        "Set, hide or lock the lines to draw against",
+    ),
+    (
+        "project",
         "export",
         "export_file",
         "Export artwork as SVG, PDF, DXF or PNG",

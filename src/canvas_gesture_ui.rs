@@ -371,7 +371,7 @@ mod tests {
             height_mm: 300.,
             ..Default::default()
         };
-        let targets = snapping::Targets::new(&document, &[], &[], None);
+        let targets = snapping::Targets::new(&document, &[], None);
         // Moving right by 99 mm puts the right edge at 149: it snaps to 150.
         let mut drag = gesture(Grab::Move, (198., 0.), false);
         drag.snap_to(Some(&targets));

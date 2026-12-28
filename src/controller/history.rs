@@ -138,6 +138,7 @@ impl Command {
             | Self::ResizeRectangleWidth(_)
             | Self::ResizeRectangleCorner(_) => "Resize",
             Self::ArrayTargets(_) => "Array",
+            Self::SetConstructionLines(_) => "Construction lines",
             Self::MirrorTargets(_) => "Mirror",
             Self::FlipTargets(_) => "Reflect",
             Self::Delete(_) | Self::DeleteTargets(_) => "Delete",

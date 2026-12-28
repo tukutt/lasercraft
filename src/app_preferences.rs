@@ -148,7 +148,7 @@ impl Appearance {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Snapping {
-    /// Snap to other objects' edges, centres and nodes, the bed and ruler guides (on by default).
+    /// Snap to other objects' edges, centres and nodes, the bed and construction lines (on by default).
     pub objects: bool,
     /// Also snap to the canvas grid (5 mm, or 0.2 in) while snapping is on (off by default).
     pub grid: bool,
@@ -198,8 +198,6 @@ pub struct PreferenceSnapshot {
     /// The last marked bed photo corners.
     #[serde(default)]
     pub bed_photo_corners: Option<BedPhotoCorners>,
-    /// Ruler guides, kept for this session only (Studio saves none).
-    pub guides: Vec<crate::snapping::Guide>,
     /// Which side panels are hidden and whether the sides are swapped.
     #[serde(default)]
     pub panel_layout: PanelLayout,
@@ -488,7 +486,6 @@ impl Preferences {
             autosave: Autosave::default(),
             appearance: Appearance::default(),
             bed_photo_corners: None,
-            guides: vec![],
             panel_layout: PanelLayout::default(),
             keymap_file: None,
             persistence_available: path.is_some(),
@@ -683,25 +680,6 @@ impl Preferences {
         let mut next = self.snapshot();
         next.bed_photo_corners = corners;
         self.store(next)
-    }
-    /// Replace the session's ruler guides; nothing is written to disk.
-    pub(crate) fn set_guides(
-        &mut self,
-        guides: Vec<crate::snapping::Guide>,
-    ) -> Result<PreferenceSnapshot, ActionError> {
-        if guides.len() > crate::snapping::MAX_GUIDES
-            || guides.iter().any(|g| !g.position.is_finite())
-        {
-            return Err(ActionError::new(
-                "invalid_arguments",
-                format!(
-                    "Up to {} guides at finite positions",
-                    crate::snapping::MAX_GUIDES
-                ),
-            ));
-        }
-        self.snapshot.guides = guides;
-        Ok(self.snapshot())
     }
     fn store(&mut self, next: PreferenceSnapshot) -> Result<PreferenceSnapshot, ActionError> {
         if self.snapshot.svg_import_profile == next.svg_import_profile

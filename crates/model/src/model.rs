@@ -1770,6 +1770,12 @@ pub struct Document {
     /// A photo of the bed shown under the artwork; never part of a job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_photo: Option<crate::bed_photo::BedPhoto>,
+    /// Lines to draw against; never part of a job.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::construction::Construction::is_default"
+    )]
+    pub construction: crate::construction::Construction,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1820,6 +1826,7 @@ impl Default for Document {
             layers: Vec::new(),
             several_operations: false,
             bed_photo: None,
+            construction: Default::default(),
         }
     }
 }
@@ -1859,6 +1866,7 @@ impl Document {
         if let Some(photo) = &self.bed_photo {
             photo.validate()?;
         }
+        self.construction.validate()?;
         if self.version != DOCUMENT_VERSION {
             return Err(format!("Unsupported document version {}", self.version).into());
         }
@@ -2744,6 +2752,7 @@ mod tests {
             layers: Vec::new(),
             several_operations: false,
             bed_photo: None,
+            construction: Default::default(),
         }
         .with_vector_bindings();
         doc.initialize_vector_bindings();

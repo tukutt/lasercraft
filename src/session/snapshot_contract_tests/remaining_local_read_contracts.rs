@@ -44,7 +44,6 @@ fn nondefault_preferences_busy_and_release() {
         autosave: Default::default(),
         appearance: Default::default(),
         bed_photo_corners: None,
-        guides: vec![],
         panel_layout: Default::default(),
         keymap_file: Some(path.with_extension("keymap.json")),
         persistence_available: true,

@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-197 tools (* marks a required argument), full list sha256 c74748dbbb87b48f9916e21b7bd4f7295120822219cb3f7747cac578bf0429ee
+198 tools (* marks a required argument), full list sha256 d8bf4ae91574f894112fe3f6286ea6ec2cc66c06234bd813c484424a1454dede
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -432,9 +432,9 @@ schema sha256: 4c26a63a53d68987
 
 ## snap_position
 Where a box (or a point, with no size) dragged to x, y lands with snapping: the nearest edge, centre or node of another object or the bed, a guide or the grid within tolerance_mm (the editor uses 4 screen pixels). The moving targets are ignored. Returns the snapped x and y, the correction and the smart guide lines. Reads only.
-arguments: targets, x*, y*, width, height, tolerance_mm*, grid_mm, guides
+arguments: targets, x*, y*, width, height, tolerance_mm*, grid_mm
 annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
-schema sha256: b0b0e3183dcb4e99
+schema sha256: 451d2bd690fa3e10
 
 ## translate_targets
 Translate normalized target leaves once by the same delta in one history step.
@@ -741,6 +741,12 @@ Mark the bed photo: the stored photo's pixels of the area's four corners (top-le
 arguments: corners, area, opacity, visible
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
 schema sha256: de4d6d2ca2645e97
+
+## set_construction_lines
+Set the active sheet's construction lines: endless lines to draw against, each through a point at an angle. `lines` replaces them all; the document's `construction` lists them. Drawing and dragging snap to them and to where they cross. They are saved with the project but are not objects: jobs, frames and exports never include them. One undoable edit.
+arguments: lines, hidden, locked
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
+schema sha256: c8c7a6b0a3a33309
 
 ## clear_bed_photo
 Remove the bed photo. One undoable edit.

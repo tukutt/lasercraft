@@ -1,5 +1,5 @@
 //! The bed photo under the artwork: import, mark, show and remove it, each in
-//! one history step. It is a picture only; jobs never include it.
+//! one history step, and the construction lines. Jobs never include either.
 use super::*;
 use crate::bed_photo::{BedPhoto, BedPhotoEdit, BedRect};
 
@@ -31,7 +31,7 @@ impl Controller {
         }
         let mut next = self.document().clone();
         next.bed_photo = Some(photo);
-        self.commit_bed_photo(next).map(|_| found)
+        self.commit_underlay(next).map(|_| found)
     }
 
     /// Add the four corner markers as artwork at the bed's corners, to
@@ -53,16 +53,26 @@ impl Controller {
     pub fn set_bed_photo(&mut self, edit: &BedPhotoEdit) -> Result<bool, DocumentError> {
         let mut next = self.document().clone();
         edit.apply(next.bed_photo.as_mut().ok_or("Add a bed photo first")?)?;
-        self.commit_bed_photo(next)
+        self.commit_underlay(next)
+    }
+
+    /// Change the lines to draw against; like the photo, jobs never include them.
+    pub fn set_construction_lines(
+        &mut self,
+        edit: crate::construction::ConstructionEdit,
+    ) -> Result<bool, DocumentError> {
+        let mut next = self.document().clone();
+        next.construction = next.construction.edited(edit)?;
+        self.commit_underlay(next)
     }
 
     pub fn clear_bed_photo(&mut self) -> Result<bool, DocumentError> {
         let mut next = self.document().clone();
         next.bed_photo = None;
-        self.commit_bed_photo(next)
+        self.commit_underlay(next)
     }
 
-    fn commit_bed_photo(&mut self, next: Document) -> Result<bool, DocumentError> {
+    fn commit_underlay(&mut self, next: Document) -> Result<bool, DocumentError> {
         if self.vector.is_some() {
             return Err("Finish or discard the current Vector first".into());
         }

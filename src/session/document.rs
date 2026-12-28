@@ -541,6 +541,7 @@ impl SessionHandle {
                 | Command::UnlinkLayerMaterial(_)
                 | Command::SetBedPhoto(_)
                 | Command::ClearBedPhoto(_)
+                | Command::SetConstructionLines(_)
                 | Command::ResizeTarget(_)
                 | Command::DuplicateTargets(_)
                 | Command::CreateMaterialTestGrid(_)

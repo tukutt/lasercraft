@@ -15,6 +15,7 @@ mod canvas_pan_ui;
 mod clipboard_transport;
 mod clipboard_ui;
 mod code_ui;
+mod construction_ui;
 mod corners_ui;
 mod crop_ui;
 mod cut_options_ui;
@@ -238,8 +239,8 @@ enum EditorMenu {
     Recents,
     Edit,
     ArtworkContext,
-    /// Right-click on a ruler guide.
-    Guide,
+    /// Right-click on a construction line.
+    ConstructionLine,
     Arrange,
     Reflect,
     Align,
@@ -1580,6 +1581,11 @@ struct Studio {
     array_dialog: Option<array_ui::ArrayDialog>,
     export_dialog: Option<export_ui::ExportDialog>,
     print_cut: Option<print_cut_ui::PrintCut>,
+    construction_panel: Option<construction_ui::ConstructionPanel>,
+    /// The construction line being dragged.
+    line_drag: Option<construction_ui::LineDrag>,
+    /// The construction line a right-click opened the menu on.
+    construction_menu: Option<usize>,
     export_choice: export_ui::ExportChoice,
     text_font_search_input: Option<Entity<InputState>>,
     text_font_search_subscription: Option<Subscription>,
@@ -2061,6 +2067,9 @@ impl Studio {
             array_dialog: None,
             export_dialog: None,
             print_cut: None,
+            construction_panel: None,
+            line_drag: None,
+            construction_menu: None,
             export_choice: Default::default(),
             text_font_search_input: None,
             text_font_search_subscription: None,
@@ -2111,7 +2120,6 @@ impl Studio {
             trim_hover: None,
             snap_aids: snapping_ui::SnapAids {
                 snapping: preferences.snapping,
-                guides: preferences.guides,
                 ..Default::default()
             },
             import_diagnostic: preferences.diagnostic,
@@ -2261,7 +2269,6 @@ impl Studio {
             || self.favorite_fonts != snapshot.favorite_fonts
             || self.keymap.overrides() != &snapshot.shortcuts
             || self.snap_aids.snapping != snapshot.snapping
-            || self.snap_aids.guides != snapshot.guides
             || self.import_diagnostic != snapshot.diagnostic;
         let mut changed = changed
             || self.autosave_enabled != snapshot.autosave.enabled
@@ -2282,7 +2289,6 @@ impl Studio {
             self.appearance = snapshot.appearance;
             self.autosave_enabled = snapshot.autosave.enabled;
             self.snap_aids.snapping = snapshot.snapping;
-            self.snap_aids.guides = snapshot.guides.clone();
             self.import_profile = snapshot.svg_import_profile;
             self.display_units = snapshot.display_units;
             self.favorite_fonts = snapshot.favorite_fonts.clone();
@@ -3501,10 +3507,10 @@ impl Studio {
         let height = (f32::from(viewport.height) - self.topbar_height()).max(1.);
         let bed_x = (width - camera.width) / 2. + self.pan_x as f32;
         let units = (1. / self.display_units.mm_per_unit()) as f32;
-        let ruler = |orientation| {
+        let ruler = |line| {
             cx.listener(move |this: &mut Self, event: &MouseDownEvent, _, cx| {
                 this.begin_ruler_drag(
-                    orientation,
+                    line,
                     (f32::from(event.position.x), f32::from(event.position.y)),
                 );
                 cx.stop_propagation();
@@ -3521,7 +3527,7 @@ impl Studio {
             .bg(rgb(palette().raised))
             .on_mouse_down(
                 MouseButton::Left,
-                ruler(lasercraft::snapping::Orientation::Horizontal),
+                ruler(lasercraft::construction::ConstructionLine::horizontal(0.)),
             );
         for (position, value) in editor_chrome::ruler_ticks(camera.scale, bed_x, width, units) {
             let label = editor_chrome::ruler_label(value);
@@ -3559,7 +3565,7 @@ impl Studio {
             .bg(rgb(palette().raised))
             .on_mouse_down(
                 MouseButton::Left,
-                ruler(lasercraft::snapping::Orientation::Vertical),
+                ruler(lasercraft::construction::ConstructionLine::vertical(0.)),
             );
         for (position, value) in editor_chrome::ruler_ticks(
             camera.scale,
@@ -3699,6 +3705,9 @@ impl Studio {
             })
             .when(self.print_cut.is_some(), |el| {
                 el.child(self.print_cut_panel(cx))
+            })
+            .when(self.construction_panel.is_some(), |el| {
+                el.child(self.construction_panel(cx))
             })
             .when(self.bed_photo.panel_open, |el| {
                 el.child(self.bed_photo_panel(cx))
@@ -4410,6 +4419,17 @@ impl Render for Studio {
                     }
                     cx.stop_propagation();
                     return;
+                }
+                if this.construction_panel.is_some() {
+                    if event.keystroke.key == "escape" {
+                        this.construction_panel = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                    if this.typing_construction_line(window, cx) {
+                        return;
+                    }
                 }
                 if this.print_cut.is_some()
                     && this.marking.modal == MarkingModal::Closed
