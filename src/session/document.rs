@@ -559,6 +559,7 @@ impl SessionHandle {
                 | Command::PatchTargetsBladeSettings(_)
                 | Command::PatchTargetsPenSettings(_)
                 | Command::SetObjectState(_)
+                | Command::SetPowerScale(_)
                 | Command::SelectSame(_)
                 | Command::DeleteDuplicates(_)
                 | Command::SetEngraveSettings(_)

@@ -41,6 +41,7 @@ pub mod path_edit;
 pub mod path_ops;
 pub mod pdf_import;
 pub mod picture;
+pub mod power_scale;
 pub mod primitives;
 pub mod project;
 pub mod raster;

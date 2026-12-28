@@ -21,6 +21,28 @@ impl Controller {
         self.commit_transformed_target(next).map_err(Into::into)
     }
 
+    /// Scale the laser power of targets to `percent` of their settings' power,
+    /// in one undoable edit; 100 takes the scale off.
+    pub fn set_power_scale(
+        &mut self,
+        targets: &[SelectionTarget],
+        percent: f64,
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        if !crate::power_scale::valid(percent) {
+            return Err(CompositionError::validation(
+                "Power scale must be 1 to 200%",
+            ));
+        }
+        let ids = composition::resolve_targets(self.document(), targets)?;
+        let mut next = self.document().clone();
+        next.set_power_scale(&ids, percent);
+        if next == *self.document {
+            return Ok(false);
+        }
+        self.commit_transformed_target(next).map_err(Into::into)
+    }
+
     /// Replace the selection with every pickable shape that shares `property` with the targets.
     pub fn select_same(
         &mut self,

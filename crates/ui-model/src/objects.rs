@@ -308,12 +308,28 @@ pub struct RowView {
     pub selected: bool,
     pub hidden: bool,
     pub locked: bool,
+    /// The power scale when it is not 100%, like "80%"; "Mixed" for a group
+    /// whose objects differ.
+    pub power: Option<String>,
 }
 
 impl RowView {
     pub fn is_group(&self) -> bool {
         matches!(self.target, SelectionTarget::Group { .. })
     }
+}
+
+/// The power scale shared by `leaves`, or that they differ; None at 100% and on
+/// sheets that do not use the laser.
+fn power_label(document: &Document, leaves: &[u64]) -> Option<String> {
+    let first = document.power_scale(*leaves.first()?);
+    if !document.tool.is_laser() {
+        return None;
+    }
+    if leaves.iter().any(|id| document.power_scale(*id) != first) {
+        return Some("Mixed".into());
+    }
+    (first != 100.).then(|| format!("{first}%"))
 }
 
 /// Everything the Objects panel draws.
@@ -391,6 +407,7 @@ impl ObjectsPanel {
                     selected: all(&highlighted),
                     hidden: all(&|id| document.is_hidden(id)),
                     locked: all(&|id| document.is_locked(id)),
+                    power: power_label(document, &row.leaves),
                     target: row.target,
                     depth: row.depth,
                     title: row.title,

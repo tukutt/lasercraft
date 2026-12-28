@@ -68,6 +68,7 @@ mod pen_ui;
 mod phone_photo;
 mod placement_ui;
 mod planning_ui;
+mod power_scale_ui;
 mod prepared_preview_ui;
 mod preview_ui;
 mod primitive_ui;
@@ -1490,6 +1491,7 @@ struct Studio {
     corner_field: Option<length_field_ui::LengthField>,
     /// The selected line's length and direction.
     line_fields: Option<shape_options_ui::LineFields>,
+    power_scale_field: Option<length_field_ui::LengthField>,
     layer_names: layer_names_ui::LayerNames,
     arc: arc_ui::ArcDraft,
     arc_fields: Option<arc_ui::ArcFields>,
@@ -1980,6 +1982,7 @@ impl Studio {
             transform_subscriptions: Vec::new(),
             corner_field: None,
             line_fields: None,
+            power_scale_field: None,
             layer_names: Default::default(),
             arc: Default::default(),
             arc_fields: None,
@@ -4150,6 +4153,7 @@ impl Render for Studio {
         self.ensure_transform_inputs(window, cx);
         self.ensure_corner_input(window, cx);
         self.ensure_line_fields(window, cx);
+        self.ensure_power_scale_field(window, cx);
         self.ensure_layer_name(window, cx);
         self.ensure_arc_fields(window, cx);
         self.ensure_node_corner_input(window, cx);

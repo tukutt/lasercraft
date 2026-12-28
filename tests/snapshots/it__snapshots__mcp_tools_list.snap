@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-178 tools (* marks a required argument), full list sha256 89ccc987ac17a56edc878c251b74e5253a349583dd772786a3cf63e8e2838f96
+179 tools (* marks a required argument), full list sha256 f66e24f70359146820adab03b1f0a961bafce000f6babbe59e34c9c39fc793d7
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -130,6 +130,12 @@ arguments: targets*, hidden, locked, expected_selection_epoch
 annotations: none
 schema sha256: b54072cd88bd4d1e
 
+## set_power_scale
+Scale the laser power of explicit targets to a percentage of what their settings give, 1 to 200 (100 takes the scale off). The result stays within 1 to 100% power. It belongs to the objects: layers, materials and pasted settings leave it alone. One undoable edit.
+arguments: targets*, percent*, expected_selection_epoch
+annotations: none
+schema sha256: 40e7f50a7cd21aa2
+
 ## document
 Read active-sheet metadata. Multiple sheets and bitmap assets require whole-design project-file Save/Open; JSON and SVG export only the active sheet.
 arguments: 
@@ -212,7 +218,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 47df90b85914bdf7
+schema sha256: 797b6632ca366052
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project or xTool Studio `.xs` project (unsaved, with `warnings`); clears undo history on success.

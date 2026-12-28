@@ -8530,6 +8530,70 @@ fn another_sheet_ends_node_editing(cx: &mut TestAppContext) {
 /// The measured gap becomes a kerf offset on a Cut layer and in an own
 /// material, whose other settings stay.
 #[gpui::test]
+fn the_object_tab_scales_power_and_the_object_list_shows_it(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let a = handle.add_rectangle(20., 20., 20., 20.).unwrap();
+    let b = handle.add_rectangle(60., 20., 20., 20.).unwrap();
+    let select = |cx: &mut VisualTestContext, ids: &[u64]| {
+        let targets: Vec<_> = ids
+            .iter()
+            .map(|id| json!({"kind":"shape","id":id}))
+            .collect();
+        action(
+            &handle,
+            "select_targets",
+            json!({"targets":targets,"change":"replace"}),
+        );
+        let epoch = handle.editor().vector.selection_epoch;
+        settle(cx, &view, "selected", |s| {
+            s.selection.observed.targets.len() == ids.len() && s.selection.observed.epoch == epoch
+        });
+    };
+    let scale = |cx: &mut VisualTestContext, value: &str| {
+        click(cx, "power-scale");
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    };
+    let shown = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |s, cx| {
+            let field = s.power_scale_field.as_ref().unwrap();
+            field.input.read(cx).value().to_string()
+        })
+    };
+    let badge: &'static str = format!("object-power-Shape {{ id: {b} }}").leak();
+    select(cx, &[b]);
+    assert_eq!(shown(cx), "100");
+    assert!(cx.debug_bounds(badge).is_none());
+    scale(cx, "80%");
+    settle(cx, &view, "scaled", |s| s.document.power_scale(b) == 80.);
+    assert_eq!(shown(cx), "80");
+    bounds(cx, badge);
+    // Leaving the field as it is, or typing nonsense, changes nothing.
+    let revision = handle.metadata().revision;
+    scale(cx, "80");
+    scale(cx, "0");
+    view.read_with(cx, |s, _| {
+        assert_eq!(s.message, "Enter a power scale from 1 to 200%");
+    });
+    assert_eq!(handle.metadata().revision, revision);
+    // Objects that differ show nothing until one value is typed for both.
+    select(cx, &[a, b]);
+    assert_eq!(shown(cx), "");
+    scale(cx, "120");
+    settle(cx, &view, "both scaled", |s| {
+        [a, b].map(|id| s.document.power_scale(id)) == [120.; 2]
+    });
+    scale(cx, "100");
+    settle(cx, &view, "scale off", |s| {
+        s.document.power_scales.is_empty()
+    });
+    assert!(cx.debug_bounds(badge).is_none());
+}
+
+#[gpui::test]
 fn a_measured_gap_sets_the_kerf_offset(cx: &mut TestAppContext) {
     use lasercraft::generators::Generator;
     let (view, cx) = open(cx, Studio::new());

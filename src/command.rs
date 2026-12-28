@@ -608,6 +608,10 @@ commands! {
     /// drawn or output; locked ones cannot be picked on the canvas or changed until unlocked.
     /// Both stay in the object list and are saved. An omitted state is left unchanged.
     SetObjectState(SetObjectStateArgs) = NONE.guarded(),
+    /// Scale the laser power of explicit targets to a percentage of what their settings give, 1 to
+    /// 200 (100 takes the scale off). The result stays within 1 to 100% power. It belongs to the
+    /// objects: layers, materials and pasted settings leave it alone. One undoable edit.
+    SetPowerScale(SetPowerScaleArgs) = NONE.guarded(),
     /// Read active-sheet metadata. Multiple sheets and bitmap assets require whole-design
     /// project-file Save/Open; JSON and SVG export only the active sheet.
     Document(NoArgs) = NONE,
@@ -1851,6 +1855,23 @@ pub struct SetObjectStateArgs {
     pub hidden: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locked: Option<bool>,
+    /// Optional selection guard. For edits both ordered normalized targets and epoch must match.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetPowerScaleArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    /// Percent of the power the objects' settings give.
+    #[schemars(range(min = 1, max = 200))]
+    pub percent: f64,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match.
     #[serde(
         default,
