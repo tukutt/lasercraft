@@ -18,7 +18,7 @@ pub(super) struct ConstructionPanel {
     /// elsewhere the fields no longer speak of it.
     editing: Option<(usize, ConstructionLine)>,
     /// Angle, X and Y.
-    fields: [Entity<InputState>; 3],
+    pub fields: [Entity<InputState>; 3],
     _enter: Vec<Subscription>,
 }
 

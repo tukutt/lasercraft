@@ -170,6 +170,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         | A::DockSelectionToolbar
         | A::TabsBesideMenus
         | A::GeometryInToolbar
+        | A::Dimensions
         | A::SwapPanels
         | A::ResetLayout
         | A::CompactLayout
@@ -262,6 +263,7 @@ impl Studio {
             }
             A::TabsBesideMenus => Some(self.panels.toolbars.tabs_beside_menus),
             A::GeometryInToolbar => Some(self.panels.toolbars.geometry_fields),
+            A::Dimensions => Some(!self.panels.toolbars.hide_dimensions),
             _ => None,
         };
         let disabled = self.action_disabled(action, menus);
@@ -293,6 +295,7 @@ impl Studio {
             | A::DockSelectionToolbar
             | A::TabsBesideMenus
             | A::GeometryInToolbar
+            | A::Dimensions
             | A::SwapPanels => true,
             A::ResetLayout => self.panels != self.workspace.layout(),
             // These arrange the design panels.
@@ -546,6 +549,12 @@ impl Studio {
             A::GeometryInToolbar => {
                 let mut layout = self.panels.clone();
                 layout.toolbars.geometry_fields = !layout.toolbars.geometry_fields;
+                self.set_panel_layout(layout, cx);
+            }
+            A::Dimensions => {
+                let mut layout = self.panels.clone();
+                layout.toolbars.hide_dimensions = !layout.toolbars.hide_dimensions;
+                self.size_field = None;
                 self.set_panel_layout(layout, cx);
             }
             A::SwapPanels => {
