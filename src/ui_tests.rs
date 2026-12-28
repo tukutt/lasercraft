@@ -2638,6 +2638,43 @@ fn escape_closes_preview_when_a_geometry_field_had_focus(cx: &mut TestAppContext
     assert!(view.read_with(cx, |studio, _| studio.scene != Scene::Preview));
 }
 
+/// Preview shows how much of the shared edges is cut once, and its path
+/// leaves them out.
+#[gpui::test]
+fn preview_shows_the_shared_edges_it_left_out(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let ids = [10., 20.].map(|x| handle.add_rectangle(x, 10., 10., 10.).unwrap());
+    let targets = json!(ids.map(|id| json!({"kind":"shape","id":id})));
+    for (shared, burned) in [(false, 80.), (true, 70.)] {
+        action(
+            &handle,
+            "patch_targets_process_settings",
+            json!({"targets":targets,"mode":"score","patch":{"shared_edges_enabled":shared}}),
+        );
+        let revision = handle.metadata().revision;
+        settle(cx, &view, "option shown", |studio| {
+            studio.metadata.revision == revision
+        });
+        view.update(cx, |studio, cx| {
+            studio.enter_preview();
+            cx.notify();
+        });
+        settle(cx, &view, "preview open", |studio| {
+            studio.scene == Scene::Preview
+        });
+        assert_eq!(cx.debug_bounds("preview-shared-edges").is_some(), shared);
+        view.read_with(cx, |studio, _| {
+            let playback = studio.preview_playback.as_ref().unwrap();
+            assert!((playback.total_mm - playback.travel_mm - burned).abs() < 1e-6);
+        });
+        cx.simulate_keystrokes("escape");
+        settle(cx, &view, "preview closed", |studio| {
+            studio.scene != Scene::Preview
+        });
+    }
+}
+
 /// A full key press. `simulate_keystrokes` sends only key-down, but GPUI
 /// turns Enter and Space into clicks on key-up.
 fn press(cx: &mut VisualTestContext, key: &str) {
@@ -5327,7 +5364,7 @@ fn cut_options_toggle_and_step_through_the_engine(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn score_shows_only_the_kerf_offset_and_perforation_and_applies_them(cx: &mut TestAppContext) {
+fn score_shows_every_cut_option_but_overcut_and_tabs_and_applies_them(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());
     cx.simulate_resize(size(px(1100.), px(1500.)));
     draw_rectangle(cx, &view);
@@ -5366,6 +5403,21 @@ fn score_shows_only_the_kerf_offset_and_perforation_and_applies_them(cx: &mut Te
     settle(cx, &view, "perforation skip length", |studio| {
         score(studio).perforation_skip_mm == 0.5
     });
+    click(cx, "cut-option-shared-edges");
+    settle(cx, &view, "score shared edges on", |studio| {
+        score(studio).shared_edges_enabled
+    });
+    click(cx, "cut-option-shared-tolerance-plus");
+    settle(cx, &view, "shared edge tolerance", |studio| {
+        score(studio).shared_edge_tolerance_mm == 0.15
+    });
+    // The kerf offset set above keeps the edges apart, and the panel says so.
+    assert!(cx.debug_bounds("cut-option-shared-kerf-note").is_some());
+    click(cx, "cut-option-kerf");
+    settle(cx, &view, "score kerf off", |studio| {
+        !score(studio).kerf_enabled
+    });
+    assert!(cx.debug_bounds("cut-option-shared-kerf-note").is_none());
     view.read_with(cx, |studio, _| {
         assert_eq!(studio.message, "Cut options applied to selection");
     });

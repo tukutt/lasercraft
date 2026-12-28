@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-173 tools (* marks a required argument), full list sha256 85ccf1b825805d34f912a76874246c1d7ae5b56fa27dc3e9f41b6622e9999f11
+173 tools (* marks a required argument), full list sha256 cdeae7c356bfb6d1664864da1cd89e6fcd76a9eb2843c74d64e5cfc2ed137812
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -554,13 +554,13 @@ schema sha256: 4dc1074e9c5f41d2
 Set one processing profile on explicit targets, retaining other profiles.
 arguments: targets*, mode*, settings*, expected_selection_epoch
 annotations: none
-schema sha256: edcf0f7b05f75c52
+schema sha256: 68346d07f8d4b409
 
 ## patch_targets_process_settings
-Patch supplied power, speed or passes on matching active Score/Cut leaves in one undoable edit; omitted fields retain each leaf's value. Rejects Fill and mixed active modes. Cut also takes kerf offset (mm, positive moves outer outlines outward and holes inward), overcut and tabs (by count or spacing, size, power); they apply to closed outlines. Both take perforation (cut and skip length in mm, laser off in the gaps) on any outline.
+Patch supplied power, speed or passes on matching active Score/Cut leaves in one undoable edit; omitted fields retain each leaf's value. Rejects Fill and mixed active modes. Cut also takes kerf offset (mm, positive moves outer outlines outward and holes inward), overcut and tabs (by count or spacing, size, power); they apply to closed outlines. Both take perforation (cut and skip length in mm, laser off in the gaps) and shared edges (cut once where outlines with the same settings touch) on any outline.
 arguments: targets*, mode*, patch*, expected_selection_epoch
 annotations: none
-schema sha256: d46ef6ec31371090
+schema sha256: ba09cf85fad27b2b
 
 ## copy_processing_settings
 Copy identical full active Score/Cut profiles and Output from explicit targets to the application buffer. Conservative full-profile equality; no document edit. Retained across project switches in this process.
@@ -596,7 +596,7 @@ schema sha256: 30579a51350afca0
 Change one layer: output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
 arguments: layer*, output, operation, score, cut, fill, foil, blade, pen
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 72ea42930a566379
+schema sha256: 9d42bd3ae9cb1048
 
 ## move_layer
 Move a layer to a position in the cut list (0 runs first). One undoable edit.
@@ -710,7 +710,7 @@ schema sha256: c703ba22bf5a8bbf
 Update a retained processing profile for every group member in one Undo transaction.
 arguments: settings*, mode*, group_id*
 annotations: none
-schema sha256: 33f3bdd3f612bce2
+schema sha256: dea079176bd3778e
 
 ## ungroup
 Remove a group while preserving its shapes and settings; one Undo transaction.
@@ -752,7 +752,7 @@ schema sha256: 07e8be2faced62a7
 Add a material test grid as one Undo step and select it: one cell per column and row, each with its own Score, Engrave (fill), Cut or Bitmap settings (Bitmap cells are black images engraved as bitmaps; column and row parameters among power, speed, passes and focus, spaced linearly and rounded to whole numbers, or tenths of a mm for focus), plus text labels scored at 50 % and 150 mm/s. A focus test steps the focus offset: each cell's Z is the Distance plus its offset, and Process refuses a Z outside 0–33 mm. Without a position the grid is centred on the canvas; without a grid it is a Score test of power 10–100 % in 5 columns by speed 10–300 mm/s in 5 rows.
 arguments: grid, position, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: c8eadd8a67755756
+schema sha256: 7c5bebd39677c3e5
 
 ## generate
 Generate a finger-joint box (panels laid out flat; lid closed, open, sliding or hinged), a hexagon box, a joint fit test (finger-joint pairs at several kerfs, labels set to Score), a jigsaw puzzle (border and cut lines) or a tag (rounded rectangle with a hole) as compound paths, centred on `center` or the canvas, grouped and selected. One undoable edit; returns the new ids. Omitted parameters take their defaults; unusable ones are refused with what to change.
@@ -1028,7 +1028,7 @@ schema sha256: 2870f96b4cd82b4f
 Edit the named Score/Cut profile without activating it; power, speed and 1–10 passes, one undoable edit.
 arguments: id*, mode*, settings*
 annotations: none
-schema sha256: d46d857ab27a3ede
+schema sha256: bea9ce2af7923333
 
 ## preview_processing_document
 Compile active Score/Cut profiles for rectangles, paths and retained curves into an offline preview with per-object passes, polyline lengths and explicit curve approximation bounds. Local document order; no full machine job or hardware operation.

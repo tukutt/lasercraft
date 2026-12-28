@@ -501,6 +501,9 @@ pub struct JobPreparationSummary {
     pub fill: Vec<FillPreparationSummary>,
     pub fill_count: usize,
     pub processing_length_mm: f64,
+    /// Length of the edges cut once for two outlines (Shared edges once).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shared_edges_mm: f64,
     pub ordering: crate::model::ProcessingDocumentOrdering,
     /// Qualification of the actual emitted route, including explicit preservation.
     pub vector_plan_qualification: &'static str,
@@ -510,6 +513,10 @@ pub struct JobPreparationSummary {
     pub gcode_sha256: String,
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 /// A safety bound; the lists in the summary are capped so a real job stays
@@ -638,6 +645,7 @@ pub(crate) fn job_summary(
             raster
         },
         processing_length_mm: job.processing.total_processing_length_mm,
+        shared_edges_mm: job.shared_edges_mm,
         ordering: job.processing.ordering,
         vector_plan_qualification: job.processing.vector_plan_qualification.summary(),
         repeat_order: job.processing.repeat_order,

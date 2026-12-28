@@ -608,6 +608,7 @@ pub(crate) fn accessory_job(
         },
         gcode,
         motion_line_metadata,
+        shared_edges_mm: 0.0,
         machine_sequence_verified: false,
         device_acceptance_verified: false,
     }

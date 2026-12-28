@@ -17,6 +17,7 @@ const TRACED: u32 = 0x2f91ff;
 const UNTRACED: u32 = 0xb8c4d4;
 const TRAVEL: u32 = 0xf08a3c;
 const HEAD: u32 = 0xe5484d;
+const SHARED: u32 = 0xc04fd0;
 
 impl Studio {
     pub(super) fn close_preview(&mut self) {
@@ -64,6 +65,22 @@ impl Studio {
             .as_ref()
             .and_then(|geometry| geometry.error.clone());
         let (bed_w, bed_h) = (self.document.width_mm, self.document.height_mm);
+        let shared: Vec<Vec<lasercraft::model::Point>> = self
+            .preview_geometry
+            .as_ref()
+            .map_or_else(Vec::new, |geometry| geometry.shared_edges.clone());
+        let shared_mm: f64 = shared
+            .iter()
+            .flat_map(|edge| edge.windows(2))
+            .map(|e| (e[1].x - e[0].x).hypot(e[1].y - e[0].y))
+            .sum();
+        let shared_note = (shared_mm > 0.0).then(|| {
+            div()
+                .debug_selector(|| "preview-shared-edges".into())
+                .text_size(px(12.))
+                .text_color(rgb(SHARED))
+                .child(format!("{} of shared edges cut once", format_mm(shared_mm)))
+        });
         let summary = playback.as_ref().map_or_else(String::new, |p| {
             format!(
                 "{} path {} · Moves between shapes {}",
@@ -94,6 +111,7 @@ impl Studio {
                     .text_color(rgb(palette().text_muted))
                     .child(summary),
             )
+            .children(shared_note)
             .child(
                 div()
                     .id("preview-back")
@@ -206,6 +224,14 @@ impl Studio {
                             ),
                     );
                 }
+                stroke(
+                    SHARED,
+                    2.0,
+                    &mut shared
+                        .iter()
+                        .flat_map(|edge| edge.windows(2))
+                        .map(|e| (e[0], e[1])),
+                );
                 if let Some(head) = head.filter(|_| playback.distance_mm < playback.total_mm) {
                     let centre = at(head);
                     let radius = px(4.0);

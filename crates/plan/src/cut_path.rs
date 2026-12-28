@@ -1,7 +1,7 @@
 //! Kerf offset, overcut and tabs for closed outlines (xTool Studio's Cut
 //! options; Score has only the kerf offset), and the concentric loops of
-//! Offset Fill. Perforation applies to open outlines too; otherwise those keep
-//! their planned points unchanged. Polygon offsetting is `i_overlay`'s,
+//! Offset Fill. Perforation and shared edges apply to open outlines too;
+//! otherwise those keep their planned points unchanged. Polygon offsetting is `i_overlay`'s,
 //! which merges, splits and drops offset fronts where they meet.
 use crate::engraving_geometry::{self, contains_point};
 use crate::job::PlanarJobError;
@@ -10,6 +10,7 @@ use crate::model::{CutOptions, Point, TabPlacement};
 use crate::processing::{ProcessingError, ProcessingItem};
 use crate::score::PlanarTranslation;
 use crate::score::quantize;
+use crate::shared_edges::Shared;
 use crate::vector_fill::{self, FillError, FillItem, FillMove, FillPhase};
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::float::simplify::SimplifyShape;
@@ -28,7 +29,7 @@ pub(crate) enum Stretch {
     Cut,
     /// Cut at the tab power.
     Tab,
-    /// A perforation gap: travelled with the laser off.
+    /// A perforation gap or an edge a neighbour cuts: the laser is off.
     Gap,
 }
 
@@ -45,6 +46,24 @@ pub(crate) struct CutPath {
     pub start: Point,
     pub steps: Vec<CutStep>,
 }
+impl CutPath {
+    /// The lines followed with the laser on; `tabs` says whether tabs have power.
+    pub fn burned(&self, tabs: bool) -> Vec<Vec<Point>> {
+        let mut lines: Vec<Vec<Point>> = Vec::new();
+        let (mut at, mut on) = (self.start, false);
+        for step in &self.steps {
+            let burns = step.stretch == Stretch::Cut || (tabs && step.stretch == Stretch::Tab);
+            if burns && !on {
+                lines.push(vec![at]);
+            }
+            if burns && let Some(line) = lines.last_mut() {
+                line.push(step.point);
+            }
+            (at, on) = (step.point, burns);
+        }
+        lines
+    }
+}
 
 pub(crate) fn closed(points: &[Point]) -> bool {
     points.len() >= 4 && points.first() == points.last()
@@ -52,10 +71,12 @@ pub(crate) fn closed(points: &[Point]) -> bool {
 
 /// The pass of `points` that `item` cuts, with its Cut options applied.
 /// Refuses a kerf offset that makes the outline vanish or split apart.
+/// The `shared` stretches are left to the neighbours that cut them.
 pub(crate) fn cut_path(
     item: &ProcessingItem,
     contour_index: Option<u32>,
     points: &[Point],
+    shared: &[Shared],
 ) -> Result<CutPath, PlanarJobError> {
     let invalid = || PlanarJobError::Processing(ProcessingError::InvalidDocument);
     let start = *points.first().ok_or_else(invalid)?;
@@ -77,11 +98,11 @@ pub(crate) fn cut_path(
         tabs_enabled: options.tabs_enabled && closed(points),
         ..*options
     };
-    if !options.needs_closed_outline() && !options.perforation_enabled {
+    if !options.needs_closed_outline() && !options.perforation_enabled && shared.is_empty() {
         return Ok(plain());
     }
     if !(options.kerf_enabled && options.kerf_distance_mm != 0.0) {
-        return Ok(walk(points, options)?.unwrap_or_else(plain));
+        return Ok(walk(points, options, shared)?.unwrap_or_else(plain));
     }
     let area = twice_area(points);
     if area == 0.0 || !area.is_finite() {
@@ -123,7 +144,7 @@ pub(crate) fn cut_path(
     outline.pop();
     outline.rotate_left(nearest);
     outline.push(outline[0]);
-    walk(&outline, options)?.ok_or_else(too_large)
+    walk(&outline, options, &[])?.ok_or_else(too_large)
 }
 
 /// Miter joins, bevelled past `MITER_LIMIT`, offsetting by `outward` mm.
@@ -347,9 +368,14 @@ fn dashes(length: f64, closed: bool, options: &CutOptions) -> Result<(f64, f64),
 /// marking the tab stretches centred on evenly spaced points and the
 /// perforation gaps. Where a gap and a tab meet, the laser is off; the part of
 /// a dash inside a tab keeps the tab power. The overcut repeats the first
-/// dashes and never cuts into a gap. `None` for an outline too short to walk.
-/// Linear in the edges plus the tabs and dashes.
-fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, PlanarJobError> {
+/// dashes and never cuts into a gap. The `shared` stretches are left out, see
+/// `leave_to_neighbours`. `None` for an outline too short to walk. Linear in
+/// the edges plus the tabs, dashes and shared stretches.
+fn walk(
+    outline: &[Point],
+    options: &CutOptions,
+    shared: &[Shared],
+) -> Result<Option<CutPath>, PlanarJobError> {
     let lengths: Vec<f64> = outline
         .windows(2)
         .map(|e| (e[1].x - e[0].x).hypot(e[1].y - e[0].y))
@@ -419,7 +445,16 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
             }));
         }
     }
+    for lap in 0..laps {
+        let base = lap as f64 * perimeter;
+        boundaries.extend(shared.iter().flat_map(|s| [base + s.start, base + s.end]));
+    }
     boundaries.sort_by(f64::total_cmp);
+    let shared_at = |s: f64| {
+        let s = s.rem_euclid(perimeter);
+        let index = shared.partition_point(|piece| piece.end < s);
+        (shared.get(index)?.start < s).then_some(index)
+    };
     let interpolate = |a: Point, b: Point, t: f64| -> Option<Point> {
         Some(Point {
             x: quantize(a.x + (b.x - a.x) * t).ok()?,
@@ -427,10 +462,34 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
         })
     };
     let mut steps: Vec<CutStep> = Vec::new();
+    // The steps that skip shared stretches: step, first and last stretch.
+    let mut skipped: Vec<(usize, usize, usize)> = Vec::new();
     // A gap is one move, whatever corners the outline has inside it.
-    let mut push = |point, stretch| match steps.last_mut() {
-        Some(last) if stretch == Stretch::Gap && last.stretch == Stretch::Gap => last.point = point,
-        _ => steps.push(CutStep { point, stretch }),
+    let mut push = |point, middle: f64| {
+        let last = steps.len().wrapping_sub(1);
+        let in_skipped = skipped.last().is_some_and(|&(step, ..)| step == last);
+        if let Some(index) = shared_at(middle) {
+            if in_skipped {
+                steps[last].point = point;
+                skipped.last_mut().expect("in a skipped stretch").2 = index;
+            } else {
+                skipped.push((steps.len(), index, index));
+                steps.push(CutStep {
+                    point,
+                    stretch: Stretch::Gap,
+                });
+            }
+            return;
+        }
+        let stretch = stretch(middle);
+        match steps.last_mut() {
+            Some(last)
+                if stretch == Stretch::Gap && last.stretch == Stretch::Gap && !in_skipped =>
+            {
+                last.point = point
+            }
+            _ => steps.push(CutStep { point, stretch }),
+        }
     };
     let mut at = 0.0;
     // The next boundary not yet passed: boundaries are visited once, in order.
@@ -452,7 +511,7 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
                 let Some(point) = interpolate(a, b, (x - edge_start) / length) else {
                     return Ok(None);
                 };
-                push(point, stretch((at + x) / 2.0));
+                push(point, (at + x) / 2.0);
                 at = x;
             }
             let point = if stop < edge_end {
@@ -464,22 +523,120 @@ fn walk(outline: &[Point], options: &CutOptions) -> Result<Option<CutPath>, Plan
                 b
             };
             if stop > at + EPSILON {
-                push(point, stretch((at + stop) / 2.0));
+                push(point, (at + stop) / 2.0);
                 at = stop;
             }
             edge_start = edge_end;
         }
     }
-    if steps
+    let mut path = CutPath {
+        start: outline[0],
+        steps,
+    };
+    if !skipped.is_empty() {
+        let joins: Option<Vec<_>> = skipped
+            .iter()
+            .map(|&(step, first, last)| {
+                let near = |p: Point| {
+                    Some(Point {
+                        x: quantize(p.x).ok()?,
+                        y: quantize(p.y).ok()?,
+                    })
+                };
+                Some((step, near(shared[first].from)?, near(shared[last].to)?))
+            })
+            .collect();
+        let Some(joins) = joins else {
+            return Ok(None);
+        };
+        path = leave_to_neighbours(path, &joins, closed(outline));
+    }
+    while path
+        .steps
         .last()
         .is_some_and(|step| step.stretch == Stretch::Gap)
     {
-        steps.pop();
+        path.steps.pop();
     }
-    Ok(Some(CutPath {
-        start: outline[0],
-        steps,
-    }))
+    Ok(Some(path))
+}
+
+/// Finish a path that skips shared stretches. Each join is the skipping step
+/// and the neighbour's points where it leaves and comes back: the cut goes on
+/// to the neighbour's line and starts again from it, so edges a little apart
+/// leave no uncut bridge. Leading gaps move the start instead.
+fn leave_to_neighbours(path: CutPath, skips: &[(usize, Point, Point)], closed: bool) -> CutPath {
+    let mut start = path.start;
+    let mut steps: Vec<CutStep> = Vec::with_capacity(path.steps.len() + 2 * skips.len());
+    let mut joins = skips.iter().peekable();
+    for (index, &step) in path.steps.iter().enumerate() {
+        let gap = |steps: &mut Vec<CutStep>, start: &mut Point, point| match steps.last_mut() {
+            None => *start = point,
+            Some(last) if last.stretch == Stretch::Gap => last.point = point,
+            Some(_) => steps.push(CutStep {
+                point,
+                stretch: Stretch::Gap,
+            }),
+        };
+        let Some(&(_, leaves, returns)) = joins.next_if(|&&(at, ..)| at == index) else {
+            match step.stretch {
+                Stretch::Gap => gap(&mut steps, &mut start, step.point),
+                _ => steps.push(step),
+            }
+            continue;
+        };
+        if let Some(&last) = steps.last()
+            && last.stretch != Stretch::Gap
+            && last.point != leaves
+        {
+            steps.push(CutStep {
+                point: leaves,
+                ..last
+            });
+        }
+        let next = path.steps.get(index + 1).map(|next| next.stretch);
+        match next {
+            Some(stretch) if stretch != Stretch::Gap && returns != step.point => {
+                gap(&mut steps, &mut start, returns);
+                steps.push(CutStep {
+                    point: step.point,
+                    stretch,
+                });
+            }
+            _ => gap(&mut steps, &mut start, step.point),
+        }
+    }
+    // A closed outline without overcut ends where it starts: a stretch skipped
+    // on one side of that point is joined from the other.
+    if let (true, [first, ..], [.., last], [first_skip, ..], [.., last_skip]) = (
+        closed,
+        path.steps.as_slice(),
+        path.steps.as_slice(),
+        skips,
+        skips,
+    ) && last.point == path.start
+    {
+        if first_skip.0 == 0 && last.stretch != Stretch::Gap && first_skip.1 != last.point {
+            steps.push(CutStep {
+                point: first_skip.1,
+                ..*last
+            });
+        }
+        if last_skip.0 == path.steps.len() - 1
+            && first.stretch != Stretch::Gap
+            && last_skip.2 != path.start
+        {
+            start = last_skip.2;
+            steps.insert(
+                0,
+                CutStep {
+                    point: path.start,
+                    ..*first
+                },
+            );
+        }
+    }
+    CutPath { start, steps }
 }
 
 #[cfg(test)]
@@ -518,7 +675,7 @@ mod tests {
             ..CutOptions::OFF
         };
         let started = std::time::Instant::now();
-        let path = super::walk(&outline, &options).unwrap().unwrap();
+        let path = super::walk(&outline, &options, &[]).unwrap().unwrap();
         assert!(
             started.elapsed().as_secs_f64() < 1.0,
             "{:?}",
@@ -535,7 +692,7 @@ mod tests {
             .map(|(x, y)| Point { x, y })
             .to_vec();
         assert!(matches!(
-            super::walk(&huge, &options),
+            super::walk(&huge, &options, &[]),
             Err(crate::job::PlanarJobError::OutputTooLarge)
         ));
     }

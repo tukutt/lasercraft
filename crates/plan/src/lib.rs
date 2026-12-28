@@ -21,6 +21,7 @@ pub mod prepared_processing;
 pub mod process_estimator;
 pub mod processing;
 pub mod raster_scan;
+pub mod shared_edges;
 pub mod templates;
 pub mod vector_ordering;
 pub mod vector_planning;
