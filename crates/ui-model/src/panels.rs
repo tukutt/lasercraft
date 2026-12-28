@@ -27,6 +27,8 @@ pub enum Panel {
     History,
     /// The selected object, its layer settings, and the machine, in tabs.
     Properties,
+    /// Running a job: the machine, distance, framing, preview and progress.
+    Run,
 }
 
 /// A region a panel can be docked in. The canvas always keeps the centre.
@@ -73,6 +75,7 @@ pub enum PanelIcon {
     Layers,
     History,
     Settings,
+    Run,
 }
 
 /// One row of the registry.
@@ -129,6 +132,16 @@ pub const REGISTRY: &[PanelSpec] = &[
         default_size: 283.,
         open_by_default: true,
     },
+    PanelSpec {
+        panel: Panel::Run,
+        title: "Run",
+        icon: PanelIcon::Run,
+        docks: SIDE_DOCKS,
+        default_dock: Dock::Right,
+        min_size: 260.,
+        default_size: 300.,
+        open_by_default: false,
+    },
 ];
 
 impl Panel {
@@ -154,6 +167,7 @@ impl Panel {
             Panel::Objects => "objects",
             Panel::History => "history",
             Panel::Properties => "properties",
+            Panel::Run => "run",
         }
     }
     pub fn from_id(id: &str) -> Option<Panel> {

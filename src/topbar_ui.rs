@@ -127,6 +127,7 @@ impl Studio {
                 .child(self.project_tabs(cx))
             })
             .child(drag_area())
+            .child(self.workspace_switch(cx))
             .child(self.chrome_button(
                 "application-settings",
                 Icon::Gear,

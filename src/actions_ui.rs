@@ -3,7 +3,7 @@
 //! command palette and the cheat sheet all go through here.
 use super::*;
 use lasercraft::keymap::{Action, Category, Chord, KeyContext};
-use lasercraft::panels::Preset;
+use lasercraft::panels::{Preset, Workspace};
 use lasercraft::path_ops::BooleanOperation;
 use lasercraft::session::UiRequest;
 
@@ -164,6 +164,9 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         | A::ObjectsPanel
         | A::PropertiesPanel
         | A::HistoryPanel
+        | A::RunPanel
+        | A::DesignWorkspace
+        | A::RunWorkspace
         | A::DockSelectionToolbar
         | A::TabsBesideMenus
         | A::GeometryInToolbar
@@ -251,6 +254,9 @@ impl Studio {
             A::ObjectsPanel => Some(self.panels.is_visible(Panel::Objects)),
             A::PropertiesPanel => Some(self.panels.is_visible(Panel::Properties)),
             A::HistoryPanel => Some(self.panels.is_visible(Panel::History)),
+            A::RunPanel => Some(self.panels.is_visible(Panel::Run)),
+            A::DesignWorkspace => Some(self.workspace == Workspace::Design),
+            A::RunWorkspace => Some(self.workspace == Workspace::Run),
             A::DockSelectionToolbar => {
                 Some(self.panels.toolbars.selection == lasercraft::panels::ToolbarPlace::Top)
             }
@@ -281,13 +287,21 @@ impl Studio {
             A::ObjectsPanel
             | A::PropertiesPanel
             | A::HistoryPanel
+            | A::RunPanel
+            | A::DesignWorkspace
+            | A::RunWorkspace
             | A::DockSelectionToolbar
             | A::TabsBesideMenus
             | A::GeometryInToolbar
             | A::SwapPanels => true,
-            A::ResetLayout => self.panels != Default::default(),
-            A::CompactLayout => self.panels != Preset::Compact.layout(),
-            A::WideLayout => self.panels != Preset::Wide.layout(),
+            A::ResetLayout => self.panels != self.workspace.layout(),
+            // These arrange the design panels.
+            A::CompactLayout => {
+                self.workspace == Workspace::Design && self.panels != Preset::Compact.layout()
+            }
+            A::WideLayout => {
+                self.workspace == Workspace::Design && self.panels != Preset::Wide.layout()
+            }
             A::ConnectDevice => self.selection_blocker().is_none(),
             A::HomeDevice | A::MoveHead | A::MarkArea | A::Preview | A::Framing | A::Process => {
                 self.editor_activity_blocker(false).is_none()
@@ -513,6 +527,9 @@ impl Studio {
             A::ObjectsPanel => self.toggle_panel(Panel::Objects, window, cx),
             A::PropertiesPanel => self.toggle_panel(Panel::Properties, window, cx),
             A::HistoryPanel => self.toggle_panel(Panel::History, window, cx),
+            A::RunPanel => self.toggle_panel(Panel::Run, window, cx),
+            A::DesignWorkspace => self.set_workspace(Workspace::Design, cx),
+            A::RunWorkspace => self.set_workspace(Workspace::Run, cx),
             A::DockSelectionToolbar => {
                 use lasercraft::panels::{Toolbar, ToolbarPlace};
                 let place = match self.panels.toolbars.selection {
@@ -536,7 +553,7 @@ impl Studio {
                 layout.swap_sides();
                 self.set_panel_layout(layout, cx);
             }
-            A::ResetLayout => self.set_panel_layout(Default::default(), cx),
+            A::ResetLayout => self.set_panel_layout(self.workspace.layout(), cx),
             A::CompactLayout => self.set_panel_layout(Preset::Compact.layout(), cx),
             A::WideLayout => self.set_panel_layout(Preset::Wide.layout(), cx),
             A::AlignLeft
@@ -636,6 +653,7 @@ impl Studio {
                 .filter(|panel| self.panels.is_visible(*panel))
                 .collect::<Vec<_>>(),
             "panel_layout": self.panels,
+            "workspace": self.workspace,
             "selected_objects": self.selection.observed.targets.len(),
             "message": self.message.as_str(),
             "last_action": self.last_ui_action,

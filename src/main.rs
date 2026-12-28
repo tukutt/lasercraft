@@ -89,6 +89,7 @@ mod processing_settings_ui;
 mod project_tabs_ui;
 mod recipe_ui;
 mod recovery_ui;
+mod run_panel_ui;
 mod selection_toolbar_ui;
 mod selection_ui;
 mod shape_options_ui;
@@ -1369,12 +1370,19 @@ enum Startup {
 struct Studio {
     /// The docking layout: where each panel sits and which are closed.
     panels: lasercraft::panels::PanelLayout,
-    /// The layout last read from preferences, so only a new one replaces `panels`.
-    applied_panels: lasercraft::panels::PanelLayout,
+    /// The panels last read from preferences, so only new ones replace those shown.
+    applied_panels: (
+        lasercraft::panels::Workspace,
+        lasercraft::panels::PanelLayout,
+        Option<lasercraft::panels::PanelLayout>,
+    ),
     /// Whether layout changes can be saved.
     panels_persist: bool,
-    /// A layout change waits for an earlier preference save to finish.
-    panels_pending: bool,
+    /// Panel changes waiting for an earlier preference save to finish.
+    panel_saves: std::collections::VecDeque<run_panel_ui::PanelSave>,
+    workspace: lasercraft::panels::Workspace,
+    /// The other workspace's panels, once it was shown.
+    other_panels: Option<lasercraft::panels::PanelLayout>,
     /// What the drag under way, if any, moves.
     drag_kind: std::rc::Rc<std::cell::Cell<toolbars_ui::DragKind>>,
     tool_bounds: toolbars_ui::ToolBounds,
@@ -1476,6 +1484,7 @@ struct Studio {
     processing_sliders: Option<[Entity<SliderState>; 4]>,
     processing_slider_focus: Option<[FocusHandle; 4]>,
     inspector_scroll: ScrollHandle,
+    run_scroll: ScrollHandle,
     properties_tabs: lasercraft_ui_model::properties::PropertiesTabs,
     processing_slider_gesture: Option<(usize, Observed)>,
     processing_draft: Option<ProcessingDraft>,
@@ -1990,6 +1999,7 @@ impl Studio {
             processing_sliders: None,
             processing_slider_focus: None,
             inspector_scroll: ScrollHandle::new(),
+            run_scroll: ScrollHandle::new(),
             properties_tabs: Default::default(),
             processing_slider_gesture: None,
             processing_draft: None,
@@ -2182,7 +2192,9 @@ impl Studio {
             panels: Default::default(),
             applied_panels: Default::default(),
             panels_persist: false,
-            panels_pending: false,
+            panel_saves: Default::default(),
+            workspace: Default::default(),
+            other_panels: None,
             drag_kind: Default::default(),
             tool_bounds: Default::default(),
             top_strip_measured: Default::default(),
@@ -2274,13 +2286,19 @@ impl Studio {
             || self.autosave_enabled != snapshot.autosave.enabled
             || self.appearance != snapshot.appearance;
         self.panels_persist = snapshot.persistence_available;
-        if self.applied_panels != snapshot.panel_layout {
-            self.applied_panels = snapshot.panel_layout.clone();
-            // A newer local layout still waiting to be saved wins.
-            if !self.panels_pending {
-                self.panels = snapshot.panel_layout.clone();
+        let panels = (
+            snapshot.workspace,
+            snapshot.panel_layout.clone(),
+            snapshot.other_layout.clone(),
+        );
+        if self.applied_panels != panels {
+            // Newer local changes still waiting to be saved win.
+            if self.panel_saves.is_empty() {
+                (self.workspace, self.panels, self.other_panels) = panels.clone();
+                self.hover_hint = None;
                 changed = true;
             }
+            self.applied_panels = panels;
         }
         if self.keymap_watch.file != snapshot.keymap_file {
             self.keymap_watch.file = snapshot.keymap_file.clone();
@@ -2357,7 +2375,7 @@ impl Studio {
             let _ = view.update(cx, |studio, cx| {
                 studio.preference_busy = false;
                 studio.refresh();
-                studio.flush_panel_layout(cx);
+                studio.flush_panel_saves(cx);
                 // An empty `saved` keeps quiet on success (layout changes show themselves).
                 if !reply.ok {
                     studio.message = Notice::error(

@@ -45,6 +45,8 @@ fn nondefault_preferences_busy_and_release() {
         appearance: Default::default(),
         bed_photo_corners: None,
         panel_layout: Default::default(),
+        workspace: Default::default(),
+        other_layout: None,
         keymap_file: Some(path.with_extension("keymap.json")),
         persistence_available: true,
         diagnostic: None,
