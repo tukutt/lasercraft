@@ -4,6 +4,7 @@ use lasercraft::{
     automation::run_action,
     composition::{SelectionTarget as T, TargetBounds},
     controller::SelectionChange,
+    model::Point,
 };
 use serde_json::{Value, json};
 
@@ -164,6 +165,81 @@ fn partial_arc_array_reaches_both_ends_and_refusals_change_nothing() {
     }
 }
 
+#[test]
+fn path_array_follows_a_line_or_a_circle_in_one_undo_step() {
+    for (rotate, angle) in [(true, 90.), (false, 0.)] {
+        let mut c = fixture();
+        let line = c
+            .create_line(
+                Point { x: 250., y: 100. },
+                // Relative to the start.
+                Point { x: 0., y: 100. },
+                c.vector_state().selection_epoch,
+            )
+            .unwrap();
+        let before = c.document().clone();
+        let layout = json!({"kind":"path","path":line,"copies":3,"rotate_copies":rotate});
+        let group = T::Group { id: 1 };
+        let result = c
+            .array_targets(&[group], &serde_json::from_value(layout).unwrap())
+            .unwrap();
+        // The group stays; three copies of it sit on the line, ends included.
+        assert_eq!(result.group_ids.len(), 3);
+        assert_eq!(result.selection_targets.len(), 4);
+        for (id, y) in result.group_ids.iter().zip([100., 150., 200.]) {
+            let at = centre(bounds(&c, T::Group { id: *id }));
+            assert!(near(at.0, 250.) && near(at.1, y), "{at:?}");
+        }
+        for id in &result.shape_ids {
+            let shape = c.document().shapes.iter().find(|s| s.id() == *id).unwrap();
+            assert!(near(shape.rotation_degrees(), angle), "{rotate}");
+        }
+        assert!(c.undo());
+        assert_eq!(c.document(), &before);
+    }
+    // Round the ellipse: closed, so no copy doubles the first.
+    let mut c = fixture();
+    let layout = json!({"kind":"path","path":2,"copies":5});
+    let result = c
+        .array_targets(
+            &[T::Shape { id: 1 }, T::Shape { id: 2 }],
+            &serde_json::from_value(layout).unwrap(),
+        )
+        .unwrap();
+    let centres: Vec<_> = (result.shape_ids.iter())
+        .map(|id| centre(bounds(&c, T::Shape { id: *id })))
+        .collect();
+    assert_eq!(centres.len(), 5);
+    for (i, (x, y)) in centres.iter().enumerate() {
+        let on = ((x - 35.) / 15.).powi(2) + ((y - 160.) / 10.).powi(2);
+        assert!((on - 1.).abs() < 1e-2, "{x} {y}");
+        assert!(centres[..i].iter().all(|(a, b)| (a - x).hypot(b - y) > 5.));
+    }
+}
+
+#[test]
+fn path_array_refuses_a_path_it_copies_or_cannot_follow() {
+    let mut c = fixture();
+    let before = c.document().clone();
+    for (targets, path, reason) in [
+        (json!([shape(2)]), 2, "besides the path"),
+        (
+            json!([{"kind":"group","id":1}]),
+            3,
+            "part of a copied group",
+        ),
+        (json!([shape(1)]), 99, "doesn't exist"),
+    ] {
+        let error = run_action(
+            &mut c,
+            "array_targets",
+            json!({"targets":targets,"layout":{"kind":"path","path":path,"copies":4}}),
+        )
+        .unwrap_err();
+        assert!(error.message.contains(reason), "{}", error.message);
+        assert_eq!(c.document(), &before);
+    }
+}
 #[test]
 fn cli_and_mcp_array_text_and_groups_through_the_shared_command() {
     let text = json!({"text":"AB","font":{"family":"Lato"},"font_size_pt":36});

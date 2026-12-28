@@ -1,4 +1,4 @@
-//! Grid and circular arrays: where each copy of a selection goes.
+//! Grid, circular and path arrays: where each copy of a selection goes.
 //!
 //! The selection is arrayed as one block around the centre of its world
 //! bounds. Each copy is described by a rotation about that centre followed by
@@ -7,8 +7,10 @@
 //! stays where it is: the array position it already occupies gets no copy.
 use crate::{
     composition::{CompositionError, TargetBounds},
-    model::Point,
+    model::{Document, Point, Shape},
+    path_ops::world_curves,
 };
+use kurbo::{ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathEl, PathSeg};
 use serde::{Deserialize, Serialize};
 
 /// Most items (source included) one array makes.
@@ -16,6 +18,9 @@ pub const MAX_ARRAY_ITEMS: u32 = 500;
 
 /// Angles within this many degrees of a whole turn are the source's own spot.
 const SAME_ANGLE: f64 = 1e-9;
+
+/// A path item this close to the source's centre (mm) is the source itself.
+const SAME_SPOT_MM: f64 = 1e-3;
 
 /// Offsets smaller than this (mm) are no move.
 const SETTLED_MM: f64 = 1e-9;
@@ -27,6 +32,8 @@ pub enum ArrayLayout {
     Grid(GridArray),
     /// Copies around a centre point, clockwise on the canvas for positive angles.
     Circular(CircularArray),
+    /// Copies along the line or outline of another shape.
+    Path(PathArray),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -105,6 +112,28 @@ impl Default for CircularArray {
     }
 }
 
+/// Copies along a path, each with its centre on it. The source stays where it
+/// is. Give either `copies` or `spacing_mm`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PathArray {
+    /// The id of the path: a shape with one line or outline, not text or an image.
+    #[schemars(range(min = 1))]
+    pub path: u64,
+    /// Items spread evenly over the path. An open path has one at each end; a
+    /// closed one starts at its first point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = MAX_ARRAY_ITEMS))]
+    pub copies: Option<u32>,
+    /// Or as many items as fit this far apart, in mm along the path, from its start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing_mm: Option<f64>,
+    /// Turn each copy to follow the path (default), or keep it upright. A copy
+    /// keeps the source's angle where the path runs to the right.
+    #[serde(default = "yes")]
+    pub rotate_copies: bool,
+}
+
 fn full_turn() -> f64 {
     360.
 }
@@ -154,10 +183,121 @@ fn invalid(message: &str) -> CompositionError {
     CompositionError::validation(message)
 }
 
-/// The copies `layout` makes of a selection with world `bounds`, without the source.
+/// Lengths along a path are this close, in mm.
+const LENGTH_ACCURACY: f64 = 1e-7;
+
+/// The items of `array`: where each sits on the path and the path's direction
+/// there, in degrees.
+fn along_path(
+    array: &PathArray,
+    document: &Document,
+) -> Result<Vec<(kurbo::Point, f64)>, CompositionError> {
+    let shape = (document.shapes.iter())
+        .find(|shape| shape.id() == array.path)
+        .ok_or_else(|| invalid("The array's path doesn't exist"))?;
+    let unusable = || invalid("Choose a line or outline as the path, not text or an image");
+    if matches!(shape, Shape::Text { .. }) {
+        return Err(unusable());
+    }
+    let path = world_curves(shape).map_err(|_| unusable())?;
+    let starts = (path.elements().iter()).filter(|el| matches!(el, PathEl::MoveTo(_)));
+    if starts.count() != 1 {
+        return Err(invalid("Choose a path with a single line or outline"));
+    }
+    let closed = path.elements().last() == Some(&PathEl::ClosePath);
+    let segments: Vec<_> = path
+        .segments()
+        .map(|segment| (segment, segment.arclen(LENGTH_ACCURACY)))
+        .filter(|(_, length)| *length > LENGTH_ACCURACY)
+        .collect();
+    let total: f64 = segments.iter().map(|(_, length)| length).sum();
+    if !total.is_finite() || segments.is_empty() {
+        return Err(invalid("The array's path has no length"));
+    }
+    let (count, step) = match (array.copies, array.spacing_mm) {
+        (Some(copies), None) => {
+            if copies == 0 || copies > MAX_ARRAY_ITEMS {
+                return Err(invalid("An array along a path makes 1 to 500 items"));
+            }
+            let gaps = if closed { copies } else { (copies - 1).max(1) };
+            (copies, total / f64::from(gaps))
+        }
+        (None, Some(spacing)) => {
+            if !spacing.is_finite() || spacing <= 0. {
+                return Err(invalid("The spacing along a path must be more than 0 mm"));
+            }
+            // Closed, the gap from the last item back to the first is at least
+            // as long, give or take what rounding a length costs.
+            let slack = if closed { 1e-3 * spacing } else { 1e-6 };
+            let gaps = (total + slack) / spacing;
+            if gaps >= f64::from(MAX_ARRAY_ITEMS) {
+                return Err(invalid(
+                    "An array makes at most 500 items; use a larger spacing",
+                ));
+            }
+            let items = gaps as u32 + u32::from(!closed);
+            (items.max(1), spacing)
+        }
+        _ => {
+            return Err(invalid(
+                "Give the number of copies or their spacing along the path",
+            ));
+        }
+    };
+    let mut segment = 0;
+    let mut before = 0.;
+    Ok((0..count)
+        .map(|k| {
+            let at = f64::from(k) * step;
+            // On a corner, follow the segment that leaves it.
+            while segment + 1 < segments.len()
+                && at >= before + segments[segment].1 - LENGTH_ACCURACY
+            {
+                before += segments[segment].1;
+                segment += 1;
+            }
+            let (curve, length) = segments[segment];
+            let t = curve.inv_arclen((at - before).clamp(0., length), LENGTH_ACCURACY);
+            (curve.eval(t), direction(curve, t).to_degrees())
+        })
+        .collect())
+}
+
+/// The direction of `curve` at `t`, also where a handle lies on its node.
+fn direction(curve: PathSeg, t: f64) -> f64 {
+    let near = |t: f64| {
+        let step = if t < 0.5 { 1e-4 } else { -1e-4 };
+        (curve.eval(t + step) - curve.eval(t)) * step.signum()
+    };
+    let tangent = match curve {
+        PathSeg::Line(line) => line.p1 - line.p0,
+        PathSeg::Quad(quad) => quad.deriv().eval(t).to_vec2(),
+        PathSeg::Cubic(cubic) => cubic.deriv().eval(t).to_vec2(),
+    };
+    if tangent.hypot() > 1e-6 {
+        tangent.atan2()
+    } else {
+        near(t).atan2()
+    }
+}
+
+/// Whether copies can follow shape `id`.
+pub fn is_array_path(document: &Document, id: u64) -> bool {
+    let array = PathArray {
+        path: id,
+        copies: Some(1),
+        spacing_mm: None,
+        rotate_copies: true,
+    };
+    along_path(&array, document).is_ok()
+}
+
+/// The copies `layout` makes of a selection of `document` with world
+/// `bounds`, without the source.
 pub fn array_copies(
     layout: &ArrayLayout,
     bounds: TargetBounds,
+    document: &Document,
 ) -> Result<Vec<ArrayCopy>, CompositionError> {
     if ![bounds.x, bounds.y, bounds.width, bounds.height]
         .iter()
@@ -225,6 +365,19 @@ pub fn array_copies(
                 })
                 .collect()
         }
+        ArrayLayout::Path(array) => {
+            let source = bounds_center(bounds);
+            along_path(&array, document)?
+                .into_iter()
+                .map(|(at, degrees)| ArrayCopy {
+                    dx: at.x - source.x,
+                    dy: at.y - source.y,
+                    degrees: if array.rotate_copies { degrees } else { 0. },
+                })
+                // The source already sits there.
+                .filter(|copy| copy.dx.hypot(copy.dy) > SAME_SPOT_MM)
+                .collect()
+        }
     };
     if copies
         .iter()
@@ -255,6 +408,155 @@ mod tests {
         width: 30.,
         height: 40.,
     };
+
+    fn array_copies(
+        layout: &ArrayLayout,
+        bounds: TargetBounds,
+    ) -> Result<Vec<ArrayCopy>, CompositionError> {
+        super::array_copies(layout, bounds, &Document::default())
+    }
+
+    /// Where the copies along `shape` go: centre and angle.
+    fn along(shape: Shape, spread: serde_json::Value) -> Result<Vec<[f64; 3]>, String> {
+        let mut layout = serde_json::json!({"kind": "path", "path": shape.id()});
+        for (key, value) in spread.as_object().unwrap() {
+            layout[key] = value.clone();
+        }
+        let mut document = Document::default();
+        document.shapes.push(shape);
+        super::array_copies(&serde_json::from_value(layout).unwrap(), B, &document)
+            .map(|copies| {
+                (copies.iter())
+                    .map(|c| [25. + c.dx, 40. + c.dy, c.degrees])
+                    .collect()
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    fn assert_items(items: &[[f64; 3]], expected: &[[f64; 3]]) {
+        assert_eq!(items.len(), expected.len(), "{items:?}");
+        for (a, b) in items.iter().zip(expected) {
+            assert!(
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3),
+                "{a:?} {b:?}"
+            );
+        }
+    }
+
+    /// 60 mm right from `start`, then 40 mm down.
+    fn elbow(start: Point) -> Shape {
+        let Point { x, y } = start;
+        Shape::Path {
+            id: 7,
+            points: vec![
+                start,
+                Point { x: x + 60., y },
+                Point {
+                    x: x + 60.,
+                    y: y + 40.,
+                },
+            ],
+            transform: Default::default(),
+        }
+    }
+    const START: Point = Point { x: 100., y: 100. };
+
+    fn circle() -> Shape {
+        Shape::Ellipse {
+            id: 7,
+            radius_x: 20.,
+            radius_y: 20.,
+            transform: crate::curves::CurveTransform {
+                translate_x: 100.,
+                translate_y: 100.,
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn copies_spread_over_an_open_path_from_end_to_end() {
+        assert_items(
+            &along(elbow(START), serde_json::json!({"copies": 6})).unwrap(),
+            &[
+                [100., 100., 0.],
+                [120., 100., 0.],
+                [140., 100., 0.],
+                // On the corner, along the side that leaves it.
+                [160., 100., 90.],
+                [160., 120., 90.],
+                [160., 140., 90.],
+            ],
+        );
+        // 100 mm hold three gaps of 30 mm; the rest stays free at the end.
+        let upright = serde_json::json!({"spacing_mm": 30, "rotate_copies": false});
+        assert_items(
+            &along(elbow(START), upright).unwrap(),
+            &[
+                [100., 100., 0.],
+                [130., 100., 0.],
+                [160., 100., 0.],
+                [160., 130., 0.],
+            ],
+        );
+        // A copy that lands on the end is kept.
+        let halves = serde_json::json!({"spacing_mm": 50});
+        assert_eq!(along(elbow(START), halves).unwrap().len(), 3);
+        let one = serde_json::json!({"copies": 1});
+        assert_items(&along(elbow(START), one).unwrap(), &[[100., 100., 0.]]);
+    }
+
+    #[test]
+    fn copies_go_once_round_a_closed_path() {
+        let eighth = 40. * std::f64::consts::PI / 8.;
+        for spread in [
+            serde_json::json!({"copies": 8}),
+            serde_json::json!({ "spacing_mm": eighth }),
+        ] {
+            let items = along(circle(), spread).unwrap();
+            assert_eq!(items.len(), 8);
+            for (i, [x, y, degrees]) in items.iter().enumerate() {
+                let (rx, ry) = (x - 100., y - 100.);
+                assert!((rx.hypot(ry) - 20.).abs() < 0.02);
+                // Turned to the tangent, an eighth of the way to the next.
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                assert!((rx * cos + ry * sin).abs() < 0.05);
+                let [nx, ny, _] = items[(i + 1) % 8];
+                let chord = 40. * 22.5_f64.to_radians().sin();
+                assert!(((nx - x).hypot(ny - y) - chord).abs() < 0.05);
+            }
+        }
+    }
+
+    #[test]
+    fn a_source_on_the_path_is_not_doubled() {
+        let from_source = elbow(Point { x: 25., y: 40. });
+        let items = along(from_source, serde_json::json!({"copies": 4})).unwrap();
+        assert_eq!(items.len(), 3);
+    }
+
+    #[test]
+    fn path_arrays_refuse_what_they_cannot_follow_or_count() {
+        for (spread, reason) in [
+            (serde_json::json!({}), "number of copies or their spacing"),
+            (
+                serde_json::json!({"copies": 3, "spacing_mm": 3}),
+                "number of copies or their spacing",
+            ),
+            (serde_json::json!({"copies": 0}), "1 to 500"),
+            (serde_json::json!({"copies": 501}), "1 to 500"),
+            (serde_json::json!({"spacing_mm": 0}), "more than 0"),
+            (serde_json::json!({"spacing_mm": -4}), "more than 0"),
+            (serde_json::json!({"spacing_mm": 0.1}), "larger spacing"),
+        ] {
+            let error = along(elbow(START), spread).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+        }
+        let mut document = Document::default();
+        assert!(!is_array_path(&document, 7));
+        document.shapes.push(circle());
+        assert!(is_array_path(&document, 7));
+    }
 
     fn near(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9

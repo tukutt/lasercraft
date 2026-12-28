@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-179 tools (* marks a required argument), full list sha256 300cc389ff217ed3fcaae365ef9fce8fe06f0704d5624637245411aa6a3936c2
+179 tools (* marks a required argument), full list sha256 2b03f75e69cefd5da1eb9591f88d0aa5548d82d3312dcdb450f0baf596ec42b7
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -521,10 +521,10 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: cbf8439e52194aef
 
 ## array_targets
-Array shapes or groups, as one block: a grid (columns right, rows down, spacing between edges or centres) or copies round a circle (optionally turned with their angle). Adds independent copies, keeps the source and selects all of them, in one undoable edit.
+Array shapes or groups, as one block: a grid (columns right, rows down, spacing between edges or centres), copies round a circle, or copies along the line or outline of another shape by number or spacing (both optionally turned with their direction). Adds independent copies, keeps the source and selects all of them, in one undoable edit.
 arguments: targets*, layout*, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 1038998d538bb75b
+schema sha256: 1d9142db438a5325
 
 ## resize_targets
 Resize the aggregate box of explicit targets to a width and/or height in one undo step, keeping its anchor (a corner, side middle or center; default top_left) in place, as the canvas handles do (center for Alt). Optional aspect lock.
