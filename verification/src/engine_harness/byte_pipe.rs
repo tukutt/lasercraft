@@ -314,11 +314,9 @@ impl Write for Pipe {
         Ok(len)
     }
     fn flush(&mut self) -> io::Result<()> {
-        if self.control.closure.is_closed() {
-            Err(io::ErrorKind::BrokenPipe.into())
-        } else {
-            Ok(())
-        }
+        // As on a socket: a write is handed over at once, so nothing waits
+        // here, and a peer that hung up shows on the next read or write.
+        Ok(())
     }
 }
 
@@ -500,6 +498,21 @@ mod tests {
             io::ErrorKind::BrokenPipe
         );
         handle.interrupt().unwrap();
+    }
+    /// The peer may read the bytes and hang up before the writer flushes.
+    #[test]
+    fn flush_after_the_peer_read_everything_and_hung_up_is_not_an_error() {
+        let (mut left, mut right) = pair();
+        left.write_all(b"sent").unwrap();
+        let mut bytes = [0; 4];
+        right.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"sent");
+        drop(right);
+        left.flush().unwrap();
+        assert_eq!(
+            left.write(b"x").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
     }
     #[test]
     fn full_queue_write_times_out_without_accepting_an_extra_chunk() {
