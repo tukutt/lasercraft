@@ -15,6 +15,8 @@ pub(super) struct SizeField {
 
 /// Below this many pixels a label would cover the object.
 const ROOM: f32 = 24.;
+/// Room for a label or its field, which the edge of the bed would cut off.
+const LABEL: (f32, f32) = (88., 24.);
 
 impl Studio {
     fn open_size_field(
@@ -86,7 +88,8 @@ impl Studio {
             .is_some_and(|field| field.input.read(cx).focus_handle(cx).is_focused(window))
     }
 
-    /// The two sizes of the selection's box `b`, below it and to its left.
+    /// The two sizes of the selection's box `b`, below it and to its left, or
+    /// on the other side, then inside it, where the bed ends.
     pub(super) fn dimension_labels(
         &self,
         b: TargetBounds,
@@ -97,14 +100,14 @@ impl Studio {
             return Vec::new();
         }
         let epoch = self.selection.observed.epoch;
-        let label = |width: bool, size: f64, right: f32, top: f32| {
+        // `x` is its right end, or its left one with `after`.
+        let label = |width: bool, size: f64, x: f32, after: bool, top: f32| {
             let place = div();
-            // Both end at `right`: the rotate handle may be under the middle,
-            // and the one that bends a text is on the right.
-            let at = (div().absolute().top(px(top)).left(px(right - 100.)))
+            let left = if after { x } else { x - 100. };
+            let at = (div().absolute().top(px(top)).left(px(left)))
                 .w(px(100.))
                 .flex()
-                .justify_end();
+                .when(!after, |at| at.justify_end());
             let field = (self.size_field.as_ref())
                 .filter(|field| field.width == width && field.epoch == epoch);
             if let Some(field) = field {
@@ -160,15 +163,31 @@ impl Studio {
                 .child(text);
             at.child(label).into_any_element()
         };
+        let (x, y) = (viewport.x(b.x), viewport.y(b.y));
         let (w, h) = (viewport.x(b.width), viewport.y(b.height));
         let mut labels = Vec::new();
         if b.width > 0. && (w >= ROOM || h < ROOM) {
-            let right = viewport.x(b.x) + w / 2. - 10.;
-            labels.push(label(true, b.width, right, viewport.y(b.y) + h + 10.));
+            // It ends before the middle, where the rotate handle may be.
+            let right = (x + w / 2. - 10.).max(LABEL.0);
+            let top = if y + h + 10. + LABEL.1 <= viewport.height {
+                y + h + 10.
+            } else if y >= 10. + LABEL.1 {
+                y - 10. - LABEL.1
+            } else {
+                y + h - 10. - LABEL.1
+            };
+            labels.push(label(true, b.width, right, false, top));
         }
         if b.height > 0. && (h >= ROOM || w < ROOM) {
-            let top = viewport.y(b.y) + h / 2. - 9.;
-            labels.push(label(false, b.height, viewport.x(b.x) - 10., top));
+            let middle = y + h / 2.;
+            labels.push(if x >= 10. + LABEL.0 {
+                label(false, b.height, x - 10., false, middle - 9.)
+            } else {
+                // Under the handle that bends a text, on the right.
+                let beside = x + w + 10. + LABEL.0 <= viewport.width;
+                let left = if beside { x + w + 10. } else { x + 10. };
+                label(false, b.height, left, true, middle + 10.)
+            });
         }
         labels
     }

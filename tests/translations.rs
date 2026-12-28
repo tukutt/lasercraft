@@ -24,7 +24,7 @@ const NOT_SHOWN: [&str; 17] = [
     "ends_with(",
     "contains(",
     "env(",
-    "error(",
+    "#[error(",
     "doc =",
 ];
 

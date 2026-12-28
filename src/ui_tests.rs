@@ -12983,3 +12983,51 @@ fn french_is_drawn_and_never_reported(cx: &mut TestAppContext) {
     });
     let _ = std::fs::remove_file(path);
 }
+
+/// Against an edge of the bed, which cuts off what is past it, the sizes go to
+/// the other side of the selection or inside it.
+#[gpui::test]
+fn sizes_on_the_drawing_stay_on_the_bed(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    for (n, (x, y, width, height)) in [
+        (0., 0., 30., 45.),
+        (255., 245., 45., 55.),
+        (0., 0., 300., 300.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = action(
+            &handle,
+            "add_rectangle",
+            json!({"x":x,"y":y,"width":width,"height":height}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        action(
+            &handle,
+            "select_targets",
+            json!({"targets":[{"kind":"shape","id":id}],"change":"replace"}),
+        );
+        settle(cx, &view, "drawn and selected", |s| {
+            s.document.shapes.len() == n + 1
+                && s.selection.observed.targets
+                    == [lasercraft::composition::SelectionTarget::Shape { id }]
+        });
+        let (start, end) = (
+            bed_point(cx, &view, (0., 0.)),
+            bed_point(cx, &view, (300., 300.)),
+        );
+        for name in ["size-width", "size-height"] {
+            let label = cx.debug_bounds(name).unwrap();
+            assert!(
+                label.left() >= start.x
+                    && label.top() >= start.y
+                    && label.right() <= end.x
+                    && label.bottom() <= end.y,
+                "{name} of {width} × {height}: {label:?}"
+            );
+        }
+    }
+}
