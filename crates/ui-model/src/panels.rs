@@ -25,7 +25,7 @@ pub enum Panel {
     Objects,
     /// Undo history: the named steps, newest first.
     History,
-    /// Device, material and the selection's processing settings.
+    /// The selected object, its layer settings, and the machine, in tabs.
     Properties,
 }
 

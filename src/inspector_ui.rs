@@ -1,5 +1,6 @@
 //! The Objects panel and the Properties inspector.
 use super::*;
+use lasercraft_ui_model::properties::PropertiesTab;
 
 impl Studio {
     #[cfg(test)]
@@ -347,13 +348,12 @@ impl Studio {
             })
     }
 
-    pub(super) fn inspector(&self, cx: &mut Context<Self>) -> Div {
+    /// Device, tool, material and distance.
+    fn machine_tab(&self, cx: &mut Context<Self>) -> Div {
         let mut p = div()
-            .debug_selector(|| "properties-panel".into())
             .w_full()
             .flex()
             .flex_col()
-            .text_color(rgb(palette().text))
             .child(self.device_card(cx))
             .child(self.tool_row(cx))
             .when(self.document.tool == SheetTool::FineBlade, |panel| {
@@ -590,6 +590,119 @@ impl Studio {
                     el.child(deferred(self.automatic_distance_tooltip()).with_priority(1))
                 }),
         );
+        p
+    }
+
+    fn properties_tab_bar(&self, cx: &mut Context<Self>) -> Div {
+        let shown = self.properties_tabs.shown();
+        let mut bar = div()
+            .h(px(34.))
+            .flex_shrink_0()
+            .px(px(12.))
+            .flex()
+            .gap(px(4.))
+            .border_b_1()
+            .border_color(rgb(palette().divider))
+            .text_size(px(12.));
+        for tab in PropertiesTab::ALL {
+            let active = tab == shown;
+            bar = bar.child(
+                div()
+                    .id(SharedString::from(format!("properties-tab-{}", tab.id())))
+                    .debug_selector(move || format!("properties-tab-{}", tab.id()))
+                    .focusable()
+                    .tab_stop(true)
+                    .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border_b_2()
+                    .border_color(if active {
+                        rgb(palette().accent)
+                    } else {
+                        rgba(0x00000000)
+                    })
+                    .text_color(rgb(if active {
+                        palette().text
+                    } else {
+                        palette().text_muted
+                    }))
+                    .cursor_pointer()
+                    .child(tab.title())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.properties_tabs.show(tab);
+                        cx.notify();
+                    })),
+            );
+        }
+        bar
+    }
+
+    /// The selected objects: their colour, output and own options.
+    fn object_tab(&self, cx: &mut Context<Self>) -> Div {
+        let targets = &self.selection.observed.targets;
+        let mut tab = div().w_full().flex().flex_col().text_size(px(11.));
+        if targets.is_empty() {
+            return tab.child(
+                div()
+                    .debug_selector(|| "object-tab-empty".into())
+                    .p(px(16.))
+                    .text_color(rgb(palette().text_muted))
+                    .child("Select an object to see its options."),
+            );
+        }
+        let title = match targets.as_slice() {
+            [target] => objects_ui::title(&self.document, *target),
+            _ => objects_ui::summary(&self.document, targets),
+        };
+        tab = tab
+            .child(
+                div()
+                    .debug_selector(|| "object-tab-title".into())
+                    .px(px(16.))
+                    .pt(px(12.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .truncate()
+                    .child(title),
+            )
+            .child(self.selection_layer_row(cx));
+        let options = div()
+            .px(px(16.))
+            .py(px(6.))
+            .flex()
+            .flex_wrap()
+            .gap(px(6.))
+            .children(self.corner_controls(cx))
+            .when(self.primitive_draft.is_some(), |row| {
+                row.child(self.primitive_parameters(cx))
+            });
+        tab.child(options)
+    }
+
+    /// Colour and output of the selection, with the colour picker when open.
+    fn selection_layer_row(&self, cx: &mut Context<Self>) -> Div {
+        let selected = !self.selection.observed.targets.is_empty();
+        div()
+            .child(
+                div()
+                    .h(px(45.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .when(selected, |row| row.child(self.layer_button(cx)))
+                    .child(self.output_control(cx)),
+            )
+            .when(self.layer_menu_open && selected, |el| {
+                el.child(self.layer_picker(cx))
+            })
+    }
+
+    /// Messages about a field or an import, shown above every tab.
+    fn properties_feedback(&self) -> Div {
+        let mut p = div().w_full().flex().flex_col().flex_shrink_0();
         if let Some(diagnostic) = &self.import_diagnostic {
             p = p.child(
                 div()
@@ -638,24 +751,16 @@ impl Studio {
                     ),
             )
         });
-        p = p.child(
-            div()
-                .mt(px(10.))
-                .h(px(45.))
-                .px(px(16.))
-                .flex()
-                .items_center()
-                .justify_between()
-                .border_t_1()
-                .border_color(rgb(palette().divider))
-                .when(!self.selection.observed.targets.is_empty(), |row| {
-                    row.child(self.layer_button(cx))
-                })
-                .child(self.output_control(cx)),
-        );
-        if self.layer_menu_open && !self.selection.observed.targets.is_empty() {
-            p = p.child(self.layer_picker(cx));
-        }
+        p
+    }
+
+    /// Operation and settings of the selection.
+    fn layer_tab(&self, cx: &mut Context<Self>) -> Div {
+        let mut p = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(self.selection_layer_row(cx));
         let selection_ids = lasercraft::controller::resolve_target_leaf_ids(
             &self.document,
             &self.selection.observed.targets,
@@ -1018,13 +1123,25 @@ impl Studio {
                 })
                 .child(self.cut_options_section(cx));
         }
+        p
+    }
+
+    pub(super) fn inspector(&self, cx: &mut Context<Self>) -> Div {
+        let tab = match self.properties_tabs.shown() {
+            PropertiesTab::Object => self.object_tab(cx),
+            PropertiesTab::Layer => self.layer_tab(cx),
+            PropertiesTab::Machine => self.machine_tab(cx),
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
             .text_color(rgb(palette().text))
+            .child(self.properties_tab_bar(cx))
+            .child(self.properties_feedback())
             .child(
                 div()
+                    .debug_selector(|| "properties-panel".into())
                     .relative()
                     .flex_1()
                     .min_h(px(0.))
@@ -1035,7 +1152,7 @@ impl Studio {
                             .size_full()
                             .overflow_y_scroll()
                             .track_scroll(&self.inspector_scroll)
-                            .child(p),
+                            .child(tab),
                     )
                     .child(Scrollbar::vertical(&self.inspector_scroll).mode(ScrollbarMode::Always)),
             )

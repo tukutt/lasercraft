@@ -1440,10 +1440,6 @@ impl Studio {
                 .child(self.node_edit_button(cx))
                 .child(self.compound_button(cx))
                 .child(self.offset_button(cx))
-                .children(self.corner_controls(cx))
-                .when(self.primitive_draft.is_some(), |bar| {
-                    bar.child(self.primitive_parameters(cx))
-                })
                 .when_some(primary_composition, |bar, (action, label)| {
                     let enabled = self.composition_enabled(action);
                     bar.child(
