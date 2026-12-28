@@ -65,11 +65,28 @@ fn settle(
     }
 }
 
+/// Where `selector` is, opening the Properties tab that holds it if needed.
 fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     cx.run_until_parked();
     // GPUI looks selectors up by `&'static str`; leaking a test's few is fine.
-    cx.debug_bounds(Box::leak(selector.into()))
-        .unwrap_or_else(|| panic!("{selector} is not on screen"))
+    let selector: &'static str = Box::leak(selector.into());
+    if let Some(found) = cx.debug_bounds(selector) {
+        return found;
+    }
+    for tab in [
+        "properties-tab-layer",
+        "properties-tab-object",
+        "properties-tab-machine",
+    ] {
+        if let Some(at) = cx.debug_bounds(tab) {
+            cx.simulate_click(at.center(), Modifiers::none());
+            cx.run_until_parked();
+            if let Some(found) = cx.debug_bounds(selector) {
+                return found;
+            }
+        }
+    }
+    panic!("{selector} is not on screen")
 }
 
 fn center(cx: &mut VisualTestContext, selector: &str) -> Point<Pixels> {
@@ -5048,6 +5065,7 @@ fn score_shows_only_the_kerf_offset_and_applies_it(cx: &mut TestAppContext) {
             .settings
             .cut_options
     };
+    click(cx, "properties-tab-layer");
     assert!(cx.debug_bounds("cut-option-kerf").is_some());
     assert!(cx.debug_bounds("cut-option-overcut").is_none());
     assert!(cx.debug_bounds("cut-option-tabs").is_none());
@@ -7267,7 +7285,9 @@ fn object_filter_tabs_show_rows_and_ctrl_a_selects_what_is_shown(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn left_rail_explains_every_control_and_star_options_sit_in_the_toolbar(cx: &mut TestAppContext) {
+fn left_rail_explains_every_control_and_star_options_sit_in_the_object_tab(
+    cx: &mut TestAppContext,
+) {
     let (view, cx) = open(cx, Studio::new());
     // Every rail control explains itself beside the pointer; none is a placeholder.
     // The first pointer move after opening only primes GPUI's hit test.
@@ -7291,23 +7311,15 @@ fn left_rail_explains_every_control_and_star_options_sit_in_the_toolbar(cx: &mut
     assert!(cx.debug_bounds("shape-menu-vector").is_some());
     assert!(cx.debug_bounds("shape-menu-trim").is_none());
     click(cx, "shape-menu-star");
-    // At the 1100 px minimum the floating toolbar wraps onto three rows;
-    // at an ordinary desktop width it clears the fitted bed.
-    cx.simulate_resize(size(px(1600.), px(900.)));
-    cx.run_until_parked();
     let from = bed_point(cx, &view, (20., 30.));
     let to = bed_point(cx, &view, (60., 70.));
     drag(cx, from, to);
     settle(cx, &view, "star drawn and its options shown", |studio| {
         studio.primitive_draft.is_some()
     });
-    // Star points and inner size sit in the selection toolbar, above the bed.
+    // Star points and inner size sit in the Object tab, right of the canvas.
     let options = bounds(cx, "primitive-parameters");
-    let bed_top = bed_point(cx, &view, (0., 0.)).y;
-    assert!(
-        options.bottom() <= bed_top,
-        "{options:?} over the bed at {bed_top:?}"
-    );
+    assert!(options.origin.x > bounds(cx, "canvas-area").right() - px(1.));
 }
 
 #[gpui::test]
@@ -9769,4 +9781,37 @@ fn bed_photo_from_the_camera_is_added_or_explains_why_not(cx: &mut TestAppContex
     settle(cx, &view, "camera photo added and marking open", |studio| {
         studio.document.bed_photo.is_some() && studio.bed_photo.marking.is_some()
     });
+}
+
+/// Selecting opens Object, a layer opens Layer, and a tab chosen by hand
+/// stays while the selection moves. Preview, Framing and Process never leave.
+#[gpui::test]
+fn properties_tabs_follow_the_selection(cx: &mut TestAppContext) {
+    use lasercraft_ui_model::properties::PropertiesTab;
+    let (view, cx) = open(cx, Studio::new());
+    let shown = |cx: &mut VisualTestContext| view.read_with(cx, |s, _| s.properties_tabs.shown());
+    assert_eq!(shown(cx), PropertiesTab::Machine);
+    assert!(cx.debug_bounds("process").is_some());
+    draw_rectangle(cx, &view);
+    assert_eq!(shown(cx), PropertiesTab::Object);
+    for selector in [
+        "object-tab-title",
+        "corner-radius",
+        "layer-button",
+        "process",
+    ] {
+        assert!(cx.debug_bounds(selector).is_some(), "{selector}");
+    }
+    assert!(cx.debug_bounds("mode-0").is_none());
+    let layer = view.read_with(cx, |s, _| s.document.cut_list()[0].layer);
+    click(cx, &format!("layer-row-{layer}"));
+    assert_eq!(shown(cx), PropertiesTab::Layer);
+    for selector in ["mode-0", "process"] {
+        assert!(cx.debug_bounds(selector).is_some(), "{selector}");
+    }
+    click(cx, "properties-tab-machine");
+    cx.simulate_keystrokes("secondary-a");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), PropertiesTab::Machine);
+    assert!(cx.debug_bounds("process").is_some());
 }

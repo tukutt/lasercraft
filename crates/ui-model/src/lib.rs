@@ -12,5 +12,6 @@ pub mod material;
 pub mod objects;
 pub mod panels;
 pub mod process;
+pub mod properties;
 pub mod simulator;
 pub mod text;

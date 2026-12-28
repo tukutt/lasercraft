@@ -122,6 +122,7 @@ impl Studio {
     /// Select a layer, so the settings panel edits it.
     pub(super) fn select_layer(&mut self, layer: u8) {
         let targets = layers::layer_targets(&self.document, layer);
+        self.properties_tabs.show_layer();
         self.select_objects(targets);
     }
 

@@ -1445,6 +1445,7 @@ struct Studio {
     processing_sliders: Option<[Entity<SliderState>; 4]>,
     processing_slider_focus: Option<[FocusHandle; 4]>,
     inspector_scroll: ScrollHandle,
+    properties_tabs: lasercraft_ui_model::properties::PropertiesTabs,
     processing_slider_gesture: Option<(usize, Observed)>,
     processing_draft: Option<ProcessingDraft>,
     /// Why a settings draft was dropped when the user chose other objects,
@@ -1925,6 +1926,7 @@ impl Studio {
             processing_sliders: None,
             processing_slider_focus: None,
             inspector_scroll: ScrollHandle::new(),
+            properties_tabs: Default::default(),
             processing_slider_gesture: None,
             processing_draft: None,
             dropped_draft_notice: None,
@@ -3890,6 +3892,8 @@ impl Render for Studio {
         self.refresh_object_tree(cx);
         self.sync_bed_photo(cx);
         self.refresh_history_panel();
+        self.properties_tabs
+            .observe(!self.selection.observed.targets.is_empty());
         self.request_material_thumbnails(cx);
         window.set_window_title(&format!(
             "{}{} — Lasercraft",
