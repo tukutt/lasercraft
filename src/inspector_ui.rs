@@ -232,6 +232,7 @@ impl Studio {
         }
         let caption = match targets.as_slice() {
             _ if let Some(layer) = self.selected_layer() => {
+                let title = self.document.layer_title(layer);
                 let row = self
                     .document
                     .cut_list()
@@ -244,13 +245,13 @@ impl Studio {
                             n => format!("{n} objects"),
                         };
                         match row.own_settings {
-                            0 => format!("Layer {layer} · {objects}"),
+                            0 => format!("{title} · {objects}"),
                             own => {
-                                format!("Layer {layer} · {objects}; {own} keep their own settings")
+                                format!("{title} · {objects}; {own} keep their own settings")
                             }
                         }
                     }
-                    None => format!("Layer {layer}"),
+                    None => title,
                 }
             }
             [target] => objects_ui::title(&self.document, *target),
@@ -788,7 +789,8 @@ impl Studio {
             .w_full()
             .flex()
             .flex_col()
-            .child(self.selection_layer_row(cx));
+            .child(self.selection_layer_row(cx))
+            .children(self.layer_name_row(cx));
         let selection_ids = lasercraft::controller::resolve_target_leaf_ids(
             &self.document,
             &self.selection.observed.targets,

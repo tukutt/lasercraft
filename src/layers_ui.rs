@@ -4,7 +4,7 @@ use super::*;
 use lasercraft::layers::{LAYER_COUNT, colour};
 use lasercraft_ui_model::layers;
 
-fn swatch(layer: u8) -> Div {
+pub(super) fn swatch(layer: u8) -> Div {
     div()
         .w(px(12.))
         .h(px(12.))
@@ -47,7 +47,7 @@ impl Studio {
         });
     }
 
-    fn edit_layer(&mut self, edit: serde_json::Value) {
+    pub(super) fn edit_layer(&mut self, edit: serde_json::Value) {
         self.layer_command("set_layer", edit);
     }
 
@@ -83,7 +83,7 @@ impl Studio {
             .cursor_pointer()
             .when_some(current, |el, layer| el.child(swatch(layer)))
             .child(match current {
-                Some(layer) => format!("Layer {layer} ▾"),
+                Some(layer) => format!("{} ▾", self.document.layer_title(layer)),
                 None => "Layer ▾".into(),
             })
             .on_click(cx.listener(|this, _, _, cx| {
@@ -198,6 +198,7 @@ impl Studio {
             let summary = row.summary;
             let operation = row.operation;
             let id = format!("layer-row-{layer}");
+            let name_input = self.layer_row_input(layer, cx);
             let arrow = |id: String, label: &'static str, position: Option<usize>| {
                 div()
                     .id(SharedString::from(id.clone()))
@@ -238,16 +239,18 @@ impl Studio {
                     .when(selected, |el| el.bg(rgb(palette().accent_soft)))
                     .when(!selected, |el| el.hover(|s| s.bg(rgb(palette().window))))
                     .child(swatch(layer))
-                    .child(
+                    .child(name_input.unwrap_or_else(|| {
                         div()
+                            .max_w(px(110.))
                             .flex_shrink_0()
+                            .truncate()
                             .text_color(rgb(if output {
                                 palette().text
                             } else {
                                 palette().text_muted
                             }))
-                            .child(format!("Layer {layer}")),
-                    )
+                            .child(row.title)
+                    }))
                     .child(object_tree_ui::operation_badge(
                         self.document.tool,
                         operation,
@@ -286,11 +289,15 @@ impl Studio {
                             }))
                     })
                     .on_hover(Studio::hint(
-                        "Select this layer's objects to edit its settings",
+                        "Select this layer's objects to edit its settings · Double-click to rename",
                         cx,
                     ))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.select_layer(layer);
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if event.click_count() == 2 {
+                            this.start_layer_rename(layer, window, cx);
+                        } else {
+                            this.select_layer(layer);
+                        }
                         cx.notify();
                     })),
             );

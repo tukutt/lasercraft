@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 pub const LAYER_COUNT: u8 = 16;
 pub const DEFAULT_LAYER: u8 = 1;
+pub const MAX_LAYER_NAME_CHARS: usize = 64;
 /// The 16 layer colours, numbered 1-16 as in Studio's Move to menu. Studio's
 /// colour 3 (#FF7F56) and 10 (#00BEFE) are recorded from Studio; the rest are
 /// Lasercraft's own, distinct on the white canvas and clear of each other.
@@ -84,6 +85,17 @@ pub fn layers_for_colours(colours: &[u32], used: &HashSet<u8>) -> (HashMap<u32, 
     (map, overflow)
 }
 
+/// A layer name as stored, or `None` when `name` is blank.
+pub fn normalize_layer_name(name: &str) -> Result<Option<String>, DocumentError> {
+    let name = name.trim();
+    if name.chars().count() > MAX_LAYER_NAME_CHARS || name.chars().any(char::is_control) {
+        return Err(
+            format!("Layer name must contain at most {MAX_LAYER_NAME_CHARS} characters").into(),
+        );
+    }
+    Ok((!name.is_empty()).then(|| name.to_owned()))
+}
+
 pub fn validate_layer_number(layer: u8) -> Result<(), DocumentError> {
     if (1..=LAYER_COUNT).contains(&layer) {
         Ok(())
@@ -97,6 +109,9 @@ pub fn validate_layer_number(layer: u8) -> Result<(), DocumentError> {
 pub struct Layer {
     /// Colour number 1-16.
     pub layer: u8,
+    /// The name given to it, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Whether the layer's objects go out with the job.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub output: bool,
@@ -113,6 +128,7 @@ impl Layer {
         settings.hand_tabs = Vec::new();
         Self {
             layer,
+            name: None,
             output: true,
             settings,
         }
@@ -123,6 +139,8 @@ impl Layer {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CutListRow {
     pub layer: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// `#RRGGBB`.
     pub colour: String,
     pub output: bool,
@@ -139,6 +157,9 @@ pub struct LayerEdit {
     /// The layer's colour number, 1-16.
     #[schemars(range(min = 1, max = 16))]
     pub layer: u8,
+    /// A name for the layer, up to 64 characters; an empty one removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// Whether the layer's objects go out with the job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<bool>,
@@ -170,7 +191,8 @@ impl LayerEdit {
     /// Apply to the layer; the following objects then take its settings.
     pub fn apply(&self, document: &mut Document) -> Result<(), DocumentError> {
         let layer = self.layer;
-        if self.output.is_none()
+        if self.name.is_none()
+            && self.output.is_none()
             && self.operation.is_none()
             && self.score.is_none()
             && self.cut.is_none()
@@ -186,6 +208,9 @@ impl LayerEdit {
             .iter_mut()
             .find(|entry| entry.layer == layer)
             .ok_or("No objects are on that layer")?;
+        if let Some(name) = &self.name {
+            entry.name = normalize_layer_name(name)?;
+        }
         if let Some(output) = self.output {
             entry.output = output;
         }
@@ -293,6 +318,12 @@ impl Document {
             .position(|entry| entry.layer == layer)
             .unwrap_or(self.layers.len() + usize::from(layer.saturating_sub(1)))
     }
+    /// What to call a layer: its name, or its number.
+    pub fn layer_title(&self, layer: u8) -> String {
+        self.layer(layer)
+            .and_then(|entry| entry.name.clone())
+            .unwrap_or_else(|| format!("Layer {layer}"))
+    }
     pub fn layer_output(&self, layer: u8) -> bool {
         self.layer(layer).is_none_or(|entry| entry.output)
     }
@@ -317,6 +348,7 @@ impl Document {
                 None => {
                     rows.push(CutListRow {
                         layer: a.layer,
+                        name: self.layer(a.layer).and_then(|entry| entry.name.clone()),
                         colour: format!("#{:06X}", colour(a.layer)),
                         output: self.layer_output(a.layer),
                         settings: self.layer(a.layer).map_or_else(
@@ -341,6 +373,11 @@ impl Document {
             validate_layer_number(entry.layer)?;
             if !seen.insert(entry.layer) || entry.settings.shape_id != 0 {
                 return Err("Layers must be listed once each".into());
+            }
+            if let Some(name) = &entry.name
+                && normalize_layer_name(name)?.as_ref() != Some(name)
+            {
+                return Err("Layer names must not start or end with a space".into());
             }
             entry.settings.validate()?;
         }
@@ -510,6 +547,42 @@ mod tests {
         d.sync_layers(&prev);
         assert!(d.processing_settings[1].follow_layer);
         assert_eq!(d.layers[0].settings.active_operation, Cut);
+    }
+
+    #[test]
+    fn a_layer_name_is_edited_saved_and_kept_while_the_layer_is_in_use() {
+        use VectorOperation::*;
+        let mut d = doc(&[Score, Cut]);
+        d.processing_settings[1].layer = 2;
+        d.list_layers();
+        let name = |d: &mut Document, name: &str| {
+            let edit = serde_json::json!({"layer": 2, "name": name});
+            serde_json::from_value::<LayerEdit>(edit).unwrap().apply(d)
+        };
+        name(&mut d, "  Outline ").unwrap();
+        assert_eq!(
+            (d.layer_title(2), d.layer_title(1)),
+            ("Outline".into(), "Layer 1".into())
+        );
+        assert_eq!(d.cut_list()[1].name.as_deref(), Some("Outline"));
+        d.validate_layers().unwrap();
+        // Changing its settings or its objects keeps the name.
+        let prev = d.clone();
+        d.processing_settings[1].active_operation = Fill;
+        d.sync_layers(&prev);
+        assert_eq!(d.layer_title(2), "Outline");
+        // Refused names change nothing; a blank one removes it.
+        for bad in ["a\nb".to_owned(), "x".repeat(65)] {
+            assert!(name(&mut d, &bad).is_err());
+        }
+        assert_eq!(d.layer_title(2), "Outline");
+        let json = serde_json::to_value(&d.layers).unwrap();
+        assert_eq!(json[1]["name"], "Outline");
+        assert!(json[0].get("name").is_none());
+        name(&mut d, " ").unwrap();
+        assert_eq!(d.layers[1].name, None);
+        d.layers[1].name = Some(" x".into());
+        assert!(d.validate_layers().is_err());
     }
 
     #[test]

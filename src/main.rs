@@ -36,6 +36,7 @@ mod hand_tabs_ui;
 mod history_ui;
 mod inspector_ui;
 mod jog_ui;
+mod layer_names_ui;
 mod layers_ui;
 mod length_field_ui;
 mod local_frame_ui;
@@ -1486,6 +1487,7 @@ struct Studio {
     corner_field: Option<length_field_ui::LengthField>,
     /// The selected line's length and direction.
     line_fields: Option<shape_options_ui::LineFields>,
+    layer_names: layer_names_ui::LayerNames,
     arc: arc_ui::ArcDraft,
     arc_fields: Option<arc_ui::ArcFields>,
     /// The Offset panel's distance.
@@ -1970,6 +1972,7 @@ impl Studio {
             transform_subscriptions: Vec::new(),
             corner_field: None,
             line_fields: None,
+            layer_names: Default::default(),
             arc: Default::default(),
             arc_fields: None,
             offset_field: None,
@@ -4129,6 +4132,7 @@ impl Render for Studio {
         self.ensure_transform_inputs(window, cx);
         self.ensure_corner_input(window, cx);
         self.ensure_line_fields(window, cx);
+        self.ensure_layer_name(window, cx);
         self.ensure_arc_fields(window, cx);
         self.ensure_tool_fields(window, cx);
         self.ensure_offset_field(window, cx);

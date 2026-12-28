@@ -7,7 +7,7 @@ use crate::{
     corners::RectangleCorners,
     curves::CurveTransform,
     design::{Design, DesignError, DesignSheet, MAX_SHEETS},
-    layers::layers_for_colours,
+    layers::{DEFAULT_LAYER, layers_for_colours, normalize_layer_name},
     material_context::{ProfileOrigin, VectorAssignment, VectorOperation},
     model::{
         Document, GroupMember, MAX_SHAPES, Point, Shape, ShapeGroup, TabPlacement,
@@ -184,6 +184,11 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
                 .max();
             (cutting.contains(&entry.layer), std::cmp::Reverse(order))
         });
+        let only = layers
+            .is_empty()
+            .then(|| colours.first().copied())
+            .flatten();
+        name_layers(&mut document, &canvas["layerData"], &layers, only);
         let id = sheets.len() as u64 + 1;
         if project["activeCanvasId"].as_str() == Some(canvas_id) {
             active_sheet_id = id;
@@ -251,6 +256,50 @@ fn processes_by_layer(mode: &Value) -> bool {
         Some("custom") => data["isProcessByLayer"] == true,
         Some("auto") => false,
         _ => data["processPath"] == "layer",
+    }
+}
+
+/// Gives the layers the names set in Studio. Its own colour names, written
+/// like `{Black}`, are not names. A project's `only` colour is on the default
+/// layer; colours that share a layer keep the name of the topmost.
+fn name_layers(
+    document: &mut Document,
+    layer_data: &Value,
+    layers: &HashMap<u32, u8>,
+    only: Option<u32>,
+) {
+    let mut names: Vec<_> = layer_data
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(tag, data)| {
+            let name = data["name"].as_str()?;
+            if name.starts_with('{') && name.ends_with('}') {
+                return None;
+            }
+            let name = normalize_layer_name(name).ok().flatten()?;
+            let colour = layer_colour(tag)?;
+            let layer = match layers.get(&colour) {
+                Some(layer) => *layer,
+                None if only == Some(colour) => DEFAULT_LAYER,
+                None => return None,
+            };
+            Some((data["order"].as_u64(), layer, name))
+        })
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    names.sort();
+    document.list_layers();
+    for (_, layer, name) in names {
+        if let Some(entry) = document
+            .layers
+            .iter_mut()
+            .find(|entry| entry.layer == layer)
+        {
+            entry.name = Some(name);
+        }
     }
 }
 
@@ -992,7 +1041,9 @@ mod tests {
                     display["layerTag"] = tag.into();
                 }
                 file["layerData"] = serde_json::json!({
-                    "#fe0002": {"order": 3}, "#00c715": {"order": 1}, "#000000": {"order": 2}});
+                    "#fe0002": {"order": 3, "name": " Outline "},
+                    "#00c715": {"order": 1, "name": "{Green}"},
+                    "#000000": {"order": 2}});
                 Some(serde_json::to_vec(&file).unwrap())
             });
             import.design
@@ -1028,11 +1079,17 @@ mod tests {
             assert_eq!(order(&by_layer), [2, 1, 6], "Studio's list, from the top");
         }
         let cut = first.vector_assignment(1).unwrap();
+        assert_eq!(
+            [2, 6, 1].map(|layer| first.layer_title(layer)),
+            ["Outline", "Layer 6", "Layer 1"],
+            "Studio's own colour names are not names"
+        );
         assert_eq!(cut.cut.settings.power_percent, 85., "settings are kept");
         // One colour stays on the default layer, as for other imports.
         let plain = recoloured(auto(), &|_| "#fe0002");
         let bindings = &plain.sheets[0].document.processing_settings;
         assert!(bindings.iter().all(|binding| binding.layer == 1));
+        assert_eq!(plain.sheets[0].document.layer_title(1), "Outline");
     }
 
     #[test]

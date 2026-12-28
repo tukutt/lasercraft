@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-175 tools (* marks a required argument), full list sha256 4be32aa542bcd154223419aeb4e298d280bb071c65ded08e62fabfcc9368af00
+175 tools (* marks a required argument), full list sha256 70a1dccb313b2354faae84fecb3c385a1e7fb14b01f0ab3884a5bc2e38bc9803
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -206,7 +206,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: d333de92b3341e44
+schema sha256: c38e525baade51ac
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project or xTool Studio `.xs` project (unsaved, with `warnings`); clears undo history on success.
@@ -593,10 +593,10 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: 30579a51350afca0
 
 ## set_layer
-Change one layer: output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
-arguments: layer*, output, operation, score, cut, fill, foil, blade, pen
+Change one layer: its name, output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
+arguments: layer*, name, output, operation, score, cut, fill, foil, blade, pen
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 26c3f8be00ae2be9
+schema sha256: d66294dfd747c1a7
 
 ## move_layer
 Move a layer to a position in the cut list (0 runs first). One undoable edit.

@@ -271,6 +271,14 @@ impl Studio {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(header)
+            .children(self.job_layers("preview-layers").map(|layers| {
+                layers
+                    .flex_shrink_0()
+                    .px(px(20.))
+                    .py(px(8.))
+                    .border_b_1()
+                    .border_color(rgb(palette().divider))
+            }))
             .child(body)
             .when_some(playback, |page, playback| {
                 page.child(self.preview_controls(&playback, cx))

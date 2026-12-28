@@ -138,7 +138,7 @@ fn load_document_schema(s: &Schemas) -> Value {
         "electrostatic_mat":{"type":"boolean","description":"The material lies on the electrostatic mat; used by the blade."},
         "processing_ordering":{"enum":["document_order","stable_layer_priority","auto_contained_nearby"]},
         "planning_assignments":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"shape_id":{"type":"integer","minimum":1},"layer_id":int32,"priority_id":int32},"required":["shape_id","layer_id","priority_id"],"additionalProperties":false}},
-        "layers":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":1,"maximum":16},"output":{"type":"boolean"},"settings":vector_assignment_schema(s)},"required":["layer","settings"],"additionalProperties":false},"description":"The cut list: layers in the order the job runs them; each colour once."},
+        "layers":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":1,"maximum":16},"name":{"type":"string","minLength":1,"maxLength":64},"output":{"type":"boolean"},"settings":vector_assignment_schema(s)},"required":["layer","settings"],"additionalProperties":false},"description":"The cut list: layers in the order the job runs them; each colour once."},
         "output_scopes":{"type":"array","maxItems":1,"items":{"type":"object","properties":{"scope":s.output_scope.clone(),"disabled_shape_ids":ids},"required":["scope","disabled_shape_ids"],"additionalProperties":false}}
     },"required":["version","width_mm","height_mm","shapes","processing_settings","material_contexts","groups","processing_ordering","planning_assignments","output_scopes"],"additionalProperties":false})
 }
