@@ -364,6 +364,8 @@ mod text_selection;
 mod trace_bitmap;
 #[path = "translation_precision.rs"]
 mod translation_precision;
+#[path = "translations.rs"]
+mod translations;
 #[path = "ui_actions.rs"]
 mod ui_actions;
 #[path = "upload.rs"]

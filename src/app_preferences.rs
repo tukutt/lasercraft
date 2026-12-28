@@ -144,6 +144,29 @@ impl Appearance {
     }
 }
 
+/// The language of the window. The CLI, MCP and files are always English.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Language {
+    /// The system's language, or English when it is not translated.
+    #[default]
+    System,
+    English,
+    French,
+}
+impl Language {
+    /// The next choice in the Settings menu cycle.
+    pub fn next(self) -> Self {
+        match self {
+            Self::System => Self::English,
+            Self::English => Self::French,
+            Self::French => Self::System,
+        }
+    }
+}
+
 /// Studio's Settings ▸ Editor ▸ Auto-snapping, plus snapping to the canvas grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -195,6 +218,8 @@ pub struct PreferenceSnapshot {
     pub snapping: Snapping,
     pub autosave: Autosave,
     pub appearance: Appearance,
+    #[serde(default)]
+    pub language: Language,
     /// The last marked bed photo corners.
     #[serde(default)]
     pub bed_photo_corners: Option<BedPhotoCorners>,
@@ -246,6 +271,8 @@ struct StoredPreferences {
     other_layout: Option<PanelLayout>,
     #[serde(default, skip_serializing_if = "is_default")]
     appearance: Appearance,
+    #[serde(default, skip_serializing_if = "is_default")]
+    language: Language,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bed_photo_corners: Option<BedPhotoCorners>,
 }
@@ -302,6 +329,7 @@ fn decode(bytes: &[u8]) -> Result<StoredPreferences, String> {
                 workspace: Workspace::default(),
                 other_layout: None,
                 appearance: Appearance::default(),
+                language: Language::default(),
                 bed_photo_corners: None,
             })
         }
@@ -475,6 +503,7 @@ impl Preferences {
                     preferences.snapshot.workspace = stored.workspace;
                     preferences.snapshot.other_layout = stored.other_layout;
                     preferences.snapshot.appearance = stored.appearance;
+                    preferences.snapshot.language = stored.language;
                     preferences.snapshot.bed_photo_corners = stored.bed_photo_corners;
                     preferences.snapshot.diagnostic = None;
                 }
@@ -508,6 +537,7 @@ impl Preferences {
             snapping: Snapping::default(),
             autosave: Autosave::default(),
             appearance: Appearance::default(),
+            language: Language::default(),
             bed_photo_corners: None,
             panel_layout: PanelLayout::default(),
             workspace: Workspace::default(),
@@ -533,6 +563,7 @@ impl Preferences {
                     snapshot.workspace = stored.workspace;
                     snapshot.other_layout = stored.other_layout;
                     snapshot.appearance = stored.appearance;
+                    snapshot.language = stored.language;
                     snapshot.bed_photo_corners = stored.bed_photo_corners;
                 }
                 Ok(None) => (),
@@ -706,6 +737,14 @@ impl Preferences {
         next.appearance = appearance;
         self.store(next)
     }
+    pub(crate) fn set_language(
+        &mut self,
+        language: Language,
+    ) -> Result<PreferenceSnapshot, ActionError> {
+        let mut next = self.snapshot();
+        next.language = language;
+        self.store(next)
+    }
     /// Remember (or with `None` forget) the last marked bed photo corners.
     pub(crate) fn set_bed_photo_corners(
         &mut self,
@@ -733,6 +772,7 @@ impl Preferences {
             && self.snapshot.workspace == next.workspace
             && self.snapshot.other_layout == next.other_layout
             && self.snapshot.appearance == next.appearance
+            && self.snapshot.language == next.language
             && self.snapshot.bed_photo_corners == next.bed_photo_corners
         {
             return Ok(self.snapshot());
@@ -794,6 +834,7 @@ impl From<&PreferenceSnapshot> for StoredPreferences {
             workspace: snapshot.workspace,
             other_layout: snapshot.other_layout.clone(),
             appearance: snapshot.appearance,
+            language: snapshot.language,
             bed_photo_corners: snapshot.bed_photo_corners,
         }
     }
@@ -1183,6 +1224,22 @@ mod tests {
         assert!(stored.get("bed_photo_corners").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn the_language_follows_the_system_until_chosen_and_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("lc-language-{}", std::process::id()));
+        let path = dir.join("preferences.json");
+        let mut owner = Preferences::load(Some(path.clone()));
+        assert_eq!(owner.snapshot().language, Language::System);
+        owner.set_language(Language::French).unwrap();
+        let load = || Preferences::load(Some(path.clone())).snapshot();
+        assert_eq!(load().language, Language::French);
+        assert_eq!(load().appearance, Appearance::System);
+        owner.set_language(Language::System).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("language"), "{text}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn appearance_defaults_to_system_and_survives_a_restart() {
         let dir = directory();

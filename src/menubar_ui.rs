@@ -247,11 +247,22 @@ pub(super) fn bar_neighbour(menu: EditorMenu, next: bool) -> Option<EditorMenu> 
     Some(BAR[(at + step) % BAR.len()].0)
 }
 
+/// A menu entry as drawn: its label, and on or off for a switch.
+pub(super) fn shown_label(label: &str) -> String {
+    if let Some(name) = label.strip_suffix(": on") {
+        t!("{name}: on", name = tr_text(name))
+    } else if let Some(name) = label.strip_suffix(": off") {
+        t!("{name}: off", name = tr_text(name))
+    } else {
+        tr_text(label)
+    }
+}
+
 /// Left edge and width of each bar title, in window pixels.
 fn bar_layout() -> impl Iterator<Item = (EditorMenu, &'static str, f32, f32)> {
     let mut x = BAR_LEFT;
     BAR.iter().map(move |(menu, title, _)| {
-        let width = title.len() as f32 * 7.5 + 18.;
+        let width = tr(*title).chars().count() as f32 * 7.5 + 18.;
         let at = x;
         x += width;
         (*menu, *title, at, width)
@@ -391,7 +402,7 @@ impl Studio {
                     .when(!in_overlay, |d| {
                         d.when(open == Some(menu), |d| d.bg(rgb(0x343943)))
                             .hover(|s| s.bg(rgb(0x343943)))
-                            .child(title)
+                            .child(tr(title))
                     })
                     .on_hover(cx.listener(move |this, on: &bool, window, cx| {
                         if *on

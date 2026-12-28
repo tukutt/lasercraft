@@ -1285,7 +1285,7 @@ impl Studio {
         self.device_connection.state.ip_draft.clear();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Please enter the ip address")
+                .placeholder(tr("Please enter the ip address"))
                 .validate(|text, _| text.len() <= 64)
         });
         self.device_connection.ip_subscription = Some(cx.subscribe_in(

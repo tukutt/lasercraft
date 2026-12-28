@@ -305,7 +305,7 @@ impl Studio {
                             NumberStep::length(self.display_units, 0.1, MAX_CANVAS_MM).live(),
                             cx,
                         ))
-                        .child(self.display_units.label())
+                        .child(tr(self.display_units.label()))
                         .child("Angle")
                         .child(shape_options_ui::line_input(
                             "arc-angle",

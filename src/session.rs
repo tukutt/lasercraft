@@ -451,6 +451,7 @@ impl SessionState {
                 | Command::SetSnapping(_)
                 | Command::SetAutosave(_)
                 | Command::SetAppearance(_)
+                | Command::SetLanguage(_)
                 | Command::SetBedPhotoCorners(_)
         ) {
             if request.expected_document_id.is_some()
@@ -492,6 +493,11 @@ impl SessionState {
                     .library
                     .preferences
                     .set_appearance(args.appearance)
+                    .map(|value| json!(value)),
+                Command::SetLanguage(args) => self
+                    .library
+                    .preferences
+                    .set_language(args.language)
                     .map(|value| json!(value)),
                 Command::SetBedPhotoCorners(args) => self
                     .library

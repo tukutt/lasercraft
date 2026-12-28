@@ -705,7 +705,7 @@ impl Studio {
 
     pub(super) fn ensure_text_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.text_font_search_input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search fonts"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search fonts")));
             self.text_font_search_subscription =
                 Some(
                     cx.subscribe_in(&input, window, |this: &mut Studio, input, event, _, cx| {

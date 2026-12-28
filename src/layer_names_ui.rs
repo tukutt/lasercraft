@@ -32,7 +32,7 @@ impl NameField {
         window: &mut Window,
         cx: &mut Context<Studio>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Layer name"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Layer name")));
         let _subscription = cx.subscribe_in(
             &input,
             window,

@@ -33,9 +33,7 @@ impl Studio {
                     ProjectReloadOutcome::Conflict => Some(Notice::warning(
                         "Project changed on disk. Your unsaved edits have been kept; save a copy before reopening the file.",
                     )),
-                    ProjectReloadOutcome::Failed(error) => Some(Notice::error(format!(
-                        "Could not reload changed project; current work kept: {error}"
-                    ))),
+                    ProjectReloadOutcome::Failed(error) => Some(Notice::error(message!("Could not reload changed project; current work kept: {error}", error = error))),
                     ProjectReloadOutcome::Unchanged | ProjectReloadOutcome::Deferred => None,
                 };
                 if let Some(message) = message {
@@ -253,8 +251,9 @@ impl Studio {
                 }
                 Ok(Some(Err(error))) | Err(error) => {
                     self.cancel_workspace_close();
-                    self.message = Notice::error(format!(
-                        "Could not remember open projects: {error}. Close cancelled."
+                    self.message = Notice::error(message!(
+                        "Could not remember open projects: {error}. Close cancelled.",
+                        error = error
                     ));
                 }
                 Ok(None) => {}
@@ -291,8 +290,9 @@ impl Studio {
                     }
                     Err(error) => {
                         self.cancel_workspace_close();
-                        self.message = Notice::error(format!(
-                            "Could not remember open projects: {error}. Close cancelled."
+                        self.message = Notice::error(message!(
+                            "Could not remember open projects: {error}. Close cancelled.",
+                            error = error
                         ));
                     }
                 }
@@ -677,7 +677,7 @@ impl Studio {
                                     .justify_center()
                                     .child("!"),
                             )
-                            .child("You have unsaved changes")
+                            .child(tr("You have unsaved changes"))
                             .child(
                                 div()
                                     .id("close-cancel")
@@ -713,9 +713,9 @@ impl Studio {
                                     )),
                             ),
                     )
-                    .child(div().text_size(px(12.)).line_height(px(18.)).child(
+                    .child(div().text_size(px(12.)).line_height(px(18.)).child(tr(
                         "You have unsaved changes. Do you want to save the project before closing?",
-                    ))
+                    )))
                     .child(
                         div()
                             .flex()
@@ -768,7 +768,7 @@ impl Studio {
                                             .focus_visible(|s| {
                                                 s.border_color(rgb(palette().accent))
                                             })
-                                            .child(label)
+                                            .child(tr(label))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.close_project_choice(label, cx);
                                                 cx.notify();

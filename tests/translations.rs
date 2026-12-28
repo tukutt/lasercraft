@@ -1,0 +1,245 @@
+//! Every text of the interface has its French. The interface's sources are
+//! read here, so a new text without a translation fails, naming the file.
+use lasercraft::keymap::Action;
+use lasercraft_ui_model::i18n::FRENCH_JSON;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// Interface files whose texts are still English only. Only ever shorter.
+const PENDING: &str = include_str!("translations_pending.txt");
+/// Texts that are data, contract or names, the same in every language.
+const NOT_TRANSLATED: &str = include_str!("../crates/ui-model/locales/not-translated.txt");
+/// A text inside one of these is for a developer, an id or the machine.
+const NOT_SHOWN: [&str; 17] = [
+    "expect(",
+    "expect_err(",
+    "panic!(",
+    "unreachable!(",
+    "assert!(",
+    "assert_eq!(",
+    "debug_assert!(",
+    "eprintln!(",
+    "println!(",
+    "debug_selector(",
+    ".id(",
+    "starts_with(",
+    "ends_with(",
+    "contains(",
+    "env(",
+    "error(",
+    "doc =",
+];
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn lines(text: &str) -> BTreeSet<&str> {
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with("# "))
+        .collect()
+}
+
+fn french() -> BTreeMap<String, String> {
+    serde_json::from_str(FRENCH_JSON).unwrap()
+}
+
+/// The window's own sources: its views and the view models they draw.
+fn interface_files() -> Vec<String> {
+    let mut files = Vec::new();
+    for dir in ["src", "crates/ui-model/src"] {
+        for entry in std::fs::read_dir(root().join(dir)).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            let view = dir != "src"
+                || (name.ends_with("_ui.rs") && name != "ui_tests.rs")
+                || ["main.rs", "theme.rs", "editor_chrome.rs"].contains(&name.as_str());
+            if view && name.ends_with(".rs") && name != "i18n.rs" {
+                files.push(format!("{dir}/{name}"));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+struct Literal {
+    text: String,
+    /// The source just before it.
+    before: String,
+    line: usize,
+}
+
+/// The string literals of a source file, without its comments and tests.
+fn literals(path: &Path) -> Vec<Literal> {
+    let source = std::fs::read_to_string(path).unwrap();
+    let source = match source.find("#[cfg(test)]\nmod ") {
+        Some(tests) => &source[..tests],
+        None => &source,
+    };
+    let bytes = source.as_bytes();
+    let (mut found, mut at) = (Vec::new(), 0);
+    while at < bytes.len() {
+        let rest = &source[at..];
+        if rest.starts_with("//") {
+            at += rest.find('\n').unwrap_or(rest.len());
+        } else if let Some(raw) = rest.strip_prefix("r#\"") {
+            at += raw.find("\"#").unwrap() + 5;
+        } else if rest.starts_with("'\"'") || rest.starts_with("'\\\"'") {
+            at += rest[1..].find("\"'").unwrap() + 3;
+        } else if bytes[at] == b'"' {
+            let (mut text, mut chars, mut end) = (String::new(), rest[1..].char_indices(), 0);
+            while let Some((index, c)) = chars.next() {
+                match c {
+                    '"' => {
+                        end = index + 2;
+                        break;
+                    }
+                    '\\' => match chars.next().unwrap().1 {
+                        'n' => text.push('\n'),
+                        // A line continued below.
+                        '\n' => {
+                            let after = chars.as_str();
+                            let skipped = after.len() - after.trim_start().len();
+                            for _ in 0..after[..skipped].chars().count() {
+                                chars.next();
+                            }
+                        }
+                        other => text.push(other),
+                    },
+                    c => text.push(c),
+                }
+            }
+            let start = source[..at]
+                .char_indices()
+                .rev()
+                .nth(39)
+                .map_or(0, |(i, _)| i);
+            found.push(Literal {
+                text,
+                before: source[start..at].trim_end().to_owned(),
+                line: source[..at].matches('\n').count() + 1,
+            });
+            at += end;
+        } else {
+            at += rest.chars().next().unwrap().len_utf8();
+        }
+    }
+    found
+}
+
+/// Whether a literal reads as words rather than an id, a key or a symbol.
+fn words(text: &str) -> bool {
+    let lower = |c: char| c.is_ascii_lowercase();
+    let mut letters = text.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let capital = letters.starts_with(|c: char| c.is_ascii_uppercase());
+    let two = text
+        .as_bytes()
+        .windows(2)
+        .any(|w| w.iter().all(u8::is_ascii_lowercase));
+    if capital && !letters.contains(|c: char| !c.is_ascii_alphabetic()) {
+        // CamelCase names a type or a key.
+        letters = &letters[1..];
+        if letters.contains(|c: char| c.is_ascii_uppercase()) {
+            return false;
+        }
+    }
+    let pair = text.split(' ').collect::<Vec<_>>().windows(2).any(|pair| {
+        pair[0].len() > 1
+            && pair[0].ends_with(lower)
+            && pair[1].starts_with(|c| lower(c) || c == '(')
+    });
+    two && (capital || pair)
+}
+
+fn shown(literal: &Literal) -> bool {
+    words(&literal.text) && !NOT_SHOWN.iter().any(|call| literal.before.ends_with(call))
+}
+
+#[test]
+fn every_text_of_the_interface_has_its_french() {
+    let (french, pending, kept) = (french(), lines(PENDING), lines(NOT_TRANSLATED));
+    let known =
+        |text: &str| french.contains_key(text) || kept.contains(text.replace('\n', "\\n").as_str());
+    let mut missing = Vec::new();
+    for file in interface_files() {
+        if pending.contains(file.as_str()) {
+            continue;
+        }
+        for literal in literals(&root().join(&file)) {
+            if shown(&literal) && !known(&literal.text) {
+                missing.push(format!("{file}:{}: {:?}", literal.line, literal.text));
+            } else if words(&literal.text)
+                && [".child(", ".placeholder("]
+                    .iter()
+                    .any(|call| literal.before.ends_with(call))
+            {
+                missing.push(format!(
+                    "{file}:{}: {:?} needs tr()",
+                    literal.line, literal.text
+                ));
+            }
+        }
+    }
+    for action in Action::ALL {
+        for text in [
+            action.label(),
+            action.category().label(),
+            action.context().label(),
+        ] {
+            if !known(text) {
+                missing.push(format!("src/keymap.rs: {text:?}"));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "add the French to crates/ui-model/locales/fr.json, or the text to \
+         not-translated.txt if it is data:\n{}",
+        missing.join("\n")
+    );
+}
+
+#[test]
+fn every_translation_is_used_and_keeps_its_values() {
+    let names = |text: &str| -> BTreeSet<String> {
+        text.split('{')
+            .skip(1)
+            .filter_map(|rest| Some(rest.split_once('}')?.0.to_owned()))
+            .collect()
+    };
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    let mut folders = vec![root().join("src"), root().join("crates")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                used.extend(literals(&path).into_iter().map(|l| l.text));
+            }
+        }
+    }
+    for (english, french) in french() {
+        assert!(
+            !french.trim().is_empty(),
+            "{english:?} has an empty translation"
+        );
+        assert_eq!(names(&english), names(&french), "values of {english:?}");
+        let text = english.rsplit_once('|').map_or(&*english, |(_, text)| text);
+        assert!(
+            used.contains(text),
+            "{english:?} is no longer in the sources"
+        );
+    }
+}
+
+#[test]
+fn files_waiting_for_translation_exist() {
+    let files = interface_files();
+    for file in lines(PENDING) {
+        assert!(
+            files.iter().any(|f| f == file),
+            "{file} is not an interface file"
+        );
+    }
+}

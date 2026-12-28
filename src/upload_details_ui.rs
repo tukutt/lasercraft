@@ -560,7 +560,7 @@ impl Studio {
                             .border_color(rgb(palette().accent))
                             .bg(rgb(palette().accent_soft))
                     })
-                    .child(section.label())
+                    .child(tr(section.label()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.select_upload_details_section(section);
                         if let Some(focus) = this.upload_focus.as_ref() {

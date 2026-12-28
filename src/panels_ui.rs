@@ -38,7 +38,7 @@ impl Render for PanelDrag {
             .rounded(px(4.))
             .text_size(px(12.))
             .text_color(rgb(palette().text))
-            .child(self.panel.title())
+            .child(tr(self.panel.title()))
     }
 }
 
@@ -250,7 +250,11 @@ impl Studio {
                     div()
                         .id(SharedString::from(format!("split-{}-{slot}", dock.title())))
                         .debug_selector(move || {
-                            format!("split-{}-{slot}", dock.title().to_lowercase())
+                            t!(
+                                "split-{a}-{slot}",
+                                a = dock.title().to_lowercase(),
+                                slot = slot
+                            )
                         })
                         .absolute()
                         .map(|handle| {
@@ -392,7 +396,7 @@ impl Studio {
                         tab.text_color(rgb(palette().text_muted))
                             .hover(|s| s.text_color(rgb(palette().text)))
                     })
-                    .child(panel.title())
+                    .child(tr(panel.title()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let mut next = this.panels.clone();
                         next.activate(panel);
@@ -514,7 +518,7 @@ impl Studio {
             .flex_shrink_0()
             .mr(px(4.))
             .child(self.panel_title_button(
-                format!("panel-window-{}", panel.id()),
+                format!("panel-window-{a}", a = panel.id()),
                 Icon::PopOut,
                 window_hint,
                 cx.listener(move |this, _, _, cx| {
@@ -531,7 +535,7 @@ impl Studio {
                 cx,
             ))
             .child(self.panel_title_button(
-                format!("panel-close-{}", panel.id()),
+                format!("panel-close-{a}", a = panel.id()),
                 Icon::Close,
                 close_hint,
                 cx.listener(move |this, _, window, cx| {
@@ -695,7 +699,7 @@ impl Studio {
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .cursor_grab()
-                    .child(panel.title())
+                    .child(tr(panel.title()))
                     .child(div().flex_1())
                     .child(self.panel_title_buttons(panel, cx))
                     .on_mouse_down(MouseButton::Left, {
@@ -891,7 +895,7 @@ impl Render for PanelWindow {
                     .border_color(rgb(palette().border))
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(panel.title())
+                    .child(tr(panel.title()))
                     .child(div().flex_1())
                     .child(
                         div()
@@ -907,7 +911,7 @@ impl Render for PanelWindow {
                             .font_weight(FontWeight::NORMAL)
                             .text_color(rgb(palette().text_muted))
                             .hover(|s| s.bg(rgb(palette().window)))
-                            .child("Dock")
+                            .child(tr("Dock"))
                             .on_click(move |_, _, cx| {
                                 let _ = studio.update(cx, |s, cx| s.dock_back(panel, cx));
                             }),
@@ -1045,9 +1049,10 @@ fn open_panel_window_done(
         }
         Err(error) => {
             s.panel_windows.remove(&panel);
-            s.message = Notice::info(format!(
-                "Couldn't open a window for {}: {error:#}",
-                panel.title()
+            s.message = Notice::info(message!(
+                "Couldn't open a window for {a}: {error}",
+                a = panel.title(),
+                error = format!("{:#}", error)
             ));
             cx.notify();
         }

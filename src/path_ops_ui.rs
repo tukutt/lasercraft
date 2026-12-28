@@ -217,7 +217,7 @@ impl Studio {
                             cx,
                         )),
                 )
-                .child(self.display_units.label())
+                .child(tr(self.display_units.label()))
             })
             .child(chip("offset-more", "+".into(), false, cx, |s| {
                 s.distance_mm = (s.distance_mm + 0.5).min(MAX_OFFSET_MM)

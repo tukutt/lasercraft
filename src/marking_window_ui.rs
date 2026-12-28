@@ -311,7 +311,7 @@ impl Studio {
                     } else {
                         palette().panel
                     }))
-                    .child(mode.label())
+                    .child(tr(mode.label()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.choose_marking_mode(mode, cx);
@@ -702,7 +702,7 @@ impl Studio {
                                         .rounded(px(5.))
                                         .text_color(rgb(if mode_enabled { palette().text } else { palette().text_muted }))
                                         .when(mode_enabled, |button| button.cursor_pointer())
-                                        .child(shape.label())
+                                        .child(tr(shape.label()))
                                         .child(icon(Icon::Chevron, if mode_enabled { palette().text } else { palette().text_muted }))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             cx.stop_propagation();
@@ -885,7 +885,7 @@ impl Studio {
                                 .h(px(38.))
                                 .child(self.marking_picture(Some(region.shape))),
                         )
-                        .child(region.shape.label())
+                        .child(tr(region.shape.label()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.marking_region_action("mark_area_select_region", id.clone(), cx);
                             cx.notify();

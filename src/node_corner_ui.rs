@@ -159,7 +159,7 @@ impl Studio {
                     cx,
                 )),
         )
-        .child(self.display_units.label())
+        .child(tr(self.display_units.label()))
         .child(
             button("node-corner-apply".into(), "Apply".into(), ready, ready).when(ready, |el| {
                 el.on_click(cx.listener(|this, _, _, cx| {

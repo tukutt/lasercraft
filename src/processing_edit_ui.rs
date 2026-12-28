@@ -669,7 +669,7 @@ impl Studio {
                         .when(current == Some(mode), |el| {
                             el.bg(rgb(palette().success_soft))
                         })
-                        .child(mode.label())
+                        .child(tr(mode.label()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.bitmap_mode_menu_open = false;
                             this.edit_bitmap_image(|draft| draft.mode = mode);

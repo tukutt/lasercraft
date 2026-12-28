@@ -50,7 +50,7 @@ impl Studio {
         } else {
             "Type a command"
         };
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr(placeholder)));
         let subscription = cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             match event {
                 InputEvent::Change => {
@@ -129,6 +129,7 @@ impl Studio {
             .filter_map(|action| {
                 let text = format!("{}: {}", action.category().label(), action.label());
                 let score = fuzzy_score(query, action.label())
+                    .max(fuzzy_score(query, tr(action.label())))
                     .map(|s| s + 4)
                     .max(fuzzy_score(query, &text))?;
                 let recent = self
@@ -160,13 +161,14 @@ impl Studio {
             .map(|row| {
                 PaletteItem::Layer(
                     row.layer,
-                    format!(
-                        "{} · {} · {} objects",
-                        self.document.layer_title(row.layer),
-                        self.document
+                    t!(
+                        "{a} · {b} · {c} objects",
+                        a = self.document.layer_title(row.layer),
+                        b = self
+                            .document
                             .tool
                             .operation_label(row.settings.active_operation),
-                        row.objects
+                        c = row.objects
                     ),
                 )
             })
@@ -228,7 +230,7 @@ impl Studio {
             }
             PaletteItem::Recent(index, _) => {
                 if self.file_action_blocker(FileAction::Open).is_none() {
-                    self.run_menu_command(&format!("recent-{index}"), window, cx);
+                    self.run_menu_command(&format!("recent-{index}", index = index), window, cx);
                 }
             }
         }
@@ -248,9 +250,9 @@ impl Studio {
                 PaletteItem::Action(action) => {
                     let status = self.action_status(*action);
                     let label = match status.checked {
-                        Some(true) => format!("{} (on)", action.label()),
-                        Some(false) => format!("{} (off)", action.label()),
-                        None => action.label().to_owned(),
+                        Some(true) => t!("{name} (on)", name = tr(action.label())),
+                        Some(false) => t!("{name} (off)", name = tr(action.label())),
+                        None => tr(action.label()).to_owned(),
                     };
                     (
                         action.category().label(),
@@ -265,21 +267,21 @@ impl Studio {
                     title.clone(),
                     String::new(),
                     None,
-                    format!("object-{index}"),
+                    format!("object-{index}", index = index),
                 ),
                 PaletteItem::Layer(layer, title) => (
                     "Layer",
                     title.clone(),
                     String::new(),
                     None,
-                    format!("layer-{layer}"),
+                    format!("layer-{layer}", layer = layer),
                 ),
                 PaletteItem::Recent(index, path) => (
                     "Recent",
                     path.clone(),
                     String::new(),
                     None,
-                    format!("recent-{index}"),
+                    format!("recent-{index}", index = index),
                 ),
             };
             let item = item.clone();
@@ -299,7 +301,7 @@ impl Studio {
                             .w(px(64.))
                             .flex_shrink_0()
                             .text_color(rgb(theme::palette().text_muted))
-                            .child(category),
+                            .child(tr(category)),
                     )
                     .child(
                         div()
@@ -313,14 +315,14 @@ impl Studio {
                                     .when(disabled.is_some(), |d| {
                                         d.text_color(rgb(theme::palette().text_muted))
                                     })
-                                    .child(label),
+                                    .child(tr(label)),
                             )
                             .when_some(disabled.filter(|_| active), |d, reason| {
                                 d.child(
                                     div()
                                         .text_size(px(11.))
                                         .text_color(rgb(theme::palette().text_muted))
-                                        .child(reason),
+                                        .child(tr_text(&reason)),
                                 )
                             }),
                     )
@@ -345,7 +347,7 @@ impl Studio {
                     .px(px(12.))
                     .py(px(6.))
                     .text_color(rgb(theme::palette().text_muted))
-                    .child("Nothing matches"),
+                    .child(tr("Nothing matches")),
             );
         }
         div()

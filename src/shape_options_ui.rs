@@ -136,7 +136,7 @@ impl Studio {
                             NumberStep::length(self.display_units, 0.1, MAX_CANVAS_MM),
                             cx,
                         ))
-                        .child(self.display_units.label())
+                        .child(tr(self.display_units.label()))
                         .child("Direction")
                         .child(line_input(
                             "line-angle",
