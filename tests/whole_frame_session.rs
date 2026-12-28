@@ -201,8 +201,14 @@ fn fixture() -> Fixture {
             .unwrap();
         for _ in 0..32 {
             match socket.read() {
-                Ok(Message::Binary(_)) => {
-                    panic!("preparation/review sent an unexpected device command")
+                Ok(Message::Binary(bytes)) => {
+                    // An idle connection pings every 3 s; that is no command.
+                    let message: Value = serde_json::from_slice(&bytes[10..]).unwrap();
+                    assert_eq!(
+                        (&message["method"], &message["url"], &message["data"]),
+                        (&json!("GET"), &json!("/v1/user/ping"), &json!({})),
+                        "preparation/review sent an unexpected device command"
+                    );
                 }
                 Ok(Message::Close(_)) | Err(_) => break,
                 Ok(_) => {}
