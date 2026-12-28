@@ -542,9 +542,18 @@ impl Studio {
                         && self.selection_blocker().is_none(),
                 ),
             ],
-            EditorMenu::Guide => vec![
-                ("Delete guide", "delete-guide", !self.preference_busy),
-                ("Delete all guides", "delete-guides", !self.preference_busy),
+            EditorMenu::ConstructionLine => vec![
+                ("Edit construction line", "edit-line", true),
+                (
+                    "Remove construction line",
+                    "remove-line",
+                    !self.document.construction.locked,
+                ),
+                (
+                    "Remove all construction lines",
+                    "remove-lines",
+                    !self.document.construction.locked,
+                ),
             ],
             EditorMenu::Reflect => vec![
                 ("Flip horizontal", "flip-horizontal", self.flip_enabled()),
@@ -816,7 +825,11 @@ impl Studio {
             "snap-grid" => self.toggle_grid_snapping(cx),
             "autosave" => self.toggle_autosave(cx),
             "appearance" => self.cycle_appearance(cx),
-            "delete-guide" | "delete-guides" => self.delete_guides(action == "delete-guides", cx),
+            "construction-lines" => self.toggle_construction_panel(window, cx),
+            "edit-line" => self.edit_construction_line(window, cx),
+            "remove-line" | "remove-lines" => {
+                self.remove_construction_lines(action == "remove-lines")
+            }
             id if lasercraft::keymap::Action::from_name(id).is_some() => {
                 let action = lasercraft::keymap::Action::from_name(id).unwrap();
                 self.perform_action(action, window, cx);

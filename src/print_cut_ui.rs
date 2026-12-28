@@ -36,6 +36,7 @@ impl Studio {
         }
         self.change_draw_tool(Tool::Select);
         self.export_dialog = None;
+        self.construction_panel = None;
         self.print_cut = Some(PrintCut {
             design: Vec::new(),
             swapped: false,

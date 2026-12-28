@@ -8677,45 +8677,105 @@ fn ctrl_r_and_the_tick_box_toggle_snapping(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn dragging_from_a_ruler_makes_a_guide_that_right_click_deletes(cx: &mut TestAppContext) {
+fn construction_lines_are_dragged_from_a_ruler_typed_and_snapped_to(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());
+    let line = |studio: &Studio, at: usize| studio.document.construction.lines[at];
+    let settled = |cx: &mut VisualTestContext, lines: usize| {
+        settle(cx, &view, "construction lines", |studio| {
+            studio.document.construction.lines.len() == lines && studio.queued_edits.is_empty()
+        });
+    };
     let ruler = center(cx, "ruler-top");
-    let to = bed_point(cx, &view, (100., 60.));
-    let from = point(to.x, ruler.y);
-    cx.simulate_mouse_move(from, None, Modifiers::none());
-    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-    settle(cx, &view, "guide added", |studio| {
-        studio.snap_aids.guides.len() == 1
-    });
-    let guide = view.read_with(cx, |studio, _| studio.snap_aids.guides[0]);
-    assert_eq!(
-        guide.orientation,
-        lasercraft::snapping::Orientation::Horizontal
-    );
-    assert!((guide.position - 60.).abs() < 0.5, "{guide:?}");
-    // The guide is not an object: the design is unchanged.
+    let to = bed_point(cx, &view, (200., 60.));
+    drag(cx, point(to.x, ruler.y), to);
+    settled(cx, 1);
+    let first = view.read_with(cx, |studio, _| line(studio, 0));
+    assert_eq!(first.angle_degrees, 0.);
+    assert!((first.y - 60.).abs() < 0.5, "{first:?}");
+    // It is not an object, and what is drawn near it lands on it.
     assert!(view.read_with(cx, |studio, _| studio.document.shapes.is_empty()));
-    // A rectangle drawn near the guide snaps its corner onto it.
     let snapped = view.update(cx, |studio, _| {
         studio.snap_pointer((f32::from(to.x), f32::from(to.y) + 2.), false)
     });
     assert!((snapped.1 - f32::from(to.y)).abs() < 0.01, "{snapped:?}");
 
-    cx.simulate_mouse_down(to, MouseButton::Right, Modifiers::none());
-    cx.simulate_mouse_up(to, MouseButton::Right, Modifiers::none());
-    cx.run_until_parked();
-    assert!(view.read_with(cx, |studio, _| studio.editor_menu
-        == Some(super::EditorMenu::Guide)));
+    // Dragged on the bed, it moves.
+    let lower = bed_point(cx, &view, (210., 90.));
+    drag(cx, to, lower);
+    settle(cx, &view, "line moved", |studio| {
+        (line(studio, 0).y - 90.).abs() < 0.5 && studio.queued_edits.is_empty()
+    });
+
+    // Another at an angle, typed in the panel.
     cx.update(|window, cx| {
         view.update(cx, |studio, cx| {
-            studio.activate_editor_menu(super::EditorMenu::Guide, "delete-guide", window, cx)
+            studio.perform_action(lasercraft::keymap::Action::ConstructionLines, window, cx);
+            cx.notify();
         })
     });
-    settle(cx, &view, "guide deleted", |studio| {
-        studio.snap_aids.guides.is_empty()
+    cx.run_until_parked();
+    click(cx, "construction-add-angled");
+    settled(cx, 2);
+    for (field, value) in ["30", "80", "40"].iter().enumerate() {
+        click(
+            cx,
+            [
+                "construction-field-0",
+                "construction-field-1",
+                "construction-field-2",
+            ][field],
+        );
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+    }
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "typed line", |studio| {
+        let l = line(studio, 1);
+        (l.angle_degrees, l.x, l.y) == (30., 80., 40.)
     });
+
+    // Locked: a drag leaves the line where it is.
+    click(cx, "construction-lock");
+    settle(cx, &view, "locked", |studio| {
+        studio.document.construction.locked && studio.queued_edits.is_empty()
+    });
+    drag(cx, lower, to);
+    assert!((view.read_with(cx, |studio, _| line(studio, 0)).y - 90.).abs() < 0.5);
+    click(cx, "construction-lock");
+    settle(cx, &view, "unlocked", |studio| {
+        !studio.document.construction.locked && studio.queued_edits.is_empty()
+    });
+    // Hidden: nothing snaps to it.
+    click(cx, "construction-show");
+    settle(cx, &view, "hidden", |studio| {
+        studio.document.construction.hidden && studio.queued_edits.is_empty()
+    });
+    let near = (f32::from(lower.x), f32::from(lower.y) + 2.);
+    assert_eq!(
+        view.update(cx, |studio, _| studio.snap_pointer(near, false)),
+        near
+    );
+    click(cx, "construction-show");
+    settle(cx, &view, "shown", |studio| {
+        !studio.document.construction.hidden && studio.queued_edits.is_empty()
+    });
+    click(cx, "construction-remove-1");
+    settled(cx, 1);
+
+    // Right-click has the same removal, and Undo brings the line back.
+    cx.simulate_mouse_down(lower, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(lower, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    let menu = super::EditorMenu::ConstructionLine;
+    assert!(view.read_with(cx, |studio, _| studio.editor_menu == Some(menu)));
+    cx.update(|window, cx| {
+        view.update(cx, |studio, cx| {
+            studio.activate_editor_menu(menu, "remove-line", window, cx)
+        })
+    });
+    settled(cx, 0);
+    cx.simulate_keystrokes("ctrl-z");
+    settled(cx, 1);
 }
 
 /// The nodes of the first shape, as the node editor addresses them.

@@ -35,9 +35,14 @@ impl Studio {
                     }
                     if event.button == MouseButton::Right {
                         let at = (f32::from(event.position.x), f32::from(event.position.y));
-                        if let Some(guide) = this.guide_at(at) {
-                            this.snap_aids.menu = Some(guide);
-                            this.open_editor_menu(EditorMenu::Guide, event.position, window, cx);
+                        if let Some(line) = this.construction_line_at(at) {
+                            this.construction_menu = Some(line);
+                            this.open_editor_menu(
+                                EditorMenu::ConstructionLine,
+                                event.position,
+                                window,
+                                cx,
+                            );
                         } else {
                             this.open_artwork_context(event.position, window, cx);
                         }
@@ -47,7 +52,7 @@ impl Studio {
                     if event.button != MouseButton::Left {
                         return;
                     }
-                    this.snap_aids.ruler_drag = None;
+                    this.line_drag = None;
                     if this.selection_drag.take().is_some() {
                         this.cancel_queued_selection();
                     }
@@ -294,6 +299,11 @@ impl Studio {
                             cx.notify();
                             return;
                         }
+                        CanvasHit::Empty if this.begin_line_drag(position) => {
+                            cx.stop_propagation();
+                            cx.notify();
+                            return;
+                        }
                         CanvasHit::Empty => {}
                     }
                     if !event.modifiers.alt
@@ -386,8 +396,8 @@ impl Studio {
                     return;
                 }
                 let position = (f32::from(event.position.x), f32::from(event.position.y));
-                if this.snap_aids.ruler_drag.is_some() && event.dragging() {
-                    this.move_ruler_drag(position);
+                if this.line_drag.is_some() && event.dragging() {
+                    this.move_line_drag(position);
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -451,11 +461,11 @@ impl Studio {
                     cx.notify();
                     return;
                 }
-                if event.button == MouseButton::Left && this.snap_aids.ruler_drag.is_some() {
-                    this.finish_ruler_drag(
-                        (f32::from(event.position.x), f32::from(event.position.y)),
-                        cx,
-                    );
+                if event.button == MouseButton::Left && this.line_drag.is_some() {
+                    this.finish_line_drag((
+                        f32::from(event.position.x),
+                        f32::from(event.position.y),
+                    ));
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -515,11 +525,11 @@ impl Studio {
                         cx.notify();
                         return;
                     }
-                    if event.button == MouseButton::Left && this.snap_aids.ruler_drag.is_some() {
-                        this.finish_ruler_drag(
-                            (f32::from(event.position.x), f32::from(event.position.y)),
-                            cx,
-                        );
+                    if event.button == MouseButton::Left && this.line_drag.is_some() {
+                        this.finish_line_drag((
+                            f32::from(event.position.x),
+                            f32::from(event.position.y),
+                        ));
                         cx.stop_propagation();
                         cx.notify();
                         return;
@@ -1268,6 +1278,7 @@ impl Studio {
                     .border_color(rgb(palette().accent)),
             );
         }
+        bed = bed.children(self.construction_overlay(viewport));
         bed = bed.children(self.snap_overlay(viewport));
         bed = bed.children(self.trim_overlay(viewport));
         div().child(

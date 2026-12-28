@@ -5072,6 +5072,7 @@ mod tests {
             warped_shapes: Vec::new(),
             layers: Vec::new(),
             bed_photo: None,
+            construction: Default::default(),
 
             processing_ordering: crate::model::ProcessingDocumentOrdering::DocumentOrder,
             planning_assignments: Vec::new(),

@@ -187,6 +187,7 @@ actions! {
     FitView "view.fit" [] "Fit bed in view" View Editor ["ctrl-0"],
     SnapObjects "view.snap_objects" ["snap_objects"] "Auto-snapping" View Editor ["ctrl-r"],
     SnapGrid "view.snap_grid" [] "Snap to grid" View Editor [],
+    ConstructionLines "view.construction_lines" [] "Construction lines" View Editor [],
     DisplayUnits "view.units" [] "Switch mm / inches" View Editor [],
     ObjectsPanel "view.objects_panel" [] "Objects panel" View Editor ["ctrl-b"],
     PropertiesPanel "view.properties_panel" [] "Properties panel" View Editor ["ctrl-alt-b"],

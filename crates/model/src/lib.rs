@@ -8,6 +8,7 @@ pub mod clip_mask;
 pub mod code;
 pub mod composition;
 pub mod compound;
+pub mod construction;
 pub mod corners;
 pub mod curves;
 pub mod design;

@@ -964,6 +964,11 @@ commands! {
     /// top-right, bottom-right, bottom-left), the bed area they mark (mm; whole bed by default),
     /// opacity and whether it shows. The photo is straightened onto the bed. One undoable edit.
     SetBedPhoto(crate::bed_photo::BedPhotoEdit) = SET.guarded(),
+    /// Set the active sheet's construction lines: endless lines to draw against, each through a
+    /// point at an angle. `lines` replaces them all; the document's `construction` lists them.
+    /// Drawing and dragging snap to them and to where they cross. They are saved with the project
+    /// but are not objects: jobs, frames and exports never include them. One undoable edit.
+    SetConstructionLines(crate::construction::ConstructionEdit) = SET.guarded(),
     /// Remove the bed photo. One undoable edit.
     ClearBedPhoto(NoArgs) = EDIT.guarded(),
     /// Set explicit signed32 layer/priority keys atomically for selected leaves or groups; one
@@ -1304,13 +1309,10 @@ commands! {
     /// Refused when no editor window is open.
     UiState(NoArgs) = READ.attached(),
     /// Turn snapping on or off for drags, handle resizes and drawing: `objects` snaps to other
-    /// objects' edges, centres and nodes, the bed and ruler guides (Studio's Auto-snapping, on by
+    /// objects' edges, centres and nodes, the bed and construction lines (Studio's Auto-snapping, on by
     /// default, Ctrl+R in the editor); `grid` adds the 5 mm canvas grid while it is on. Omitted fields keep
     /// their value. An application preference; no document guards.
     SetSnapping(SnappingArgs) = SET.attached(),
-    /// Replace the ruler guides; an empty list deletes them all. Guides are editor aids for this
-    /// session, never objects and never saved. application_preferences lists them.
-    SetGuides(GuidesArgs) = SET.attached(),
     /// Turn autosave of recovery copies on or off (on by default) or set how often a project that
     /// keeps changing is copied, 5–600 seconds (default 30). Omitted fields keep their value. An
     /// application preference; no document guards.
@@ -3712,12 +3714,6 @@ pub struct SnappingArgs {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct GuidesArgs {
-    #[schemars(length(max = crate::snapping::MAX_GUIDES))]
-    pub guides: Vec<crate::snapping::Guide>,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct SnapPositionArgs {
     /// The objects being moved; they never snap to themselves.
     #[serde(default)]
@@ -3738,10 +3734,6 @@ pub struct SnapPositionArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0.01))]
     pub grid_mm: Option<f64>,
-    /// Ruler guides to snap to (an attached GUI's are in application_preferences).
-    #[serde(default)]
-    #[schemars(length(max = crate::snapping::MAX_GUIDES))]
-    pub guides: Vec<crate::snapping::Guide>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

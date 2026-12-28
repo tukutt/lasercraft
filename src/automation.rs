@@ -1708,6 +1708,10 @@ fn run_labelled_command(
             let changed = controller.set_bed_photo(&args)?;
             Ok(bed_photo_reply(controller, changed))
         }
+        Command::SetConstructionLines(edit) => {
+            let changed = controller.set_construction_lines(edit)?;
+            Ok(json!({"changed":changed,"construction":controller.document().construction}))
+        }
         Command::ClearBedPhoto(_) => {
             let changed = controller.clear_bed_photo()?;
             Ok(bed_photo_reply(controller, changed))
@@ -2464,27 +2468,23 @@ fn snap_position(
             "Give finite coordinates, a size of at least 0 and a tolerance of 0 to 100 mm",
         );
     }
-    if args.grid_mm.is_some_and(|g| !g.is_finite() || g < 0.01)
-        || args.guides.len() > crate::snapping::MAX_GUIDES
-        || args.guides.iter().any(|g| !g.position.is_finite())
-    {
-        return invalid("Grid spacing must be at least 0.01 mm and guides finite");
+    if args.grid_mm.is_some_and(|g| !g.is_finite() || g < 0.01) {
+        return invalid("Grid spacing must be at least 0.01 mm");
     }
     let moving = if args.targets.is_empty() {
         Vec::new()
     } else {
         crate::composition::resolve_targets(document, &args.targets)?
     };
-    let snap = crate::snapping::Targets::new(document, &moving, &args.guides, args.grid_mm)
-        .snap_box(
-            crate::composition::TargetBounds {
-                x: args.x,
-                y: args.y,
-                width: args.width,
-                height: args.height,
-            },
-            args.tolerance_mm,
-        );
+    let snap = crate::snapping::Targets::new(document, &moving, args.grid_mm).snap_box(
+        crate::composition::TargetBounds {
+            x: args.x,
+            y: args.y,
+            width: args.width,
+            height: args.height,
+        },
+        args.tolerance_mm,
+    );
     Ok(json!({
         "x": args.x + snap.dx,
         "y": args.y + snap.dy,

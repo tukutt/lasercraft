@@ -186,8 +186,9 @@ impl ClipboardFragment {
         });
         let groups = descendant_groups(document, &roots)?;
         let mut artwork = document.clone();
-        // The bed photo belongs to its sheet, never to copied artwork.
+        // These belong to their sheet, never to copied artwork.
         artwork.bed_photo = None;
+        artwork.construction = Default::default();
         artwork.shapes.retain(|s| ids.contains(&s.id()));
         artwork.groups.retain(|g| groups.contains(&g.id));
         artwork.object_names.retain(|entry| match entry.target {

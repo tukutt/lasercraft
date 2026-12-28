@@ -448,7 +448,6 @@ impl SessionState {
                 | Command::MovePanel(_)
                 | Command::MoveToolbar(_)
                 | Command::SetSnapping(_)
-                | Command::SetGuides(_)
                 | Command::SetAutosave(_)
                 | Command::SetAppearance(_)
                 | Command::SetBedPhotoCorners(_)
@@ -482,11 +481,6 @@ impl SessionState {
                     .library
                     .preferences
                     .set_snapping(args.objects, args.grid)
-                    .map(|value| json!(value)),
-                Command::SetGuides(args) => self
-                    .library
-                    .preferences
-                    .set_guides(args.guides)
                     .map(|value| json!(value)),
                 Command::SetAutosave(args) => self
                     .library
@@ -716,6 +710,7 @@ impl SessionState {
                     | Command::AddBedMarkers(_)
                     | Command::SetBedPhoto(_)
                     | Command::ClearBedPhoto(_)
+                    | Command::SetConstructionLines(_)
                     | Command::ReorderTargets(_)
                     | Command::RenameObject(_)
                     | Command::MoveObjects(_)
@@ -900,6 +895,7 @@ impl SessionState {
                 | Command::AddBedMarkers(_)
                 | Command::SetBedPhoto(_)
                 | Command::ClearBedPhoto(_)
+                | Command::SetConstructionLines(_)
                 | Command::ApplyMaterialRecipe(_)
                 | Command::ApplyUserRecipe(_)
                 | Command::ApplyCanvasMaterial(_)

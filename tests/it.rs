@@ -39,6 +39,8 @@ mod codes;
 mod composition;
 #[path = "composition_adapters.rs"]
 mod composition_adapters;
+#[path = "construction.rs"]
+mod construction;
 #[path = "curve_processing.rs"]
 mod curve_processing;
 #[path = "curves_core.rs"]
