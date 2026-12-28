@@ -854,7 +854,8 @@ commands! {
     ListLayers(NoArgs) = READ,
     /// Put the targets' vector objects on a layer (colour 1-16) so they take its settings; objects
     /// that had their own settings follow the layer again. A colour not in use yet becomes a layer
-    /// at the end of the cut list with the first object's settings. One undoable edit.
+    /// at the end of the cut list with its saved default, or else the first object's settings. One
+    /// undoable edit.
     SetTargetsLayer(TargetsLayerArgs) = EDIT.guarded(),
     /// Change one layer: its name, output (whether its objects go out with the job), operation, and score,
     /// cut or fill settings patches. Objects following the layer take the new settings; objects
@@ -862,6 +863,17 @@ commands! {
     SetLayer(crate::layers::LayerEdit) = SET.guarded(),
     /// Move a layer to a position in the cut list (0 runs first). One undoable edit.
     MoveLayer(MoveLayerArgs) = SET.guarded(),
+    /// The saved default settings of each colour for the machine's laser module (20 W until a
+    /// machine is configured). A colour takes its default when it is first used on a sheet.
+    ListLayerDefaults(NoArgs) = READ,
+    /// Save a layer's operation and settings as its colour's default for the machine's laser
+    /// module. Kept in the application, not in the project; layers in use never change.
+    SaveLayerDefault(LayerArgs) = LOCAL.guarded().attached(),
+    /// Forget a colour's saved default for the machine's laser module.
+    ClearLayerDefault(LayerArgs) = DELETE.attached(),
+    /// Give a layer its colour's saved default settings again, or the app's own when it has none.
+    /// Objects with their own settings keep them. One undoable edit.
+    ResetLayer(LayerArgs) = SET.guarded(),
     /// Put a photo of the machine bed (PNG, JPEG or WebP, up to 32 MB) under the artwork to place
     /// designs on scrap; replaces an earlier one. Large photos are scaled to 1600 px on the long
     /// side. A photo showing all four corner markers (add_bed_markers) places itself and replies
@@ -2460,6 +2472,13 @@ pub struct TargetsLayerArgs {
     )]
     #[schemars(with = "u64")]
     pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LayerArgs {
+    /// Colour number, 1-16.
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: u8,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

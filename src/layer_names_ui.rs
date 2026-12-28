@@ -1,5 +1,6 @@
 //! Layer names: typed in the Layer tab, or in the layer list after a double
-//! click, and listed in Preview and on the check screen.
+//! click, and listed in Preview and on the check screen. Also the Layer tab's
+//! buttons for a colour's default settings.
 use super::*;
 use crate::layers_ui::swatch;
 
@@ -210,6 +211,63 @@ impl Studio {
                 .text_size(px(11.))
                 .child("Name")
                 .child(self.layer_name_input("layer-name", field, cx)),
+        )
+    }
+
+    /// The colour's saved default: save the layer's settings as it, take it
+    /// back, or forget it.
+    pub(super) fn layer_default_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let layer = self.selection_layer()?;
+        let editor = self.handle.editor();
+        let saved = editor.layer_defaults.contains(&layer);
+        let module = editor.laser_module.code();
+        let mut button = |id, label, hint, action: &'static str, done| {
+            text_options_ui::text_button(id, label, false)
+                .on_hover(Studio::hint(hint, cx))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.layer_command_with(action, json!({ "layer": layer }), done);
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+        };
+        Some(
+            div()
+                .px(px(16.))
+                .pb(px(8.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(11.))
+                .child(button(
+                    "layer-default-save",
+                    "Use for this colour",
+                    "New projects start this colour with these settings, on this laser module",
+                    "save_layer_default",
+                    "Saved as this colour's default",
+                ))
+                .child(button(
+                    "layer-default-reset",
+                    "Reset to default",
+                    "Take the colour's saved settings again, or the app's own if none are saved",
+                    "reset_layer",
+                    "Layer reset to its default",
+                ))
+                .when(saved, |row| {
+                    row.child(button(
+                        "layer-default-clear",
+                        "Forget default",
+                        "Remove the settings saved for this colour on this laser module",
+                        "clear_layer_default",
+                        "This colour has no saved default now",
+                    ))
+                    .child(
+                        div()
+                            .debug_selector(|| "layer-default-saved".into())
+                            .text_color(rgb(palette().text_muted))
+                            .child(format!("Default saved for the {module} W laser")),
+                    )
+                }),
         )
     }
 

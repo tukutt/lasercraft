@@ -704,6 +704,7 @@ impl SessionState {
                     | Command::SetTargetsLayer(_)
                     | Command::SetLayer(_)
                     | Command::MoveLayer(_)
+                    | Command::ResetLayer(_)
                     | Command::ImportBedPhoto(_)
                     | Command::AddBedMarkers(_)
                     | Command::SetBedPhoto(_)
@@ -781,6 +782,8 @@ impl SessionState {
                     | Command::DuplicateUserRecipe(_)
                     | Command::DeleteUserRecipe(_)
                     | Command::SetRecipeFavourite(_)
+                    | Command::SaveLayerDefault(_)
+                    | Command::ClearLayerDefault(_)
             )
         {
             return Err(ActionError::new(
@@ -867,6 +870,7 @@ impl SessionState {
                 | Command::SetTargetsLayer(_)
                 | Command::SetLayer(_)
                 | Command::MoveLayer(_)
+                | Command::ResetLayer(_)
                 | Command::ImportBedPhoto(_)
                 | Command::AddBedMarkers(_)
                 | Command::SetBedPhoto(_)
@@ -937,13 +941,15 @@ impl SessionState {
                 | Command::Undo(_)
                 | Command::Redo(_)
                 | Command::SetHistoryPosition(_)
-        ) || matches!(
-            &request.command,
-            Command::SaveUserRecipe(args) if args.targets.is_some()
-        ) || matches!(
-            &request.command,
-            Command::AddToUserRecipe(args) if args.targets.is_some()
-        );
+        ) || matches!(&request.command, Command::SaveLayerDefault(_))
+            || matches!(
+                &request.command,
+                Command::SaveUserRecipe(args) if args.targets.is_some()
+            )
+            || matches!(
+                &request.command,
+                Command::AddToUserRecipe(args) if args.targets.is_some()
+            );
         if effect
             && (request.expected_document_id.as_deref() != Some(&self.document.document_id)
                 || request.expected_revision != Some(self.document.revision))

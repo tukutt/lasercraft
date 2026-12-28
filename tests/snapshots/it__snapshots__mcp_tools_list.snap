@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-175 tools (* marks a required argument), full list sha256 70a1dccb313b2354faae84fecb3c385a1e7fb14b01f0ab3884a5bc2e38bc9803
+177 tools (* marks a required argument), full list sha256 ecf14f16f99fde4f51aeaffb4c7585a1b3ed603c14242be55a4617e4ff0a6271
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -587,7 +587,7 @@ annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
 schema sha256: c06c6a266aedb0ff
 
 ## set_targets_layer
-Put the targets' vector objects on a layer (colour 1-16) so they take its settings; objects that had their own settings follow the layer again. A colour not in use yet becomes a layer at the end of the cut list with the first object's settings. One undoable edit.
+Put the targets' vector objects on a layer (colour 1-16) so they take its settings; objects that had their own settings follow the layer again. A colour not in use yet becomes a layer at the end of the cut list with its saved default, or else the first object's settings. One undoable edit.
 arguments: targets*, layer*, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 30579a51350afca0
@@ -603,6 +603,18 @@ Move a layer to a position in the cut list (0 runs first). One undoable edit.
 arguments: layer*, position*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
 schema sha256: 9858430f9b7cf3fd
+
+## list_layer_defaults
+The saved default settings of each colour for the machine's laser module (20 W until a machine is configured). A colour takes its default when it is first used on a sheet.
+arguments: 
+annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
+schema sha256: c06c6a266aedb0ff
+
+## reset_layer
+Give a layer its colour's saved default settings again, or the app's own when it has none. Objects with their own settings keep them. One undoable edit.
+arguments: layer*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
+schema sha256: 0e6c388b897f51b8
 
 ## import_bed_photo
 Put a photo of the machine bed (PNG, JPEG or WebP, up to 32 MB) under the artwork to place designs on scrap; replaces an earlier one. Large photos are scaled to 1600 px on the long side. A photo showing all four corner markers (add_bed_markers) places itself and replies found_markers: true; otherwise mark its corners with set_bed_photo. A picture only: jobs never include it. One undoable edit.

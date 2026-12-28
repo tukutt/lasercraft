@@ -1136,6 +1136,7 @@ struct DevicePublisher {
     tx: tokio::sync::watch::Sender<Arc<DeviceSnapshot>>,
     work: std::sync::Weak<owner_work::OwnerWork>,
     dirty: AtomicBool,
+    laser_module: crate::machine::FittedModule,
 }
 
 impl DevicePublisher {
@@ -1163,11 +1164,16 @@ impl DevicePublisher {
             tx: tokio::sync::watch::Sender::new(Arc::new(snapshot)),
             work,
             dirty: AtomicBool::new(false),
+            laser_module: Default::default(),
         }
     }
     /// State is locked: publishes a new snapshot if anything in it changed.
     fn publish(&self, state: &State, synthetic_loopback: Option<SyntheticLoopbackCapability>) {
         self.dirty.store(false, Ordering::Release);
+        self.laser_module
+            .set(crate::material_context::LaserModule::from_power_w(
+                DeviceService::module_power_in(state),
+            ));
         let pending = self.work.upgrade().and_then(|work| work.pending_kind());
         let mut next = DeviceSnapshot {
             sequence: 0,
@@ -1607,11 +1613,18 @@ impl DeviceService {
     /// The power of the module this connection is pinned to. Takes the device
     /// lock: never call it while holding a placement lease.
     pub fn module_power_w(&self) -> f64 {
-        self.lock_state()
+        Self::module_power_in(&self.lock_state())
+    }
+    fn module_power_in(state: &State) -> f64 {
+        state
             .profile
             .as_ref()
             .and_then(|profile| profile.expected_identity.as_ref())
             .map_or(M1_ULTRA_20W.laser_power_w, |identity| identity.laser_power)
+    }
+    /// The module, kept up to date for readers that can't take the lock.
+    pub fn fitted_module(&self) -> crate::machine::FittedModule {
+        self.publisher.laser_module.clone()
     }
     pub fn simulator_authorized(&self) -> bool {
         Self::simulator_authorized_in(&self.lock_state(), self.synthetic_loopback)

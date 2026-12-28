@@ -10,8 +10,8 @@ impl Controller {
     }
 
     /// Put the targets' vector objects on `layer` (colour 1-16) following its
-    /// settings. A colour not in use yet becomes a layer with the first
-    /// object's settings.
+    /// settings. A colour not in use yet becomes a layer with its saved
+    /// default, or else the first object's settings.
     pub fn set_targets_layer(
         &mut self,
         targets: &[SelectionTarget],
@@ -22,7 +22,10 @@ impl Controller {
         let ids = composition::resolve_targets(self.document(), targets)?;
         let mut next = self.document().clone();
         next.list_layers();
-        let mut settings = next.layer(layer).map(|entry| entry.settings.clone());
+        let mut settings = next
+            .layer(layer)
+            .map(|entry| entry.settings.clone())
+            .or_else(|| self.layer_default(layer));
         for a in &mut next.processing_settings {
             if ids.contains(&a.shape_id) {
                 let settings = settings.get_or_insert_with(|| a.clone());
@@ -56,7 +59,7 @@ impl Controller {
         self.commit_layers(next)
     }
 
-    fn commit_layers(&mut self, next: Document) -> Result<bool, CompositionError> {
+    pub(super) fn commit_layers(&mut self, next: Document) -> Result<bool, CompositionError> {
         if next == *self.document {
             return Ok(false);
         }

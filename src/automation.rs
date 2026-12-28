@@ -80,6 +80,14 @@ pub fn open_xs_project(controller: &mut Controller, path: &str) -> ActionResult<
     project(controller.open_xs_project(&file_io::read_project(path)?))
 }
 /// The bed photo as replies show it: its stored size and marks.
+fn layer_defaults_reply(controller: &Controller, changed: bool) -> Result<Value, ActionError> {
+    Ok(json!({
+        "changed": changed,
+        "laser_module": controller.laser_module(),
+        "defaults": controller.layer_defaults()?,
+    }))
+}
+
 fn bed_photo_reply(controller: &Controller, changed: bool) -> Value {
     let photo = controller.document().bed_photo.as_ref().map(|photo| {
         json!({
@@ -1565,6 +1573,21 @@ fn run_labelled_command(
         Command::ClearBedPhoto(_) => {
             let changed = controller.clear_bed_photo()?;
             Ok(bed_photo_reply(controller, changed))
+        }
+        Command::ListLayerDefaults(_) => layer_defaults_reply(controller, false),
+        Command::SaveLayerDefault(args) => {
+            let changed = controller.save_layer_default(args.layer)?;
+            layer_defaults_reply(controller, changed)
+        }
+        Command::ClearLayerDefault(args) => {
+            let changed = controller.clear_layer_default(args.layer)?;
+            layer_defaults_reply(controller, changed)
+        }
+        Command::ResetLayer(args) => {
+            let changed = controller.reset_layer(args.layer)?;
+            Ok(
+                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
         }
         Command::MoveLayer(args) => {
             let changed = controller.move_layer(args.layer, args.position)?;

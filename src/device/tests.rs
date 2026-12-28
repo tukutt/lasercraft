@@ -4829,6 +4829,10 @@ fn enrolled_module_is_detected() {
             },
         );
         assert_eq!(device.module_power_w(), power);
+        assert_eq!(
+            device.fitted_module().get(),
+            crate::material_context::LaserModule::from_power_w(power)
+        );
         device.owner_stopped(37);
     }
 }
