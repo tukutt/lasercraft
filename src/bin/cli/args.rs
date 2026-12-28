@@ -131,6 +131,18 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "align-to-marks",
+        "align_to_marks",
+        "Print and Cut: move the design onto two points marked on the material",
+    ),
+    (
+        "object",
+        "check-marks",
+        "check_marks",
+        "Show the fit align-to-marks would make, without moving anything",
+    ),
+    (
+        "object",
         "select-same",
         "select_same",
         "Select shapes with the same kind, operation or settings",

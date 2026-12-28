@@ -380,7 +380,7 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         // Raised where its rows would run past the bottom of the window.
-        const ROWS: f32 = 10.;
+        const ROWS: f32 = 11.;
         let room = window.viewport_size().height - px(ROWS * 34. + 2. + 6.);
         let low = self.tool_top(9).is_some_and(|top| top > room);
         let mut menu = self
@@ -398,6 +398,7 @@ impl Studio {
         for (id, label, generator) in [
             ("applications-material-test", "Material test", None),
             ("applications-nesting", "Smart nesting", None),
+            ("applications-print-cut", "Print and cut", None),
             (
                 "applications-box",
                 "Box",
@@ -456,6 +457,7 @@ impl Studio {
                         match generator.clone() {
                             Some(generator) => this.open_generator(generator, window, cx),
                             None if id == "applications-nesting" => this.open_nesting(window, cx),
+                            None if id == "applications-print-cut" => this.open_print_cut(),
                             None => this.open_material_test(false, window, cx),
                         }
                         cx.stop_propagation();

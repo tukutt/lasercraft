@@ -41,8 +41,12 @@ impl Studio {
         } else {
             self.transform_notice(cx)
         };
-        // The Array, Crop and Export dialogs take this spot over the canvas.
-        if self.array_dialog.is_some() || self.crop_dialog.is_some() || self.export_dialog.is_some()
+        // The Array, Crop, Export and Print and cut dialogs take this spot over
+        // the canvas.
+        if self.print_cut.is_some()
+            || self.array_dialog.is_some()
+            || self.crop_dialog.is_some()
+            || self.export_dialog.is_some()
         {
             return None;
         }

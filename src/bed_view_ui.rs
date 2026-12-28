@@ -64,7 +64,8 @@ impl Studio {
                     if !layout.contains(position) {
                         return;
                     }
-                    if this.tab_mouse_down(position, layout)
+                    if this.print_cut_mouse_down(position, layout)
+                        || this.tab_mouse_down(position, layout)
                         || this.pen_mouse_down(
                             position,
                             layout,
@@ -977,6 +978,9 @@ impl Studio {
             bed = bed.child(overlay);
         }
         if let Some(overlay) = self.tab_overlay() {
+            bed = bed.child(overlay);
+        }
+        if let Some(overlay) = self.print_cut_overlay() {
             bed = bed.child(overlay);
         }
         // The Select tool picks artwork itself (`canvas_hit`); a drawing tool

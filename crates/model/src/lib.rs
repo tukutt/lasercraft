@@ -44,6 +44,7 @@ pub mod pdf_import;
 pub mod picture;
 pub mod power_scale;
 pub mod primitives;
+pub mod print_and_cut;
 pub mod project;
 pub mod raster;
 pub mod raster_preprocess;

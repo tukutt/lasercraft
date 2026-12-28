@@ -237,6 +237,9 @@ fn registration_marks_are_drawn_where_the_reply_says() {
         ])
     );
     assert_eq!(result["warnings"], json!([]));
+    // Print and cut offers the same marks to align to.
+    let offered = controller.document().registration_marks().unwrap();
+    assert_eq!(json!(offered), result["registration_marks"]);
     let picture = image::load_from_memory(&bytes).unwrap().to_rgb8();
     let page = |axis: &str| result["page"][axis].as_f64().unwrap();
     let ink = |x: f64, y: f64| {

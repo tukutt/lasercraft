@@ -117,6 +117,19 @@ impl Document {
             .collect()
     }
 
+    /// The centres of the registration marks an export of the whole sheet adds,
+    /// clockwise from the top left; none when nothing is visible.
+    pub fn registration_marks(&self) -> Result<Vec<Point>, DocumentError> {
+        let mut whole = self.clone();
+        whole.output_scopes.clear();
+        let document = whole.masked()?;
+        let art = art_of(&document, |id| {
+            !document.is_hidden(id)
+                && document.output_enabled(crate::output::OutputScope::PRIMARY, id)
+        })?;
+        Ok(painted_bounds(&art)?.map_or_else(Vec::new, mark_centres))
+    }
+
     /// The artwork as a file of `options.format`.
     pub fn export(&self, options: &ExportOptions) -> Result<Exported, DocumentError> {
         if options.format == ExportFormat::Png && !DPI_RANGE.contains(&options.dpi) {
@@ -138,21 +151,7 @@ impl Document {
                 && !document.is_hidden(id)
                 && document.output_enabled(crate::output::OutputScope::PRIMARY, id)
         };
-        let filled = document.filled_shapes();
-        let mut art = Vec::new();
-        for shape in document.shapes.iter().filter(|shape| keep(shape.id())) {
-            art.push(match shape {
-                Shape::Bitmap {
-                    asset, transform, ..
-                } => Art::Image(asset, *transform),
-                shape => Art::Vector {
-                    path: world_curves(shape).map_err(|error| {
-                        format!("Object #{} can't be exported: {error}", shape.id())
-                    })?,
-                    filled: filled.contains(&shape.id()),
-                },
-            });
-        }
+        let art = art_of(&document, keep)?;
         let artwork = painted_bounds(&art)?;
         if artwork.is_none() && (options.only.is_some() || options.registration_marks) {
             return Err("There is nothing visible to export".into());
@@ -207,6 +206,26 @@ impl Document {
             warnings,
         })
     }
+}
+
+/// The objects `keep` accepts, as they are drawn.
+fn art_of(document: &Document, keep: impl Fn(u64) -> bool) -> Result<Vec<Art<'_>>, DocumentError> {
+    let filled = document.filled_shapes();
+    let mut art = Vec::new();
+    for shape in document.shapes.iter().filter(|shape| keep(shape.id())) {
+        art.push(match shape {
+            Shape::Bitmap {
+                asset, transform, ..
+            } => Art::Image(asset, *transform),
+            shape => Art::Vector {
+                path: world_curves(shape).map_err(|error| {
+                    format!("Object #{} can't be exported: {error}", shape.id())
+                })?,
+                filled: filled.contains(&shape.id()),
+            },
+        });
+    }
+    Ok(art)
 }
 
 fn union(a: TargetBounds, b: TargetBounds) -> TargetBounds {

@@ -1077,6 +1077,17 @@ fn run_labelled_command(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::AlignToMarks(args) => {
+            let (changed, fit) =
+                controller.align_to_marks(args.design, args.measured, args.scale)?;
+            Ok(json!({"changed":changed,"fit":fit,"vector_state":controller.vector_state()}))
+        }
+        Command::CheckMarks(args) => {
+            let fit = crate::print_and_cut::fit(args.design, args.measured, args.scale)
+                .and_then(|fit| controller.document().aligned_to_marks(&fit).map(|_| fit))
+                .map_err(crate::composition::CompositionError::from)?;
+            Ok(json!({"fit":fit}))
+        }
         Command::PatchTargetsFillSettings(args) => Ok(
             json!({"changed":controller.patch_targets_fill_settings(&args.targets, args.patch, args.expected_selection_epoch)?,"state":controller.canvas_material_state()}),
         ),

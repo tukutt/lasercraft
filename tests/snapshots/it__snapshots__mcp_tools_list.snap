@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-181 tools (* marks a required argument), full list sha256 f1df8cd95f3a588283431579ff96180909bca8ec5818c38a9cf26b7d154f6b2c
+183 tools (* marks a required argument), full list sha256 e8bfd999bbbbde981110c40cebf87c80c25f16f124e62d2b892d24a3576ccd39
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -135,6 +135,18 @@ Scale the laser power of explicit targets to a percentage of what their settings
 arguments: targets*, percent*, expected_selection_epoch
 annotations: none
 schema sha256: 40e7f50a7cd21aa2
+
+## align_to_marks
+Print and Cut: move the whole design of the active sheet so that two points of it lie on two points marked on the material, the first on the first. It is moved and turned, and scaled only if asked. Refused when either pair is under 20 mm apart, when their distances differ by over 3%, or when something output would pass the edge of the bed. Mark the points with a Line in `mark_area_open`; an export's `registration_marks` gives points to use in the design. One undoable edit.
+arguments: design*, measured*, scale
+annotations: none
+schema sha256: 2b5112e2b52cf0fa
+
+## check_marks
+What `align_to_marks` would do, without doing it: distances, rotation, scale and the error left at each mark.
+arguments: design*, measured*, scale
+annotations: {"readOnlyHint":true,"openWorldHint":false}
+schema sha256: 2b5112e2b52cf0fa
 
 ## document
 Read active-sheet metadata. Multiple sheets and bitmap assets require whole-design project-file Save/Open; JSON and SVG export only the active sheet.
