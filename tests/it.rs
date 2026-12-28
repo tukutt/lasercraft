@@ -141,6 +141,8 @@ mod job_archive;
 mod joined_frame_cut_session;
 #[path = "laser_speed.rs"]
 mod laser_speed;
+#[path = "layer_moves.rs"]
+mod layer_moves;
 #[path = "layer_operations.rs"]
 mod layer_operations;
 #[path = "layer_ordering.rs"]

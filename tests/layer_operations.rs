@@ -155,6 +155,12 @@ fn switches_own_settings_and_order_between_layers_are_kept() {
         "set_targets_layer",
         json!({"targets":targets(3),"layer":4}),
     );
+    // It brought the list along; there it only scores.
+    set(
+        &mut c,
+        "remove_layer_operation",
+        json!({"layer":4,"number":2}),
+    );
     set(
         &mut c,
         "set_layer",

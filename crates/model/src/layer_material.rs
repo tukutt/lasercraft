@@ -1,6 +1,7 @@
 //! The material a layer's settings came from. The layer keeps the values the
 //! material gave, so it can say what was changed since; it takes new values
 //! only when asked to.
+use crate::layer_operations::LayerOperation;
 use crate::layers::Layer;
 use crate::material_catalogue::Catalogue;
 use crate::material_context::{
@@ -62,14 +63,24 @@ pub enum MaterialState {
     Unavailable,
 }
 
+/// Operation `number` of a layer (1 first) and what was changed in it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ChangedOperation {
+    pub number: usize,
+    pub changed: Vec<MaterialChange>,
+}
+
 /// A layer's link as the cut list tells it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LinkedMaterial {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thickness_mm: Option<f64>,
-    /// The active operation's settings changed since; empty when they match.
+    /// The first operation's settings changed since; empty when they match.
     pub changed: Vec<MaterialChange>,
+    /// The layer's further operations that were changed since.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed_operations: Vec<ChangedOperation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<MaterialState>,
 }
@@ -354,8 +365,21 @@ impl LayerMaterial {
         }
     }
 
+    /// Whether an operation still has exactly what this material gave.
+    fn gave(&self, operation: &VectorAssignment) -> bool {
+        self.changes(operation)
+            .is_some_and(|changes| changes.is_empty())
+    }
+
+    /// Whether there are settings for one of the layer's operations.
+    fn serves(&self, layer: &Layer) -> bool {
+        std::iter::once(&layer.settings)
+            .chain(layer.more.iter().map(|operation| &operation.settings))
+            .any(|settings| self.has(settings.active_operation))
+    }
+
     /// How the material `now` compares with what `layer` was given.
-    pub fn state(&self, now: Option<&Self>, layer: &VectorAssignment) -> MaterialState {
+    pub fn state(&self, now: Option<&Self>, layer: &Layer) -> MaterialState {
         let settings = |link: &Self| {
             (
                 link.thickness_mm,
@@ -365,7 +389,7 @@ impl LayerMaterial {
             )
         };
         match now {
-            Some(now) if now.has(layer.active_operation) => {
+            Some(now) if now.serves(layer) => {
                 if settings(now) == settings(self) {
                     MaterialState::Same
                 } else {
@@ -384,8 +408,31 @@ impl Layer {
             title: link.title(),
             thickness_mm: link.thickness_mm,
             changed: link.changes(&self.settings).unwrap_or_default(),
+            changed_operations: (self.more.iter().zip(2..))
+                .filter_map(|(operation, number)| {
+                    let changed = link.changes(&operation.settings)?;
+                    (!changed.is_empty()).then_some(ChangedOperation { number, changed })
+                })
+                .collect(),
             state: None,
         })
+    }
+
+    /// Whether an update could change something: with several operations, only
+    /// those as the material gave them take its new settings.
+    pub fn takes_material_update(&self, state: Option<MaterialState>) -> bool {
+        let Some(link) = &self.material else {
+            return false;
+        };
+        let changed = state == Some(MaterialState::Changed);
+        if self.more.is_empty() {
+            return changed
+                || state != Some(MaterialState::Unavailable)
+                    && link
+                        .changes(&self.settings)
+                        .is_some_and(|changes| !changes.is_empty());
+        }
+        changed && (link.gave(&self.settings) || self.more.iter().any(|o| link.gave(&o.settings)))
     }
 }
 
@@ -424,7 +471,8 @@ impl Document {
         }
     }
 
-    /// Give a layer the values its material has now.
+    /// Give a layer the values its material has now. In a list, operations
+    /// that were changed by hand stay as they are.
     pub fn update_layer_material(
         &mut self,
         layer: u8,
@@ -435,18 +483,40 @@ impl Document {
             .iter_mut()
             .find(|entry| entry.layer == layer)
             .ok_or("No objects are on that layer")?;
-        let operation = entry.settings.active_operation;
-        if !now.has(operation) {
+        if !now.serves(entry) {
             return Err(format!(
                 "{} has no {} settings for this laser module",
                 now.title(),
-                operation.label()
+                entry.settings.active_operation.label()
             )
             .into());
         }
-        now.give(&mut entry.settings);
+        let old = entry.material.replace(now.clone());
+        let list = !entry.more.is_empty();
+        let update = |settings: &VectorAssignment| {
+            now.has(settings.active_operation)
+                && (!list || old.as_ref().is_some_and(|old| old.gave(settings)))
+        };
+        let mut updated = false;
+        if update(&entry.settings) {
+            now.give(&mut entry.settings);
+            updated = true;
+        }
+        for operation in &mut entry.more {
+            if update(&operation.settings) {
+                now.give(&mut operation.settings);
+                *operation = LayerOperation::new(&operation.settings, operation.output);
+                updated = true;
+            }
+        }
+        if !updated {
+            return Err(
+                "Nothing to update: the operations this material has settings for were changed by hand"
+                    .into(),
+            );
+        }
         entry.settings.validate()?;
-        entry.material = Some(now);
+        entry.validate_operations()?;
         let settings = entry.settings.clone();
         for a in &mut self.processing_settings {
             if a.layer == layer && a.follow_layer {

@@ -9670,6 +9670,60 @@ fn the_layer_tab_shows_its_material_and_what_changed_since(cx: &mut TestAppConte
     view.read_with(cx, |s, _| assert_eq!(power(s), Some(33.)));
 }
 
+/// With several operations an update leaves those changed by hand, and the
+/// panel names them; with nothing it could update there is no button.
+#[gpui::test]
+fn updating_a_layer_from_its_material_names_the_operations_left(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    draw_rectangle(cx, &view);
+    let line = |operation: &str, power: u8| {
+        json!({"operation": operation,
+            "settings": {"power_percent": power, "speed_mm_s": 80, "passes": 1}})
+    };
+    let recipe = |score: u8, cut: u8| {
+        json!({"details": {"name": "Clean", "material": "Birch"},
+            "settings": line("score", score), "other_settings": [line("cut", cut)]})
+    };
+    action(&handle, "save_user_recipe", recipe(10, 90));
+    action(&handle, "apply_user_recipe", json!({"id": 1}));
+    let cut = json!({"layer": 1, "operation": "cut"});
+    action(&handle, "add_layer_operation", cut);
+    let by_hand = json!({"layer": 1, "number": 2, "cut": {"power_percent": 55}});
+    action(&handle, "set_layer", by_hand);
+    let powers = |studio: &Studio| {
+        let entry = studio.document.layer(1)?;
+        let second = entry.more.first()?;
+        Some((
+            entry.settings.score.settings.power_percent,
+            second.settings.cut.settings.power_percent,
+        ))
+    };
+    settle(cx, &view, "cut changed", |s| powers(s) == Some((10., 55.)));
+    bounds(cx, "layer-material-changed");
+    assert!(cx.debug_bounds("layer-material-update").is_none());
+
+    let mut newer = recipe(20, 95);
+    newer["id"] = json!(1);
+    action(&handle, "update_user_recipe", newer);
+    view.update(cx, |s, _| s.refresh());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cx.debug_bounds("layer-material-update").is_none() {
+        assert!(Instant::now() < deadline, "no update offered");
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    click(cx, "layer-material-update");
+    settle(cx, &view, "score updated", |s| {
+        powers(s) == Some((20., 55.))
+    });
+    cx.run_until_parked();
+    let changed = bounds(cx, "layer-material-changed");
+    assert!(changed.right() <= bounds(cx, "properties-panel").right());
+    assert!(cx.debug_bounds("layer-material-update").is_none());
+    assert!(cx.debug_bounds("layer-material-same").is_none());
+}
+
 /// A layer is named in the Layer tab or, after a double click, in the list;
 /// the name shows wherever the layer does, one undo step per change.
 #[gpui::test]

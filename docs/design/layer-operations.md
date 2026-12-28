@@ -10,6 +10,8 @@ One colour is one layer, and a layer holds an ordered list of laser operations. 
 - An object with its own settings runs those once and ignores the list. Its Output, visibility, clipping mask and power scale apply to every operation.
 - A material recipe's name stays with the first operation. Settings of the others count as custom, because the recipe was not checked for them.
 - A colour's saved default keeps the whole list.
+- Objects moved to a colour not in use yet take the list and the Output switch of their layer along, unless the colour has a saved default, which gives its own list. Objects of several layers are refused when their lists or Output differ, or when only some are Info. An object with its own settings keeps them beside a list.
+- Updating a layer from its material changes every operation that is still as the material gave it. Operations changed by hand stay, and the Layer tab names them. A layer with one operation takes the material's settings again.
 - Pasted artwork burns what it burned where it was copied. If the colour has another list on this sheet, artwork with a list moves to a free colour with it (and is refused when none is free), and artwork with one operation keeps just that one. Material tests, codes, generated parts and templates also run only their own operation.
 - The hot foil pen, blade and drawing pen only know the first operation. The list is kept for when the sheet goes back to the laser.
 

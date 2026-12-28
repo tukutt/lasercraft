@@ -2,7 +2,7 @@
 //! each in one history step.
 use super::*;
 use crate::layer_material::{LayerMaterial, MaterialState};
-use crate::layers::{CutListRow, LayerEdit, validate_layer_number};
+use crate::layers::{CutListRow, Layer, LayerEdit, validate_layer_number};
 
 impl Controller {
     /// The layers in use, in the order the job runs them.
@@ -36,7 +36,7 @@ impl Controller {
             .filter_map(|entry| {
                 let link = entry.material.as_ref()?;
                 let now = self.material_now(link);
-                Some((entry.layer, link.state(now.as_ref(), &entry.settings)))
+                Some((entry.layer, link.state(now.as_ref(), entry)))
             })
             .collect()
     }
@@ -83,7 +83,8 @@ impl Controller {
 
     /// Put the targets' vector objects on `layer` (colour 1-16) following its
     /// settings. A colour not in use yet becomes a layer with its saved
-    /// default, or else the first object's settings.
+    /// default, or else with everything the objects' own layer runs; its
+    /// Output switch comes from their layer either way.
     pub fn set_targets_layer(
         &mut self,
         targets: &[SelectionTarget],
@@ -94,15 +95,24 @@ impl Controller {
         let ids = composition::resolve_targets(self.document(), targets)?;
         let mut next = self.document().clone();
         next.list_layers();
-        let default = (next.layer(layer).is_none())
-            .then(|| self.layer_default(layer))
-            .flatten();
-        let mut settings = next
-            .layer(layer)
-            .map(|entry| entry.settings.clone())
-            .or_else(|| default.as_ref().map(|default| default.settings.clone()));
-        if let Some(default) = default.filter(|default| !default.more.is_empty()) {
-            next.layers.push(default.entry());
+        let mut settings = next.layer(layer).map(|entry| entry.settings.clone());
+        let mut runs_list = false;
+        if settings.is_none() {
+            let default = self.layer_default(layer).map(|default| default.entry());
+            let (list, output) = next.list_for_new_colour(&ids, default.is_some())?;
+            runs_list = list.is_some();
+            let entry = default.or_else(|| list.map(|list| list.on_colour(layer)));
+            settings = entry.as_ref().map(|entry| entry.settings.clone());
+            let first = (next.processing_settings.iter()).find(|a| ids.contains(&a.shape_id));
+            let entry =
+                entry.or_else(|| first.map(|a| Layer::with_operations(layer, a, true, vec![])));
+            if let Some(entry) = entry.filter(|entry| !entry.more.is_empty() || !output) {
+                next.layers.push(Layer {
+                    output,
+                    name: None,
+                    ..entry
+                });
+            }
         }
         let mut link = None;
         for a in &mut next.processing_settings {
@@ -112,8 +122,11 @@ impl Controller {
                 }
                 let settings = settings.get_or_insert_with(|| a.clone());
                 a.layer = layer;
-                a.follow_layer = true;
-                a.take_settings(settings);
+                // Beside a list, an object with its own settings runs just those.
+                if a.follow_layer || !runs_list {
+                    a.follow_layer = true;
+                    a.take_settings(settings);
+                }
             }
         }
         if !ids.iter().any(|id| next.vector_operation(*id).is_some()) {
