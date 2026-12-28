@@ -129,6 +129,14 @@ impl PartialEq for RasterAssetRef {
     }
 }
 impl RasterAssetRef {
+    /// How finely the picture is placed: its own pixels per cm across and
+    /// down, whatever the rotation, slant or flip.
+    pub fn pixels_per_cm(&self, t: CurveTransform) -> (f64, f64) {
+        (
+            10. / t.scale_x.hypot(t.skew_y),
+            10. / t.skew_x.hypot(t.scale_y),
+        )
+    }
     pub fn new(asset: Arc<RasterAsset>) -> Self {
         Self {
             info: asset.info.clone(),

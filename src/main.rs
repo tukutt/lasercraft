@@ -70,6 +70,7 @@ mod path_edit_ui;
 mod path_ops_ui;
 mod pen_ui;
 mod phone_photo;
+mod picture_ui;
 mod placement_ui;
 mod planning_ui;
 mod power_scale_ui;
