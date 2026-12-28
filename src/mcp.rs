@@ -459,7 +459,7 @@ fn design_text(
     text + &format!(
         "\nHow to draw in Lasercraft with its tools:
 - Units are millimetres. The origin is the bed's top-left corner; x grows to the right and y grows downward. The bed is {} × {} mm: keep every part inside it. {guards}
-- Simple shapes: `create_rectangle`, `add_ellipse`, `create_polygon`, `create_star`, `create_line` and `add_path` (straight polylines).
+- Simple shapes: `create_rectangle`, `add_ellipse`, `create_polygon`, `create_star`, `create_line`, `create_arc` and `add_path` (straight polylines).
 - Freeform art (animals, logos, ornaments): write an SVG and import it with `import_svg_design`. Give the root a width and height in mm with a matching viewBox, such as width=\"80mm\" height=\"60mm\" viewBox=\"0 0 80 60\". Paths, rects, circles, ellipses, lines, polylines and polygons import as their outlines, filled or stroked (colours are ignored); curves, arcs, groups, <use> clones and <symbol>s are kept, a path with several subpaths (a ring, a letter O) stays one object whose holes Fill leaves empty, and an id or inkscape:label names the object. Leave text, images, gradients and filters out. The import lands centred on the bed, grouped when it has several parts.
 - Text: pick a family from `list_fonts`, then `add_text` (size in points, placed by the middle of its baseline or by its top-left).
 - Ready-made parts: `generate` makes a box, joint fit test (to pick the kerf before cutting a box), jigsaw puzzle or tag; `add_code` adds a QR code or barcode.

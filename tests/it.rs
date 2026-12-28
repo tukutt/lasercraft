@@ -5,6 +5,8 @@
 mod accessory_policy;
 #[path = "accessory_policy_adapters.rs"]
 mod accessory_policy_adapters;
+#[path = "arcs.rs"]
+mod arcs;
 #[path = "arrays.rs"]
 mod arrays;
 #[path = "attended_upload_backend.rs"]

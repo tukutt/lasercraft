@@ -951,6 +951,10 @@ commands! {
     /// Undo step. A required selection epoch refuses changed selection; attached use also requires
     /// current document identity and revision.
     CreateLine(CreateLineArgs) = EDIT.guarded(),
+    /// Create and select one open circular arc in one Undo step: through three points, or around a
+    /// centre from a start angle. Angles are degrees clockwise from pointing right; a negative
+    /// sweep runs anticlockwise. A required selection epoch refuses changed selection.
+    CreateArc(CreateArcArgs) = EDIT.guarded(),
     /// Create and select one retained regular Polygon from positive nominal millimetre bounds in
     /// one Undo step, initially with three corners. The projected contour may have a smaller true
     /// bounding box.
@@ -2697,6 +2701,12 @@ pub struct SetLineArgs {
     )]
     #[schemars(with = "u64")]
     pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateArcArgs {
+    pub arc: crate::arc::ArcSpec,
+    pub expected_selection_epoch: u64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

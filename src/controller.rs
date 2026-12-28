@@ -2428,6 +2428,33 @@ impl Controller {
         self.commit_transformed_target(next).map_err(Into::into)
     }
 
+    /// Add an open arc and select it; one undo step. Returns its id.
+    pub fn create_arc(
+        &mut self,
+        spec: &crate::arc::ArcSpec,
+        expected_selection_epoch: u64,
+    ) -> Result<u64, CompositionError> {
+        self.composition_edit()?;
+        if self.selection_epoch != expected_selection_epoch {
+            return Err(CompositionError::SelectionChanged("Selection changed"));
+        }
+        if self.document.shapes.len() >= MAX_SHAPES {
+            return Err(CompositionError::validation(
+                crate::model::SHAPE_LIMIT_REACHED,
+            ));
+        }
+        let geometry = spec.arc()?.geometry()?;
+        let mut next = self.document.as_ref().clone();
+        let id = next.next_id()?;
+        next.shapes.push(Shape::CurvePath {
+            id,
+            geometry,
+            transform: Default::default(),
+        });
+        self.commit_composition(next, vec![SelectionTarget::Shape { id }], false)?;
+        Ok(id)
+    }
+
     pub fn create_polygon(
         &mut self,
         x: f64,

@@ -4,6 +4,7 @@ use super::*;
 impl Studio {
     pub(super) fn change_draw_tool(&mut self, tool: Tool) {
         self.measurement = None;
+        self.end_arc();
         self.canvas_pan.tool = false;
         self.selection_drag = None;
         self.canvas_marquee = None;
@@ -45,6 +46,10 @@ impl Studio {
             self.finish_draw(Some(tool));
         } else {
             self.drawing.tool = tool;
+            if self.arc_tool() {
+                self.properties_tabs
+                    .show(lasercraft_ui_model::properties::PropertiesTab::Object);
+            }
         }
     }
     pub(super) fn begin_draw(&mut self, position: (f32, f32)) -> bool {
@@ -542,6 +547,15 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.end_arc() {
+            self.message = Notice::done("Arc cancelled");
+            if let Some(focus) = self.drawing_focus.as_ref() {
+                focus.focus(window, cx);
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return true;
+        }
         if self.selection_drag.take().is_some()
             || self.canvas_marquee.take().is_some()
             || self.canvas_gesture.take().is_some()
@@ -597,6 +611,7 @@ impl Studio {
             Tool::Circle => Icon::Circle,
             Tool::Polygon => Icon::Polygon,
             Tool::Star => Icon::Star,
+            Tool::Arc | Tool::ArcCenter => Icon::Arc,
             Tool::Vector => Icon::Path,
             _ => Icon::Rectangle,
         };
@@ -620,7 +635,7 @@ impl Studio {
                 6,
                 "shape-menu-tool",
                 shapes,
-                "Shapes · choose Line, Rectangle, Circle, Polygon or Star",
+                "Shapes · choose Line, Rectangle, Circle, Polygon, Star, Arc or Vector",
             ),
             (
                 7,
@@ -657,6 +672,8 @@ impl Studio {
                         | Tool::Circle
                         | Tool::Polygon
                         | Tool::Star
+                        | Tool::Arc
+                        | Tool::ArcCenter
                         | Tool::Vector
                 ),
                 12 => self.drawing.tool == Tool::Measure,
@@ -780,6 +797,13 @@ impl Studio {
             (Tool::Circle, "Circle", "C", "shape-menu-circle"),
             (Tool::Polygon, "Polygon", "", "shape-menu-polygon"),
             (Tool::Star, "Star", "", "shape-menu-star"),
+            (Tool::Arc, "Arc", "", "shape-menu-arc"),
+            (
+                Tool::ArcCenter,
+                "Arc from centre",
+                "",
+                "shape-menu-arc-centre",
+            ),
             (Tool::Vector, "Vector", "P", "shape-menu-vector"),
         ] {
             menu = menu.child(

@@ -661,6 +661,10 @@ impl Studio {
                     .children(self.text_options(cx)),
             );
         }
+        tab = tab.children(self.arc_controls(cx));
+        if targets.is_empty() && self.arc_tool() {
+            return tab;
+        }
         if targets.is_empty() {
             return tab.child(
                 div()

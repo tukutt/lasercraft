@@ -144,7 +144,7 @@ fn to_px(layout: drawing_ui::Layout, p: Point) -> (f32, f32) {
         layout.origin.1 + p.y as f32 * layout.scale,
     )
 }
-fn to_mm(layout: drawing_ui::Layout, p: (f32, f32)) -> Point {
+pub(crate) fn to_mm(layout: drawing_ui::Layout, p: (f32, f32)) -> Point {
     Point {
         x: f64::from((p.0 - layout.origin.0) / layout.scale),
         y: f64::from((p.1 - layout.origin.1) / layout.scale),
@@ -269,10 +269,10 @@ impl Studio {
         }
     }
 
-    /// Queue one pen or node command; `then` runs once it applies, otherwise
+    /// Queue one pen, arc or node command; `then` runs once it applies, otherwise
     /// the reason shows. An idle engine applies it at once; while an edit
     /// waits, the next one would carry a stale revision, so none is queued.
-    fn pen_command(
+    pub(crate) fn pen_command(
         &mut self,
         action: &str,
         arguments: serde_json::Value,
