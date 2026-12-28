@@ -2165,8 +2165,11 @@ impl Controller {
         let mut shapes = Vec::with_capacity(added);
         for (mut cell, id) in layout.cells.into_iter().zip(&mut ids) {
             cell.shape.set_id(id);
-            next.processing_settings
-                .extend(grid.cell_assignment(id, cell.settings));
+            next.processing_settings.extend(grid.cell_assignment(
+                id,
+                cell.settings,
+                cell.density_lines_per_cm,
+            ));
             shapes.push(cell.shape);
         }
         for ((spec, placement), id) in layout.labels.into_iter().zip(&mut ids) {

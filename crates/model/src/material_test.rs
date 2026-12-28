@@ -25,6 +25,8 @@ const LABEL_PT: f64 = 8.;
 const TITLE_PT: f64 = 11.;
 /// Width of the row-value column left of the cells.
 const ROW_LABEL_MM: f64 = 12.;
+/// The same for lines per cm, whose labels also give the spacing.
+const WIDE_ROW_LABEL_MM: f64 = 16.;
 
 /// How the cells are processed: Studio's Score, Engrave, Cut and Bitmap
 /// Engraving. Bitmap cells are black images engraved with their own settings.
@@ -56,6 +58,8 @@ pub enum TestParameter {
     /// Focus offset in mm (a focus test): each cell's Z is the Distance plus
     /// its value.
     Focus,
+    /// Engraved lines per cm; labels add the spacing between lines in mm.
+    Density,
 }
 impl TestParameter {
     pub fn label(self) -> &'static str {
@@ -64,14 +68,23 @@ impl TestParameter {
             Self::Speed => "Speed (mm/s)",
             Self::Passes => "Passes",
             Self::Focus => "Focus offset (mm)",
+            Self::Density => "Lines per cm / spacing (mm)",
         }
     }
-    fn set(self, settings: &mut ProcessSettings, value: f64) {
+    /// How one value reads beside its row or column.
+    fn value_label(self, value: f64) -> String {
+        match self {
+            Self::Density => format!("{value} / {}", (10_000. / value).round() / 1000.),
+            _ => value.to_string(),
+        }
+    }
+    fn set(self, settings: &mut ProcessSettings, density: &mut u16, value: f64) {
         match self {
             Self::Power => settings.power_percent = value,
             Self::Speed => settings.speed_mm_s = value,
             Self::Passes => settings.passes = value as u8,
             Self::Focus => settings.cut_options.focus_offset_mm = value,
+            Self::Density => *density = value as u16,
         }
     }
     /// Values are whole numbers, or tenths of a millimetre for focus.
@@ -124,8 +137,21 @@ impl TestAxis {
                 let max = crate::model::CutOptions::MAX_FOCUS_OFFSET_MM;
                 (-max, max, " mm")
             }
+            (TestParameter::Density, _) if engrave => (
+                f64::from(crate::raster::MIN_DENSITY_LINES_CM),
+                f64::from(crate::raster::MAX_DENSITY_LINES_CM),
+                "",
+            ),
+            (TestParameter::Density, _) => {
+                return Err(
+                    "Score and Cut tests have no Lines per cm; use Engrave or Bitmap".into(),
+                );
+            }
         };
-        let what = self.parameter.label();
+        let what = match self.parameter {
+            TestParameter::Density => "Lines per cm",
+            parameter => parameter.label(),
+        };
         if !(1..=MAX_COUNT).contains(&self.count) {
             return Err(format!("{name} must be between 1 and {MAX_COUNT}").into());
         }
@@ -155,6 +181,13 @@ pub struct MaterialTestGrid {
     pub columns: TestAxis,
     pub rows: TestAxis,
     pub base: ProcessSettings,
+    /// Lines per cm of Engrave and Bitmap cells when neither axis varies them.
+    #[serde(default = "default_density")]
+    #[schemars(range(min = 1, max = 300))]
+    pub base_density_lines_per_cm: u16,
+}
+fn default_density() -> u16 {
+    EngraveSettings::default().density_lines_cm
 }
 impl Default for MaterialTestGrid {
     fn default() -> Self {
@@ -176,6 +209,7 @@ impl Default for MaterialTestGrid {
                 spacing_mm: 2.,
             },
             base: LABEL_SETTINGS,
+            base_density_lines_per_cm: default_density(),
         }
     }
 }
@@ -187,6 +221,8 @@ pub struct TestCell {
     pub row: usize,
     pub shape: Shape,
     pub settings: ProcessSettings,
+    /// Only Engrave and Bitmap cells use it.
+    pub density_lines_per_cm: u16,
 }
 
 /// Cells with their top-left corner at (0, 0); labels lie above and left.
@@ -203,6 +239,15 @@ impl MaterialTestGrid {
         }
         self.columns.validate("Columns", self.operation)?;
         self.rows.validate("Rows", self.operation)?;
+        let density = crate::raster::MIN_DENSITY_LINES_CM..=crate::raster::MAX_DENSITY_LINES_CM;
+        if !density.contains(&self.base_density_lines_per_cm) {
+            return Err(format!(
+                "Lines per cm must be between {} and {}",
+                density.start(),
+                density.end()
+            )
+            .into());
+        }
         if self.title.chars().count() > MAX_TITLE_CHARS {
             return Err(format!("The title is longer than {MAX_TITLE_CHARS} characters").into());
         }
@@ -242,8 +287,10 @@ impl MaterialTestGrid {
                 if self.operation == TestOperation::Fill {
                     settings.passes = 1;
                 }
-                self.columns.parameter.set(&mut settings, column_value);
-                self.rows.parameter.set(&mut settings, row_value);
+                let mut density = self.base_density_lines_per_cm;
+                for (axis, value) in [(&self.columns, column_value), (&self.rows, row_value)] {
+                    axis.parameter.set(&mut settings, &mut density, value);
+                }
                 settings.validate()?;
                 let (x, y) = (
                     column as f64 * pitch.x + (CELL_WIDTH_MM - size) / 2.,
@@ -264,6 +311,7 @@ impl MaterialTestGrid {
                             power_percent: settings.power_percent,
                             speed_mm_s: settings.speed_mm_s,
                             passes: settings.passes,
+                            density_lines_cm: density,
                             ..Default::default()
                         },
                     },
@@ -283,6 +331,7 @@ impl MaterialTestGrid {
                     row,
                     shape,
                     settings,
+                    density_lines_per_cm: density,
                 });
             }
         }
@@ -294,6 +343,10 @@ impl MaterialTestGrid {
         let centered = |center_x_mm, baseline_y_mm| TextPlacement::Centered {
             center_x_mm,
             baseline_y_mm,
+        };
+        let row_label_mm = match self.rows.parameter {
+            TestParameter::Density => WIDE_ROW_LABEL_MM,
+            _ => ROW_LABEL_MM,
         };
         let mut labels = Vec::new();
         let title = self.title.trim();
@@ -307,21 +360,22 @@ impl MaterialTestGrid {
         ));
         for (column, value) in columns.iter().enumerate() {
             let x = column as f64 * pitch.x + CELL_WIDTH_MM / 2.;
-            labels.push(label(value.to_string(), LABEL_PT, centered(x, -1.5)));
+            let text = self.columns.parameter.value_label(*value);
+            labels.push(label(text, LABEL_PT, centered(x, -1.5)));
         }
         for (row, value) in rows.iter().enumerate() {
             let y = row as f64 * pitch.y + CELL_HEIGHT_MM / 2. + 1.;
             labels.push(label(
-                value.to_string(),
+                self.rows.parameter.value_label(*value),
                 LABEL_PT,
-                centered(-ROW_LABEL_MM / 2., y),
+                centered(-row_label_mm / 2., y),
             ));
         }
         labels.push(label(
             self.rows.parameter.label().into(),
             LABEL_PT,
             TextPlacement::TopLeft {
-                left_x_mm: -ROW_LABEL_MM,
+                left_x_mm: -row_label_mm,
                 top_y_mm: height + 1.5,
             },
         ));
@@ -334,6 +388,7 @@ impl MaterialTestGrid {
         &self,
         shape_id: u64,
         settings: ProcessSettings,
+        density_lines_per_cm: u16,
     ) -> Option<VectorAssignment> {
         let mut binding = VectorAssignment::defaults(shape_id);
         let custom = |settings| RetainedProfile {
@@ -354,6 +409,7 @@ impl MaterialTestGrid {
                 fill.settings.power_percent = settings.power_percent;
                 fill.settings.speed_mm_s = settings.speed_mm_s;
                 fill.settings.passes = settings.passes;
+                fill.settings.density_lines_per_cm = density_lines_per_cm;
                 fill.origin = ProfileOrigin::Custom;
                 VectorOperation::Fill
             }
@@ -449,7 +505,9 @@ mod tests {
         let (x, _, w, h) = layout.cells[1].shape.bounds();
         assert_eq!((w, h), (CELL_HEIGHT_MM, CELL_HEIGHT_MM));
         assert!((x - (15. + (15. - 11.49) / 2.)).abs() < 1e-9);
-        let binding = grid.cell_assignment(7, layout.cells[3].settings).unwrap();
+        let binding = grid
+            .cell_assignment(7, layout.cells[3].settings, 60)
+            .unwrap();
         assert_eq!(binding.active_operation, VectorOperation::Cut);
         assert_eq!(binding.cut.settings.passes, 4);
         assert_eq!(binding.cut.origin, ProfileOrigin::Custom);
@@ -466,8 +524,11 @@ mod tests {
             ..Default::default()
         };
         let layout = grid.layout(&font()).unwrap();
-        let binding = grid.cell_assignment(1, layout.cells[0].settings).unwrap();
+        let binding = grid
+            .cell_assignment(1, layout.cells[0].settings, 80)
+            .unwrap();
         assert_eq!(binding.active_operation, VectorOperation::Fill);
+        assert_eq!(binding.fill.settings.density_lines_per_cm, 80);
         assert_eq!(binding.fill.settings.power_percent, 10.);
         assert_eq!(binding.fill.settings.speed_mm_s, 300.);
         assert_eq!(binding.fill.settings.passes, 1);
@@ -520,7 +581,9 @@ mod tests {
                 "2"
             ]
         );
-        let binding = grid.cell_assignment(1, layout.cells[1].settings).unwrap();
+        let binding = grid
+            .cell_assignment(1, layout.cells[1].settings, 60)
+            .unwrap();
         assert_eq!(binding.score.settings.cut_options.focus_offset_mm, -1.5);
         binding.validate().unwrap();
         let thirds = TestAxis {
@@ -564,7 +627,50 @@ mod tests {
         let (x, y, w, h) = cell.shape.bounds();
         assert!((x - 17.).abs() < 1e-9 && (y - 13.49).abs() < 1e-9);
         assert!((w - CELL_WIDTH_MM).abs() < 1e-9 && (h - CELL_HEIGHT_MM).abs() < 1e-9);
-        assert_eq!(grid.cell_assignment(1, cell.settings), None);
+        assert_eq!(grid.cell_assignment(1, cell.settings, 60), None);
+    }
+
+    #[test]
+    fn density_test_labels_lines_per_cm_and_their_spacing() {
+        for operation in [TestOperation::Fill, TestOperation::Bitmap] {
+            let grid = MaterialTestGrid {
+                operation,
+                rows: TestAxis {
+                    parameter: TestParameter::Density,
+                    min: 60.,
+                    max: 300.,
+                    count: 3,
+                    spacing_mm: 2.,
+                },
+                ..Default::default()
+            };
+            let layout = grid.layout(&font()).unwrap();
+            // Rows run from the most lines to the fewest.
+            for (cell, lines) in [(0, 300), (5, 180), (10, 60)] {
+                let cell = &layout.cells[cell];
+                assert_eq!(cell.density_lines_per_cm, lines);
+                if let Shape::Bitmap { engrave, .. } = &cell.shape {
+                    assert_eq!(engrave.density_lines_cm, lines);
+                }
+            }
+            let texts: Vec<_> = layout.labels.iter().map(|(s, _)| s.text.as_str()).collect();
+            assert_eq!(
+                texts[7..],
+                [
+                    "300 / 0.033",
+                    "180 / 0.056",
+                    "60 / 0.167",
+                    "Lines per cm / spacing (mm)"
+                ]
+            );
+        }
+        let other = MaterialTestGrid {
+            operation: TestOperation::Bitmap,
+            base_density_lines_per_cm: 90,
+            ..Default::default()
+        };
+        let layout = other.layout(&font()).unwrap();
+        assert!(layout.cells.iter().all(|c| c.density_lines_per_cm == 90));
     }
 
     #[test]
@@ -650,6 +756,31 @@ mod tests {
                 g.rows.parameter = TestParameter::Focus;
             }),
             "Engrave and Bitmap tests can't change the focus; use Score or Cut"
+        );
+        for operation in [TestOperation::Score, TestOperation::Cut] {
+            assert_eq!(
+                refuse(&|g| {
+                    g.operation = operation;
+                    g.rows.parameter = TestParameter::Density;
+                }),
+                "Score and Cut tests have no Lines per cm; use Engrave or Bitmap"
+            );
+        }
+        for operation in [TestOperation::Fill, TestOperation::Bitmap] {
+            for (min, max) in [(0., 100.), (10., 301.)] {
+                assert_eq!(
+                    refuse(&|g| {
+                        g.operation = operation;
+                        g.rows.parameter = TestParameter::Density;
+                        (g.rows.min, g.rows.max) = (min, max);
+                    }),
+                    "Lines per cm must be between 1 and 300"
+                );
+            }
+        }
+        assert_eq!(
+            refuse(&|g| g.base_density_lines_per_cm = 0),
+            "Lines per cm must be between 1 and 300"
         );
         assert_eq!(
             refuse(&|g| g.title = "x".repeat(101)),
