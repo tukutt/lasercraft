@@ -732,7 +732,7 @@ fn compile_document(
             &one_pass.emitted_points,
             curve_approximation,
             bed,
-            settings.cut_options.active(),
+            settings.cut_options.needs_closed_outline(),
         )? {
             if clipped.is_empty() {
                 off_bed_ids.push(id);

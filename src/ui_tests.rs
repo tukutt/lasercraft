@@ -5148,7 +5148,7 @@ fn cut_options_toggle_and_step_through_the_engine(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn score_shows_only_the_kerf_offset_and_applies_it(cx: &mut TestAppContext) {
+fn score_shows_only_the_kerf_offset_and_perforation_and_applies_them(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());
     cx.simulate_resize(size(px(1100.), px(1500.)));
     draw_rectangle(cx, &view);
@@ -5173,6 +5173,19 @@ fn score_shows_only_the_kerf_offset_and_applies_it(cx: &mut TestAppContext) {
     click(cx, "cut-option-kerf-mm-plus");
     settle(cx, &view, "score kerf width", |studio| {
         score(studio).kerf_distance_mm == 0.05
+    });
+    assert!(cx.debug_bounds("cut-option-perforation-cut").is_none());
+    click(cx, "cut-option-perforation");
+    settle(cx, &view, "score perforation on", |studio| {
+        score(studio).perforation_enabled
+    });
+    click(cx, "cut-option-perforation-cut-plus");
+    settle(cx, &view, "perforation cut length", |studio| {
+        score(studio).perforation_cut_mm == 2.5
+    });
+    click(cx, "cut-option-perforation-skip-minus");
+    settle(cx, &view, "perforation skip length", |studio| {
+        score(studio).perforation_skip_mm == 0.5
     });
     view.read_with(cx, |studio, _| {
         assert_eq!(studio.message, "Cut options applied to selection");

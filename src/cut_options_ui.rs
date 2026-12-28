@@ -1,5 +1,5 @@
-//! Cut options in the inspector: kerf offset, overcut and tabs, as in xTool
-//! Studio's Cut tab, and the kerf offset of its Score tab. Each click sends
+//! Cut options in the inspector: kerf offset, overcut, tabs and perforation of
+//! a Cut, and the kerf offset and perforation of a Score. Each click sends
 //! one processing settings patch; the engine owns and checks the values.
 use super::*;
 use lasercraft::model::{CutOptions, ProcessSettingsPatch, TabPlacement};
@@ -24,6 +24,7 @@ enum Toggle {
     Kerf,
     Overcut,
     Tabs,
+    Perforation,
 }
 impl Toggle {
     fn id(self) -> &'static str {
@@ -31,6 +32,7 @@ impl Toggle {
             Self::Kerf => "cut-option-kerf",
             Self::Overcut => "cut-option-overcut",
             Self::Tabs => "cut-option-tabs",
+            Self::Perforation => "cut-option-perforation",
         }
     }
     fn get(self, o: &CutOptions) -> bool {
@@ -38,6 +40,7 @@ impl Toggle {
             Self::Kerf => o.kerf_enabled,
             Self::Overcut => o.overcut_enabled,
             Self::Tabs => o.tabs_enabled,
+            Self::Perforation => o.perforation_enabled,
         }
     }
     fn patch(self, on: bool) -> ProcessSettingsPatch {
@@ -46,6 +49,7 @@ impl Toggle {
             Self::Kerf => patch.kerf_enabled = Some(on),
             Self::Overcut => patch.overcut_enabled = Some(on),
             Self::Tabs => patch.tabs_enabled = Some(on),
+            Self::Perforation => patch.perforation_enabled = Some(on),
         }
         patch
     }
@@ -59,6 +63,8 @@ enum Value {
     TabSpacing,
     TabSize,
     TabPower,
+    PerforationCut,
+    PerforationSkip,
 }
 impl Value {
     fn id(self) -> &'static str {
@@ -69,6 +75,8 @@ impl Value {
             Self::TabSpacing => "cut-option-tab-spacing",
             Self::TabSize => "cut-option-tab-size",
             Self::TabPower => "cut-option-tab-power",
+            Self::PerforationCut => "cut-option-perforation-cut",
+            Self::PerforationSkip => "cut-option-perforation-skip",
         }
     }
     /// Label, step and range, matching the engine's limits.
@@ -80,6 +88,8 @@ impl Value {
             Self::TabSpacing => ("Tab spacing (mm)", 10.0, 1.0, 1000.0),
             Self::TabSize => ("Tab size (mm)", 0.1, 0.1, 10.0),
             Self::TabPower => ("Tab cut power (%)", 1.0, 0.0, 100.0),
+            Self::PerforationCut => ("Cut length (mm)", 0.5, 0.1, 100.0),
+            Self::PerforationSkip => ("Skip length (mm)", 0.5, 0.1, 100.0),
         }
     }
     fn get(self, o: &CutOptions) -> f64 {
@@ -90,6 +100,8 @@ impl Value {
             Self::TabSpacing => o.tab_spacing_mm,
             Self::TabSize => o.tab_size_mm,
             Self::TabPower => o.tab_power_percent,
+            Self::PerforationCut => o.perforation_cut_mm,
+            Self::PerforationSkip => o.perforation_skip_mm,
         }
     }
     fn patch(self, value: f64) -> ProcessSettingsPatch {
@@ -101,6 +113,8 @@ impl Value {
             Self::TabSpacing => patch.tab_spacing_mm = Some(value),
             Self::TabSize => patch.tab_size_mm = Some(value),
             Self::TabPower => patch.tab_power_percent = Some(value),
+            Self::PerforationCut => patch.perforation_cut_mm = Some(value),
+            Self::PerforationSkip => patch.perforation_skip_mm = Some(value),
         }
         patch
     }
@@ -320,8 +334,8 @@ impl Studio {
         )
     }
 
-    /// Kerf offset, overcut and tabs for a selection that cuts, and the
-    /// kerf offset alone for one that scores.
+    /// Kerf offset, overcut, tabs and perforation for a selection that cuts,
+    /// and the kerf offset and perforation for one that scores.
     pub(super) fn cut_options_section(&self, cx: &mut Context<Self>) -> Div {
         let Some((mode, options)) = common(&self.document, &self.selection.observed.targets) else {
             return div();
@@ -350,8 +364,14 @@ impl Studio {
             .when(options.kerf_enabled, |el| {
                 el.child(self.cut_value_row(Value::Kerf, &options, cx))
             });
+        let perforation = div()
+            .child(self.cut_toggle_row("Perforation", Toggle::Perforation, &options, cx))
+            .when(options.perforation_enabled, |el| {
+                el.child(self.cut_value_row(Value::PerforationCut, &options, cx))
+                    .child(self.cut_value_row(Value::PerforationSkip, &options, cx))
+            });
         if mode == ProcessingMode::Score {
-            return kerf;
+            return kerf.child(perforation);
         }
         kerf.child(self.cut_toggle_row("Overcut", Toggle::Overcut, &options, cx))
             .when(options.overcut_enabled, |el| {
@@ -381,5 +401,6 @@ impl Studio {
                 .child(self.cut_value_row(Value::TabSize, &options, cx))
                 .child(self.cut_value_row(Value::TabPower, &options, cx))
             })
+            .child(perforation)
     }
 }

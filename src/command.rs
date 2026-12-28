@@ -829,7 +829,8 @@ commands! {
     /// Patch supplied power, speed or passes on matching active Score/Cut leaves in one undoable
     /// edit; omitted fields retain each leaf's value. Rejects Fill and mixed active modes. Cut
     /// also takes kerf offset (mm, positive moves outer outlines outward and holes inward),
-    /// overcut and tabs (by count or spacing, size, power); they apply to closed outlines.
+    /// overcut and tabs (by count or spacing, size, power); they apply to closed outlines. Both
+    /// take perforation (cut and skip length in mm, laser off in the gaps) on any outline.
     PatchTargetsProcessSettings(PatchSettingsTargetsArgs) = NONE.guarded(),
     /// Copy identical full active Score/Cut profiles and Output from explicit targets to the
     /// application buffer. Conservative full-profile equality; no document edit. Retained across

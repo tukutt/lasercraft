@@ -1548,6 +1548,67 @@ mod tests {
         );
     }
 
+    /// Preview shows perforation gaps as travel, and the time estimate counts
+    /// them as laser-off moves of the same program.
+    #[test]
+    fn perforation_gaps_show_as_travel_and_are_timed() {
+        let job = |perforated: bool| {
+            let mut document = Document::default();
+            document.shapes.push(Shape::Path {
+                id: 1,
+                points: [10.0, 23.0]
+                    .map(|x| crate::model::Point { x, y: 10.0 })
+                    .to_vec(),
+                transform: Default::default(),
+            });
+            let mut assignment = crate::material_context::VectorAssignment::defaults(1);
+            assignment.active_operation = crate::material_context::VectorOperation::Cut;
+            assignment.cut.settings.cut_options = crate::model::CutOptions {
+                perforation_enabled: perforated,
+                perforation_cut_mm: 3.0,
+                perforation_skip_mm: 2.0,
+                ..crate::model::CutOptions::OFF
+            };
+            document.processing_settings.push(assignment);
+            prepare_planar_job(
+                &document,
+                PlanarJobContext {
+                    profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
+                    material_category: MaterialCategory::Wood,
+                    translation: PlanarTranslation::document_coordinates(),
+                    manual_distance_mm: Some(3.0),
+                },
+            )
+            .unwrap()
+        };
+        let perforated = job(true);
+        let moves: Vec<_> = timeline(&perforated)
+            .unwrap()
+            .vertices
+            .iter()
+            .filter(|vertex| vertex.object_id.is_some())
+            .map(|vertex| (vertex.position.x, vertex.travel))
+            .collect();
+        assert_eq!(
+            moves,
+            [
+                (10.0, true),
+                (13.0, false),
+                (15.0, true),
+                (18.0, false),
+                (20.0, true),
+                (23.0, false),
+            ]
+        );
+        // At programmed feeds the 4 mm of gaps go at 160 mm/s, not at the
+        // cut's 16 mm/s.
+        let time = |job: &PreparedPlanarJob| {
+            modelled_duration_ms_with(job.gcode.as_bytes(), motion::PROGRAMMED_FEEDS).unwrap()
+        };
+        let saved = time(&job(false)) - time(&perforated);
+        assert!((224..=226).contains(&saved), "{saved}");
+    }
+
     #[test]
     fn foil_strokes_show_as_processing_at_their_design_position() {
         let mut document = Document::default();

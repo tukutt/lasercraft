@@ -1,7 +1,7 @@
 //! Independent local assembly for explicit planar setup profiles.
 //! Successful text assembly never qualifies a machine sequence or device job.
 use crate::ErrorCode;
-use crate::cut_path::{CutPath, cut_path};
+use crate::cut_path::{CutPath, Stretch, cut_path};
 use crate::model::{Document, ProcessingMode};
 use crate::processing::{ProcessingError, ProcessingItem};
 use crate::score::{PlanarTranslation, TranslationProvenance, plain_decimal, push_plain_decimal};
@@ -412,8 +412,8 @@ fn motion_outlines(
     let tab_power_s = options.tab_power_percent * 10.0;
     let mut line = String::new();
     for &(contour_index, ref path) in paths {
-        // S and F are modal: write them on the first cut, after each tab and
-        // after a focus step.
+        // S and F are modal: write them on the first cut, after each tab or
+        // perforation gap and after a focus step.
         let mut modal_power = None;
         for pass_index in 0..passes {
             if let Some(next) = z(pass_index)?
@@ -430,8 +430,23 @@ fn motion_outlines(
             )?;
             let (mut at, mut tab) = (path.start, false);
             for step in &path.steps {
-                if step.tab != tab {
-                    tab = step.tab;
+                let in_tab = step.stretch == Stretch::Tab;
+                if step.stretch == Stretch::Gap {
+                    // A perforation gap is a rapid move, never a powered one.
+                    if std::mem::take(&mut tab) {
+                        append("# breakPointEnd\n", contour_index, pass_index)?;
+                    }
+                    append(
+                        &format!("G0{}\n", xy(step.point)),
+                        contour_index,
+                        pass_index,
+                    )?;
+                    modal_power = None;
+                    at = step.point;
+                    continue;
+                }
+                if in_tab != tab {
+                    tab = in_tab;
                     let marker = if tab { "Start" } else { "End" };
                     append(
                         &format!("# breakPoint{marker}\n"),
