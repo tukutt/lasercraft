@@ -16,6 +16,7 @@ use std::{
 #[derive(Default)]
 struct Operator {
     status: &'static str,
+    head: Value,
     commands: Vec<String>,
     held: Vec<(String, TcpStream)>,
 }
@@ -32,19 +33,20 @@ fn operator() -> (u16, Arc<Mutex<Operator>>) {
             if BufReader::new(&stream).read_line(&mut line).is_err() {
                 continue;
             }
-            let action = serde_json::from_str::<Value>(&line).unwrap()["action"]
-                .as_str()
-                .unwrap()
-                .to_owned();
+            let command = serde_json::from_str::<Value>(&line).unwrap();
+            let action = command["action"].as_str().unwrap().to_owned();
             let mut operator = operator.lock().unwrap();
             match action.as_str() {
                 "query" => {
-                    let _ = writeln!(stream, "{}", reply(operator.status));
+                    let _ = writeln!(stream, "{}", reply(operator.status, &operator.head));
                 }
                 "log" => {
                     let _ = writeln!(stream, "{}", json!({"ok":true,"entries":[]}));
                 }
                 _ => {
+                    if action == "head" {
+                        operator.head = command["value"].clone();
+                    }
                     operator.commands.push(action.clone());
                     operator.held.push((action, stream));
                 }
@@ -54,8 +56,8 @@ fn operator() -> (u16, Arc<Mutex<Operator>>) {
     (port, shared)
 }
 
-fn reply(status: &str) -> Value {
-    json!({"ok":true,"state":{"status":status}})
+fn reply(status: &str, head: &Value) -> Value {
+    json!({"ok":true,"state":{"status":status,"head":head}})
 }
 
 /// Sends the held replies to `only` (or all of them), reporting `status`.
@@ -67,7 +69,7 @@ fn release(operator: &Mutex<Operator>, only: Option<&str>, status: &'static str)
         if only.is_some_and(|only| only != action) {
             operator.held.push((action, stream));
         } else {
-            writeln!(stream, "{}", reply(status)).unwrap();
+            writeln!(stream, "{}", reply(status, &operator.head)).unwrap();
         }
     }
 }
@@ -113,11 +115,12 @@ fn sweep(cx: &mut VisualTestContext) {
     }
 }
 
-#[gpui::test]
-fn keyboard_start_and_stop_admit_one_request_while_replies_are_pending(cx: &mut TestAppContext) {
-    let (port, operator) = operator();
-    operator.lock().unwrap().status = "WORK_PREPARED";
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+/// The operator window, connected to the operator on `port`.
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    port: u16,
+    runtime: &tokio::runtime::Runtime,
+) -> (Entity<OperatorUi>, &'a mut VisualTestContext) {
     // Replies finish on the operator runtime's threads, as in the app.
     cx.executor().allow_parking();
     cx.update(gpui_kit::init);
@@ -137,6 +140,15 @@ fn keyboard_start_and_stop_admit_one_request_while_replies_are_pending(cx: &mut 
     settle(cx, &view, "connected", |ui| {
         ui.connected && ui.state.is_some()
     });
+    (view, cx)
+}
+
+#[gpui::test]
+fn keyboard_start_and_stop_admit_one_request_while_replies_are_pending(cx: &mut TestAppContext) {
+    let (port, operator) = operator();
+    operator.lock().unwrap().status = "WORK_PREPARED";
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (view, cx) = open(cx, port, &runtime);
     let admitted = |cx: &mut VisualTestContext| view.read_with(cx, |ui, _| ui.requests.generation);
     let delivered = |cx: &mut VisualTestContext, what: &str| {
         let sent = admitted(cx) as usize;
@@ -179,6 +191,48 @@ fn keyboard_start_and_stop_admit_one_request_while_replies_are_pending(cx: &mut 
     delivered(cx, "second Start sent");
     assert_eq!(count(&operator, "start"), 2);
     release(&operator, None, "WORK_PREPARED");
+    drop(view);
+    drop(runtime);
+}
+
+#[gpui::test]
+fn the_window_fits_another_module_except_during_a_job(cx: &mut TestAppContext) {
+    let (port, operator) = operator();
+    {
+        let mut operator = operator.lock().unwrap();
+        operator.status = "IDLE";
+        operator.head = json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0});
+    }
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (view, cx) = open(cx, port, &runtime);
+    let click = |cx: &mut VisualTestContext, selector: &'static str| {
+        let bounds = cx.debug_bounds(selector).expect(selector);
+        cx.simulate_click(bounds.center(), Default::default());
+        cx.run_until_parked();
+    };
+    for (selector, side, code) in [
+        ("sim-drived-43", "drived", 43),
+        ("sim-driving-15", "driving", 15),
+    ] {
+        click(cx, selector);
+        settle(cx, &view, "head sent", |_| {
+            operator.lock().unwrap().head[side] == code
+        });
+        release(&operator, None, "IDLE");
+        settle(cx, &view, "head shown", |ui| {
+            !ui.requests.busy && ui.state.as_ref().unwrap()["head"][side] == code
+        });
+    }
+    // The other fields of the head are kept.
+    let fitted = json!({"driving":15,"drived":43,"drivingLock":1,"drivingError":0});
+    assert_eq!(operator.lock().unwrap().head, fitted);
+
+    operator.lock().unwrap().status = "WORK_STARTED";
+    settle(cx, &view, "job running", |ui| {
+        ui.state.as_ref().unwrap()["status"] == "WORK_STARTED"
+    });
+    click(cx, "sim-drived-44");
+    assert_eq!(view.read_with(cx, |ui, _| ui.requests.generation), 2);
     drop(view);
     drop(runtime);
 }
