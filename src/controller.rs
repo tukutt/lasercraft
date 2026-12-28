@@ -4,6 +4,7 @@ mod clip_mask;
 mod editor_defaults;
 mod hand_tabs;
 mod history;
+mod layer_defaults;
 mod layers;
 mod nesting;
 mod node_edit;
@@ -34,6 +35,8 @@ use crate::model::{
 use crate::score::ScoreSettings;
 use crate::text::{FontRef, FontRegistry, TextError, TextPlacement, TextSpec};
 pub use history::{HistoryJumpError, HistoryPositionArgs, HistoryStep, UndoHistory};
+pub use layer_defaults::LayerDefault;
+use layer_defaults::NewLayers;
 pub use nesting::NestResult;
 pub use recipes::shared_recipe_settings;
 use serde::{Deserialize, Serialize};
@@ -619,6 +622,9 @@ pub struct Controller {
     application_storage: Option<std::path::PathBuf>,
     editor_defaults: Option<editor_defaults::EditorDefaults>,
     recipes: recipes::SharedRecipes,
+    layer_defaults: layer_defaults::SharedLayerDefaults,
+    /// The machine's laser module, which colour defaults depend on.
+    laser_module: crate::machine::FittedModule,
     fonts: Arc<FontRegistry>,
     document: Arc<Document>,
     vector: Option<VectorDraft>,
@@ -670,6 +676,8 @@ impl Controller {
         self.application_storage = active.application_storage.clone();
         self.editor_defaults = active.editor_defaults.clone();
         self.recipes = active.recipes.clone();
+        self.layer_defaults = active.layer_defaults.clone();
+        self.laser_module = active.laser_module.clone();
         self.fonts = active.fonts.clone();
     }
     /// A new document shares application library authority, never document history.
@@ -685,6 +693,8 @@ impl Controller {
             application_storage: self.application_storage.clone(),
             editor_defaults: self.editor_defaults.clone(),
             recipes: self.recipes.clone(),
+            layer_defaults: self.layer_defaults.clone(),
+            laser_module: self.laser_module.clone(),
             document: document.clone(),
             sheets: sheets::ProjectSheets::single(None, profile),
             fonts: self.fonts.clone(),
@@ -699,6 +709,18 @@ impl Controller {
         let recipes = crate::application_storage::recipe_library(&path).map_err(|e| e.to_string());
         let recipes_error = recipes.as_ref().err().cloned();
         self.recipes = recipes::SharedRecipes::new(recipes);
+        let defaults = crate::application_storage::layer_defaults(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                bytes.map_or_else(
+                    || Ok(Default::default()),
+                    |bytes| {
+                        layer_defaults::LayerDefaults::decode(&bytes).map_err(|e| e.to_string())
+                    },
+                )
+            });
+        let defaults_error = defaults.as_ref().err().cloned();
+        self.layer_defaults = layer_defaults::SharedLayerDefaults::new(defaults);
         self.editor_defaults = crate::application_storage::editor_defaults(&path)
             .map_err(|e| CatalogError::Io(e.to_string()))?
             .map(|bytes| editor_defaults::EditorDefaults::decode(&bytes))
@@ -715,10 +737,12 @@ impl Controller {
             .map_err(|e| CatalogError::Io(e.to_string()))?;
         let digest = catalogue.snapshot_sha256()?;
         self.material_catalogue = Some((Arc::new(catalogue), digest));
-        // Unreadable recipes stay untouched on disk; the library refuses edits.
-        match recipes_error {
-            Some(error) => Err(CatalogError::Io(format!("Saved recipes: {error}"))),
-            None => Ok(()),
+        // Unreadable recipes and colour defaults stay untouched on disk; both
+        // refuse edits.
+        match (recipes_error, defaults_error) {
+            (Some(error), _) => Err(CatalogError::Io(format!("Saved recipes: {error}"))),
+            (None, Some(error)) => Err(CatalogError::Io(format!("Colour defaults: {error}"))),
+            (None, None) => Ok(()),
         }
     }
     fn persist_catalogue(&self, catalogue: &Catalogue) -> Result<(), CatalogError> {
@@ -829,6 +853,8 @@ impl Controller {
             application_storage: None,
             editor_defaults: None,
             recipes: Default::default(),
+            layer_defaults: Default::default(),
+            laser_module: Default::default(),
             fonts,
             document: Arc::new(Document::default()),
             vector: None,
@@ -1979,15 +2005,6 @@ impl Controller {
                 name,
             });
         }
-        self.initialize_new_vector_bindings(&mut next);
-        // Paths marked with an operation (starter templates) start with it.
-        for (index, operation) in &candidate.leaf_operations {
-            if let Some(binding) = shape_ids.get(*index).and_then(|id| {
-                (next.processing_settings.iter_mut()).find(|binding| binding.shape_id == *id)
-            }) {
-                binding.active_operation = *operation;
-            }
-        }
         // A multicolour file puts each colour on its own layer.
         let colours: Vec<(u64, u32)> = candidate
             .leaf_colours
@@ -2005,20 +2022,26 @@ impl Controller {
             &used,
         );
         let mut warnings = warnings;
-        if !layers.is_empty() {
-            for (id, colour) in &colours {
-                if let Some(binding) = next
-                    .processing_settings
-                    .iter_mut()
-                    .find(|binding| binding.shape_id == *id)
-                {
-                    binding.layer = layers[colour];
-                }
-            }
+        if layers.is_empty() {
+            self.initialize_new_vector_bindings(&mut next);
+        } else {
+            let layers = colours
+                .iter()
+                .map(|(id, colour)| (*id, layers[colour]))
+                .collect();
+            self.bind_new_objects(&mut next, NewLayers::Each(&layers));
             if overflow {
                 warnings.push(
                     "More colours than free layers: some colours share the nearest layer".into(),
                 );
+            }
+        }
+        // Paths marked with an operation (starter templates) start with it.
+        for (index, operation) in &candidate.leaf_operations {
+            if let Some(binding) = shape_ids.get(*index).and_then(|id| {
+                (next.processing_settings.iter_mut()).find(|binding| binding.shape_id == *id)
+            }) {
+                binding.active_operation = *operation;
             }
         }
         self.validate_document_candidate(&mut next)?;
@@ -3316,7 +3339,7 @@ impl Controller {
         &mut self,
         close: Option<crate::node_edit::Node>,
     ) -> Result<VectorState, VectorError> {
-        let draft = self.vector.as_ref().ok_or(VectorError::NoActive)?;
+        let draft = self.vector.clone().ok_or(VectorError::NoActive)?;
         if draft.nodes.len() < 2 {
             return Err(VectorError::IncompletePath);
         }
@@ -3336,7 +3359,8 @@ impl Controller {
             outline,
             transform: Default::default(),
         });
-        self.bind_new_objects(&mut next, draft.layer);
+        let layers = draft.layer.map_or(NewLayers::Remembered, NewLayers::On);
+        self.bind_new_objects(&mut next, layers);
         self.validate_document_candidate(&mut next)
             .map_err(|e| VectorError::Invalid(e.to_string()))?;
         let next_epoch = self

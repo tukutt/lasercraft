@@ -16,6 +16,7 @@ use crate::device::{ConnectionSnapshot, DeviceSettingsSnapshot, RuntimeSnapshot}
 use crate::device_error::DeviceError;
 use crate::device_settings::DeviceSettingEdit;
 use crate::frame_attempt::{FrameAttemptSnapshot, PreparedFrameCandidate};
+use crate::material_context::LaserModule;
 use crate::transport::upload_session::CompletionPolicy;
 use crate::upload_attempt::{PreparedUpload, UploadAttemptSnapshot};
 use std::sync::Arc;
@@ -86,4 +87,25 @@ pub trait Machine {
         expected_epoch: u64,
         edit: DeviceSettingEdit,
     ) -> Result<DeviceSettingsSnapshot, DeviceError>;
+}
+
+/// The laser module of the configured machine, readable without its lock. It
+/// is 20 W until a machine says otherwise, as for materials.
+#[derive(Clone, Debug, Default)]
+pub struct FittedModule(Arc<std::sync::atomic::AtomicBool>);
+
+impl FittedModule {
+    pub fn get(&self) -> LaserModule {
+        if self.0.load(std::sync::atomic::Ordering::Acquire) {
+            LaserModule::W10
+        } else {
+            LaserModule::W20
+        }
+    }
+    pub(crate) fn set(&self, module: LaserModule) {
+        self.0.store(
+            module == LaserModule::W10,
+            std::sync::atomic::Ordering::Release,
+        );
+    }
 }

@@ -663,6 +663,25 @@ pub(crate) fn save_editor_defaults(path: &Path, bytes: &[u8]) -> Result<(), Stor
     Ok(())
 }
 
+const LAYER_DEFAULTS_MAX_BYTES: usize = 256 * 1024;
+pub(crate) fn layer_defaults(path: &Path) -> Result<Option<Vec<u8>>, StorageError> {
+    let stored: Option<Option<Vec<u8>>> = open(path)?.query_row(
+        "SELECT CASE WHEN length(value)<=?1 THEN value END FROM settings WHERE key='layer_defaults'",
+        [LAYER_DEFAULTS_MAX_BYTES], |r| r.get(0)).optional()?;
+    match stored {
+        Some(None) => Err("Colour defaults exceed size limit".into()),
+        Some(Some(bytes)) => Ok(Some(bytes)),
+        None => Ok(None),
+    }
+}
+pub(crate) fn save_layer_defaults(path: &Path, bytes: &[u8]) -> Result<(), StorageError> {
+    if bytes.len() > LAYER_DEFAULTS_MAX_BYTES {
+        return Err("Colour defaults exceed size limit".into());
+    }
+    open(path)?.execute("INSERT INTO settings(key,value) VALUES('layer_defaults',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [bytes])?;
+    Ok(())
+}
+
 /// The owner's recipes and favourites, stored as versioned JSON in one setting.
 const RECIPES_MAX_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) fn recipe_library(path: &Path) -> Result<RecipeLibrary, StorageError> {

@@ -46,6 +46,30 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "Move a layer to another place in the cut list",
     ),
     (
+        "layer",
+        "defaults",
+        "list_layer_defaults",
+        "Show the settings each colour starts with on this laser module",
+    ),
+    (
+        "layer",
+        "save-default",
+        "save_layer_default",
+        "Start this colour with the layer's settings in new projects",
+    ),
+    (
+        "layer",
+        "clear-default",
+        "clear_layer_default",
+        "Forget the settings saved for a colour",
+    ),
+    (
+        "layer",
+        "reset",
+        "reset_layer",
+        "Give a layer its colour's default settings again",
+    ),
+    (
         "process",
         "context",
         "ordinary_process_context_status",

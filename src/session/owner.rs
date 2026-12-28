@@ -259,12 +259,13 @@ impl SessionOwner {
     }
 
     fn construct_with_persistence(
-        controller: Controller,
+        mut controller: Controller,
         path: Option<PathBuf>,
         device: crate::device::DeviceOwner,
         network_services: NetworkServices,
         project_persistence: Arc<dyn crate::io::ProjectPersistence>,
     ) -> anyhow::Result<Self> {
+        controller.follow_laser_module(device.client().fitted_module());
         let saved_json = controller.metadata_for_comparison()?;
         let document_id = random_id()?;
         let keymap = path.as_ref().map(|path| path.with_extension("keymap.json"));

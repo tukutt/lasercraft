@@ -38,6 +38,9 @@ pub struct EditorSnapshot {
     pub catalogue_digest: Option<String>,
     /// The layer an object drawn now goes on when none is chosen.
     pub new_object_layer: u8,
+    /// The colours with saved default settings for the machine's laser module.
+    pub layer_defaults: Vec<u8>,
+    pub laser_module: crate::material_context::LaserModule,
 }
 
 /// What the drawing tools give the next shape; each kind takes what fits it.
@@ -79,6 +82,8 @@ struct EditorKey {
     parked_projects: Vec<workspace::ProjectTab>,
     project_order: Vec<String>,
     new_object_layer: u8,
+    layer_defaults: Vec<u8>,
+    laser_module: crate::material_context::LaserModule,
 }
 
 pub(super) struct EditorPublisher {
@@ -103,6 +108,8 @@ impl EditorPublisher {
             preferences,
             catalogue_digest: None,
             new_object_layer: crate::layers::DEFAULT_LAYER,
+            layer_defaults: Vec::new(),
+            laser_module: Default::default(),
         };
         Self {
             key: None,
@@ -139,6 +146,8 @@ impl SessionState {
             parked_projects: self.parked_project_tabs(),
             project_order: document.project_order.clone(),
             new_object_layer: document.controller.new_object_layer(),
+            layer_defaults: document.controller.layers_with_defaults(),
+            laser_module: document.controller.laser_module(),
         };
         let shared = document.controller.shared_document();
         let preferences = self.library.preferences.current();
@@ -167,6 +176,8 @@ impl SessionState {
             preferences,
             catalogue_digest,
             new_object_layer: key.new_object_layer,
+            layer_defaults: key.layer_defaults.clone(),
+            laser_module: key.laser_module,
         };
         self.document.editor.key = Some(key);
         self.document.editor.tx.send_replace(Arc::new(snapshot));
@@ -516,6 +527,7 @@ impl SessionHandle {
                 | Command::SetTargetsLayer(_)
                 | Command::SetLayer(_)
                 | Command::MoveLayer(_)
+                | Command::ResetLayer(_)
                 | Command::SetBedPhoto(_)
                 | Command::ClearBedPhoto(_)
                 | Command::ResizeTarget(_)

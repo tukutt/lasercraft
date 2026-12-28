@@ -1,4 +1,5 @@
 //! Application editing choices only. No artwork, placement or device authority.
+use super::layer_defaults::NewLayers;
 use super::*;
 use crate::material_context::{MaterialContext, ProfileOrigin, VectorAssignment};
 
@@ -56,94 +57,11 @@ impl Controller {
         doc
     }
     /// Only missing bindings are new artwork. Saved, pasted and duplicated bindings survive.
-    pub(super) fn initialize_new_vector_bindings(&self, next: &mut Document) {
-        self.bind_new_objects(next, self.new_object_layer);
-    }
-    /// Settings for objects that have none: those of `layer` when it is in use,
-    /// otherwise the remembered ones, on `layer` or where those settings are.
-    pub(super) fn bind_new_objects(&self, next: &mut Document, layer: Option<u8>) {
-        let bound: std::collections::HashSet<u64> = next
-            .processing_settings
-            .iter()
-            .map(|b| b.shape_id)
-            .collect();
-        let missing: std::collections::HashSet<u64> = next
-            .shapes
-            .iter()
-            .filter(|s| !matches!(s, Shape::Bitmap { .. }) && !bound.contains(&s.id()))
-            .map(Shape::id)
-            .collect();
-        let defaults = self.active_processing_defaults();
-        // Fill falls back to Outline for shapes that can't be filled.
-        let unfillable: std::collections::HashSet<u64> =
-            if defaults.active_operation == crate::material_context::VectorOperation::Fill {
-                next.shapes
-                    .iter()
-                    .filter(|shape| {
-                        missing.contains(&shape.id())
-                            && crate::engraving_geometry::shape_geometry(shape)
-                                .is_ok_and(|g| !g.fill_eligible)
-                    })
-                    .map(Shape::id)
-                    .collect()
-            } else {
-                Default::default()
-            };
-        let used = layer.and_then(|layer| {
-            next.cut_list()
-                .into_iter()
-                .find(|row| row.layer == layer)
-                .map(|row| row.settings)
-        });
-        // Also keeps the bindings in shape id order.
-        next.initialize_vector_bindings();
-        if missing.is_empty() {
-            return;
-        }
-        for binding in &mut next.processing_settings {
-            let id = binding.shape_id;
-            if !missing.contains(&id) {
-                continue;
-            }
-            *binding = defaults.clone();
-            binding.shape_id = id;
-            if let Some(layer) = layer {
-                binding.layer = layer;
-                binding.follow_layer = true;
-            }
-            if let Some(settings) = &used {
-                binding.take_settings(settings);
-                continue;
-            }
-            if unfillable.contains(&id) {
-                binding.fill.settings.engraving_style =
-                    crate::material_context::EngravingStyle::Outline;
-                binding.fill.origin = ProfileOrigin::Custom;
-            }
-            // A profile can originate in another open project. Do not attribute its
-            // values to this document's selected material.
-            for origin in [
-                &mut binding.score.origin,
-                &mut binding.fill.origin,
-                &mut binding.cut.origin,
-            ] {
-                if let ProfileOrigin::OfficialRecipe { provenance } = origin {
-                    let matches = next
-                        .material_contexts
-                        .first()
-                        .and_then(|c| c.material.as_ref())
-                        .is_some_and(|m| {
-                            m.id == provenance.recipe_key.material_id
-                                && m.catalogue_snapshot_sha256
-                                    == provenance.catalogue_snapshot_sha256
-                                && m.source_detail_sha256 == provenance.source_detail_sha256
-                        });
-                    if !matches {
-                        *origin = ProfileOrigin::Custom;
-                    }
-                }
-            }
-        }
+    pub(super) fn initialize_new_vector_bindings(&mut self, next: &mut Document) {
+        let layers = self
+            .new_object_layer
+            .map_or(NewLayers::Remembered, NewLayers::On);
+        self.bind_new_objects(next, layers);
     }
     /// Where an object drawn now lands when no layer is asked for: the layer
     /// with the remembered settings, or the first one with settings of its own.

@@ -7853,6 +7853,74 @@ fn a_layer_set_to_info_keeps_its_labels_off_the_laser(cx: &mut TestAppContext) {
     view.read_with(cx, |studio, _| assert!(!studio.document.is_info(next)));
 }
 
+/// Settings kept for a colour start that colour in the next project, and the
+/// buttons tell which laser module they are for.
+#[gpui::test]
+fn a_colour_keeps_its_default_settings_for_the_next_project(cx: &mut TestAppContext) {
+    use lasercraft::material_context::VectorOperation;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let draw = |cx: &mut VisualTestContext| {
+        let args = json!({
+            "x": 20, "y": 30, "width": 40, "height": 20, "layer": 3,
+            "expected_selection_epoch": handle.editor().vector.selection_epoch,
+        });
+        action(&handle, "create_rectangle", args);
+        settle(cx, &view, "drawn on layer 3", |studio| {
+            studio.selection_layer() == Some(3)
+        });
+    };
+    let power = |studio: &Studio| {
+        let settings = &studio.document.layer(3).unwrap().settings;
+        (
+            settings.active_operation,
+            settings.cut.settings.power_percent,
+        )
+    };
+    let set = |power: f64| {
+        let edit = json!({"layer": 3, "operation": "cut", "cut": {"power_percent": power}});
+        action(&handle, "set_layer", edit);
+    };
+    draw(cx);
+    set(64.);
+    settle(cx, &view, "cut at 64%", |studio| power(studio).1 == 64.);
+    bounds(cx, "layer-name");
+    assert!(cx.debug_bounds("layer-default-clear").is_none());
+    let revision = handle.metadata().revision;
+    click(cx, "layer-default-save");
+    settle(cx, &view, "saved", |studio| {
+        studio.handle.editor().layer_defaults == [3]
+    });
+    assert_eq!(
+        handle.metadata().revision,
+        revision,
+        "the project is as it was"
+    );
+    set(12.);
+    settle(cx, &view, "cut at 12%", |studio| power(studio).1 == 12.);
+    click(cx, "layer-default-reset");
+    settle(cx, &view, "reset to 64%", |studio| power(studio).1 == 64.);
+
+    // The next project starts the colour with it, and forgetting it leaves
+    // the project alone.
+    action(&handle, "new_project", json!({}));
+    settle(cx, &view, "new project", |studio| {
+        studio.document.shapes.is_empty()
+    });
+    draw(cx);
+    view.read_with(cx, |studio, _| {
+        assert_eq!(power(studio), (VectorOperation::Cut, 64.));
+    });
+    bounds(cx, "layer-default-saved");
+    click(cx, "layer-default-clear");
+    settle(cx, &view, "forgotten", |studio| {
+        studio.handle.editor().layer_defaults.is_empty()
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("layer-default-saved").is_none());
+    view.read_with(cx, |studio, _| assert_eq!(power(studio).1, 64.));
+}
+
 /// A layer is named in the Layer tab or, after a double click, in the list;
 /// the name shows wherever the layer does, one undo step per change.
 #[gpui::test]

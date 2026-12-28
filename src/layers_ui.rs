@@ -16,6 +16,15 @@ pub(super) fn swatch(layer: u8) -> Div {
 impl Studio {
     /// Send a layer command; the reply refreshes the document.
     fn layer_command(&mut self, action: &str, arguments: serde_json::Value) {
+        self.layer_command_with(action, arguments, "Layers updated");
+    }
+
+    pub(super) fn layer_command_with(
+        &mut self,
+        action: &str,
+        arguments: serde_json::Value,
+        done: &'static str,
+    ) {
         if let Some(reason) = self.composition_blocker() {
             self.message = Notice::info(reason);
             return;
@@ -33,10 +42,10 @@ impl Studio {
             expected_revision: Some(self.metadata.revision),
             discard_document_id: None,
         };
-        self.submit_edit(request, |studio, reply| {
+        self.submit_edit(request, move |studio, reply| {
             studio.refresh();
             studio.message = if reply.ok {
-                Notice::done("Layers updated")
+                Notice::done(done)
             } else {
                 Notice::error(
                     reply
