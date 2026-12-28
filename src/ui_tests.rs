@@ -1154,6 +1154,7 @@ fn processes_a_design_to_the_simulator(cx: &mut TestAppContext) {
             && generations[1] != generations[2],
         "{generations:?}"
     );
+    assert!(cx.debug_bounds("process-layers-1").is_some());
     click(cx, "process-start");
     settle(cx, &view, "job sent to the simulator", |studio| {
         studio
@@ -7850,6 +7851,109 @@ fn a_layer_set_to_info_keeps_its_labels_off_the_laser(cx: &mut TestAppContext) {
         studio.document.shapes.iter().any(|s| s.id() == next)
     });
     view.read_with(cx, |studio, _| assert!(!studio.document.is_info(next)));
+}
+
+/// A layer is named in the Layer tab or, after a double click, in the list;
+/// the name shows wherever the layer does, one undo step per change.
+#[gpui::test]
+fn layers_are_renamed_in_the_list_and_the_layer_tab(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let ids = [0; 2].map(|_| handle.add_rectangle(20., 30., 40., 20.).unwrap());
+    action(
+        &handle,
+        "set_targets_layer",
+        json!({"targets": [{"kind":"shape","id":ids[1]}], "layer": 2}),
+    );
+    settle(cx, &view, "two layers", |studio| {
+        studio.document.cut_list().len() == 2
+    });
+    let named = |cx: &mut VisualTestContext, layer: u8, title: &'static str| {
+        settle(cx, &view, title, |studio| {
+            studio.document.layer_title(layer) == title
+        });
+    };
+    let type_name = |cx: &mut VisualTestContext, text: &str| {
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(text);
+    };
+    click(cx, "layer-row-1");
+    settle(cx, &view, "layer 1 selected", |studio| {
+        studio.selected_layer() == Some(1)
+    });
+    let before = handle.metadata().revision;
+    click(cx, "layer-name");
+    type_name(cx, "Engraved logo");
+    cx.simulate_keystrokes("enter");
+    named(cx, 1, "Engraved logo");
+    assert_eq!(handle.metadata().revision, before + 1);
+
+    // Typed for layer 1, then layer 2 is picked: it stays with layer 1.
+    click(cx, "layer-name");
+    type_name(cx, "Logo");
+    click(cx, "layer-row-2");
+    named(cx, 1, "Logo");
+    settle(cx, &view, "layer 2 selected", |studio| {
+        studio.selected_layer() == Some(2)
+    });
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.document.layer_title(2)),
+        "Layer 2"
+    );
+
+    // In the list; keys such as Delete edit the name, not the design.
+    let double_click = |cx: &mut VisualTestContext| {
+        let position = bounds(cx, "layer-row-2").center();
+        for click_count in [1, 2] {
+            cx.simulate_event(gpui::MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::none(),
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(gpui::MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::none(),
+                click_count,
+            });
+        }
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("layer-row-name").is_some());
+    };
+    double_click(cx);
+    cx.simulate_keystrokes("delete");
+    type_name(cx, "Outline");
+    cx.simulate_keystrokes("enter");
+    named(cx, 2, "Outline");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("layer-row-name").is_none());
+    assert_eq!(handle.editor().document.shapes.len(), 2);
+    double_click(cx);
+    type_name(cx, "Not this");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("layer-row-name").is_none());
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.document.layer_title(2)),
+        "Outline"
+    );
+
+    // Preview lists the layers that go out.
+    action(&handle, "set_layer", json!({"layer": 1, "output": false}));
+    settle(cx, &view, "layer 1 off", |studio| {
+        !studio.document.layer_output(1)
+    });
+    view.update(cx, |studio, cx| {
+        studio.enter_preview();
+        cx.notify();
+    });
+    settle(cx, &view, "preview open", |studio| {
+        studio.scene == Scene::Preview
+    });
+    assert!(cx.debug_bounds("preview-layers-1").is_none());
+    assert!(cx.debug_bounds("preview-layers-2").is_some());
 }
 
 #[gpui::test]

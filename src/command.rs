@@ -856,7 +856,7 @@ commands! {
     /// that had their own settings follow the layer again. A colour not in use yet becomes a layer
     /// at the end of the cut list with the first object's settings. One undoable edit.
     SetTargetsLayer(TargetsLayerArgs) = EDIT.guarded(),
-    /// Change one layer: output (whether its objects go out with the job), operation, and score,
+    /// Change one layer: its name, output (whether its objects go out with the job), operation, and score,
     /// cut or fill settings patches. Objects following the layer take the new settings; objects
     /// with their own settings keep them. One undoable edit.
     SetLayer(crate::layers::LayerEdit) = SET.guarded(),

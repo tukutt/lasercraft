@@ -6,6 +6,7 @@ use lasercraft_model::{
     layers::{CutListRow, LAYER_COUNT},
     material_context::VectorOperation,
     model::Document,
+    output::OutputScope,
     tool::Tool,
 };
 use std::collections::HashSet;
@@ -14,6 +15,8 @@ use std::collections::HashSet;
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerRow {
     pub layer: u8,
+    /// Its name, or "Layer 3".
+    pub title: String,
     pub operation: VectorOperation,
     /// The active operation's main settings, such as "50% · 75 mm/s".
     pub summary: String,
@@ -120,6 +123,7 @@ pub fn view(document: &Document, targets: &[SelectionTarget]) -> LayersView {
         .enumerate()
         .map(|(index, row)| LayerRow {
             layer: row.layer,
+            title: document.layer_title(row.layer),
             operation: document.tool_operation(row.settings.active_operation),
             summary: summary(document.tool, row),
             output: row.output,
@@ -135,10 +139,35 @@ pub fn view(document: &Document, targets: &[SelectionTarget]) -> LayersView {
     }
 }
 
+/// The layers the job runs, in order: those with an object that goes out.
+pub fn job_rows(document: &Document) -> Vec<LayerRow> {
+    let layers = document.shape_layers();
+    let running: HashSet<u8> = document
+        .output_shapes(OutputScope::PRIMARY)
+        .filter_map(|shape| layers.get(&shape.id()).copied())
+        .collect();
+    let mut rows = view(document, &[]).rows;
+    rows.retain(|row| running.contains(&row.layer));
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use lasercraft_model::{material_context::VectorAssignment, model::Shape};
+
+    #[test]
+    fn job_rows_name_only_the_layers_that_go_out() {
+        let (mut doc, _) = document();
+        doc.list_layers();
+        doc.layers[1].name = Some("Outline".into());
+        let titles = |doc: &Document| -> Vec<String> {
+            job_rows(doc).into_iter().map(|row| row.title).collect()
+        };
+        assert_eq!(titles(&doc), ["Layer 1", "Outline"]);
+        doc.layers[0].output = false;
+        assert_eq!(titles(&doc), ["Outline"]);
+    }
 
     fn document() -> (Document, [u64; 3]) {
         let mut doc = Document::default();

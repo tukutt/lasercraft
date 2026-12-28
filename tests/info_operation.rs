@@ -160,6 +160,7 @@ fn a_layer_set_to_info_takes_its_objects_off_the_laser() {
     document.list_layers();
     LayerEdit {
         layer: 7,
+        name: None,
         output: None,
         operation: Some(VectorOperation::Info),
         score: None,

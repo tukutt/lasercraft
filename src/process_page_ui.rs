@@ -1502,6 +1502,14 @@ impl Studio {
                                             .when(!status.is_empty(),|panel|panel.child(status.clone()))
                                             .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(operation_message.clone().unwrap_or_default()))),
                                     )
+                                    .children(self.job_layers("process-layers").map(|layers| {
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(6.))
+                                            .child(div().text_color(rgb(palette().text_muted)).child("Layers"))
+                                            .child(layers.p(px(8.)).rounded(px(4.)).bg(rgb(palette().window)))
+                                    }))
                                     .child(
                                         div()
                                             .id("process-check-before")

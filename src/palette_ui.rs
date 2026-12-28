@@ -161,8 +161,8 @@ impl Studio {
                 PaletteItem::Layer(
                     row.layer,
                     format!(
-                        "Layer {} · {} · {} objects",
-                        row.layer,
+                        "{} · {} · {} objects",
+                        self.document.layer_title(row.layer),
                         self.document
                             .tool
                             .operation_label(row.settings.active_operation),
