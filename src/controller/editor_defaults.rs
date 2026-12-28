@@ -33,6 +33,21 @@ impl EditorDefaults {
     }
 }
 impl Controller {
+    /// Runs `create` so that the objects it adds go on `layer`, following its
+    /// settings. `None` leaves the choice to the remembered settings.
+    pub fn on_layer<T, E: From<DocumentError>>(
+        &mut self,
+        layer: Option<u8>,
+        create: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        if let Some(layer) = layer {
+            crate::layers::validate_layer_number(layer)?;
+        }
+        self.new_object_layer = layer;
+        let result = create(self);
+        self.new_object_layer = None;
+        result
+    }
     pub(super) fn fresh_document(&self) -> Document {
         let mut doc = Document::default();
         if let Some(defaults) = &self.editor_defaults {
@@ -42,6 +57,11 @@ impl Controller {
     }
     /// Only missing bindings are new artwork. Saved, pasted and duplicated bindings survive.
     pub(super) fn initialize_new_vector_bindings(&self, next: &mut Document) {
+        self.bind_new_objects(next, self.new_object_layer);
+    }
+    /// Settings for objects that have none: those of `layer` when it is in use,
+    /// otherwise the remembered ones, on `layer` or where those settings are.
+    pub(super) fn bind_new_objects(&self, next: &mut Document, layer: Option<u8>) {
         let bound: std::collections::HashSet<u64> = next
             .processing_settings
             .iter()
@@ -69,6 +89,12 @@ impl Controller {
             } else {
                 Default::default()
             };
+        let used = layer.and_then(|layer| {
+            next.cut_list()
+                .into_iter()
+                .find(|row| row.layer == layer)
+                .map(|row| row.settings)
+        });
         // Also keeps the bindings in shape id order.
         next.initialize_vector_bindings();
         if missing.is_empty() {
@@ -81,6 +107,14 @@ impl Controller {
             }
             *binding = defaults.clone();
             binding.shape_id = id;
+            if let Some(layer) = layer {
+                binding.layer = layer;
+                binding.follow_layer = true;
+            }
+            if let Some(settings) = &used {
+                binding.take_settings(settings);
+                continue;
+            }
             if unfillable.contains(&id) {
                 binding.fill.settings.engraving_style =
                     crate::material_context::EngravingStyle::Outline;
@@ -109,6 +143,19 @@ impl Controller {
                     }
                 }
             }
+        }
+    }
+    /// Where an object drawn now lands when no layer is asked for: the layer
+    /// with the remembered settings, or the first one with settings of its own.
+    pub fn new_object_layer(&self) -> u8 {
+        let defaults = self.active_processing_defaults();
+        let layers = &self.document().layers;
+        let same = |entry: &&crate::layers::Layer| entry.settings.same_settings(defaults);
+        match self.document().layer(crate::layers::DEFAULT_LAYER) {
+            Some(first) if !same(&first) => {
+                layers.iter().find(same).map_or(first.layer, |e| e.layer)
+            }
+            _ => crate::layers::DEFAULT_LAYER,
         }
     }
     pub(super) fn remember_operation(

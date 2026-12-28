@@ -88,6 +88,7 @@ mod text_editing_ui;
 mod text_options_ui;
 mod text_toolbar_ui;
 mod theme;
+mod tool_options_ui;
 mod tool_ui;
 mod toolbars_ui;
 mod topbar_ui;
@@ -1489,8 +1490,11 @@ struct Studio {
     arc_fields: Option<arc_ui::ArcFields>,
     /// The Offset panel's distance.
     offset_field: Option<length_field_ui::LengthField>,
-    /// Corners the Rectangle tool gives new rectangles: the last ones set.
-    rectangle_corners: lasercraft::corners::RectangleCorners,
+    /// What the drawing tools give the next shape: the last values set.
+    new_shapes: lasercraft::session::NewShapeOptions,
+    new_text: tool_options_ui::NewText,
+    /// The Polygon and Star tools' numbers.
+    tool_fields: Option<tool_options_ui::ToolFields>,
     transform_aspect: bool,
     transform_reference: transform_ui::Reference,
     /// The Offset panel's choices while it is open.
@@ -1969,7 +1973,9 @@ impl Studio {
             arc: Default::default(),
             arc_fields: None,
             offset_field: None,
-            rectangle_corners: Default::default(),
+            new_shapes: Default::default(),
+            new_text: Default::default(),
+            tool_fields: None,
             transform_aspect: false,
             transform_reference: Default::default(),
             offset_dialog: None,
@@ -3908,8 +3914,11 @@ impl Render for Studio {
         self.refresh_object_tree(cx);
         self.sync_bed_photo(cx);
         self.refresh_history_panel();
-        self.properties_tabs
-            .observe(!self.selection.observed.targets.is_empty() || self.text_creation.active);
+        self.properties_tabs.observe(
+            !self.selection.observed.targets.is_empty()
+                || self.text_creation.active
+                || self.tool_options_shown(),
+        );
         self.request_material_thumbnails(cx);
         window.set_window_title(&format!(
             "{}{} — Lasercraft",
@@ -4121,6 +4130,7 @@ impl Render for Studio {
         self.ensure_corner_input(window, cx);
         self.ensure_line_fields(window, cx);
         self.ensure_arc_fields(window, cx);
+        self.ensure_tool_fields(window, cx);
         self.ensure_offset_field(window, cx);
         if !FIRST_RENDER.swap(true, Ordering::Relaxed) {
             eprintln!("Lasercraft GPUI: first Studio::render");
@@ -4606,7 +4616,8 @@ impl Render for Studio {
                 |root| root.child(self.nesting_overlay(cx)),
             )
             .when(
-                self.text_panel.is_open(TextDrawer::Fonts) && self.text_creation.active,
+                self.text_panel.is_open(TextDrawer::Fonts)
+                    && (self.text_creation.active || self.tool_options_shown()),
                 |root| root.child(self.text_font_drawer(cx)),
             )
             .when(

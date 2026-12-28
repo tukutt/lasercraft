@@ -4809,6 +4809,151 @@ fn the_object_tab_edits_text_while_it_is_typed_on_the_canvas(cx: &mut TestAppCon
     assert!(cx.debug_bounds("text-value-6").is_some());
 }
 
+/// With nothing selected, the Object tab holds what the next object takes:
+/// its own options and its colour, kept from one object to the next.
+#[gpui::test]
+fn the_object_tab_shows_the_options_of_the_tool_in_hand(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let deselect = |cx: &mut VisualTestContext| {
+        let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+        action(
+            &handle,
+            "select_targets",
+            json!({"targets": [], "change": "replace"}),
+        );
+        settle(cx, &view, "nothing selected", |studio| {
+            studio.selection.observed.targets.is_empty()
+        });
+    };
+    let pick = |cx: &mut VisualTestContext, shape: &str| {
+        click(cx, "rail-6");
+        click(cx, &format!("shape-menu-{shape}"));
+    };
+    let draw = |cx: &mut VisualTestContext, top: f32, count: usize| {
+        let from = bed_point(cx, &view, (20., top));
+        let to = bed_point(cx, &view, (60., top + 25.));
+        drag(cx, from, to);
+        settle(cx, &view, "drawn", |studio| {
+            studio.document.shapes.len() == count && studio.selection.observed.targets.len() == 1
+        });
+    };
+    let sides = |studio: &Studio, index: usize| match studio.document.shapes[index] {
+        Shape::RegularPolygon { count, .. } => count,
+        _ => 0,
+    };
+
+    // Picking the tool opens the tab.
+    pick(cx, "polygon");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("object-tab-title").is_some());
+    assert!(cx.debug_bounds("tool-hint").is_some());
+    type_into(cx, &[("new-polygon-sides", "7")]);
+    cx.simulate_keystrokes("enter");
+    click(cx, "layer-button");
+    click(cx, "layer-pick-3");
+    draw(cx, 100., 1);
+    assert!(cx.debug_bounds("tool-hint").is_none());
+    view.read_with(cx, |studio, _| {
+        assert_eq!(sides(studio, 0), 7);
+        let id = studio.document.shapes[0].id();
+        assert_eq!(studio.document.vector_assignment(id).unwrap().layer, 3);
+    });
+
+    // Kept for the next one; a refused value keeps the last good one.
+    deselect(cx);
+    pick(cx, "polygon");
+    type_into(cx, &[("new-polygon-sides", "many")]);
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.new_shapes.polygon_sides, 7);
+        assert_eq!(studio.message.text.as_str(), "Enter a number");
+    });
+    draw(cx, 140., 2);
+    view.read_with(cx, |studio, _| assert_eq!(sides(studio, 1), 7));
+
+    // Star and rectangle have their own options.
+    deselect(cx);
+    pick(cx, "star");
+    type_into(cx, &[("new-star-points", "8"), ("new-star-inner", "60")]);
+    cx.simulate_keystrokes("enter");
+    click(cx, "new-layer-automatic");
+    draw(cx, 180., 3);
+    view.read_with(cx, |studio, _| {
+        assert!(matches!(
+            studio.document.shapes[2],
+            Shape::Star { count: 8, inner_scale, .. } if (inner_scale - 0.6).abs() < 1e-9
+        ));
+        assert_eq!(studio.new_shapes.layer, None);
+    });
+    deselect(cx);
+    pick(cx, "rectangle");
+    type_into(cx, &[("corner-radius", "4")]);
+    cx.simulate_keystrokes("enter");
+    draw(cx, 220., 4);
+    view.read_with(cx, |studio, _| {
+        assert!(matches!(
+            studio.document.shapes[3],
+            Shape::Rectangle { corners, .. } if corners.radius == 4.
+        ));
+    });
+}
+
+/// The Text tool's font, size and colour are chosen before the text is placed.
+#[gpui::test]
+fn the_text_tool_keeps_its_font_size_and_colour(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    click(cx, "rail-5");
+    settle(cx, &view, "fonts", |studio| {
+        studio.text_font_inventory.is_some()
+    });
+    let other = view.read_with(cx, |studio, _| {
+        let default = studio.text_font_index().expect("bundled font");
+        let fonts = studio.text_fonts();
+        fonts
+            .iter()
+            .position(|font| font.family != fonts[default].family)
+    });
+    click(cx, "layer-button");
+    click(cx, "layer-pick-2");
+    click(cx, "new-text-size");
+    click(cx, "text-size-36");
+    if let Some(other) = other {
+        view.update(cx, |studio, _| studio.pick_text_font(other));
+    }
+    click(cx, "text-font-choose");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("text-font-search-row").is_some());
+    click(cx, "text-font-choose");
+    let place = |cx: &mut VisualTestContext, top: f32, count: usize| {
+        let at = bed_point(cx, &view, (40., top));
+        cx.simulate_click(at, Modifiers::none());
+        settle(cx, &view, "draft", |studio| {
+            studio.text_creation.active && !studio.text_creation.busy
+        });
+        cx.simulate_input("Ab");
+        let away = bed_point(cx, &view, (200., 250.));
+        cx.simulate_click(away, Modifiers::none());
+        settle(cx, &view, "accepted", |studio| {
+            studio.document.shapes.len() == count && !studio.text_creation.active
+        });
+    };
+    place(cx, 60., 1);
+    click(cx, "rail-5");
+    place(cx, 120., 2);
+    view.read_with(cx, |studio, _| {
+        for shape in &studio.document.shapes {
+            let Shape::Text { id, spec, .. } = shape else {
+                panic!("text expected")
+            };
+            assert_eq!(spec.font_size_pt, 36.);
+            if let Some(other) = other {
+                assert_eq!(spec.font, studio.text_fonts()[other]);
+            }
+            assert_eq!(studio.document.vector_assignment(*id).unwrap().layer, 2);
+        }
+    });
+}
+
 /// Places a text with the text tool and accepts it, leaving it selected.
 fn place_text(cx: &mut VisualTestContext, view: &Entity<Studio>) {
     click(cx, "rail-5");

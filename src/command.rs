@@ -956,12 +956,12 @@ commands! {
     /// sweep runs anticlockwise. A required selection epoch refuses changed selection.
     CreateArc(CreateArcArgs) = EDIT.guarded(),
     /// Create and select one retained regular Polygon from positive nominal millimetre bounds in
-    /// one Undo step, initially with three corners. The projected contour may have a smaller true
+    /// one Undo step, with three sides unless count is given. The projected contour may have a smaller true
     /// bounding box.
-    CreatePolygon(CreatePrimitiveArgs) = EDIT.guarded(),
+    CreatePolygon(CreatePolygonArgs) = EDIT.guarded(),
     /// Create and select one retained Star from positive nominal millimetre bounds in one Undo
-    /// step, initially with five outer corners and 0.382 inner scale.
-    CreateStar(CreatePrimitiveArgs) = EDIT.guarded(),
+    /// step, with five points and an inner scale of 0.382 unless given.
+    CreateStar(CreateStarArgs) = EDIT.guarded(),
     /// Set the selected Polygon corner count (3–60) as one guarded Undo edit; a no-op adds no
     /// history.
     SetPolygonCount(SetPrimitiveCountArgs<3>) = EDIT.guarded(),
@@ -1039,7 +1039,7 @@ commands! {
     /// device.
     VectorState(NoArgs) = NONE,
     /// Studio's pen (Vector, P): enter an empty pen path; one active editor is allowed.
-    VectorBegin(NoArgs) = NONE.guarded(),
+    VectorBegin(VectorBeginArgs) = NONE.guarded(),
     /// Add one pen node as one undoable transition: a click gives a sharp node, a click-drag
     /// (`handle`) a symmetric curve node; the first node's point closes and finishes the path.
     VectorAddPoint(VectorPointArgs) = NONE.guarded(),
@@ -2640,9 +2640,18 @@ pub struct RectangleArgs {
     #[schemars(range(max = 300), extend("exclusiveMinimum" = 0))]
     pub height: f64,
 }
+fn polygon_count() -> u8 {
+    3
+}
+fn star_count() -> u8 {
+    5
+}
+fn star_inner_scale() -> f64 {
+    0.382
+}
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct CreatePrimitiveArgs {
+pub struct CreatePolygonArgs {
     #[schemars(range(min = 0, max = 300))]
     pub x: f64,
     #[schemars(range(min = 0, max = 300))]
@@ -2651,7 +2660,51 @@ pub struct CreatePrimitiveArgs {
     pub width: f64,
     #[schemars(range(max = 300), extend("exclusiveMinimum" = 0))]
     pub height: f64,
+    /// Number of sides.
+    #[serde(default = "polygon_count")]
+    #[schemars(range(min = 3, max = 60))]
+    pub count: u8,
     pub expected_selection_epoch: u64,
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateStarArgs {
+    #[schemars(range(min = 0, max = 300))]
+    pub x: f64,
+    #[schemars(range(min = 0, max = 300))]
+    pub y: f64,
+    #[schemars(range(max = 300), extend("exclusiveMinimum" = 0))]
+    pub width: f64,
+    #[schemars(range(max = 300), extend("exclusiveMinimum" = 0))]
+    pub height: f64,
+    /// Number of outer points.
+    #[serde(default = "star_count")]
+    #[schemars(range(min = 5, max = 60))]
+    pub count: u8,
+    /// Size of the inner points, as a part of the outer ones.
+    #[serde(default = "star_inner_scale")]
+    #[schemars(range(min = 0.001, max = 1.0))]
+    pub inner_scale: f64,
+    pub expected_selection_epoch: u64,
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VectorBeginArgs {
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2668,6 +2721,11 @@ pub struct CreateRectangleArgs {
     #[serde(default)]
     pub corners: crate::corners::RectangleCorners,
     pub expected_selection_epoch: u64,
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2712,6 +2770,11 @@ pub struct SetLineArgs {
 pub struct CreateArcArgs {
     pub arc: crate::arc::ArcSpec,
     pub expected_selection_epoch: u64,
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2721,6 +2784,11 @@ pub struct CreateLineArgs {
     #[schemars(transform = bed_offset)]
     pub end_point: Point,
     pub expected_selection_epoch: u64,
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2759,6 +2827,11 @@ pub struct EllipseArgs {
     )]
     #[schemars(with = "u64")]
     pub expected_selection_epoch: Option<u64>,
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2793,6 +2866,11 @@ pub struct AddTextArgs {
     )]
     #[schemars(with = "u64")]
     pub expected_selection_epoch: Option<u64>,
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

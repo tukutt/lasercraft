@@ -25,8 +25,19 @@ impl Studio {
         })
     }
 
+    /// The corners to show: a selected rectangle's, or the next one's while
+    /// the Rectangle tool is in hand.
+    fn shown_rectangle_corners(&self) -> Option<RectangleCorners> {
+        self.selected_rectangle_corners().or_else(|| {
+            (self.tool_options_shown()
+                && self.text_armed.is_none()
+                && self.drawing.tool == Tool::Rectangle)
+                .then_some(self.new_shapes.corners)
+        })
+    }
+
     pub(super) fn ensure_corner_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let radius = self.selected_rectangle_corners().map(|c| c.radius);
+        let radius = self.shown_rectangle_corners().map(|c| c.radius);
         let units = self.display_units;
         self.corner_field
             .get_or_insert_with(|| LengthField::new(false, Self::commit_corner_radius, window, cx))
@@ -47,7 +58,7 @@ impl Studio {
             self.message = Notice::error("Corner radius can't be negative");
             return;
         }
-        self.rectangle_corners.radius = radius;
+        self.new_shapes.corners.radius = radius;
         if self
             .selected_rectangle_corners()
             .is_some_and(|corners| corners.radius != radius)
@@ -60,9 +71,9 @@ impl Studio {
     }
 
     fn choose_corner_style(&mut self, style: CornerStyle) {
-        self.rectangle_corners.style = style;
+        self.new_shapes.corners.style = style;
         if let Some(corners) = self.selected_rectangle_corners() {
-            self.rectangle_corners.radius = corners.radius;
+            self.new_shapes.corners.radius = corners.radius;
             self.apply_corners(Some(style));
         }
     }
@@ -76,7 +87,7 @@ impl Studio {
             "set_corner_radius",
             json!({
                 "targets": self.selection.observed.targets,
-                "radius": self.rectangle_corners.radius,
+                "radius": self.new_shapes.corners.radius,
                 "style": style,
                 "expected_selection_epoch": self.selection.observed.epoch
             }),
@@ -84,14 +95,15 @@ impl Studio {
         );
     }
 
-    /// Corner radius field and style buttons, shown while a rectangle is selected.
+    /// Corner radius field and style buttons, for the selected or the next rectangle.
     pub(super) fn corner_controls(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let corners = self.selected_rectangle_corners()?;
+        let corners = self.shown_rectangle_corners()?;
         let input = self.corner_field.as_ref()?.input.clone();
         let focus_input = input.clone();
         let mut row = div()
             .flex()
-            .flex_shrink_0()
+            .flex_wrap()
+            .max_w_full()
             .items_center()
             .gap(px(3.))
             .child("Corner radius")
@@ -100,6 +112,7 @@ impl Studio {
                     .id("corner-radius")
                     .debug_selector(|| "corner-radius".into())
                     .w(px(56.))
+                    .flex_shrink_0()
                     .h(px(28.))
                     .px(px(4.))
                     .flex()

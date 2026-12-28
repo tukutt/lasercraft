@@ -48,7 +48,7 @@ impl Studio {
         }
     }
     pub(super) fn request_text_font_inventory(&mut self, cx: &mut Context<Self>) {
-        if self.selected_standalone_text().is_none()
+        if (self.selected_standalone_text().is_none() && self.text_armed.is_none())
             || self.text_creation.active
             || self.text_font_inventory.is_some()
             || self.text_font_inventory_loading
@@ -271,6 +271,9 @@ impl Studio {
                             studio.text_font_inventory = Some(loaded.fonts.clone());
                             studio.text_font_inventory_error = None;
                             studio.text_creation.accept_loaded(generation, loaded);
+                            if !studio.text_creation.editing() {
+                                studio.apply_new_text_options();
+                            }
                             studio.settle_text_entry_control();
                             // Text in a missing font waits for a new one: offer the list.
                             if studio.text_creation.missing_font().is_some() {
@@ -321,6 +324,7 @@ impl Studio {
         self.text_creation.busy = true;
         let generation = self.text_creation.generation;
         let intent = self.text_creation.intent.clone();
+        let layer = self.new_shapes.layer;
         let handle = self.handle.clone();
         let cleanup_handle = handle.clone();
         let operations = self.text_operations.clone();
@@ -337,6 +341,7 @@ impl Studio {
                                 &worker_origin,
                                 spec,
                                 placement,
+                                layer,
                             )
                         }
                         text_creation_ui::TextIntent::Edit { id, .. } => {
@@ -392,6 +397,7 @@ impl Studio {
                 .result
                 .as_ref()
                 .and_then(|result| result["id"].as_u64());
+            self.remember_text_options();
             let origin = self.text_creation.origin.clone();
             let after = self.text_creation.after_selection;
             self.cancel_text_creation(Notice::done("Text accepted"));

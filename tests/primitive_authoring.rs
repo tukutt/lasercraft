@@ -208,7 +208,8 @@ fn count_scale_bounds_and_failed_edits_are_atomic() {
 fn public_args_and_private_kind_binding_refuse_override_or_partial_mutation() {
     let mut controller = Controller::new();
     for bad in [
-        json!({"x":20,"y":20,"width":40,"height":20,"expected_selection_epoch":0,"count":60}),
+        json!({"x":20,"y":20,"width":40,"height":20,"expected_selection_epoch":0,"count":61}),
+        json!({"x":20,"y":20,"width":40,"height":20,"expected_selection_epoch":0,"layer":17}),
         json!({"x":20,"y":20,"width":40,"height":20,"expected_selection_epoch":null}),
         json!({"x":20,"y":20,"width":40,"height":20,"expected_selection_epoch":0,"inner_scale":0.1}),
     ] {
@@ -400,4 +401,84 @@ fn rounded_adjacent_edges_refuse_before_count_resize_group_or_load_publish() {
     assert_eq!(resized.json().unwrap(), grouped);
     assert!(resized.undo());
     assert!(resized.document().groups.is_empty());
+}
+
+#[test]
+fn new_shapes_take_their_options_and_a_layer_in_one_undo_step() {
+    let mut controller = Controller::new();
+    let epoch = |c: &Controller| c.vector_state().selection_epoch;
+    let at = |c: &Controller, more: Value| {
+        let mut args = json!({
+            "x": 20, "y": 20, "width": 40, "height": 20,
+            "expected_selection_epoch": epoch(c),
+        });
+        args.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        args
+    };
+    let args = at(&controller, json!({"count": 6, "layer": 4}));
+    let polygon = run_action(&mut controller, "create_polygon", args).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let args = at(
+        &controller,
+        json!({"count": 9, "inner_scale": 0.5, "layer": 2}),
+    );
+    let star = run_action(&mut controller, "create_star", args).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    assert!(matches!(
+        controller.document().shapes[..],
+        [
+            Shape::RegularPolygon { count: 6, .. },
+            Shape::Star { count: 9, inner_scale, .. }
+        ] if inner_scale == 0.5
+    ));
+    let layer = |c: &Controller, id| {
+        let assignment = c.document().vector_assignment(id).unwrap();
+        assert!(assignment.follow_layer);
+        assignment.layer
+    };
+    assert_eq!(
+        (layer(&controller, polygon), layer(&controller, star)),
+        (4, 2)
+    );
+
+    let arc = json!({
+        "arc": {"kind": "through", "start": {"x": 50, "y": 80}, "through": {"x": 80, "y": 50}, "end": {"x": 110, "y": 80}},
+        "expected_selection_epoch": epoch(&controller),
+        "layer": 6,
+    });
+    let arc = run_action(&mut controller, "create_arc", arc).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(layer(&controller, arc), 6);
+    assert!(controller.undo());
+
+    // A layer in use gives its settings to what is drawn on it.
+    let info = json!({"layer": 4, "operation": "info"});
+    run_action(&mut controller, "set_layer", info).unwrap();
+    let args = at(&controller, json!({"layer": 4}));
+    let noted = run_action(&mut controller, "create_polygon", args).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(layer(&controller, noted), 4);
+    assert!(controller.document().is_info(noted));
+    assert!(controller.undo());
+    assert!(controller.undo());
+
+    // One step each; a refused one changes nothing and forgets its layer.
+    let before = controller.document().clone();
+    let args = at(&controller, json!({"layer": 5, "count": 2}));
+    assert!(run_action(&mut controller, "create_polygon", args).is_err());
+    assert_eq!(controller.document(), &before);
+    let args = at(&controller, json!({}));
+    let plain = run_action(&mut controller, "create_polygon", args).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    assert_ne!(layer(&controller, plain), 5);
+    assert!(controller.undo());
+    assert!(controller.undo());
+    assert_eq!(controller.document().shapes.len(), 1);
 }

@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-175 tools (* marks a required argument), full list sha256 0559abff64a0b411882426619fa55cd85964fd81eba8f3e9bcad6f8d3302be67
+175 tools (* marks a required argument), full list sha256 5a2f873987e74ab3d1b8958a02259e65e8c431f20f512dc03a7fd0cb6a0cc57f
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -732,9 +732,9 @@ schema sha256: c2585fab7bcf87b9
 
 ## create_rectangle
 Create and select one rectangle from positive millimetre bounds in one Undo step, with optional corners (radius and style). A required selection epoch refuses changed selection; attached use also requires current document identity and revision.
-arguments: x*, y*, width*, height*, corners, expected_selection_epoch*
+arguments: x*, y*, width*, height*, corners, expected_selection_epoch*, layer
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 85856c814f3c26fa
+schema sha256: b234c788ca8415d8
 
 ## set_corner_radius
 Set the corner radius (mm, clamped to half the shorter side; 0 is sharp) and optional style (round, inverted_round, chamfer; omitted keeps each rectangle's) of the rectangles among explicit targets, in one undoable edit.
@@ -762,27 +762,27 @@ schema sha256: 5b8a66baf5602575
 
 ## create_line
 Create and select one directed open Line from a start point and signed endpoint delta in one Undo step. A required selection epoch refuses changed selection; attached use also requires current document identity and revision.
-arguments: start*, end_point*, expected_selection_epoch*
+arguments: start*, end_point*, expected_selection_epoch*, layer
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: c8af53d31824ffae
+schema sha256: b73b78e8118ff9b2
 
 ## create_arc
 Create and select one open circular arc in one Undo step: through three points, or around a centre from a start angle. Angles are degrees clockwise from pointing right; a negative sweep runs anticlockwise. A required selection epoch refuses changed selection.
-arguments: arc*, expected_selection_epoch*
+arguments: arc*, expected_selection_epoch*, layer
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: c0bb31a5bb423739
+schema sha256: 71c982d561d281aa
 
 ## create_polygon
-Create and select one retained regular Polygon from positive nominal millimetre bounds in one Undo step, initially with three corners. The projected contour may have a smaller true bounding box.
-arguments: x*, y*, width*, height*, expected_selection_epoch*
+Create and select one retained regular Polygon from positive nominal millimetre bounds in one Undo step, with three sides unless count is given. The projected contour may have a smaller true bounding box.
+arguments: x*, y*, width*, height*, count, expected_selection_epoch*, layer
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 806a95afd62f8b9b
+schema sha256: 5eafff26c7ddf23e
 
 ## create_star
-Create and select one retained Star from positive nominal millimetre bounds in one Undo step, initially with five outer corners and 0.382 inner scale.
-arguments: x*, y*, width*, height*, expected_selection_epoch*
+Create and select one retained Star from positive nominal millimetre bounds in one Undo step, with five points and an inner scale of 0.382 unless given.
+arguments: x*, y*, width*, height*, count, inner_scale, expected_selection_epoch*, layer
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 806a95afd62f8b9b
+schema sha256: f649108f12d0523d
 
 ## set_polygon_count
 Set the selected Polygon corner count (3–60) as one guarded Undo edit; a no-op adds no history.
@@ -804,9 +804,9 @@ schema sha256: 843eb2384c87c741
 
 ## add_ellipse
 Create and select one retained ellipse from positive millimetre bounds as one guarded Undo step. The optional selection epoch rejects a changed selection.
-arguments: x*, y*, width*, height*, expected_selection_epoch
+arguments: x*, y*, width*, height*, expected_selection_epoch, layer
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: fa82414bdd3a776f
+schema sha256: 2317e4bc17ed3d77
 
 ## add_path
 Add a polyline from two or more millimetre points within the active document canvas.
@@ -822,9 +822,9 @@ schema sha256: c06c6a266aedb0ff
 
 ## add_text
 Create editable text, placed in millimetres either by the middle of its first baseline (center_x_mm, baseline_y_mm) or by the top-left of its box (left_x_mm, top_y_mm), as a click with the text tool does. One atomic undoable edit.
-arguments: spec*, placement*, expected_selection_epoch
+arguments: spec*, placement*, expected_selection_epoch, layer
 annotations: none
-schema sha256: a62eddae970d375d
+schema sha256: 48418f6f78f79263
 
 ## set_text
 Atomically edit text, font or size. The text keeps its baseline and grows from its alignment edge (start, middle or end). Exact no-ops do not change history; missing fonts or invalid geometry reject wholly.
@@ -918,9 +918,9 @@ schema sha256: c06c6a266aedb0ff
 
 ## vector_begin
 Studio's pen (Vector, P): enter an empty pen path; one active editor is allowed.
-arguments: 
+arguments: layer
 annotations: none
-schema sha256: c06c6a266aedb0ff
+schema sha256: d3800df5a0e44e9e
 
 ## vector_add_point
 Add one pen node as one undoable transition: a click gives a sharp node, a click-drag (`handle`) a symmetric curve node; the first node's point closes and finishes the path.
