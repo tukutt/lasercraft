@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-173 tools (* marks a required argument), full list sha256 d65b8862728c7dc2ebef8daf3c46aa692bafe9fd17483beb54857c1c13251cdd
+173 tools (* marks a required argument), full list sha256 85ccf1b825805d34f912a76874246c1d7ae5b56fa27dc3e9f41b6622e9999f11
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -752,7 +752,7 @@ schema sha256: 07e8be2faced62a7
 Add a material test grid as one Undo step and select it: one cell per column and row, each with its own Score, Engrave (fill), Cut or Bitmap settings (Bitmap cells are black images engraved as bitmaps; column and row parameters among power, speed, passes and focus, spaced linearly and rounded to whole numbers, or tenths of a mm for focus), plus text labels scored at 50 % and 150 mm/s. A focus test steps the focus offset: each cell's Z is the Distance plus its offset, and Process refuses a Z outside 0–33 mm. Without a position the grid is centred on the canvas; without a grid it is a Score test of power 10–100 % in 5 columns by speed 10–300 mm/s in 5 rows.
 arguments: grid, position, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: a54e39b9c8f5d5c5
+schema sha256: c8eadd8a67755756
 
 ## generate
 Generate a finger-joint box (panels laid out flat; lid closed, open, sliding or hinged), a hexagon box, a joint fit test (finger-joint pairs at several kerfs, labels set to Score), a jigsaw puzzle (border and cut lines) or a tag (rounded rectangle with a hole) as compound paths, centred on `center` or the canvas, grouped and selected. One undoable edit; returns the new ids. Omitted parameters take their defaults; unusable ones are refused with what to change.

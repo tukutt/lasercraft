@@ -263,6 +263,80 @@ fn focus_test_through_the_cli_writes_one_z_per_cell() {
     }
 }
 
+/// Each engraved cell burns its rows at its own spacing: 11.49 mm high cells at
+/// 10 and 20 lines per cm have rows 1 mm and 0.5 mm apart.
+#[test]
+fn density_test_spaces_the_engraved_rows_of_each_cell() {
+    for operation in ["fill", "bitmap"] {
+        let grid: MaterialTestGrid = serde_json::from_value(json!({
+            "operation":operation,"title":"",
+            "columns":{"parameter":"density","min":10,"max":20,"count":2,"spacing_mm":5},
+            "rows":{"parameter":"power","min":20,"max":20,"count":1,"spacing_mm":2},
+            "base":{"power_percent":20,"speed_mm_s":100,"passes":1}
+        }))
+        .unwrap();
+        let mut c = Controller::new();
+        let ids = c
+            .create_material_test_grid(&grid, None, c.vector_state().selection_epoch)
+            .unwrap();
+        let cells: Vec<_> = ids[..2]
+            .iter()
+            .map(|id| {
+                let shapes = &c.document().shapes;
+                shapes.iter().find(|s| s.id() == *id).unwrap().bounds()
+            })
+            .collect();
+        let gcode = c.prepare_job(context()).unwrap().gcode;
+        for (&(x, y, width, height), (pitch, count)) in cells.iter().zip([(1., 12), (0.5, 23)]) {
+            // The job places the canvas 29 mm to the left (see `context`).
+            let rows = burned_rows(&gcode, x - 29. + width / 2., y - 0.001..y + height);
+            assert_eq!(rows.len(), count, "{operation}: {rows:?}");
+            for pair in rows.windows(2) {
+                assert!(
+                    (pair[1] - pair[0] - pitch).abs() < 0.0015,
+                    "{operation}: {rows:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The Y of every powered horizontal move that crosses `x` inside `range`.
+fn burned_rows(gcode: &str, x: f64, range: std::ops::Range<f64>) -> Vec<f64> {
+    let (mut at, mut power, mut relative) = ((0., 0.), 0., false);
+    let mut rows = Vec::new();
+    for line in gcode.lines() {
+        match line.trim() {
+            "G90" => relative = false,
+            "G91" => relative = true,
+            _ => {}
+        }
+        if !line.starts_with("G0") && !line.starts_with("G1") {
+            continue;
+        }
+        let value = |axis: char| {
+            let rest = &line[line.find(axis)? + 1..];
+            let end = rest
+                .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                .unwrap_or(rest.len());
+            rest[..end].parse::<f64>().ok()
+        };
+        let base = if relative { at } else { (0., 0.) };
+        let to = (
+            value('X').map_or(at.0, |v| v + base.0),
+            value('Y').map_or(at.1, |v| v + base.1),
+        );
+        power = value('S').unwrap_or(power);
+        let crosses = at.0.min(to.0) < x && x <= at.0.max(to.0);
+        if line.starts_with("G1") && power > 0. && crosses && range.contains(&to.1) {
+            rows.push(to.1);
+        }
+        at = to;
+    }
+    rows.sort_by(f64::total_cmp);
+    rows
+}
+
 #[test]
 fn bitmap_test_through_mcp_engraves_black_squares_at_each_setting() {
     let handle_owner = lasercraft::session::SessionOwner::new().unwrap();

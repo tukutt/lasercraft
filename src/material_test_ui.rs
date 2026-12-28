@@ -11,11 +11,12 @@ const OPERATIONS: [(TestOperation, &str); 4] = [
     (TestOperation::Cut, "Cut"),
     (TestOperation::Bitmap, "Bitmap"),
 ];
-const PARAMETERS: [(TestParameter, &str); 4] = [
+const PARAMETERS: [(TestParameter, &str); 5] = [
     (TestParameter::Power, "Power"),
     (TestParameter::Speed, "Speed"),
     (TestParameter::Passes, "Passes"),
     (TestParameter::Focus, "Focus"),
+    (TestParameter::Density, "Lines per cm"),
 ];
 const AXIS_FIELDS: [&str; 4] = ["Min.", "Max.", "Count", "Spacing (mm)"];
 
@@ -112,6 +113,9 @@ impl Studio {
                     cut_options: lasercraft::model::CutOptions::OFF,
                 },
             };
+            if binding.active_operation == VectorOperation::Fill {
+                grid.base_density_lines_per_cm = binding.fill.settings.density_lines_per_cm;
+            }
             grid.title = title(grid.operation);
         }
         let values = std::iter::once(grid.title.clone())

@@ -5617,6 +5617,37 @@ fn material_test_dialog_adds_a_focus_row_and_a_bitmap_grid(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn material_test_dialog_adds_a_line_spacing_test_for_engraving_only(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    click(cx, "rail-9");
+    click(cx, "applications-material-test");
+    click(cx, "material-test-rows-Lines per cm");
+    for (field, value) in [(3, "1"), (5, "50"), (6, "100"), (7, "2")] {
+        click(cx, &format!("material-test-field-{field}"));
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+    }
+    click(cx, "material-test-create");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.material_test.as_ref().unwrap().error.as_deref(),
+            Some("Score and Cut tests have no Lines per cm; use Engrave or Bitmap")
+        );
+    });
+    click(cx, "material-test-operation-Engrave");
+    click(cx, "material-test-create");
+    settle(cx, &view, "line spacing test added", |studio| {
+        studio.material_test.is_none() && !studio.document.shapes.is_empty()
+    });
+    let density: Vec<_> = handle.document().processing_settings[..2]
+        .iter()
+        .map(|b| b.fill.settings.density_lines_per_cm)
+        .collect();
+    assert_eq!(density, [100, 50]);
+}
+
+#[gpui::test]
 fn applications_smart_nesting_packs_the_selection_and_reports_what_did_not_fit(
     cx: &mut TestAppContext,
 ) {
