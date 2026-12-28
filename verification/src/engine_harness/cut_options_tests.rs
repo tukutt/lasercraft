@@ -62,3 +62,37 @@ fn a_perforated_cut_runs_with_the_laser_off_in_its_gaps() {
     assert!(!uploaded_gcode(&output).contains("S0F"));
     finish(harness, &owner);
 }
+
+/// Two 2 mm squares side by side: the simulator sees their common edge once.
+#[test]
+fn a_shared_edge_is_burned_once() {
+    let (harness, handle, output, owner) = fixture("cut");
+    let first = handle.document().shapes[0].id();
+    let second = handle.add_rectangle(12., 10., 2., 2.).unwrap();
+    let targets = json!([{"kind":"shape","id":first}, {"kind":"shape","id":second}]);
+    action(
+        &handle,
+        "set_targets_processing_mode",
+        json!({"targets":targets,"mode":"cut"}),
+    );
+    action(
+        &handle,
+        "patch_targets_process_settings",
+        json!({"targets":targets,"mode":"cut","patch":{
+            "power_percent":20,"speed_mm_s":10,"passes":1,"shared_edges_enabled":true}}),
+    );
+    let prepared = prepare(&handle);
+    let preview = upload_preview(&handle, &output, &prepared);
+    let burned: Vec<_> = preview.segments.iter().filter(|s| s.laser).collect();
+    let length: f64 = burned
+        .iter()
+        .map(|s| (s.to[0] - s.from[0]).hypot(s.to[1] - s.from[1]))
+        .sum();
+    assert!((length - 14.).abs() < 1e-6, "{length}");
+    let common = burned
+        .iter()
+        .filter(|s| s.from[0] == 12. && s.to[0] == 12.)
+        .count();
+    assert_eq!(common, 1);
+    finish(harness, &owner);
+}

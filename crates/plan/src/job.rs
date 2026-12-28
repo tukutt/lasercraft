@@ -1,10 +1,11 @@
 //! Independent local assembly for explicit planar setup profiles.
 //! Successful text assembly never qualifies a machine sequence or device job.
 use crate::ErrorCode;
-use crate::cut_path::{CutPath, Stretch, cut_path};
+use crate::cut_path::{CutPath, Stretch};
 use crate::model::{Document, ProcessingMode};
 use crate::processing::{ProcessingError, ProcessingItem};
 use crate::score::{PlanarTranslation, TranslationProvenance, plain_decimal, push_plain_decimal};
+use crate::shared_edges::{Outline, cut_paths, item_outlines};
 use serde::{Deserialize, Serialize};
 
 /// Largest G-code job this app writes: a local resource cap, not a claimed
@@ -186,6 +187,8 @@ pub struct PreparedPlanarJob {
     pub processing: crate::prepared_processing::PreparedDocument,
     pub gcode: String,
     pub motion_line_metadata: Vec<MotionLineMetadata>,
+    /// Length of the edges cut once for two outlines.
+    pub shared_edges_mm: f64,
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
 }
@@ -222,6 +225,10 @@ pub enum PlanarJobError {
         "Kerf offset is too large for this shape (object #{object_id}). Use a smaller Kerf offset or turn it off."
     )]
     KerfTooLarge { object_id: u64 },
+    #[error(
+        "The lines are too detailed for Shared edges once (object #{object_id}). Turn it off or simplify the artwork."
+    )]
+    SharedEdgesTooDetailed { object_id: u64 },
     /// The other tools follow lines; images are laser work.
     #[error(
         "Images need the laser (object #{object_id}). Turn off its output, or choose the Laser tool."
@@ -574,9 +581,10 @@ fn prepare_planar_job_with_context(
     // Output is already clipped to the bed; this independent check still
     // refuses any motion past it, such as Engrave run-up beside a side edge.
     // Cut paths are validated once here and reused to write the motion.
-    let mut cut_paths = check_bed_bounds(&processing)?.into_iter();
+    let (blocks, shared_edges_mm) = check_bed_bounds(&processing)?;
+    let mut blocks = blocks.into_iter();
     let mut next_paths = || {
-        cut_paths
+        blocks
             .next()
             .ok_or(PlanarJobError::Processing(ProcessingError::InvalidDocument))
     };
@@ -665,9 +673,14 @@ fn prepare_planar_job_with_context(
     for item in items {
         match item {
             crate::prepared_processing::PreparedItem::Vector(item) => {
+                let paths = next_paths()?;
+                // Neighbours cut every edge of this object.
+                if paths.is_empty() {
+                    continue;
+                }
                 append_job(&mut gcode, &vector_head(item))?;
                 let (body, metadata) =
-                    motion_outlines(item, &next_paths()?, context.manual_distance_mm, true)?;
+                    motion_outlines(item, &paths, context.manual_distance_mm, true)?;
                 motion_lines.append(&mut gcode, &body, &metadata)?;
                 append_job(&mut gcode, ELEMENT_TAIL)?;
                 after_offset_fill = false;
@@ -752,6 +765,10 @@ fn prepare_planar_job_with_context(
             let Some(item) = processing.items[record.source_item_index].as_vector() else {
                 return Err(PlanarJobError::Processing(ProcessingError::InvalidDocument));
             };
+            let paths = next_paths()?;
+            if paths.is_empty() {
+                continue;
+            }
             let bucket = (
                 record.effective_layer,
                 record.effective_priority,
@@ -776,7 +793,7 @@ fn prepare_planar_job_with_context(
                 None => !(std::mem::take(&mut after_offset_fill) && focus == 0.),
             };
             let (body, metadata) =
-                motion_outlines(item, &next_paths()?, context.manual_distance_mm, move_z)?;
+                motion_outlines(item, &paths, context.manual_distance_mm, move_z)?;
             motion_lines.append(&mut gcode, &body, &metadata)?;
             open = Some((bucket, head, last_focus));
         }
@@ -792,6 +809,7 @@ fn prepare_planar_job_with_context(
         processing,
         gcode,
         motion_line_metadata: motion_lines.metadata,
+        shared_edges_mm,
         machine_sequence_verified: false,
         device_acceptance_verified: false,
     })
@@ -805,6 +823,7 @@ impl ErrorCode for PlanarJobError {
             Self::Prepared(e) => e.code(),
             Self::OutsideBed { .. } => "job_outside_bed",
             Self::KerfTooLarge { .. } => "job_kerf_too_large",
+            Self::SharedEdgesTooDetailed { .. } => "job_shared_edges_too_detailed",
             Self::FocusOutOfRange { .. } => "job_focus_out_of_range",
             Self::ImageNeedsLaser { .. } => "job_image_needs_laser",
             Self::MixedFoilTips => "job_foil_mixed_tips",
@@ -819,10 +838,12 @@ impl ErrorCode for PlanarJobError {
 /// destination, so Engrave approach and departure overscan count, not only the
 /// artwork bounds. Artwork itself is clipped to the bed before this check;
 /// motion beside it that would still leave the bed is refused, not clipped.
-/// Returns the checked cut paths of each vector motion block, in job order.
+/// Returns the checked cut paths of each vector motion block, in job order,
+/// and the length of the edges left to a neighbour. An outline that neighbours
+/// cut whole has no path.
 fn check_bed_bounds(
     processing: &crate::prepared_processing::PreparedDocument,
-) -> Result<Vec<BlockPaths>, PlanarJobError> {
+) -> Result<(Vec<BlockPaths>, f64), PlanarJobError> {
     use crate::prepared_processing::PreparedItem;
     // Motion blocks set `useOffset`, so the head moves to each emitted point
     // plus the block offset.
@@ -852,51 +873,50 @@ fn check_bed_bounds(
         }
     };
     // Kerf offset and overcut move the cut off its outline: check what is cut.
-    let mut blocks = Vec::new();
-    let mut check_block = |item: &ProcessingItem,
-                           object_id: u64,
-                           outlines: &[(Option<u32>, &[crate::model::Point])]|
-     -> Result<(), PlanarJobError> {
-        let paths = outlines
-            .iter()
-            .map(|&(contour, points)| cut_path(item, contour, points).map(|path| (contour, path)))
-            .collect::<Result<Vec<_>, _>>()?;
-        let worst = paths.iter().fold(0.0, |worst: f64, (_, path)| {
-            worst.max(overrun(
-                &mut std::iter::once(&path.start).chain(path.steps.iter().map(|s| &s.point)),
-            ))
-        });
-        refuse(object_id, worst, false)?;
-        blocks.push(paths);
-        Ok(())
-    };
-    if let Some(plan) = &processing.vector_execution_plan {
-        for run in &plan.runs {
-            let record = &plan.records[run.record_index];
-            let item = processing
-                .items
-                .get(record.source_item_index)
-                .and_then(PreparedItem::as_vector)
-                .ok_or(PlanarJobError::Processing(ProcessingError::InvalidDocument))?;
-            check_block(
-                item,
-                record.source_id,
-                &[(record.original_contour_index, run.emitted_points.as_slice())],
-            )?;
+    let mut outlines: Vec<Vec<Outline>> = Vec::new();
+    match &processing.vector_execution_plan {
+        Some(plan) => {
+            for run in &plan.runs {
+                let record = &plan.records[run.record_index];
+                let item = processing
+                    .items
+                    .get(record.source_item_index)
+                    .and_then(PreparedItem::as_vector)
+                    .ok_or(PlanarJobError::Processing(ProcessingError::InvalidDocument))?;
+                outlines.push(vec![Outline {
+                    item,
+                    contour: record.original_contour_index,
+                    points: run.emitted_points.as_slice(),
+                }]);
+            }
         }
+        None => outlines.extend(
+            processing
+                .items
+                .iter()
+                .filter_map(PreparedItem::as_vector)
+                .map(item_outlines),
+        ),
+    }
+    let mut paths = cut_paths(&outlines.concat())?.into_iter();
+    let mut shared_mm = 0.0;
+    let mut blocks = Vec::with_capacity(outlines.len());
+    for outlines in &outlines {
+        let mut block = BlockPaths::with_capacity(outlines.len());
+        for (outline, (path, shared)) in outlines.iter().zip(&mut paths) {
+            shared_mm += shared.iter().map(|s| s.end - s.start).sum::<f64>();
+            let worst = overrun(
+                &mut std::iter::once(&path.start).chain(path.steps.iter().map(|s| &s.point)),
+            );
+            refuse(outline.item.source.id(), worst, false)?;
+            if shared.is_empty() || !path.steps.is_empty() {
+                block.push((outline.contour, path));
+            }
+        }
+        blocks.push(block);
     }
     for item in &processing.items {
         match item {
-            PreparedItem::Vector(item) if processing.vector_execution_plan.is_none() => {
-                let outlines: Vec<(Option<u32>, &[crate::model::Point])> = match &item.contours {
-                    Some(contours) => contours
-                        .iter()
-                        .map(|c| (Some(c.contour_index), c.emitted_points.as_slice()))
-                        .collect(),
-                    None => vec![(None, item.emitted_points.as_slice())],
-                };
-                check_block(item, item.source.id(), &outlines)?;
-            }
             PreparedItem::Vector(_) => {}
             PreparedItem::Fill(item) => refuse(
                 item.source_id,
@@ -921,7 +941,7 @@ fn check_bed_bounds(
             )?,
         }
     }
-    Ok(blocks)
+    Ok((blocks, shared_mm))
 }
 fn append_job(out: &mut String, text: &str) -> Result<(), PlanarJobError> {
     checked_bytes(out.len(), text.len())?;

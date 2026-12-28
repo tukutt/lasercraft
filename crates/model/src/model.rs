@@ -130,6 +130,14 @@ pub struct CutOptions {
     #[serde(default = "CutOptions::perforation_skip")]
     #[schemars(range(min = 0.1, max = 100))]
     pub perforation_skip_mm: f64,
+    /// Where outlines with these same settings run along each other, cut the
+    /// edge once. Not used while the kerf offset moves the edges apart.
+    #[serde(default)]
+    pub shared_edges_enabled: bool,
+    /// How far apart two edges may be and still count as one.
+    #[serde(default = "CutOptions::shared_edge_tolerance")]
+    #[schemars(range(min = 0.01, max = 1))]
+    pub shared_edge_tolerance_mm: f64,
     /// Moves the focus down into the material (positive) or up above it
     /// (negative): the job's Z is the Distance plus this, as with Studio's
     /// focus descent. The planner refuses a Z outside the machine's range.
@@ -167,6 +175,8 @@ impl CutOptions {
         perforation_enabled: false,
         perforation_cut_mm: 2.0,
         perforation_skip_mm: 1.0,
+        shared_edges_enabled: false,
+        shared_edge_tolerance_mm: 0.1,
         focus_offset_mm: 0.0,
         focus_step_mm: 0.0,
         focus_step_passes: 1,
@@ -180,6 +190,9 @@ impl CutOptions {
     }
     fn perforation_skip() -> f64 {
         Self::OFF.perforation_skip_mm
+    }
+    fn shared_edge_tolerance() -> f64 {
+        Self::OFF.shared_edge_tolerance_mm
     }
     fn is_off(&self) -> bool {
         *self == Self::OFF
@@ -207,6 +220,7 @@ impl CutOptions {
             (self.tab_power_percent, 0.0, 100.0),
             (self.perforation_cut_mm, 0.1, 100.0),
             (self.perforation_skip_mm, 0.1, 100.0),
+            (self.shared_edge_tolerance_mm, 0.01, 1.0),
             (
                 self.focus_offset_mm,
                 -Self::MAX_FOCUS_OFFSET_MM,
@@ -221,7 +235,7 @@ impl CutOptions {
             || !(1..=10).contains(&self.focus_step_passes)
         {
             return Err(
-                "Kerf offset, overcut, tab, perforation or focus offset settings are invalid"
+                "Kerf offset, overcut, tab, perforation, shared edge or focus offset settings are invalid"
                     .into(),
             );
         }
@@ -276,7 +290,7 @@ pub struct ProcessSettingsPatch {
     )]
     #[schemars(with = "u8", range(min = 1, max = 10))]
     pub passes: Option<u8>,
-    // Cut options. Score takes the kerf offset and perforation.
+    // Cut options. Score takes all but overcut and tabs.
     #[serde(
         default,
         deserialize_with = "deserialize_present_patch_field",
@@ -368,6 +382,20 @@ pub struct ProcessSettingsPatch {
     )]
     #[schemars(with = "f64", range(min = 0.1, max = 100))]
     pub perforation_skip_mm: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    pub shared_edges_enabled: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "f64", range(min = 0.01, max = 1))]
+    pub shared_edge_tolerance_mm: Option<f64>,
 }
 
 pub(crate) fn deserialize_present_patch_field<'de, D, T>(
@@ -392,6 +420,8 @@ impl ProcessSettingsPatch {
             perforation_enabled: self.perforation_enabled,
             perforation_cut_mm: self.perforation_cut_mm,
             perforation_skip_mm: self.perforation_skip_mm,
+            shared_edges_enabled: self.shared_edges_enabled,
+            shared_edge_tolerance_mm: self.shared_edge_tolerance_mm,
             ..Self::default()
         };
         *self != base
@@ -447,6 +477,12 @@ impl ProcessSettingsPatch {
         }
         if let Some(value) = self.perforation_skip_mm {
             settings.cut_options.perforation_skip_mm = value;
+        }
+        if let Some(value) = self.shared_edges_enabled {
+            settings.cut_options.shared_edges_enabled = value;
+        }
+        if let Some(value) = self.shared_edge_tolerance_mm {
+            settings.cut_options.shared_edge_tolerance_mm = value;
         }
         settings.validate()?;
         Ok(settings)

@@ -4,6 +4,7 @@ use lasercraft::{
     primitives,
     processing::compile_processing_document,
     score::PlanarTranslation,
+    shared_edges::cut_preview,
 };
 
 pub(crate) fn render_rgba(
@@ -68,6 +69,8 @@ pub struct Outline {
 #[derive(Clone, Debug)]
 pub struct Geometry {
     pub outlines: Vec<Outline>,
+    /// Edges the job leaves out because a neighbour cuts them.
+    pub shared_edges: Vec<Vec<Point>>,
     pub error: Option<String>,
 }
 
@@ -310,7 +313,11 @@ impl Geometry {
                 Err(reason) => error = Some(format!("Object #{}: {reason}", shape.id())),
             }
         }
-        Self { outlines, error }
+        Self {
+            outlines,
+            shared_edges: Vec::new(),
+            error,
+        }
     }
 
     /// What an accessory-side tool will follow, once per object.
@@ -331,43 +338,48 @@ impl Geometry {
                             .map_or((0., 0., 0., 0.), Shape::bounds),
                     })
                     .collect(),
+                shared_edges: Vec::new(),
                 error: None,
             },
             Err(error) => Self {
                 outlines: Vec::new(),
+                shared_edges: Vec::new(),
                 error: Some(format!("Processing preview unavailable: {error}")),
             },
         }
     }
 
+    /// What the job will burn: outlines with their Cut options applied, and
+    /// the powered rows of engravings.
     pub fn compiled(document: &Document) -> Self {
         if !document.tool.is_laser() {
             return Self::tool_paths(document);
         }
-        match compile_processing_document(document, PlanarTranslation::document_coordinates()) {
-            Ok(compiled) => {
-                let mut outlines: Vec<Outline> = compiled
-                    .items
-                    .into_iter()
-                    .map(|item| {
-                        let contours = item.contours.map_or_else(
-                            || vec![item.emitted_points],
-                            |contours| contours.into_iter().map(|c| c.emitted_points).collect(),
-                        );
-                        let bounds = document
+        let compiled =
+            compile_processing_document(document, PlanarTranslation::document_coordinates())
+                .map_err(|error| error.to_string())
+                .and_then(|compiled| {
+                    let cuts = cut_preview(&compiled).map_err(|error| error.to_string())?;
+                    Ok((compiled, cuts))
+                });
+        match compiled {
+            Ok((compiled, cuts)) => {
+                let mut outlines = Vec::with_capacity(cuts.len());
+                let mut shared_edges = Vec::new();
+                for cut in cuts {
+                    shared_edges.extend(cut.shared);
+                    outlines.push(Outline {
+                        image: None,
+                        id: cut.object_id,
+                        filled: false,
+                        contours: cut.cut,
+                        bounds: document
                             .shapes
                             .iter()
-                            .find(|shape| shape.id() == item.source.id())
-                            .map_or((0., 0., 0., 0.), Shape::bounds);
-                        Outline {
-                            image: None,
-                            id: item.source.id(),
-                            filled: false,
-                            contours,
-                            bounds,
-                        }
-                    })
-                    .collect();
+                            .find(|shape| shape.id() == cut.object_id)
+                            .map_or((0., 0., 0., 0.), Shape::bounds),
+                    });
+                }
                 for fill in compiled.fill_items {
                     // This editor Preview shows powered rows as separate paths;
                     // ordinary Process playback includes the full emitted motion.
@@ -401,11 +413,13 @@ impl Geometry {
                 }
                 Self {
                     outlines,
+                    shared_edges,
                     error: None,
                 }
             }
             Err(error) => Self {
                 outlines: Vec::new(),
+                shared_edges: Vec::new(),
                 error: Some(format!("Processing preview unavailable: {error}")),
             },
         }
@@ -441,6 +455,87 @@ impl Viewport {
 #[cfg(test)]
 mod fill_tests {
     use super::*;
+
+    /// Preview draws what the job burns, not the artwork: kerf, perforation
+    /// gaps, tabs without power, and one line for a shared edge.
+    #[test]
+    fn the_preview_applies_the_cut_options() {
+        use lasercraft::model::{CutOptions, ProcessingMode};
+        let compiled = |options: CutOptions| {
+            let mut c = lasercraft::Controller::new();
+            for x in [10., 20.] {
+                let id = c.add_rectangle(x, 10., 10., 10.).unwrap();
+                c.set_processing_mode(id, ProcessingMode::Cut).unwrap();
+                let mut settings = c.document().processing_settings(id).unwrap().cut;
+                settings.cut_options = options;
+                c.set_process_settings(id, ProcessingMode::Cut, settings)
+                    .unwrap();
+            }
+            Geometry::compiled(c.document())
+        };
+        let lines = |geometry: &Geometry| -> Vec<Vec<(f64, f64)>> {
+            let contours = &geometry.outlines[1].contours;
+            contours
+                .iter()
+                .map(|c| c.iter().map(|p| (p.x, p.y)).collect())
+                .collect()
+        };
+        let shared = compiled(CutOptions {
+            shared_edges_enabled: true,
+            ..CutOptions::OFF
+        });
+        assert_eq!(
+            lines(&shared),
+            [[(20., 10.), (30., 10.), (30., 20.), (20., 20.)]]
+        );
+        assert_eq!(
+            shared.shared_edges,
+            [[Point { x: 20., y: 20. }, Point { x: 20., y: 10. }]]
+        );
+        let kerf = compiled(CutOptions {
+            kerf_enabled: true,
+            kerf_distance_mm: 0.5,
+            ..CutOptions::OFF
+        });
+        assert_eq!(lines(&kerf)[0][1], (30.5, 9.5));
+        assert!(kerf.shared_edges.is_empty());
+        let perforated = compiled(CutOptions {
+            perforation_enabled: true,
+            perforation_cut_mm: 6.,
+            perforation_skip_mm: 4.,
+            ..CutOptions::OFF
+        });
+        assert_eq!(
+            lines(&perforated),
+            [
+                [(20., 10.), (26., 10.)],
+                [(30., 10.), (30., 16.)],
+                [(30., 20.), (24., 20.)],
+                [(20., 20.), (20., 14.)],
+            ]
+        );
+        for (power, pieces) in [(0., 3), (5., 1)] {
+            let tabs = compiled(CutOptions {
+                tabs_enabled: true,
+                tab_power_percent: power,
+                ..CutOptions::OFF
+            });
+            assert_eq!(lines(&tabs).len(), pieces);
+        }
+        // An offset the job refuses shows the reason instead of a path.
+        let mut c = lasercraft::Controller::new();
+        let id = c.add_rectangle(10., 10., 1.5, 1.5).unwrap();
+        c.set_processing_mode(id, ProcessingMode::Cut).unwrap();
+        let mut settings = c.document().processing_settings(id).unwrap().cut;
+        settings.cut_options.kerf_enabled = true;
+        settings.cut_options.kerf_distance_mm = -1.;
+        c.set_process_settings(id, ProcessingMode::Cut, settings)
+            .unwrap();
+        let refused = Geometry::compiled(c.document());
+        assert!(refused.outlines.is_empty());
+        let error = refused.error.unwrap();
+        assert!(error.contains("Kerf offset is too large"), "{error}");
+    }
 
     #[test]
     fn the_preview_follows_the_tool_of_the_sheet() {

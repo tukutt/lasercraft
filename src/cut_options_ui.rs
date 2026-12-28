@@ -1,5 +1,5 @@
-//! Cut options in the inspector: kerf offset, overcut, tabs and perforation of
-//! a Cut, and the kerf offset and perforation of a Score. Each click sends
+//! Cut options in the inspector: kerf offset, overcut, tabs, perforation and
+//! shared edges of a Cut; a Score has no overcut or tabs. Each click sends
 //! one processing settings patch; the engine owns and checks the values.
 use super::*;
 use lasercraft::model::{CutOptions, ProcessSettingsPatch, TabPlacement};
@@ -25,6 +25,7 @@ enum Toggle {
     Overcut,
     Tabs,
     Perforation,
+    SharedEdges,
 }
 impl Toggle {
     fn id(self) -> &'static str {
@@ -33,6 +34,7 @@ impl Toggle {
             Self::Overcut => "cut-option-overcut",
             Self::Tabs => "cut-option-tabs",
             Self::Perforation => "cut-option-perforation",
+            Self::SharedEdges => "cut-option-shared-edges",
         }
     }
     fn get(self, o: &CutOptions) -> bool {
@@ -41,6 +43,7 @@ impl Toggle {
             Self::Overcut => o.overcut_enabled,
             Self::Tabs => o.tabs_enabled,
             Self::Perforation => o.perforation_enabled,
+            Self::SharedEdges => o.shared_edges_enabled,
         }
     }
     fn patch(self, on: bool) -> ProcessSettingsPatch {
@@ -50,6 +53,7 @@ impl Toggle {
             Self::Overcut => patch.overcut_enabled = Some(on),
             Self::Tabs => patch.tabs_enabled = Some(on),
             Self::Perforation => patch.perforation_enabled = Some(on),
+            Self::SharedEdges => patch.shared_edges_enabled = Some(on),
         }
         patch
     }
@@ -65,6 +69,7 @@ enum Value {
     TabPower,
     PerforationCut,
     PerforationSkip,
+    SharedTolerance,
 }
 impl Value {
     fn id(self) -> &'static str {
@@ -77,6 +82,7 @@ impl Value {
             Self::TabPower => "cut-option-tab-power",
             Self::PerforationCut => "cut-option-perforation-cut",
             Self::PerforationSkip => "cut-option-perforation-skip",
+            Self::SharedTolerance => "cut-option-shared-tolerance",
         }
     }
     /// Label, step and range, matching the engine's limits.
@@ -90,6 +96,7 @@ impl Value {
             Self::TabPower => ("Tab cut power (%)", 1.0, 0.0, 100.0),
             Self::PerforationCut => ("Cut length (mm)", 0.5, 0.1, 100.0),
             Self::PerforationSkip => ("Skip length (mm)", 0.5, 0.1, 100.0),
+            Self::SharedTolerance => ("Tolerance (mm)", 0.05, 0.01, 1.0),
         }
     }
     fn get(self, o: &CutOptions) -> f64 {
@@ -102,6 +109,7 @@ impl Value {
             Self::TabPower => o.tab_power_percent,
             Self::PerforationCut => o.perforation_cut_mm,
             Self::PerforationSkip => o.perforation_skip_mm,
+            Self::SharedTolerance => o.shared_edge_tolerance_mm,
         }
     }
     fn patch(self, value: f64) -> ProcessSettingsPatch {
@@ -115,6 +123,7 @@ impl Value {
             Self::TabPower => patch.tab_power_percent = Some(value),
             Self::PerforationCut => patch.perforation_cut_mm = Some(value),
             Self::PerforationSkip => patch.perforation_skip_mm = Some(value),
+            Self::SharedTolerance => patch.shared_edge_tolerance_mm = Some(value),
         }
         patch
     }
@@ -334,8 +343,8 @@ impl Studio {
         )
     }
 
-    /// Kerf offset, overcut, tabs and perforation for a selection that cuts,
-    /// and the kerf offset and perforation for one that scores.
+    /// The options of a selection that cuts, and those of them that apply to
+    /// one that scores.
     pub(super) fn cut_options_section(&self, cx: &mut Context<Self>) -> Div {
         let Some((mode, options)) = common(&self.document, &self.selection.observed.targets) else {
             return div();
@@ -364,6 +373,26 @@ impl Studio {
             .when(options.kerf_enabled, |el| {
                 el.child(self.cut_value_row(Value::Kerf, &options, cx))
             });
+        let shared_edges = div()
+            .child(self.cut_toggle_row("Shared edges once", Toggle::SharedEdges, &options, cx))
+            .when(options.shared_edges_enabled, |el| {
+                el.child(self.cut_value_row(Value::SharedTolerance, &options, cx))
+                    .when(
+                        options.kerf_enabled && options.kerf_distance_mm != 0.0,
+                        |el| {
+                            el.child(
+                                div()
+                                    .debug_selector(|| "cut-option-shared-kerf-note".into())
+                                    .mt(px(4.))
+                                    .pl(px(30.))
+                                    .pr(px(18.))
+                                    .text_size(px(11.))
+                                    .text_color(rgb(palette().text_muted))
+                                    .child("Not used while Kerf offset is on: it moves the two edges apart."),
+                            )
+                        },
+                    )
+            });
         let perforation = div()
             .child(self.cut_toggle_row("Perforation", Toggle::Perforation, &options, cx))
             .when(options.perforation_enabled, |el| {
@@ -371,7 +400,7 @@ impl Studio {
                     .child(self.cut_value_row(Value::PerforationSkip, &options, cx))
             });
         if mode == ProcessingMode::Score {
-            return kerf.child(perforation);
+            return kerf.child(perforation).child(shared_edges);
         }
         kerf.child(self.cut_toggle_row("Overcut", Toggle::Overcut, &options, cx))
             .when(options.overcut_enabled, |el| {
@@ -402,5 +431,6 @@ impl Studio {
                 .child(self.cut_value_row(Value::TabPower, &options, cx))
             })
             .child(perforation)
+            .child(shared_edges)
     }
 }

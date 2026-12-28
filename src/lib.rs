@@ -12,7 +12,7 @@ pub use lasercraft_model::{
 pub use lasercraft_plan::{
     accessory_policy, automatic_vector_mapping, automatic_vector_ordering, foil, framing, job,
     job_archive, planar_calibration, prepared_processing, process_estimator, processing,
-    raster_scan, templates, vector_ordering, vector_planning,
+    raster_scan, shared_edges, templates, vector_ordering, vector_planning,
 };
 pub use lasercraft_xtool::{
     accessory_settings, checksum, device_diagnostics, device_error, device_settings, envelope,
