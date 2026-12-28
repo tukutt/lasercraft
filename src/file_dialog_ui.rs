@@ -14,6 +14,7 @@ use ashpd::desktop::file_chooser::{FileFilter, SelectedFiles};
 #[cfg(target_os = "linux")]
 use gpui_kit::AnyWindowHandle;
 use gpui_kit::AsyncApp;
+use lasercraft::export::ExportFormat;
 #[cfg(target_os = "linux")]
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ pub(super) const IMPORT_EXTENSIONS: [&str; 8] =
 pub(super) enum Chooser {
     OpenProject,
     SaveProject,
-    ExportSvg,
+    Export(ExportFormat),
     ImportImage,
     ImportCsv,
 }
@@ -43,7 +44,7 @@ impl Chooser {
         match self {
             Self::OpenProject => "Open project",
             Self::SaveProject => "Save project",
-            Self::ExportSvg => "Export SVG",
+            Self::Export(_) => "Export",
             Self::ImportImage => "Import",
             Self::ImportCsv => "Import CSV data",
         }
@@ -54,7 +55,7 @@ impl Chooser {
         match self {
             Self::OpenProject => "Open",
             Self::SaveProject => "Save",
-            Self::ExportSvg => "Export",
+            Self::Export(_) => "Export",
             Self::ImportImage | Self::ImportCsv => "Import",
         }
     }
@@ -66,7 +67,11 @@ impl Chooser {
                 .glob("*.lcraft")
                 .glob("*.xs"),
             Self::SaveProject => FileFilter::new("Lasercraft project (.lcraft)").glob("*.lcraft"),
-            Self::ExportSvg => FileFilter::new("SVG image (.svg)").glob("*.svg"),
+            Self::Export(format) => {
+                let extension = format.extension();
+                FileFilter::new(&format!("{} file (.{extension})", format.label()))
+                    .glob(&format!("*.{extension}"))
+            }
             Self::ImportImage => IMPORT_EXTENSIONS.iter().fold(
                 FileFilter::new("Artwork and images (SVG, DXF, PDF, AI, PNG, JPEG, WebP)"),
                 |filter, extension| filter.glob(&format!("*.{extension}")),
@@ -76,10 +81,10 @@ impl Chooser {
     }
 
     /// The extension a chosen save path must end with.
-    fn required_extension(self) -> Option<&'static str> {
+    pub(super) fn required_extension(self) -> Option<&'static str> {
         match self {
             Self::SaveProject => Some(PROJECT_EXTENSION),
-            Self::ExportSvg => Some("svg"),
+            Self::Export(format) => Some(format.extension()),
             Self::OpenProject | Self::ImportImage | Self::ImportCsv => None,
         }
     }
@@ -195,7 +200,7 @@ async fn choose_once(
                 .send()
                 .await
         }
-        Chooser::SaveProject | Chooser::ExportSvg => {
+        Chooser::SaveProject | Chooser::Export(_) => {
             SelectedFiles::save_file()
                 .identifier(identifier)
                 .title(chooser.title())
@@ -260,7 +265,7 @@ async fn choose_once(
                 .await
                 .map(|chosen| chosen.map(|paths| paths.and_then(|paths| paths.into_iter().next())))
         }
-        Chooser::SaveProject | Chooser::ExportSvg => {
+        Chooser::SaveProject | Chooser::Export(_) => {
             cx.update(|cx| cx.prompt_for_new_path(folder, suggested_name))
                 .await
         }
@@ -322,7 +327,10 @@ mod tests {
             PathBuf::from("/d/cut.svg")
         );
         assert_eq!(Chooser::SaveProject.required_extension(), Some("lcraft"));
-        assert_eq!(Chooser::ExportSvg.required_extension(), Some("svg"));
+        assert_eq!(
+            Chooser::Export(ExportFormat::Pdf).required_extension(),
+            Some("pdf")
+        );
         assert_eq!(Chooser::OpenProject.required_extension(), None);
     }
 

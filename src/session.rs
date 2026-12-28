@@ -678,7 +678,7 @@ impl SessionState {
             && matches!(
                 request.command,
                 Command::SaveFile(_)
-                    | Command::ExportSvgFile(_)
+                    | Command::ExportFile(_)
                     | Command::ExportJobFile(_)
                     | Command::PrepareJob(_)
                     | Command::PrepareFramePlan(_)
@@ -822,7 +822,7 @@ impl SessionState {
                 | Command::LoadJson(_)
                 | Command::OpenFile(_)
                 | Command::SaveFile(_)
-                | Command::ExportSvgFile(_)
+                | Command::ExportFile(_)
                 | Command::ImportSvg(_)
                 | Command::ImportSvgFile(_)
                 | Command::ImportSvgDesign(_)

@@ -377,13 +377,13 @@ fn svg_export_preflight_and_final_replace_refuse_without_disk_damage_then_same_p
     let input = f.path.join("literal.png");
     fs::write(&input, &pixels).unwrap();
     f.ok("import_bitmap_file", json!({"path":input,"width_mm":20}));
-    f.ok("export_svg_file", json!({"path":destination}));
+    f.ok("export_file", json!({"path":destination}));
     let embedded = fs::read_to_string(&destination).unwrap();
     assert!(embedded.contains("<image") && embedded.contains("data:image/png;base64,"));
     f.ok("undo", json!({})); // remove bitmap; helper's history roundtrip left it as latest edit
     let before = f.h.editor_snapshot();
     let disk_before = f.disk();
-    f.ok("export_svg_file", json!({"path":destination}));
+    f.ok("export_file", json!({"path":destination}));
     assert_eq!(f.h.editor_snapshot(), before);
     let svg = fs::read_to_string(&destination).unwrap();
     let parsed = roxmltree::Document::parse(&svg).unwrap();
@@ -402,7 +402,7 @@ fn svg_export_preflight_and_final_replace_refuse_without_disk_damage_then_same_p
     fs::create_dir(&collision).unwrap();
     fs::write(collision.join("sentinel"), b"preserved child").unwrap();
     f.refuse(
-        "export_svg_file",
+        "export_file",
         json!({"path":collision}),
         "file_error",
         false,
@@ -414,7 +414,7 @@ fn svg_export_preflight_and_final_replace_refuse_without_disk_damage_then_same_p
     fs::remove_file(collision.join("sentinel")).unwrap();
     fs::remove_dir(&collision).unwrap();
     let before = f.h.editor_snapshot();
-    f.ok("export_svg_file", json!({"path":collision}));
+    f.ok("export_file", json!({"path":collision}));
     assert_eq!(f.h.editor_snapshot(), before);
     assert!(roxmltree::Document::parse(&fs::read_to_string(&collision).unwrap()).is_ok());
     f.finish();
@@ -610,7 +610,7 @@ fn seeded_svg_import_export_history_refusals_and_recovery() {
                     }
                 }
                 4 => {
-                    f.ok("export_svg_file", json!({"path":destination}));
+                    f.ok("export_file", json!({"path":destination}));
                     assert_eq!(f.h.editor_snapshot(), before);
                     let svg = fs::read_to_string(&destination).unwrap();
                     check_export_ledger(&svg, &history[cursor]);

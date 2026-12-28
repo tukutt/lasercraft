@@ -90,7 +90,7 @@ fn stale_and_invalid_view_publications_preserve_local_import_after_owner_close()
     let sentinel = destination.join("sentinel");
     std::fs::write(&sentinel, b"existing destination child").unwrap();
     let before = s.editor_snapshot();
-    assert!(s.export_svg_file(destination.to_str().unwrap()).is_err());
+    assert!(s.export_file(destination.to_str().unwrap()).is_err());
     assert_eq!(s.editor_snapshot(), before);
     assert_eq!(
         std::fs::read(&sentinel).unwrap(),
@@ -98,7 +98,7 @@ fn stale_and_invalid_view_publications_preserve_local_import_after_owner_close()
     );
     std::fs::remove_file(sentinel).unwrap();
     std::fs::remove_dir(&destination).unwrap();
-    s.export_svg_file(destination.to_str().unwrap()).unwrap();
+    s.export_file(destination.to_str().unwrap()).unwrap();
     assert_eq!(s.editor_snapshot(), before);
     let svg = std::fs::read_to_string(destination).unwrap();
     let xml = roxmltree::Document::parse(&svg).unwrap();

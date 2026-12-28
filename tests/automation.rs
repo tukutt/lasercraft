@@ -504,7 +504,7 @@ fn cli_and_mcp_file_actions_match_controller_and_failed_io_preserves_state() {
     let cli_commands = [
         json!({"action":"add_rectangle","arguments":{"x":2,"y":3,"width":4,"height":5}}),
         json!({"action":"save_file","arguments":{"path":project_path}}),
-        json!({"action":"export_svg_file","arguments":{"path":svg_path}}),
+        json!({"action":"export_file","arguments":{"path":svg_path}}),
         json!({"action":"clear"}),
         json!({"action":"open_file","arguments":{"path":project_path}}),
         json!({"action":"preview"}),

@@ -117,7 +117,7 @@ actions! {
     SaveProjectAs "file.save_as" ["save_project_as"] "Save as…" File Global ["ctrl-shift-s"],
     Import "file.import" [] "Import…" File Editor ["ctrl-i"],
     Templates "file.templates" [] "Templates…" File Editor [],
-    ExportSvg "file.export_svg" [] "Export SVG…" File Editor ["ctrl-e"],
+    Export "file.export" ["file.export_svg"] "Export…" File Editor ["ctrl-e"],
     CloseProject "file.close" ["close_project"] "Close project" File Global ["ctrl-w"],
     NextProject "file.next_tab" ["next_project"] "Next project tab" File Global ["ctrl-tab"],
     PreviousProject "file.previous_tab" ["previous_project"] "Previous project tab" File Global ["ctrl-shift-tab"],

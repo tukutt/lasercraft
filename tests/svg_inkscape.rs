@@ -86,7 +86,7 @@ fn compound_path_holes_fill_and_selected_objects_export_alone() {
         std::env::temp_dir().join(format!("lasercraft-selection-{}.svg", std::process::id()));
     let args = json!({"path":export,"selection_only":true});
     // The import selects what it imported.
-    run_action(&mut controller, "export_svg_file", args.clone()).unwrap();
+    run_action(&mut controller, "export_file", args.clone()).unwrap();
     assert_eq!(
         std::fs::read_to_string(&export)
             .unwrap()
@@ -101,7 +101,7 @@ fn compound_path_holes_fill_and_selected_objects_export_alone() {
         json!({"targets":target,"change":"replace"}),
     )
     .unwrap();
-    run_action(&mut controller, "export_svg_file", args).unwrap();
+    run_action(&mut controller, "export_file", args).unwrap();
     let svg = std::fs::read_to_string(&export).unwrap();
     std::fs::remove_file(export).unwrap();
     assert_eq!(svg.matches("<path").count(), 1, "{svg}");

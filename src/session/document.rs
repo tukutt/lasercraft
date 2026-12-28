@@ -917,8 +917,8 @@ impl SessionHandle {
         self.local_result("save_file", json!({"path":path}), false)?;
         Ok(())
     }
-    pub fn export_svg_file(&self, path: &str) -> Result<(), String> {
-        self.local_result("export_svg_file", json!({"path":path}), false)?;
+    pub fn export_file(&self, path: &str) -> Result<(), String> {
+        self.local_result("export_file", json!({"path":path}), false)?;
         Ok(())
     }
 }

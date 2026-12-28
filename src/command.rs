@@ -652,8 +652,10 @@ commands! {
     /// Save the complete current project, including bitmap assets when present, with atomic
     /// replacement.
     SaveFile(FileArgs) = NONE.guarded(),
-    /// Export the current SVG to a local path with atomic replacement.
-    ExportSvgFile(ExportSvgArgs) = NONE.guarded(),
+    /// Export the active sheet or the selection as an SVG, PDF, DXF or PNG drawing, at real size,
+    /// with atomic replacement. Text becomes outlines, hidden objects are left out and clipping
+    /// masks apply; the result lists `warnings`. Use save_file to keep an editable project.
+    ExportFile(ExportFileArgs) = NONE.guarded(),
     /// Prepare an offline planar job from the current document and explicit fixture context; return
     /// bounded counts, size and SHA-256 only. No file write or device operation; machine
     /// qualification remains false.
@@ -2029,13 +2031,25 @@ pub struct SvgDesignArgs {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ExportSvgArgs {
-    /// Local filesystem path
+pub struct ExportFileArgs {
+    /// Local filesystem path. Its extension chooses the format: .svg, .pdf, .dxf or .png.
     #[schemars(length(min = 1))]
     pub path: String,
-    /// Export only the selected objects.
+    /// Export only the selected objects, on a page cropped to them. The default is the whole sheet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub selection_only: bool,
+    /// Pixels per inch of a PNG, 10 to 2400; 300 when omitted. Other formats refuse it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u32", range(min = 10, max = 2400))]
+    pub dpi: Option<u32>,
+    /// Draw a ringed cross 8 mm outside each corner of the artwork, to line a print up with the
+    /// laser later. The page grows to hold them and the result lists their centres on the sheet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub registration_marks: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

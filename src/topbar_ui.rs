@@ -340,9 +340,9 @@ impl Studio {
                     self.file_action_blocker(FileAction::Import).is_none(),
                 ),
                 (
-                    "Export SVG…",
+                    "Export…",
                     "export",
-                    self.file_action_blocker(FileAction::ExportSvg).is_none(),
+                    self.file_action_blocker(FileAction::Export).is_none(),
                 ),
             ],
             EditorMenu::Edit => vec![
@@ -745,7 +745,7 @@ impl Studio {
             "save-as" => self.file_request_with_mode(FileAction::Save, true, cx),
             "import" => self.file_request(FileAction::Import, cx),
             "templates" => self.open_templates(window, cx),
-            "export" => self.file_request(FileAction::ExportSvg, cx),
+            "export" => self.open_export_dialog(window, cx),
             "wood" => {
                 self.change_upload_context(|upload| upload.material = Some(MaterialCategory::Wood));
             }
@@ -1138,7 +1138,7 @@ pub(super) fn tab_caption(name: Option<&str>, path: Option<&str>) -> String {
         })
         .unwrap_or_else(|| "Untitled".into())
 }
-pub(super) fn suggested_filename(caption: &str, svg: bool) -> String {
+pub(super) fn suggested_filename(caption: &str, extension: &str) -> String {
     let safe: String = caption
         .chars()
         .map(|c| {
@@ -1192,14 +1192,7 @@ pub(super) fn suggested_filename(caption: &str, svg: bool) -> String {
     ) {
         stem.insert(0, '_');
     }
-    format!(
-        "{stem}.{}",
-        if svg {
-            "svg"
-        } else {
-            super::file_dialog_ui::PROJECT_EXTENSION
-        }
-    )
+    format!("{stem}.{extension}")
 }
 impl Studio {
     pub(super) fn project_caption(&self) -> String {
@@ -1637,10 +1630,10 @@ mod tests {
         );
         assert_eq!(tab_caption(None, Some("/old/file.lasercraft")), "file");
         assert_eq!(tab_caption(None, None), "Untitled");
-        assert_eq!(suggested_filename("../A:B\\C?", true), "_A_B_C_.svg");
-        assert_eq!(suggested_filename("...", false), "Untitled.lcraft");
-        assert_eq!(suggested_filename("CON", false), "_CON.lcraft");
-        assert!(suggested_filename(&"🪵".repeat(128), true).len() <= 204);
+        assert_eq!(suggested_filename("../A:B\\C?", "svg"), "_A_B_C_.svg");
+        assert_eq!(suggested_filename("...", "lcraft"), "Untitled.lcraft");
+        assert_eq!(suggested_filename("CON", "lcraft"), "_CON.lcraft");
+        assert!(suggested_filename(&"🪵".repeat(128), "svg").len() <= 204);
     }
     fn rename_draft(studio: &mut Studio, value: &str) -> RenameDraft {
         RenameDraft {

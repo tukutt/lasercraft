@@ -2168,6 +2168,81 @@ fn switching_frame_regions_prepares_by_itself_without_moving_the_panel(cx: &mut 
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// Chooses a format, a scope, a resolution and marks in File ▸ Export; the
+/// chosen file is written with them and the message says where the marks are.
+#[gpui::test]
+fn export_panel_writes_the_selection_in_the_chosen_format(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let menu = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            view.update(cx, |studio, cx| {
+                studio.activate_editor_menu(super::EditorMenu::File, "export", window, cx);
+                cx.notify();
+            })
+        });
+        bounds(cx, "export-panel");
+    };
+    // Nothing is selected, so the selection can't be chosen.
+    menu(cx);
+    click(cx, "export-selection");
+    assert!(!view.read_with(cx, |studio, _| studio.export_choice.selection_only));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("export-panel").is_none());
+
+    let id = handle.add_rectangle(20., 30., 40., 10.).unwrap();
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":id}],"change":"replace"}),
+    );
+    settle(cx, &view, "rectangle selected", |studio| {
+        studio.selection.observed.targets.len() == 1
+    });
+    menu(cx);
+    assert!(cx.debug_bounds("export-dpi").is_none(), "only for a PNG");
+    click(cx, "export-png");
+    click(cx, "export-selection");
+    click(cx, "export-marks");
+    // A resolution out of range can't be exported.
+    click(cx, "export-dpi");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("5");
+    click(cx, "export-confirm");
+    bounds(cx, "export-panel");
+    click(cx, "export-dpi");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("254");
+    // Confirm without the desktop's file chooser: take the choice, then
+    // answer as the chooser would.
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-export");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{}-plate.png", std::process::id()));
+    view.update(cx, |studio, cx| {
+        studio.export_choice = studio.read_export_choice(cx).expect("a complete choice");
+        studio.export_dialog = None;
+        let guard = studio.guard();
+        studio.accept_file_choice(super::FileAction::Export, guard, Some(file.clone()), cx);
+    });
+    settle(cx, &view, "PNG written", |studio| {
+        studio.message.contains("PNG exported")
+    });
+    view.read_with(cx, |studio, _| {
+        assert!(
+            studio
+                .message
+                .contains("Registration marks from X 11.9 Y 21.9 to X 68.1 Y 48.1 mm"),
+            "{:?}",
+            studio.message
+        );
+    });
+    let picture = image::open(&file).unwrap();
+    std::fs::remove_file(file).unwrap();
+    // The 40.2 mm of the drawn rectangle, 8 mm and a mark's 4.1 mm each side.
+    assert_eq!((picture.width(), picture.height()), (644, 344));
+}
+
 /// Imports a DXF through the file chooser path, shows what was skipped and cuts it on the
 /// simulator.
 #[gpui::test]

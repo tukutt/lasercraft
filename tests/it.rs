@@ -65,6 +65,8 @@ mod engraving_outline_adapters;
 mod envelope;
 #[path = "explicit_accessories.rs"]
 mod explicit_accessories;
+#[path = "export.rs"]
+mod export;
 #[path = "external_owner_lifecycle.rs"]
 mod external_owner_lifecycle;
 #[path = "file_heartbeat.rs"]

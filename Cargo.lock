@@ -4464,6 +4464,7 @@ dependencies = [
  "skrifa 0.44.0",
  "svgtypes",
  "thiserror 2.0.21",
+ "tiny-skia 0.12.0",
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-script",

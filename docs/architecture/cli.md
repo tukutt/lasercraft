@@ -13,7 +13,7 @@ lasercraft-cli object add rectangle --help
 | Group | Purpose |
 | --- | --- |
 | session | List running GUI sockets; inspect the attached session |
-| project | Show, create, rename, open, save, import SVG/bitmap, export SVG |
+| project | Show, create, rename, open, save, import artwork or a bitmap, export SVG, PDF, DXF or PNG |
 | object | Inspect selection; create a rectangle, select, duplicate, group, move, resize or delete |
 | material | Inspect canvas material, search/load catalogue, list recipes and apply canvas material |
 | device | Network discovery, guarded selection/connection, cached identity/status and explicit refreshes |

@@ -15,7 +15,7 @@ printf '%s\n' \
   '{"action":"document"}' | target/debug/lasercraft-cli stream
 ```
 
-Each input line produces one output line: `{"ok":true,"result":{...}}` or `{"ok":false,"code":"...","error":"..."}`. The session ends on EOF. Input records are limited to 2,100,000 bytes; an oversized line produces an error and subsequent lines continue. Use `save_file` and `open_file` for local JSON files, or `json` and `load_json` to exchange documents inline. `svg` returns SVG markup; `export_svg_file` writes it to disk. File saves use a temporary file and atomic rename, and document reads stop at 256 MiB.
+Each input line produces one output line: `{"ok":true,"result":{...}}` or `{"ok":false,"code":"...","error":"..."}`. The session ends on EOF. Input records are limited to 2,100,000 bytes; an oversized line produces an error and subsequent lines continue. Use `save_file` and `open_file` for local JSON files, or `json` and `load_json` to exchange documents inline. `svg` returns SVG markup; `export_file` writes it to disk. File saves use a temporary file and atomic rename, and document reads stop at 256 MiB.
 
 Selected actions and arguments (use CLI `api actions` and MCP `tools/list` for the adapter inventory):
 
@@ -28,7 +28,7 @@ Selected actions and arguments (use CLI `api actions` and MCP `tools/list` for t
 | `load_json` | `{"document": DOCUMENT}` | `document` object; clears history |
 | `open_file` | `{"path":"/local/document.json"}` | `document` object; clears history on success. An xTool Studio `.xs` file opens unsaved (no path) and adds `warnings` |
 | `save_file` | `{"path":"/local/document.json"}` | `path` and `bytes` written |
-| `export_svg_file` | `{"path":"/local/document.svg","selection_only":true}` (`selection_only` optional) | `path` and `bytes` written; `selection_only` exports only the selected objects (`invalid_arguments` when nothing is selected). Bitmaps are embedded as `<image>` elements with PNG data URIs |
+| `export_file` | `{"path":"/local/document.pdf","selection_only":true,"registration_marks":true}` (only `path` is required; its extension, `.svg`, `.pdf`, `.dxf` or `.png`, chooses the format; `dpi`, 10 to 2400 and 300 by default, is for PNG only) | `path` and `bytes` written, `page` (the part of the sheet shown), `registration_marks` (their centres on the sheet, clockwise from the top left) and `warnings`. See [Export](../design/export.md) |
 | `import_svg` | `{"svg":"<svg ...>...</svg>"}` | legacy single-Rectangle import `id` |
 | `import_svg_file` | `{"path":"/local/document.svg"}` | legacy single-Rectangle import `id` |
 | `import_svg_design` | `{"svg":"<svg ...>...</svg>","unit_profile":"studio72"}` (`unit_profile` optional) | admitted leaf `shape_ids`, optional `group_id` and `warnings` (plain notes on skipped content, omitted when empty); malformed XML, an unusable root, limits or no importable shapes refuse atomically |

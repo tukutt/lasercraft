@@ -5747,7 +5747,7 @@ fn vector_draft_revisions_dirty_guards_and_stale_requests_share_one_state() {
             .len(),
         1
     );
-    for action in ["save_file", "export_svg_file", "svg", "preview"] {
+    for action in ["save_file", "export_file", "svg", "preview"] {
         let args = if action.ends_with("file") {
             json!({"path":"/tmp/should-not-be-written"})
         } else {

@@ -387,9 +387,9 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "project",
-        "export-svg",
-        "export_svg_file",
-        "Export artwork as SVG",
+        "export",
+        "export_file",
+        "Export artwork as SVG, PDF, DXF or PNG",
     ),
     (
         "project",
@@ -854,7 +854,7 @@ fn is_file_action(action: &str) -> bool {
             | "import_design_file"
             | "import_bitmap_file"
             | "import_bed_photo"
-            | "export_svg_file"
+            | "export_file"
             | "load_material_catalogue"
     )
 }
