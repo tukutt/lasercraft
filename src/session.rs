@@ -876,6 +876,7 @@ impl SessionState {
                 | Command::PatchTargetsFillSettings(_)
                 | Command::PatchTargetsFoilSettings(_)
                 | Command::PatchTargetsBladeSettings(_)
+                | Command::PatchTargetsPenSettings(_)
                 | Command::SetObjectState(_)
                 | Command::SelectSame(_)
                 | Command::DeleteDuplicates(_)

@@ -999,6 +999,7 @@ fn validate_archive(raw: &[u8]) -> Result<(), String> {
         "1-medium-hot_pan_gcode.txt",
         "1-bold-hot_pan_gcode.txt",
         "1-passive_knife_gcode.txt",
+        "1-Office brush 1 black-brush_gcode.txt",
     ];
     if names.len() != 2
         || !names.contains(&"describe.json".into())

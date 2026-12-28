@@ -103,7 +103,7 @@ impl Preview {
             }
             let description: serde_json::Value =
                 serde_json::from_str(&description).map_err(|_| "invalid task description JSON")?;
-            // One task with one cycle: the laser, the hot foil pen or the blade.
+            // One task with one cycle: the laser, a pen or the blade.
             let file = match (
                 description["t_0"]["tool_type"].as_str(),
                 description["t_0"]["file_name"].as_str(),
@@ -117,10 +117,15 @@ impl Preview {
                         | "1-bold-hot_pan_gcode.txt"),
                     ),
                 )
-                | (Some("Knife_Drived"), Some(file @ "1-passive_knife_gcode.txt")) => {
+                | (Some("Knife_Drived"), Some(file @ "1-passive_knife_gcode.txt"))
+                | (Some("Brush"), Some(file @ "1-Office brush 1 black-brush_gcode.txt")) => {
                     file.to_owned()
                 }
-                _ => return Err("preview supports one Laser, Hot_Pen or Knife_Drived task".into()),
+                _ => {
+                    return Err(
+                        "preview supports one Laser, Hot_Pen, Knife_Drived or Brush task".into(),
+                    );
+                }
             };
             if description["task_total"] != 1 || description["t_0"]["cycle_num"] != 1 {
                 return Err("preview supports one task with one cycle".into());

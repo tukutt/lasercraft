@@ -68,12 +68,14 @@ impl Studio {
     }
 
     /// A row of choices; the selected one is highlighted.
-    fn foil_choices<T: Copy + PartialEq + 'static>(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn tool_choices<T: Copy + PartialEq + 'static, P: 'static>(
         &self,
         id: &'static str,
         current: T,
         choices: &[(T, &'static str, bool)],
-        patch: fn(T) -> FoilSettingsPatch,
+        patch: fn(T) -> P,
+        send: fn(&mut Self, P),
         cx: &mut Context<Self>,
     ) -> Div {
         let mut row = div().flex().gap(px(4.));
@@ -110,7 +112,7 @@ impl Studio {
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if enabled && !selected {
-                            this.patch_foil(patch(value));
+                            send(this, patch(value));
                         }
                         cx.notify();
                     })),
@@ -173,9 +175,9 @@ impl Studio {
             .child(button("up", "+", up))
     }
 
-    /// The Foil settings for an all-Foil selection.
-    pub(super) fn foil_controls(&self, foil: FoilSettings, cx: &mut Context<Self>) -> Div {
-        let fill_allowed = lasercraft::controller::resolve_target_leaf_ids(
+    /// Whether every selected object is closed, so it can be filled.
+    pub(super) fn selection_can_fill(&self) -> bool {
+        lasercraft::controller::resolve_target_leaf_ids(
             &self.document,
             &self.selection.observed.targets,
         )
@@ -188,7 +190,12 @@ impl Studio {
                 .all(|s| {
                     lasercraft::engraving_geometry::shape_geometry(s).is_ok_and(|g| g.fill_eligible)
                 })
-        });
+        })
+    }
+
+    /// The Foil settings for an all-Foil selection.
+    pub(super) fn foil_controls(&self, foil: FoilSettings, cx: &mut Context<Self>) -> Div {
+        let fill_allowed = self.selection_can_fill();
         let pressure = |delta: i32| {
             let next = i32::from(foil.pressure_g) + delta;
             u16::try_from(next)
@@ -234,7 +241,7 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(self.foil_choices(
+            .child(self.tool_choices(
                 "foil-style",
                 foil.style,
                 &[
@@ -245,10 +252,11 @@ impl Studio {
                     style: Some(style),
                     ..Default::default()
                 },
+                Self::patch_foil,
                 cx,
             ))
             .child(div().text_color(rgb(palette().text_muted)).child("Pen tip"))
-            .child(self.foil_choices(
+            .child(self.tool_choices(
                 "foil-tip",
                 foil.tip,
                 &[
@@ -260,6 +268,7 @@ impl Studio {
                     tip: Some(tip),
                     ..Default::default()
                 },
+                Self::patch_foil,
                 cx,
             ))
             .child(self.tool_stepper(

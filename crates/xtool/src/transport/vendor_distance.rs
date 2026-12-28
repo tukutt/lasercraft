@@ -426,6 +426,7 @@ fn compatible_head(data: &Value, power_w: f64) -> Result<bool, RetainedError> {
 }
 
 /// The accessory-side codes the laser reports with these tools fitted.
+const PEN_DRIVED: i64 = 42;
 const FINE_BLADE_DRIVED: i64 = 43;
 const HOT_PEN_DRIVED: i64 = 44;
 
@@ -439,6 +440,7 @@ fn tool_fitted(data: &Value, tool: TaskTool) -> Result<bool, RetainedError> {
         TaskTool::Laser => true,
         TaskTool::HotPen => drived == HOT_PEN_DRIVED,
         TaskTool::FineBlade => drived == FINE_BLADE_DRIVED,
+        TaskTool::Pen => drived == PEN_DRIVED,
     })
 }
 
@@ -1047,6 +1049,7 @@ impl RetainedInstructionSession {
         if head_ok && !tool_fitted(&head, tool)? {
             return Err(ProcessPreflightError::Refused(match tool {
                 TaskTool::FineBlade => "fine_blade_not_fitted",
+                TaskTool::Pen => "pen_not_fitted",
                 _ => "foil_pen_not_fitted",
             }));
         }
@@ -1575,6 +1578,10 @@ mod tests {
         assert_eq!(tool_fitted(&blade, TaskTool::FineBlade), Ok(true));
         assert_eq!(tool_fitted(&pen, TaskTool::FineBlade), Ok(false));
         assert_eq!(tool_fitted(&blade, TaskTool::HotPen), Ok(false));
+        let drawing = json!({"driving":15,"drived":42,"drivingLock":1,"drivingError":0});
+        assert_eq!(tool_fitted(&drawing, TaskTool::Pen), Ok(true));
+        assert_eq!(tool_fitted(&pen, TaskTool::Pen), Ok(false));
+        assert_eq!(tool_fitted(&drawing, TaskTool::HotPen), Ok(false));
         assert_eq!(tool_fitted(&pen, TaskTool::Laser), Ok(true));
         assert_eq!(tool_fitted(&bare, TaskTool::Laser), Ok(true));
     }

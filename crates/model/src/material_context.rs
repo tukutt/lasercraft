@@ -570,6 +570,90 @@ impl BladeSettingsPatch {
         Ok(settings)
     }
 }
+/// Drawing pen settings. The ranges are those of the hot foil pen, which is
+/// pressed the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PenSettings {
+    /// Line follows the outlines; Fill also hatches the inside.
+    pub style: FoilStyle,
+    /// Pen pressure in grams.
+    #[schemars(range(min = 35, max = 425))]
+    pub pressure_g: u16,
+    #[schemars(range(min = 1, max = 100))]
+    pub speed_mm_s: f64,
+    #[schemars(range(min = 1, max = 10))]
+    pub passes: u8,
+    /// Fill hatch spacing.
+    #[schemars(range(min = 0.05, max = 2))]
+    pub line_spacing_mm: f64,
+}
+impl Default for PenSettings {
+    fn default() -> Self {
+        Self {
+            style: FoilStyle::Line,
+            pressure_g: 35,
+            speed_mm_s: 10.,
+            passes: 1,
+            line_spacing_mm: PEN_WIDTH_MM,
+        }
+    }
+}
+/// Width of the line the drawing pen leaves.
+pub const PEN_WIDTH_MM: f64 = 0.4;
+impl PenSettings {
+    pub fn validate(&self) -> Result<(), DocumentError> {
+        if !FOIL_PRESSURE_RANGE_G.contains(&self.pressure_g)
+            || !FOIL_SPEED_RANGE_MM_S.contains(&self.speed_mm_s)
+            || !(1..=10).contains(&self.passes)
+            || !FOIL_SPACING_RANGE_MM.contains(&self.line_spacing_mm)
+        {
+            return Err("Invalid pen settings".into());
+        }
+        Ok(())
+    }
+}
+/// Sparse drawing pen edit; omitted fields keep their values.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PenSettingsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<FoilStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 35, max = 425))]
+    pub pressure_g: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 100))]
+    pub speed_mm_s: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 10))]
+    pub passes: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0.05, max = 2))]
+    pub line_spacing_mm: Option<f64>,
+}
+impl PenSettingsPatch {
+    pub fn apply(&self, settings: PenSettings) -> Result<PenSettings, DocumentError> {
+        let settings = PenSettings {
+            style: self.style.unwrap_or(settings.style),
+            pressure_g: self.pressure_g.unwrap_or(settings.pressure_g),
+            speed_mm_s: self.speed_mm_s.unwrap_or(settings.speed_mm_s),
+            passes: self.passes.unwrap_or(settings.passes),
+            line_spacing_mm: self.line_spacing_mm.unwrap_or(settings.line_spacing_mm),
+        };
+        settings.validate()?;
+        Ok(settings)
+    }
+}
+fn default_pen_profile() -> RetainedProfile<PenSettings> {
+    RetainedProfile {
+        settings: PenSettings::default(),
+        origin: ProfileOrigin::SoftwareDefault,
+    }
+}
+fn is_default_pen_profile(profile: &RetainedProfile<PenSettings>) -> bool {
+    *profile == default_pen_profile()
+}
 fn default_blade_profile() -> RetainedProfile<BladeSettings> {
     RetainedProfile {
         settings: BladeSettings::default(),
@@ -659,6 +743,12 @@ pub struct VectorAssignment {
         skip_serializing_if = "is_default_blade_profile"
     )]
     pub blade: RetainedProfile<BladeSettings>,
+    /// Drawing pen settings, kept while the sheet uses another tool.
+    #[serde(
+        default = "default_pen_profile",
+        skip_serializing_if = "is_default_pen_profile"
+    )]
+    pub pen: RetainedProfile<PenSettings>,
 }
 impl VectorAssignment {
     pub fn defaults(shape_id: u64) -> Self {
@@ -681,6 +771,7 @@ impl VectorAssignment {
             },
             foil: default_foil_profile(),
             blade: default_blade_profile(),
+            pen: default_pen_profile(),
         }
     }
     pub fn origin(&self, operation: VectorOperation) -> &ProfileOrigin {
@@ -709,7 +800,8 @@ impl VectorAssignment {
         self.fill.settings.validate()?;
         self.foil.settings.validate()?;
         self.blade.settings.validate()?;
-        if [&self.foil.origin, &self.blade.origin]
+        self.pen.settings.validate()?;
+        if [&self.foil.origin, &self.blade.origin, &self.pen.origin]
             .iter()
             .any(|origin| matches!(origin, ProfileOrigin::OfficialRecipe { .. }))
         {

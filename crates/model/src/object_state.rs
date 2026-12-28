@@ -27,6 +27,7 @@ enum Key<'a> {
     Cut(&'a ProcessSettings),
     Foil(&'a crate::material_context::FoilSettings),
     Blade(&'a crate::material_context::BladeSettings),
+    Pen(&'a crate::material_context::PenSettings),
     Bitmap(&'a EngraveSettings),
 }
 
@@ -50,6 +51,11 @@ fn key<'a>(document: &'a Document, shape: &'a Shape, property: SameProperty) -> 
             if document.tool == Tool::FineBlade && binding.active_operation.is_output() =>
         {
             Key::Blade(&binding.blade.settings)
+        }
+        (SameProperty::Settings, _, Some(binding))
+            if document.tool == Tool::Pen && binding.active_operation.is_output() =>
+        {
+            Key::Pen(&binding.pen.settings)
         }
         (SameProperty::Settings, _, Some(binding)) => match binding.active_operation {
             VectorOperation::Score => Key::Score(&binding.score.settings),

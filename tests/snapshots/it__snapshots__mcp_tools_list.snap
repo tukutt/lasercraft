@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-171 tools (* marks a required argument), full list sha256 8ffc4e40ea0a958db3288f288221606439885b2a1ba2c123636b362d16c721b7
+172 tools (* marks a required argument), full list sha256 547fc55ebf8713574f5cd6e6f294769f61dfb0d057b2047934d25b82d031f92a
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -106,6 +106,12 @@ arguments: targets*, patch*, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 94a8a62a8051fdeb
 
+## patch_targets_pen_settings
+Change only the named drawing pen settings of explicit targets on a sheet that uses the pen; unnamed fields keep each object's value.
+arguments: targets*, patch*, expected_selection_epoch*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 23e6ea5f508796be
+
 ## patch_targets_blade_settings
 Change only the named fine-point blade settings of explicit targets on a sheet that uses the blade; unnamed fields keep each object's value.
 arguments: targets*, patch*, expected_selection_epoch*
@@ -200,7 +206,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: d96dbead3b65dc12
+schema sha256: 03c58f54448332f5
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project or xTool Studio `.xs` project (unsaved, with `warnings`); clears undo history on success.
@@ -588,9 +594,9 @@ schema sha256: 30579a51350afca0
 
 ## set_layer
 Change one layer: output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
-arguments: layer*, output, operation, score, cut, fill, foil, blade
+arguments: layer*, output, operation, score, cut, fill, foil, blade, pen
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 51aa69b318ea3e74
+schema sha256: 1cf4a8cc27eaa97c
 
 ## move_layer
 Move a layer to a position in the cut list (0 runs first). One undoable edit.
@@ -635,10 +641,10 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: 6aea00628ea738ef
 
 ## set_tool
-Choose the tool the active sheet is made with: laser, hot_foil_pen or fine_blade. Objects keep their laser operation and every tool's settings. A job is refused when its tool is not fitted. electrostatic_mat says whether the material lies on that mat, which changes the blade's height; omitted, it keeps its value. One undoable edit.
+Choose the tool the active sheet is made with: laser, pen, hot_foil_pen or fine_blade. Objects keep their laser operation and every tool's settings. A job is refused when its tool is not fitted. electrostatic_mat says whether the material lies on that mat, which changes the blade's height; omitted, it keeps its value. One undoable edit.
 arguments: tool*, electrostatic_mat
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 094be5f9b0515354
+schema sha256: 32e740a5a95b5abe
 
 ## marquee_targets
 Find artwork intersecting a document-space marquee; returns logical targets without changing selection.

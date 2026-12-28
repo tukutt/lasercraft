@@ -4,7 +4,9 @@
 //! (Studio's Line and Fill transfer).
 use crate::engraving_geometry::{region_contours, shape_geometry};
 use crate::job::{MotionLineMetadata, PlanarJobContext, PlanarJobError, PreparedPlanarJob};
-use crate::material_context::{FoilSettings, FoilStyle};
+use crate::material_context::{
+    FoilSettings, FoilStyle, PEN_WIDTH_MM, PenSettings, VectorAssignment,
+};
 use crate::model::{Document, Point, Shape};
 use crate::score::{PlanarTranslation, plain_decimal};
 use crate::tool::Tool;
@@ -26,7 +28,55 @@ pub type FoilStroke = Vec<Point>;
 
 /// The strokes for one shape, in drawing order.
 pub fn shape_strokes(shape: &Shape, settings: &FoilSettings) -> Result<Vec<FoilStroke>, FoilError> {
-    settings.validate().map_err(|_| FoilError::Settings)?;
+    pressed_strokes(shape, &Pressed::foil(settings)?)
+}
+
+/// What the hot foil pen and the drawing pen need for one object.
+struct Pressed {
+    style: FoilStyle,
+    width_mm: f64,
+    line_spacing_mm: f64,
+    pressure_g: u16,
+    speed_mm_s: f64,
+    passes: u8,
+}
+impl Pressed {
+    fn foil(s: &FoilSettings) -> Result<Self, FoilError> {
+        s.validate().map_err(|_| FoilError::Settings)?;
+        Ok(Self {
+            style: s.style,
+            width_mm: s.tip.width_mm(),
+            line_spacing_mm: s.line_spacing_mm,
+            pressure_g: s.pressure_g,
+            speed_mm_s: s.speed_mm_s,
+            passes: s.passes,
+        })
+    }
+    fn pen(s: &PenSettings) -> Result<Self, FoilError> {
+        s.validate().map_err(|_| FoilError::Settings)?;
+        Ok(Self {
+            style: s.style,
+            width_mm: PEN_WIDTH_MM,
+            line_spacing_mm: s.line_spacing_mm,
+            pressure_g: s.pressure_g,
+            speed_mm_s: s.speed_mm_s,
+            passes: s.passes,
+        })
+    }
+    /// The settings of the pen this sheet uses.
+    fn of(tool: Tool, binding: &VectorAssignment) -> Result<Self, PlanarJobError> {
+        let object_id = binding.shape_id;
+        if tool == Tool::Pen {
+            Self::pen(&binding.pen.settings)
+                .map_err(|cause| PlanarJobError::Pen { object_id, cause })
+        } else {
+            Self::foil(&binding.foil.settings)
+                .map_err(|cause| PlanarJobError::Foil { object_id, cause })
+        }
+    }
+}
+
+fn pressed_strokes(shape: &Shape, settings: &Pressed) -> Result<Vec<FoilStroke>, FoilError> {
     let geometry = shape_geometry(shape).map_err(|error| match error {
         crate::vector_fill::FillError::Resource => FoilError::Resource,
         _ => FoilError::Geometry,
@@ -51,7 +101,7 @@ pub fn shape_strokes(shape: &Shape, settings: &FoilSettings) -> Result<Vec<FoilS
         strokes.extend(hatch(
             &closed,
             settings.line_spacing_mm,
-            settings.tip.width_mm() / 2.,
+            settings.width_mm / 2.,
         )?);
     }
     strokes.extend(contours);
@@ -378,24 +428,33 @@ pub fn accessory_paths(document: &Document) -> Result<Vec<ToolPaths>, PlanarJobE
                 .iter()
                 .find(|binding| binding.shape_id == object_id)
                 .ok_or(PlanarJobError::ImageNeedsLaser { object_id })?;
-            let paths = if document.tool == Tool::HotFoilPen {
-                shape_strokes(shape, &binding.foil.settings)
-                    .map_err(|cause| PlanarJobError::Foil { object_id, cause })?
-            } else {
+            let paths = if document.tool == Tool::FineBlade {
                 crate::blade::shape_outlines(shape).ok_or(PlanarJobError::Blade { object_id })?
+            } else {
+                pressed_strokes(shape, &Pressed::of(document.tool, binding)?)
+                    .map_err(|cause| stroke_error(document.tool, object_id, cause))?
             };
             Ok((object_id, paths))
         })
         .collect()
 }
 
-/// A hot foil pen job for a sheet that uses the pen; `None` for another tool
-/// or without output. Images and two pen tips are refused.
+fn stroke_error(tool: Tool, object_id: u64, cause: FoilError) -> PlanarJobError {
+    if tool == Tool::Pen {
+        PlanarJobError::Pen { object_id, cause }
+    } else {
+        PlanarJobError::Foil { object_id, cause }
+    }
+}
+
+/// A hot foil pen or drawing pen job; `None` for another tool or without
+/// output. Images and two foil tips are refused.
 pub(crate) fn prepare_foil_job(
     document: &Document,
     context: &PlanarJobContext,
 ) -> Result<Option<PreparedPlanarJob>, PlanarJobError> {
-    if document.tool != Tool::HotFoilPen || !uses_accessory(document) {
+    let tool = document.tool;
+    if !matches!(tool, Tool::HotFoilPen | Tool::Pen) || !uses_accessory(document) {
         return Ok(None);
     }
     let foil: std::collections::HashMap<u64, _> = document
@@ -417,7 +476,7 @@ pub(crate) fn prepare_foil_job(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let tip = bindings[0].foil.settings.tip;
-    if bindings.iter().any(|b| b.foil.settings.tip != tip) {
+    if tool == Tool::HotFoilPen && bindings.iter().any(|b| b.foil.settings.tip != tip) {
         return Err(PlanarJobError::MixedFoilTips);
     }
     let calibration = context
@@ -430,6 +489,11 @@ pub(crate) fn prepare_foil_job(
     shapes.sort_by_key(|shape| rank(shape.id()));
     let bed =
         crate::bed_clip::BedRect::for_document(document, PlanarTranslation::document_coordinates());
+    let name = if tool == Tool::Pen {
+        "PEN"
+    } else {
+        "HOT GOLD PEN"
+    };
     let mut gcode = String::new();
     gcode.push_str(crate::job::GENERAL_HEAD);
     gcode.push('\n');
@@ -439,12 +503,9 @@ pub(crate) fn prepare_foil_job(
     let xy = |p: &Point| format!("X{:.3} Y{:.3} ", p.x - offset_x, p.y - offset_y);
     for shape in shapes {
         let id = shape.id();
-        let settings = foil[&id].foil.settings;
-        let foil = |cause| PlanarJobError::Foil {
-            object_id: id,
-            cause,
-        };
-        let strokes = shape_strokes(shape, &settings).map_err(foil)?;
+        let settings = Pressed::of(tool, foil[&id])?;
+        let strokes =
+            pressed_strokes(shape, &settings).map_err(|cause| stroke_error(tool, id, cause))?;
         for point in strokes.iter().flatten() {
             check_on_bed(&bed, *point, *point, (offset_x, offset_y), id)?;
         }
@@ -452,8 +513,8 @@ pub(crate) fn prepare_foil_job(
         let down = calibration.pen_down_v(settings.pressure_g);
         lines += 7;
         gcode.push_str(&format!(
-            "#algorithm:1170819\n# M1 LITE HOT GOLD PEN START\nM4010 S7\nM204 V1\n# blockConfig={{\"color\":\"#000000\",\"lineWidth\":{}}}\n\nG1 S0 F{}\n",
-            plain_decimal(settings.tip.width_mm()),
+            "#algorithm:1170819\n# M1 LITE {name} START\nM4010 S7\nM204 V1\n# blockConfig={{\"color\":\"#000000\",\"lineWidth\":{}}}\n\nG1 S0 F{}\n",
+            plain_decimal(settings.width_mm),
             plain_decimal(settings.speed_mm_s * 60.),
         ));
         for pass in 0..settings.passes {
@@ -478,7 +539,7 @@ pub(crate) fn prepare_foil_job(
                 lines += 1;
             }
         }
-        gcode.push_str("\n# motion_end\n# M1 LITE HOT GOLD PEN END\n\n");
+        gcode.push_str(&format!("\n# motion_end\n# M1 LITE {name} END\n\n"));
         lines += 4;
         if gcode.len() > crate::job_archive::MAX_LASER_TASK_BYTES {
             return Err(PlanarJobError::OutputTooLarge);
@@ -795,5 +856,26 @@ mod tests {
         document.tool = Tool::Laser;
         let job = crate::job::prepare_ordinary_planar_job(&document, context(None)).unwrap();
         assert!(job.gcode.contains("M4010 S1"), "{}", job.gcode);
+    }
+
+    #[test]
+    fn the_drawing_pen_follows_outlines_and_fills_with_its_own_settings() {
+        let mut document = foil_document(FoilSettings::default());
+        document.tool = Tool::Pen;
+        let calibration = HotPenCalibration::from_values(Some("X-0.3Y-0.2Z0"), Some("X0Y0Z23.8"));
+        let job =
+            crate::job::prepare_ordinary_planar_job(&document, context(Some(calibration))).unwrap();
+        let gcode = &job.gcode;
+        assert!(gcode.contains(
+            "#algorithm:1170819\n# M1 LITE PEN START\nM4010 S7\nM204 V1\n# blockConfig={\"color\":\"#000000\",\"lineWidth\":0.4}\n\nG1 S0 F600\nG0 X120.300 Y100.200 \nG0 V23.810\nG1 X140.300 Y100.200 \nG1 X140.300 Y120.200 \nG1 X120.300 Y120.200 \nG1 X120.300 Y100.200 \nG0 V18.000\n\n# motion_end\n# M1 LITE PEN END\n"
+        ), "{gcode}");
+        let archive = crate::job_archive::build_single_task_archive(gcode.as_bytes()).unwrap();
+        assert_eq!(archive.description.t_0.tool_type, "Brush");
+        let lines = gcode.lines().count();
+        document.processing_settings[0].pen.settings.style = FoilStyle::Fill;
+        let filled =
+            crate::job::prepare_ordinary_planar_job(&document, context(Some(calibration))).unwrap();
+        // 20 mm at 0.4 mm spacing, inside the outline: about 50 rows.
+        assert!(filled.gcode.lines().count() > lines + 90);
     }
 }

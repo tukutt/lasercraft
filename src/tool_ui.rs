@@ -64,7 +64,7 @@ impl Studio {
                     .focusable()
                     .tab_stop(true)
                     .focus_visible(|el| el.bg(rgb(palette().accent_soft)))
-                    .child(tool.label())
+                    .child(tool.short_label())
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                             if !selected {

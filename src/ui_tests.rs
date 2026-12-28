@@ -951,7 +951,7 @@ fn foil_settings_in_properties_reach_the_simulator_as_a_hot_pen_task(cx: &mut Te
         let binding = studio.document.vector_assignment(id).unwrap();
         binding.active_operation == VectorOperation::Cut
     });
-    click(cx, "tool-1");
+    click(cx, "tool-2");
     settle(cx, &view, "rectangle is Foil", |studio| {
         foil(studio).is_some()
     });
@@ -1039,7 +1039,7 @@ fn blade_settings_in_properties_reach_the_simulator_as_a_blade_task(cx: &mut Tes
             .blade
             .settings
     };
-    click(cx, "tool-2");
+    click(cx, "tool-3");
     settle(cx, &view, "blade chosen", |studio| {
         studio.document.tool == Tool::FineBlade
     });
@@ -1071,6 +1071,73 @@ fn blade_settings_in_properties_reach_the_simulator_as_a_blade_task(cx: &mut Tes
     assert!(gcode.contains("G1 S0 F1500\n"), "{gcode}");
     assert!(gcode.contains("G0 V13.240\n"), "{gcode}");
     assert!(gcode.contains("G0 V4.000\n"), "{gcode}");
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
+/// The drawing pen through the window: Fill and its settings reach the
+/// simulator as a pen task.
+#[gpui::test]
+fn pen_settings_in_properties_reach_the_simulator_as_a_pen_task(cx: &mut TestAppContext) {
+    use lasercraft::material_context::FoilStyle;
+    use lasercraft::tool::Tool;
+    use std::io::Read;
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    simulator
+        .operator(json!({"action":"head","value":{"driving":3,"drived":42,"drivingLock":1,"drivingError":0}}))
+        .unwrap();
+    simulator
+        .operator(json!({"action":"calibration_point","type":"Zcontrol","offset":"3","point":{"X":0.0,"Y":0.0,"Z":23.8}}))
+        .unwrap();
+    action(
+        &owner.client(),
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":0}),
+    );
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    cx.run_until_parked();
+    draw_rectangle(cx, &view);
+    let id = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
+    let pen = |studio: &Studio| studio.document.vector_assignment(id).unwrap().pen.settings;
+    click(cx, "tool-1");
+    settle(cx, &view, "pen chosen", |studio| {
+        studio.document.tool == Tool::Pen
+    });
+    for selector in [
+        "pen-style-1",
+        "pen-pressure-up",
+        "pen-speed-up",
+        "pen-passes-up",
+    ] {
+        let before = view.read_with(cx, |studio, _| pen(studio));
+        click(cx, selector);
+        settle(cx, &view, selector, |studio| pen(studio) != before);
+    }
+    let before = view.read_with(cx, |studio, _| pen(studio));
+    click(cx, "pen-spacing-up");
+    settle(cx, &view, "spacing", |studio| pen(studio) != before);
+    let end = view.read_with(cx, |studio, _| pen(studio));
+    assert_eq!(end.style, FoilStyle::Fill);
+    assert_eq!((end.pressure_g, end.speed_mm_s, end.passes), (40, 15., 2));
+    let description = process_on_simulator(cx, &view, &simulator, &output);
+    assert!(
+        description.contains(r#""tool_type":"Brush""#),
+        "{description}"
+    );
+    let raw = std::fs::read(output.join("last-transfer.bin")).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+    let mut gcode = String::new();
+    archive
+        .by_name("1-Office brush 1 black-brush_gcode.txt")
+        .unwrap()
+        .read_to_string(&mut gcode)
+        .unwrap();
+    // 40 g is 0.11 mm on a reference of 23.8.
+    assert!(gcode.contains("# M1 LITE PEN START\nM4010 S7\n"), "{gcode}");
+    assert!(gcode.contains("G1 S0 F900\n"), "{gcode}");
+    assert!(gcode.contains("G0 V23.910\n"), "{gcode}");
     drop(view);
     drop(simulator);
     let _ = std::fs::remove_dir_all(output);
