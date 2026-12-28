@@ -46,6 +46,20 @@ pub(crate) enum RoleError {
     Other(String),
 }
 
+/// Close a role and wait for the simulator to acknowledge it: the role is then
+/// free for the next connection.
+pub(crate) async fn end_role<S>(mut ws: WebSocketStream<S>)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let _ = ws.close(None).await;
+    timeout(Duration::from_secs(10), async {
+        while let Some(Ok(_)) = ws.next().await {}
+    })
+    .await
+    .expect("the simulator acknowledges a closed role");
+}
+
 #[derive(Debug)]
 pub(crate) struct PinnedCertificate {
     pub(crate) der: Vec<u8>,
@@ -412,16 +426,15 @@ impl Simulator {
             std::fs::read(self.out.join("last-transfer.bin")).unwrap(),
             raw
         );
-        ws.close(None).await.unwrap();
-        self.file_ws = None;
+        end_role(self.file_ws.take().unwrap()).await;
     }
 
     pub(crate) async fn close(&mut self) {
-        if let Some(mut ws) = self.file_ws.take() {
-            let _ = ws.close(None).await;
+        if let Some(ws) = self.file_ws.take() {
+            end_role(ws).await;
         }
-        if let Some(mut ws) = self.ws.take() {
-            let _ = ws.close(None).await;
+        if let Some(ws) = self.ws.take() {
+            end_role(ws).await;
         }
         let reply = self.operator("shutdown", json!({})).await;
         assert_eq!(reply["ok"], true);

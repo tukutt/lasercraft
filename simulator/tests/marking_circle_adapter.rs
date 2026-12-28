@@ -304,16 +304,8 @@ async fn route_shape_guards_cancel_and_owner_retirement() {
         "cancelled"
     );
     assert_eq!(code(&t.begin("another").await), 0);
-    t.sim.ws.take().unwrap().close(None).await.unwrap();
-    // Sending Close does not acknowledge that the server retired this owner.
-    // Observe its teardown before testing operator admission on the retired state.
-    timeout(Duration::from_secs(2), async {
-        while !t.sim.status().await["marking"].is_null() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("closed marking owner must retire");
+    framing_client::end_role(t.sim.ws.take().unwrap()).await;
+    assert!(t.sim.status().await["marking"].is_null());
     assert_eq!(t.sim.operator("mark_point", json!({})).await["ok"], false);
     t.sim.admitted().await;
     assert_ne!(code(&t.action("end", "another").await), 0);

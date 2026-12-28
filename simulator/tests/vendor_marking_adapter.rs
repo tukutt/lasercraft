@@ -199,26 +199,13 @@ impl Vendor {
         }
     }
     async fn reconnect(&mut self) {
-        if let Some(mut ws) = self.sim.ws.take() {
-            let _ = ws.close(None).await;
+        if let Some(ws) = self.sim.ws.take() {
+            framing_client::end_role(ws).await;
         }
-        if let Some(mut ws) = self.sim.file_ws.take() {
-            let _ = ws.close(None).await;
+        if let Some(ws) = self.sim.file_ws.take() {
+            framing_client::end_role(ws).await;
         }
-        // Sending Close does not wait for the simulator to retire the old
-        // instruction owner, so a new upgrade can still meet it (409) on a
-        // slow runner. Wait for the old owner to go before admitting again.
-        let end = Instant::now() + HANG_GUARD;
-        let ws = loop {
-            match self.sim.try_role_typed("instruction").await {
-                Ok(ws) => break ws,
-                Err(framing_client::RoleError::Http(409)) if Instant::now() < end => {
-                    sleep(Duration::from_millis(10)).await;
-                }
-                Err(error) => panic!("simulator role upgrade: {error:?}"),
-            }
-        };
-        self.sim.ws = Some(ws);
+        self.sim.ws = Some(self.sim.role("instruction").await);
         self.sim.admitted_on_current().await;
     }
     async fn reset(&mut self) {
@@ -370,20 +357,9 @@ async fn disconnect_during_held_reply_releases_owner() {
     );
     v.send(mark_request(&v.template, "enter")).await;
     v.held("reply").await;
-    close_socket(&mut v.sim.ws).await;
-    let deadline = Instant::now() + HANG_GUARD;
-    loop {
-        match v.sim.try_role("instruction").await {
-            Ok(ws) => {
-                v.sim.ws = Some(ws);
-                break;
-            }
-            Err(_) => {
-                assert!(Instant::now() < deadline, "replacement owner deadline");
-                sleep(Duration::from_millis(25)).await;
-            }
-        }
-    }
+    // The held reply must not keep the role of a peer that closed.
+    framing_client::end_role(v.sim.ws.take().unwrap()).await;
+    v.sim.ws = Some(v.sim.role("instruction").await);
     assert!(v.sim.status().await["marking"].is_null());
     assert_eq!(
         v.sim

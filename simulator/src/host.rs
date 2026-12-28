@@ -2083,11 +2083,21 @@ async fn vendor_mark_point(shared: &Shared, command: &Value) -> Result<Value, St
     shared.event("vendor_mark_point_sent",json!({"token":token,"position_mm":pos,"reported_override":overridden,"generation":owner.1,"provenance":"source-payload-modelled-envelope"}));
     Ok(shared.state.lock().unwrap().machine.snapshot())
 }
-async fn wait_closed(shared: &Shared, connections: &[Connection]) {
+/// Until every one of `connections` is closed and holds no role, so that the
+/// operator's reply means a new peer is admitted.
+async fn wait_retired(shared: &Shared, connections: &[Connection]) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     loop {
         let notified = shared.wake.notified();
-        if connections.iter().all(|c| c.closed.load(Ordering::SeqCst)) {
+        let held = {
+            let s = shared.state.lock().unwrap();
+            s.sessions
+                .values()
+                .flat_map(|v| [&v.instruction, &v.file])
+                .flatten()
+                .any(|role| connections.iter().any(|c| c.id == role.id))
+        };
+        if !held && connections.iter().all(|c| c.closed.load(Ordering::SeqCst)) {
             return;
         }
         if timeout(
@@ -2374,7 +2384,7 @@ pub(crate) async fn operator_action(
         for c in &connections {
             close(c).await;
         }
-        wait_closed(shared, &connections).await;
+        wait_retired(shared, &connections).await;
     }
     let result = {
         let mut s = shared.state.lock().unwrap();
@@ -2416,7 +2426,7 @@ pub(crate) async fn operator_action(
         for c in &connections {
             close(c).await;
         }
-        wait_closed(shared, &connections).await;
+        wait_retired(shared, &connections).await;
         let mut s = shared.state.lock().unwrap();
         if s.machine.state["firmware_attempt"] == attempt {
             s.machine.state["firmware_rebooting"] = json!(false)

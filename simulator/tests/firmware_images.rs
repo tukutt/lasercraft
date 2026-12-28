@@ -111,8 +111,8 @@ async fn transfer_and_apply(raw: &[u8], outcome: &str) {
     );
     let token = state["firmware_attempt"]["token"].clone();
     assert_eq!(source_command(&mut sim, 1).await["code"], 0);
-    socket.close(None).await.unwrap();
-    sim.ws.take().unwrap().close(None).await.unwrap();
+    crate::support::framing_client::end_role(socket).await;
+    crate::support::framing_client::end_role(sim.ws.take().unwrap()).await;
     assert_eq!(
         sim.operator("firmware_outcome", json!({"token":token,"result":outcome}))
             .await["ok"],

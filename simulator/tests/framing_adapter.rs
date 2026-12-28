@@ -349,7 +349,7 @@ async fn plain_tmp_gcode_requires_same_owner_frame_preflight() {
         0
     );
     assert_eq!(sim.status().await["frame_preflight"], true);
-    sim.ws.take().unwrap().close(None).await.unwrap();
+    framing_client::end_role(sim.ws.take().unwrap()).await;
     sim.admitted().await;
     assert_eq!(sim.status().await["frame_preflight"], false);
     let descriptor = json!({"filetype":1,"filename":"tmp.gcode","filesize":raw.len(),"digesttype":1,
