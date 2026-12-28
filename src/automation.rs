@@ -1744,8 +1744,17 @@ fn run_labelled_command(
         }
         Command::UpdateLayerMaterial(args) => {
             let changed = controller.update_layer_material(args.layer)?;
+            // What still differs from the material was changed by hand.
+            let kept: Vec<usize> = (controller.document().layer(args.layer))
+                .and_then(|entry| entry.linked_material())
+                .map(|link| {
+                    ((!link.changed.is_empty()).then_some(1).into_iter())
+                        .chain(link.changed_operations.iter().map(|o| o.number))
+                        .collect()
+                })
+                .unwrap_or_default();
             Ok(
-                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+                json!({"changed":changed,"kept_operations":kept,"layers":controller.cut_list(),"document":controller.document()}),
             )
         }
         Command::UnlinkLayerMaterial(args) => {

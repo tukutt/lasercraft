@@ -100,7 +100,10 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
             .collect();
         if used.is_empty() { 1 } else { d.one(&used) }
     };
-    match d.roll(39) {
+    match d.roll(45) {
+        39 | 40 => ("apply_user_recipe", json!({"id":1})),
+        41 | 42 => ("update_user_recipe", material(d)),
+        43 | 44 => ("update_layer_material", json!({"layer":layer(d)})),
         37 => ("save_layer_default", json!({"layer":layer(d)})),
         38 => ("reset_layer", json!({"layer":layer(d)})),
         34 => (
@@ -190,7 +193,7 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
         ),
         15 | 16 => (
             "set_targets_layer",
-            json!({"targets":targets,"layer":1 + d.roll(4)}),
+            json!({"targets":targets,"layer":1 + d.roll(6)}),
         ),
         17 | 18 => (
             "add_layer_operation",
@@ -452,6 +455,8 @@ fn check_job(document: &Document) {
                 "ClipMask",
                 "TooDetailed",
                 "OffBed",
+                // Manual order: an object added later has no place in it.
+                "InvalidPlanningKeys",
             ];
             assert!(known.iter().any(|k| text.contains(k)), "{text}");
             assert!(!text.contains("ClipMask"), "{text}");
@@ -725,6 +730,110 @@ fn check_paste(c: &Controller) {
     }
 }
 
+/// A material with settings for each operation, as one save of it.
+fn material(d: &mut Dice) -> Value {
+    let mut line = |operation: &str| {
+        json!({"operation":operation,"settings":{"power_percent":10 + d.roll(80),
+            "speed_mm_s":20,"passes":1}})
+    };
+    let (score, cut) = (line("score"), line("cut"));
+    let mut fill = json!(lasercraft::material_context::FillSettings::default());
+    fill["power_percent"] = json!(10 + d.roll(80));
+    json!({"id":1,"details":{"name":"Clean","material":"Birch"},"settings":score,
+        "other_settings":[{"operation":"fill","settings":fill}, cut]})
+}
+
+/// A colour not in use yet runs what the layer of the objects ran, and never
+/// what was off.
+fn check_recolour(before: &Document, after: &Document, arguments: &Value, has_default: bool) {
+    let mut before = before.clone();
+    before.list_layers();
+    let colour = arguments["layer"].as_u64().unwrap() as u8;
+    if before.layer(colour).is_some() {
+        return;
+    }
+    let (was, now) = (expected(&before), expected(after));
+    for target in arguments["targets"].as_array().unwrap() {
+        let id = target["id"].as_u64().unwrap();
+        let Ok(old) = before.vector_assignment(id) else {
+            continue;
+        };
+        let source = before.layer(old.layer).unwrap();
+        if !before.layer_output(old.layer) {
+            assert!(!now.contains_key(&id), "{id} was off and burns now");
+        }
+        if has_default {
+            continue;
+        }
+        assert_eq!(
+            before.layer_output(old.layer),
+            after.layer_output(colour),
+            "Output of {id}"
+        );
+        if old.follow_layer {
+            let info = |d: &Document| {
+                !d.vector_assignment(id)
+                    .unwrap()
+                    .active_operation
+                    .is_output()
+            };
+            assert_eq!(info(&before), info(after), "Info of {id}");
+        }
+        if !source.more.is_empty() && old.follow_layer {
+            assert_eq!(was.get(&id), now.get(&id), "operations of {id}");
+        }
+    }
+}
+
+/// An update reaches the operations that were as the material gave them, and
+/// no others where there are several.
+fn check_update(before: &Document, after: &Document, layer: u8, material: &Value) {
+    use lasercraft::material_context::{VectorAssignment, VectorOperation};
+    let power = |a: &VectorAssignment| match a.active_operation {
+        VectorOperation::Score => a.score.settings.power_percent,
+        VectorOperation::Fill => a.fill.settings.power_percent,
+        _ => a.cut.settings.power_percent,
+    };
+    let (old, new) = (before.layer(layer).unwrap(), after.layer(layer).unwrap());
+    let link = old.material.as_ref().unwrap();
+    let list = |entry: &lasercraft::layers::Layer| -> Vec<VectorAssignment> {
+        std::iter::once(entry.settings.clone())
+            .chain(entry.more.iter().map(|o| o.settings.clone()))
+            .collect()
+    };
+    let (olds, news) = (list(old), list(new));
+    assert_eq!(olds.len(), news.len());
+    for (a, b) in olds.iter().zip(&news) {
+        assert_eq!(a.active_operation, b.active_operation);
+        let (given, now) = match a.active_operation {
+            VectorOperation::Score => (
+                link.score.as_ref().map(|p| p.settings.power_percent),
+                &material["settings"],
+            ),
+            VectorOperation::Fill => (
+                link.fill.as_ref().map(|p| p.settings.power_percent),
+                &material["other_settings"][0],
+            ),
+            VectorOperation::Cut => (
+                link.cut.as_ref().map(|p| p.settings.power_percent),
+                &material["other_settings"][1],
+            ),
+            VectorOperation::Info => continue,
+        };
+        let now = now["settings"]["power_percent"].as_f64();
+        if olds.len() > 1 && given != Some(power(a)) {
+            assert_eq!(a, b, "changed by hand");
+        } else {
+            assert!(
+                Some(power(b)) == now || a == b && olds.len() > 1,
+                "{:?} is at {} instead of {now:?}",
+                a.active_operation,
+                power(b)
+            );
+        }
+    }
+}
+
 fn play(seed: u64, steps: usize) {
     let mut d = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut c = Controller::new();
@@ -740,6 +849,10 @@ fn play(seed: u64, steps: usize) {
         let path = files[seed as usize % files.len()];
         run_action(&mut c, "open_file", json!({ "path": path })).unwrap();
     }
+    let mut saved = material(&mut d);
+    let mut first = saved.clone();
+    first.as_object_mut().unwrap().remove("id");
+    run_action(&mut c, "save_user_recipe", first).unwrap();
     let mut done: Vec<String> = Vec::new();
     for step in 0..steps {
         let (action, arguments) = edit(&mut d, &c);
@@ -777,6 +890,9 @@ fn play(seed: u64, steps: usize) {
             continue;
         }
         done.push(label);
+        if action == "update_user_recipe" {
+            saved = arguments.clone();
+        }
         let after = c.document().clone();
         let checks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             after.validate().unwrap();
@@ -785,6 +901,18 @@ fn play(seed: u64, steps: usize) {
                 .load_project_bytes(&c.project_bytes().unwrap())
                 .unwrap();
             assert_eq!(again.document(), &after, "saving");
+            match action {
+                "set_targets_layer" => {
+                    let colour = arguments["layer"].as_u64().unwrap() as u8;
+                    let has_default = c.layers_with_defaults().contains(&colour);
+                    check_recolour(&before, &after, &arguments, has_default);
+                }
+                "update_layer_material" => {
+                    let layer = arguments["layer"].as_u64().unwrap() as u8;
+                    check_update(&before, &after, layer, &saved);
+                }
+                _ => {}
+            }
             check_arrays(&after);
             check_job(&after);
             check_preview(&after);

@@ -82,9 +82,20 @@ impl Studio {
             }
             _ => None,
         };
-        let changed = !link.changed.is_empty();
-        let can_update = state != Some(MaterialState::Unavailable)
-            && (changed || state == Some(MaterialState::Changed));
+        let several = entry.operation_count() > 1;
+        let changed = !link.changed.is_empty() || !link.changed_operations.is_empty();
+        let can_update = entry.takes_material_update(state);
+        // Each operation with changes, numbered where there are several.
+        let changes: Vec<_> = std::iter::once((1, link.changed))
+            .chain((link.changed_operations.into_iter()).map(|o| (o.number, o.changed)))
+            .filter(|(_, changes)| !changes.is_empty())
+            .flat_map(|(number, changes)| {
+                (several.then(|| t!("Operation {number}, changed by hand:", number = number)))
+                    .into_iter()
+                    .chain((changes.iter()).map(|c| change_text(c, self.display_units)))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         let line = || div().whitespace_normal();
         let mut button = |id, label, hint, action: &'static str, done| {
             text_options_ui::text_button(id, label, false)
@@ -121,11 +132,11 @@ impl Studio {
                         line()
                             .debug_selector(|| "layer-material-changed".into())
                             .text_color(rgb(palette().danger))
-                            .child(tr("Changed since:"))
-                            .children(
-                                (link.changed.iter())
-                                    .map(|change| line().child(change_text(change, self.display_units))),
-                            ),
+                            .when(!several, |row| row.child(tr("Changed since:")))
+                            .children(changes.into_iter().map(|text| line().child(text)))
+                            .when(several && can_update, |row| {
+                                row.child(line().child(tr("Update leaves these as they are.")))
+                            }),
                     )
                 })
                 .when(!changed && note.is_none(), |row| {

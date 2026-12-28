@@ -81,6 +81,24 @@ impl Layer {
     pub fn operation_count(&self) -> usize {
         1 + self.more.len()
     }
+    /// The same layer as another colour.
+    pub fn on_colour(&self, layer: u8) -> Self {
+        let mut entry = self.clone();
+        entry.layer = layer;
+        entry.settings.layer = layer;
+        for operation in &mut entry.more {
+            operation.settings.layer = layer;
+        }
+        entry
+    }
+    /// Whether both run the same operations, switched on and off alike.
+    fn same_operations(&self, other: &Self) -> bool {
+        self.first_output == other.first_output
+            && self.settings.same_settings(&other.settings)
+            && (self.more.iter().map(|o| o.output)).eq(other.more.iter().map(|o| o.output))
+            && (self.more.iter().zip(&other.more))
+                .all(|(a, b)| a.settings.same_settings(&b.settings))
+    }
     fn index(&self, number: usize) -> Result<usize, DocumentError> {
         (1..=self.operation_count())
             .contains(&number)
@@ -210,6 +228,56 @@ impl Document {
         })
     }
 
+    /// What the vector objects of `ids` bring to a colour that is not in use
+    /// yet: the list their layer runs, if it has several operations, and
+    /// whether they go out. Objects with their own settings run no list.
+    /// Refused when the objects come from layers that differ in either, since
+    /// one colour can't keep both; `replaced` says that the colour's saved
+    /// default takes the place of the operations. Layers are listed already.
+    pub fn list_for_new_colour(
+        &self,
+        ids: &[u64],
+        replaced: bool,
+    ) -> Result<(Option<Layer>, bool), DocumentError> {
+        // What the followers run: a list or one operation, and whether that is
+        // Info, which never burns.
+        let mut found: Option<(Option<&Layer>, bool)> = None;
+        let mut output = None;
+        let mut same = true;
+        for entry in &self.layers {
+            let objects = || {
+                (self.processing_settings.iter())
+                    .filter(|a| a.layer == entry.layer && ids.contains(&a.shape_id))
+            };
+            if objects().next().is_none() {
+                continue;
+            }
+            let mut on = self.layer_output(entry.layer);
+            if objects().any(|a| a.follow_layer) {
+                let runs = (!replaced && !entry.more.is_empty()).then_some(entry);
+                // The list brings its own switches along.
+                on = runs.map_or(on, |entry| entry.output);
+                let info = !replaced && !entry.settings.active_operation.is_output();
+                let (list, was_info) = *found.get_or_insert((runs, info));
+                same &= info == was_info;
+                same &= match (list, runs) {
+                    (Some(a), Some(b)) => a.same_operations(b),
+                    (a, b) => a.is_none() && b.is_none(),
+                };
+            }
+            same &= *output.get_or_insert(on) == on;
+        }
+        if !same {
+            return Err(
+                "These objects come from layers with different operations or Output. \
+                        Move them to the new colour one layer at a time."
+                    .into(),
+            );
+        }
+        let list = found.and_then(|(list, _)| list);
+        Ok((list.cloned(), output.unwrap_or(true)))
+    }
+
     /// Objects that come with an operation of their own, such as a test's
     /// labels, run only that one where their layer has a list.
     pub fn keep_own_operation(&mut self, ids: &[u64]) {
@@ -238,10 +306,7 @@ impl Document {
             let Some(here) = self.layer(entry.layer) else {
                 continue;
             };
-            let same = (entry.more.iter().map(|o| (o.output, &o.settings)))
-                .eq(here.more.iter().map(|o| (o.output, &o.settings)))
-                && entry.first_output == here.first_output
-                && entry.settings.same_settings(&here.settings);
+            let same = entry.same_operations(here);
             if same || (entry.more.is_empty() && here.more.is_empty()) {
                 continue;
             }
@@ -258,11 +323,7 @@ impl Document {
                     "The copied layer runs several operations and no colour is free for it here",
                 )?;
             let entry = &mut source.layers[index];
-            entry.layer = free;
-            entry.settings.layer = free;
-            for operation in &mut entry.more {
-                operation.settings.layer = free;
-            }
+            *entry = entry.on_colour(free);
             for a in &mut source.processing_settings {
                 if a.layer == from {
                     a.layer = free;
