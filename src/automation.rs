@@ -1939,6 +1939,19 @@ fn run_labelled_command(
                 "vector_state": controller.vector_state(),
             }))
         }
+        Command::SetHandTabs(a) => {
+            composition_guard(
+                controller,
+                &[crate::composition::SelectionTarget::Shape { id: a.id }],
+                a.expected_selection_epoch,
+            )?;
+            let changed = controller.set_hand_tabs(a.id, &a.points)?;
+            Ok(json!({
+                "changed": changed,
+                "tabs": controller.hand_tabs(a.id)?,
+                "vector_state": controller.vector_state(),
+            }))
+        }
         Command::PathNodes(a) => Ok(json!({"nodes": controller.path_nodes(a.id)?})),
         Command::VectorState(_) => Ok(json!({"vector_state": controller.vector_state()})),
         Command::VectorBegin(_) => {

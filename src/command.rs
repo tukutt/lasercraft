@@ -1027,6 +1027,11 @@ commands! {
     /// index in world millimetres (read them with `path_nodes`). A shape that is not yet a path
     /// (rectangle, ellipse, polygon, line…) becomes one on its first node edit. One undoable edit.
     EditPath(EditPathArgs) = NONE.guarded(),
+    /// Replace the tabs placed by hand on one object: canvas points in mm, each moved to the
+    /// nearest closed outline of the object (refused past 5 mm); an empty list clears them. They
+    /// follow the object and replace the automatic tabs on their outline when Cut tabs are on.
+    /// One undoable edit.
+    SetHandTabs(HandTabsArgs) = NONE.guarded(),
     /// The nodes of a vector shape as `edit_path` addresses them: contours of nodes with their
     /// handles, in world millimetres.
     PathNodes(IdArgs) = NONE,
@@ -2984,6 +2989,21 @@ pub struct VectorPointArgs {
     /// incoming handle mirrors this one. Omit for a sharp node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<Point>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HandTabsArgs {
+    #[schemars(range(min = 1))]
+    pub id: u64,
+    #[schemars(length(max = 500))]
+    pub points: Vec<Point>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

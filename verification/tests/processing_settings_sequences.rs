@@ -103,6 +103,7 @@ fn fixture(fonts: Arc<FontRegistry>) -> (Document, BTreeMap<u64, Expected>, u64)
             foil: VectorAssignment::defaults(id).foil,
             blade: VectorAssignment::defaults(id).blade,
             pen: VectorAssignment::defaults(id).pen,
+            hand_tabs: Vec::new(),
             score: RetainedProfile {
                 settings: ProcessSettings {
                     power_percent: 11. + i as f64,

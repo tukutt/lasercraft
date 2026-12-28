@@ -96,3 +96,48 @@ fn a_shared_edge_is_burned_once() {
     assert_eq!(common, 1);
     finish(harness, &owner);
 }
+
+/// Tabs placed by hand and moved with their object reach the simulator as
+/// unpowered stretches where they were put.
+#[test]
+fn placed_tabs_move_with_the_object_to_the_simulator() {
+    let (harness, handle, output, owner) = fixture("cut");
+    let id = handle.document().shapes[0].id();
+    let targets = json!([{"kind":"shape","id":id}]);
+    action(
+        &handle,
+        "patch_targets_process_settings",
+        json!({"targets":targets,"mode":"cut","patch":{"tabs_enabled":true,"tab_size_mm":0.4}}),
+    );
+    // The 2 mm square starts at 10, 10; both tabs move 20 mm with it.
+    action(
+        &handle,
+        "set_hand_tabs",
+        json!({"id":id,"points":[{"x":11,"y":10},{"x":10,"y":11.5}]}),
+    );
+    action(
+        &handle,
+        "set_bounds",
+        json!({"id":id,"x":30,"y":10,"width":2,"height":2}),
+    );
+    let prepared = prepare(&handle);
+    let preview = upload_preview(&handle, &output, &prepared);
+    let burned: Vec<_> = preview
+        .segments
+        .iter()
+        .filter(|segment| segment.laser)
+        .map(|segment| (segment.from, segment.to))
+        .collect();
+    assert_eq!(
+        burned,
+        [
+            ([30., 10.], [30.8, 10.]),
+            ([31.2, 10.], [32., 10.]),
+            ([32., 10.], [32., 12.]),
+            ([32., 12.], [30., 12.]),
+            ([30., 12.], [30., 11.7]),
+            ([30., 11.3], [30., 10.]),
+        ]
+    );
+    finish(harness, &owner);
+}

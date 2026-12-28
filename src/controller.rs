@@ -2,6 +2,7 @@ mod arrays;
 mod bed_photo;
 mod clip_mask;
 mod editor_defaults;
+mod hand_tabs;
 mod history;
 mod layers;
 mod nesting;
@@ -6601,20 +6602,25 @@ impl Controller {
 /// keys, Output, Hide and Lock state and group place; returns their ids.
 fn replace_shape(next: &mut Document, id: u64, shapes: Vec<Shape>) -> Vec<u64> {
     let ids: Vec<u64> = shapes.iter().map(Shape::id).collect();
-    if let Some(index) = next.shapes.iter().position(|s| s.id() == id) {
-        next.shapes.splice(index..=index, shapes);
-    }
+    let replaced = next.shapes.iter().position(|s| s.id() == id);
     if let Some(binding) = next
         .processing_settings
         .iter()
         .position(|p| p.shape_id == id)
     {
         let binding = next.processing_settings.remove(binding);
-        next.processing_settings.extend(ids.iter().map(|&shape_id| {
+        next.processing_settings.extend(shapes.iter().map(|shape| {
             let mut value = binding.clone();
-            value.shape_id = shape_id;
+            value.shape_id = shape.id();
+            if let Some(index) = replaced {
+                value.hand_tabs =
+                    crate::hand_tabs::split(&next.shapes[index], &binding.hand_tabs, shape);
+            }
             value
         }));
+    }
+    if let Some(index) = replaced {
+        next.shapes.splice(index..=index, shapes);
     }
     if let Some(plan) = next
         .planning_assignments

@@ -80,7 +80,8 @@ pub const DEFAULT_CUT_PROCESS_SETTINGS: ProcessSettings = ProcessSettings {
     cut_options: CutOptions::OFF,
 };
 
-/// How automatic tabs are spread along each closed cut outline.
+/// How automatic tabs are spread along each closed cut outline. Tabs placed by
+/// hand replace them on their outline.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -118,6 +119,13 @@ pub struct CutOptions {
     pub tab_size_mm: f64,
     #[schemars(range(min = 0, max = 100))]
     pub tab_power_percent: f64,
+    /// Leave holes without automatic tabs; tabs placed by hand stay.
+    #[serde(default)]
+    pub tabs_skip_holes: bool,
+    /// Automatic tabs move along the outline, off its sharp corners. Off in
+    /// projects saved before this existed, so their jobs do not change.
+    #[serde(default)]
+    pub tabs_avoid_corners: bool,
     /// Cut dashes with the laser off between them.
     #[serde(default)]
     pub perforation_enabled: bool,
@@ -172,6 +180,8 @@ impl CutOptions {
         tab_spacing_mm: 100.0,
         tab_size_mm: 0.5,
         tab_power_percent: 0.0,
+        tabs_skip_holes: false,
+        tabs_avoid_corners: true,
         perforation_enabled: false,
         perforation_cut_mm: 2.0,
         perforation_skip_mm: 1.0,
@@ -367,6 +377,20 @@ pub struct ProcessSettingsPatch {
         skip_serializing_if = "Option::is_none"
     )]
     #[schemars(with = "bool")]
+    pub tabs_skip_holes: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    pub tabs_avoid_corners: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
     pub perforation_enabled: Option<bool>,
     #[serde(
         default,
@@ -468,6 +492,12 @@ impl ProcessSettingsPatch {
         }
         if let Some(value) = self.tab_power_percent {
             settings.cut_options.tab_power_percent = value;
+        }
+        if let Some(value) = self.tabs_skip_holes {
+            settings.cut_options.tabs_skip_holes = value;
+        }
+        if let Some(value) = self.tabs_avoid_corners {
+            settings.cut_options.tabs_avoid_corners = value;
         }
         if let Some(value) = self.perforation_enabled {
             settings.cut_options.perforation_enabled = value;
@@ -916,8 +946,7 @@ impl Shape {
         )
     }
 
-    /// Apply `affine` after the shape's own transform.
-    pub fn retransform(&mut self, affine: kurbo::Affine) -> Result<(), DocumentError> {
+    pub(crate) fn transform_mut(&mut self) -> &mut CurveTransform {
         let (Self::Bitmap { transform, .. }
         | Self::Rectangle { transform, .. }
         | Self::Line { transform, .. }
@@ -929,6 +958,12 @@ impl Shape {
         | Self::Outline { transform, .. }
         | Self::Code { transform, .. }
         | Self::Text { transform, .. }) = self;
+        transform
+    }
+
+    /// Apply `affine` after the shape's own transform.
+    pub fn retransform(&mut self, affine: kurbo::Affine) -> Result<(), DocumentError> {
+        let transform = self.transform_mut();
         *transform =
             CurveTransform::from_affine(affine * transform.affine()).map_err(|e| e.to_string())?;
         Ok(())

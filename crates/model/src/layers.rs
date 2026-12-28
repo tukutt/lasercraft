@@ -110,6 +110,7 @@ impl Layer {
         settings.shape_id = 0;
         settings.layer = layer;
         settings.follow_layer = true;
+        settings.hand_tabs = Vec::new();
         Self {
             layer,
             output: true,

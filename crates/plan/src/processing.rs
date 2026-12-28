@@ -49,6 +49,49 @@ pub struct ProcessingItem {
     pub processing_length_mm: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curve_approximation: Option<CurveApproximation>,
+    /// Tabs placed by hand on the outlines of a Cut with tabs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hand_tabs: Vec<HandTab>,
+}
+
+/// A tab placed by hand, near a closed outline of its object.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HandTab {
+    /// The outline it is on, when the object has several.
+    pub contour_index: Option<u32>,
+    /// Emitted coordinates.
+    pub point: Point,
+}
+
+/// Give each hand-placed tab of `shape` to its nearest closed outline.
+fn hand_tabs(
+    shape: &Shape,
+    tabs: &[crate::hand_tabs::TabAnchor],
+    outlines: &[(Option<u32>, &[Point])],
+    translation: PlanarTranslation,
+) -> Vec<HandTab> {
+    crate::hand_tabs::positions(shape, tabs)
+        .into_iter()
+        .filter_map(|p| {
+            let point = Point {
+                x: p.x - translation.x_offset_mm,
+                y: p.y - translation.y_offset_mm,
+            };
+            outlines
+                .iter()
+                .filter(|(_, points)| crate::cut_path::closed(points))
+                .filter_map(|(contour, points)| {
+                    let (.., distance) = crate::hand_tabs::nearest_on(points, point)?;
+                    Some((*contour, distance))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(contour_index, _)| HandTab {
+                    contour_index,
+                    point,
+                })
+        })
+        .collect()
 }
 
 fn compile_curve(
@@ -748,6 +791,21 @@ fn compile_document(
                 .collect(),
             None => vec![one_pass.emitted_points.as_slice()],
         };
+        let hand_tabs = if settings.cut_options.tabs_enabled
+            && resolved.active_mode == ProcessingMode::Cut
+            && !binding?.hand_tabs.is_empty()
+        {
+            let indexed: Vec<(Option<u32>, &[Point])> = match &contours {
+                Some(contours) => contours
+                    .iter()
+                    .map(|c| (Some(c.contour_index), c.emitted_points.as_slice()))
+                    .collect(),
+                None => vec![(None, one_pass.emitted_points.as_slice())],
+            };
+            hand_tabs(shape, &binding?.hand_tabs, &indexed, translation)
+        } else {
+            Vec::new()
+        };
         let mut outline_length_mm = 0.0;
         for edge in outlines.iter().flat_map(|points| points.windows(2)) {
             let length = (edge[1].x - edge[0].x).hypot(edge[1].y - edge[0].y);
@@ -811,6 +869,7 @@ fn compile_document(
             outline_length_mm,
             processing_length_mm,
             curve_approximation,
+            hand_tabs,
         });
     }
     // The internal prepared compiler still consumes vectors in document order.

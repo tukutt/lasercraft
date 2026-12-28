@@ -138,7 +138,7 @@ pub(crate) struct PenUi {
     pub edit: Option<NodeEditUi>,
 }
 
-fn to_px(layout: drawing_ui::Layout, p: Point) -> (f32, f32) {
+pub(crate) fn to_px(layout: drawing_ui::Layout, p: Point) -> (f32, f32) {
     (
         layout.origin.0 + p.x as f32 * layout.scale,
         layout.origin.1 + p.y as f32 * layout.scale,
@@ -160,7 +160,7 @@ fn hint(
         cx.notify();
     })
 }
-fn near(a: (f32, f32), b: (f32, f32), reach: f32) -> bool {
+pub(crate) fn near(a: (f32, f32), b: (f32, f32), reach: f32) -> bool {
     (a.0 - b.0).hypot(a.1 - b.1) <= reach
 }
 
@@ -269,7 +269,7 @@ impl Studio {
         }
     }
 
-    /// Queue one pen, arc or node command; `then` runs once it applies, otherwise
+    /// Queue one pen, arc, node or tab command; `then` runs once it applies, otherwise
     /// the reason shows. An idle engine applies it at once; while an edit
     /// waits, the next one would carry a stale revision, so none is queued.
     pub(crate) fn pen_command(

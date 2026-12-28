@@ -7903,6 +7903,92 @@ fn history_panel_lists_named_steps_and_jumps_to_one(cx: &mut TestAppContext) {
     assert_eq!(labels(cx), (steps, 1));
 }
 
+/// Clicks on the outline add tabs, clicks on tabs remove them, and Escape or
+/// another tool ends placing them.
+#[gpui::test]
+fn cut_tabs_are_placed_and_removed_on_the_canvas(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(1400.)));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = handle.add_rectangle(20., 20., 80., 60.).unwrap();
+    let targets = json!([{"kind":"shape","id":id}]);
+    action(
+        &handle,
+        "set_targets_processing_mode",
+        json!({"targets":targets,"mode":"cut"}),
+    );
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":targets,"change":"replace"}),
+    );
+    settle(cx, &view, "selected", |studio| {
+        studio.selection.observed.targets.len() == 1
+            && studio.document.vector_assignment(id).is_ok()
+    });
+    click(cx, "properties-tab-layer");
+    assert!(cx.debug_bounds("cut-option-tabs-place").is_none());
+    click(cx, "cut-option-tabs");
+    settle(cx, &view, "tabs on", |studio| {
+        studio
+            .document
+            .vector_assignment(id)
+            .is_ok_and(|a| a.cut.settings.cut_options.tabs_enabled)
+    });
+    click(cx, "cut-option-tabs-holes");
+    settle(cx, &view, "no tabs in holes", |studio| {
+        let a = studio.document.vector_assignment(id).unwrap();
+        a.cut.settings.cut_options.tabs_skip_holes
+    });
+    click(cx, "cut-option-tabs-place");
+    let placed = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |studio, _| {
+            let document = studio.handle.document();
+            let shape = document.shapes.iter().find(|s| s.id() == id).unwrap();
+            let tabs = &document.vector_assignment(id).unwrap().hand_tabs;
+            lasercraft::hand_tabs::positions(shape, tabs)
+        })
+    };
+    let press = |cx: &mut VisualTestContext, at: (f32, f32)| {
+        let at = bed_point(cx, &view, at);
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    };
+    press(cx, (50., 20.));
+    press(cx, (100., 50.));
+    let tabs = placed(cx);
+    assert_eq!(tabs.len(), 2, "{tabs:?}");
+    assert!((tabs[0].x - 50.).abs() < 1. && (tabs[0].y - 20.).abs() < 1e-6);
+    assert!((tabs[1].x - 100.).abs() < 1e-6 && (tabs[1].y - 50.).abs() < 1.);
+    // Inside the object nothing is placed, and the object stays selected.
+    press(cx, (60., 50.));
+    assert_eq!(placed(cx).len(), 2);
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.message,
+            "Click on a closed outline of the selected object"
+        );
+        assert_eq!(studio.selection.observed.targets.len(), 1);
+    });
+    press(cx, (50., 20.));
+    assert_eq!(placed(cx), [tabs[1]]);
+    cx.simulate_keystrokes("escape");
+    assert!(view.read_with(cx, |studio, _| studio.placing_tabs().is_none()));
+    // Placing again, then another tool: the canvas is free for drawing.
+    click(cx, "cut-option-tabs-place");
+    assert!(view.read_with(cx, |studio, _| studio.placing_tabs() == Some(id)));
+    view.update(cx, |studio, _| studio.change_draw_tool(Tool::Rectangle));
+    assert!(view.read_with(cx, |studio, _| studio.placing_tabs().is_none()));
+    view.update(cx, |studio, _| studio.change_draw_tool(Tool::Select));
+    click(cx, "cut-option-tabs-clear");
+    settle(cx, &view, "tabs removed", |studio| {
+        let a = studio.document.vector_assignment(id).unwrap();
+        a.hand_tabs.is_empty()
+    });
+    action(&handle, "undo", json!({}));
+    assert_eq!(placed(cx).len(), 1);
+}
+
 /// Opens the node editor on a rectangle, then changes tool or sheet.
 fn node_editing_ends(cx: &mut TestAppContext, switch_tool: bool) {
     let (view, cx) = open(cx, Studio::new());

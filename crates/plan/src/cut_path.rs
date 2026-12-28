@@ -91,18 +91,29 @@ pub(crate) fn cut_path(
             })
             .collect(),
     };
+    // Tabs placed by hand replace the automatic ones on their outline.
+    let hand_tabs: Vec<Point> = item
+        .hand_tabs
+        .iter()
+        .filter(|tab| item.contours.is_none() || tab.contour_index == contour_index)
+        .map(|tab| tab.point)
+        .collect();
+    let without_tabs = options.tabs_skip_holes
+        && hand_tabs.is_empty()
+        && options.tabs_enabled
+        && is_hole(item, contour_index, start);
     let options = &CutOptions {
         // Kerf offset, overcut and tabs need a closed outline.
         kerf_enabled: options.kerf_enabled && closed(points),
         overcut_enabled: options.overcut_enabled && closed(points),
-        tabs_enabled: options.tabs_enabled && closed(points),
+        tabs_enabled: options.tabs_enabled && closed(points) && !without_tabs,
         ..*options
     };
     if !options.needs_closed_outline() && !options.perforation_enabled && shared.is_empty() {
         return Ok(plain());
     }
     if !(options.kerf_enabled && options.kerf_distance_mm != 0.0) {
-        return Ok(walk(points, options, shared)?.unwrap_or_else(plain));
+        return Ok(walk(points, options, &hand_tabs, shared)?.unwrap_or_else(plain));
     }
     let area = twice_area(points);
     if area == 0.0 || !area.is_finite() {
@@ -144,7 +155,7 @@ pub(crate) fn cut_path(
     outline.pop();
     outline.rotate_left(nearest);
     outline.push(outline[0]);
-    walk(&outline, options, &[])?.ok_or_else(too_large)
+    walk(&outline, options, &hand_tabs, &[])?.ok_or_else(too_large)
 }
 
 /// Miter joins, bevelled past `MITER_LIMIT`, offsetting by `outward` mm.
@@ -364,8 +375,137 @@ fn dashes(length: f64, closed: bool, options: &CutOptions) -> Result<(f64, f64),
     Ok((cut * scale, (cut + skip) * scale))
 }
 
+/// An outline that turns more than this within `TURN_MM` has a sharp corner.
+const SHARP_TURN: f64 = 35.0 * std::f64::consts::PI / 180.0;
+const TURN_MM: f64 = 0.05;
+/// Automatic tabs end at least this far from a sharp corner, where they fit.
+const CORNER_CLEARANCE_MM: f64 = 1.0;
+
+/// The sharp corners of a closed outline, in mm along it.
+fn sharp_corners(outline: &[Point], lengths: &[f64]) -> Vec<f64> {
+    let n = lengths.len();
+    let direction = |i: usize, step: usize| {
+        // The far end of the edges before (`step` = n - 1) or after vertex i.
+        let (mut at, mut length) = (i, 0.0);
+        for _ in 0..n {
+            length += if step == 1 {
+                lengths[at]
+            } else {
+                lengths[(at + n - 1) % n]
+            };
+            at = (at + step) % n;
+            if length >= TURN_MM {
+                break;
+            }
+        }
+        let (a, b) = if step == 1 { (i, at) } else { (at, i) };
+        (outline[b].y - outline[a].y).atan2(outline[b].x - outline[a].x)
+    };
+    let mut corners = Vec::new();
+    let mut at = 0.0;
+    for (i, length) in lengths.iter().enumerate() {
+        let turn = direction(i, 1) - direction(i, n - 1);
+        if turn.sin().atan2(turn.cos()).abs() > SHARP_TURN {
+            corners.push(at);
+        }
+        at += length;
+    }
+    corners
+}
+
+/// The centres of `count` automatic tabs. Each keeps to its own equal share of
+/// the outline: in the middle, or as near it as sharp corners allow.
+fn automatic_tabs(
+    outline: &[Point],
+    lengths: &[f64],
+    count: usize,
+    options: &CutOptions,
+) -> Vec<f64> {
+    let half = options.tab_size_mm / 2.0;
+    let perimeter: f64 = lengths.iter().sum();
+    let share = perimeter / count as f64;
+    let mut corners = if options.tabs_avoid_corners {
+        sharp_corners(outline, lengths)
+    } else {
+        Vec::new()
+    };
+    // The start is also the end.
+    if corners.first() == Some(&0.0) {
+        corners.push(perimeter);
+    }
+    let clearance = half + CORNER_CLEARANCE_MM;
+    let to_corner = |s: f64| {
+        let next = corners.partition_point(|&c| c < s);
+        let around = |i: usize| {
+            let d = (corners[i % corners.len()] - s).abs();
+            d.min(perimeter - d)
+        };
+        around(next).min(around(next + corners.len() - 1))
+    };
+    (0..count)
+        .map(|k| {
+            let middle = (k as f64 + 0.5) * share;
+            let reach = share / 2.0 - half;
+            if corners.is_empty() || reach <= 0.0 || to_corner(middle) >= clearance {
+                return middle;
+            }
+            let (low, high) = (middle - reach, middle + reach);
+            // The nearest clear places lie beside a corner; when none is clear,
+            // the best is between two corners or at an end of the share.
+            let first = corners.partition_point(|&c| c < low - clearance);
+            let last = corners.partition_point(|&c| c <= high + clearance);
+            let near = &corners[first..last];
+            let places = near
+                .iter()
+                .flat_map(|c| [c - clearance, c + clearance])
+                .chain(near.windows(2).map(|pair| (pair[0] + pair[1]) / 2.0))
+                .chain([low, high])
+                .filter(|place| (low..=high).contains(place));
+            let score = |place: f64| {
+                let clear = to_corner(place).min(clearance - 1e-9);
+                (clear, -(place - middle).abs())
+            };
+            places
+                .max_by(|&a, &b| {
+                    let (a, b) = (score(a), score(b));
+                    a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+                })
+                .unwrap_or(middle)
+        })
+        .collect()
+}
+
+/// The stretches `half` either side of `centres` on a closed outline, in order
+/// and joined where they meet; one across the start is in two parts.
+fn tab_stretches(mut centres: Vec<f64>, half: f64, perimeter: f64) -> Vec<(f64, f64)> {
+    if !centres.is_empty() && 2.0 * half >= perimeter {
+        return vec![(0.0, perimeter)];
+    }
+    centres.sort_by(f64::total_cmp);
+    let mut parts: Vec<(f64, f64)> = Vec::with_capacity(centres.len() + 1);
+    for centre in centres {
+        let (start, end) = (centre - half, centre + half);
+        parts.push((start.max(0.0), end.min(perimeter)));
+        if start < 0.0 {
+            parts.push((perimeter + start, perimeter));
+        }
+        if end > perimeter {
+            parts.push((0.0, end - perimeter));
+        }
+    }
+    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut joined: Vec<(f64, f64)> = Vec::with_capacity(parts.len());
+    for part in parts {
+        match joined.last_mut() {
+            Some(last) if part.0 <= last.1 => last.1 = last.1.max(part.1),
+            _ => joined.push(part),
+        }
+    }
+    joined
+}
+
 /// Walk an outline once, a closed one then on past the start by the overcut,
-/// marking the tab stretches centred on evenly spaced points and the
+/// marking the tab stretches, at the `hand_tabs` if there are any, and the
 /// perforation gaps. Where a gap and a tab meet, the laser is off; the part of
 /// a dash inside a tab keeps the tab power. The overcut repeats the first
 /// dashes and never cuts into a gap. The `shared` stretches are left out, see
@@ -374,6 +514,7 @@ fn dashes(length: f64, closed: bool, options: &CutOptions) -> Result<(f64, f64),
 fn walk(
     outline: &[Point],
     options: &CutOptions,
+    hand_tabs: &[Point],
     shared: &[Shared],
 ) -> Result<Option<CutPath>, PlanarJobError> {
     let lengths: Vec<f64> = outline
@@ -385,27 +526,28 @@ fn walk(
         return Ok(None);
     }
     let half = options.tab_size_mm / 2.0;
-    let count = match options.tab_placement {
-        _ if !options.tabs_enabled => 0.0,
-        TabPlacement::Count => f64::from(options.tab_count),
-        TabPlacement::Spacing => (perimeter / options.tab_spacing_mm).round().max(1.0),
-    };
-    if count > MAX_TABS {
-        return Err(PlanarJobError::OutputTooLarge);
-    }
-    let spacing = perimeter / count;
-    let centres: Vec<f64> = (0..count as usize)
-        .map(|k| (k as f64 + 0.5) * spacing)
-        .collect();
-    // The centres are evenly spaced, so only the nearest one can hold `s`.
-    let in_tab = |s: f64| {
-        if count == 0.0 {
-            return false;
+    let centres = if !options.tabs_enabled {
+        Vec::new()
+    } else if !hand_tabs.is_empty() {
+        hand_tabs
+            .iter()
+            .filter_map(|&tab| Some(crate::hand_tabs::nearest_on(outline, tab)?.0))
+            .collect()
+    } else {
+        let count = match options.tab_placement {
+            TabPlacement::Count => f64::from(options.tab_count),
+            TabPlacement::Spacing => (perimeter / options.tab_spacing_mm).round().max(1.0),
+        };
+        if count > MAX_TABS {
+            return Err(PlanarJobError::OutputTooLarge);
         }
-        let u = s.rem_euclid(perimeter);
-        let nearest = ((u / spacing) - 0.5).round();
-        let d = (u - (nearest + 0.5) * spacing).abs();
-        d.min(perimeter - d) < half
+        automatic_tabs(outline, &lengths, count as usize, options)
+    };
+    let tabs = tab_stretches(centres, half, perimeter);
+    let in_tab = |s: f64| {
+        let s = s.rem_euclid(perimeter);
+        let next = tabs.partition_point(|tab| tab.1 < s);
+        tabs.get(next).is_some_and(|tab| tab.0 < s)
     };
     let perforation = options
         .perforation_enabled
@@ -429,10 +571,9 @@ fn walk(
     let laps = (end / perimeter).ceil() as usize;
     let mut boundaries: Vec<f64> = (0..laps)
         .flat_map(|lap| {
-            centres.iter().flat_map(move |c| {
-                let base = c + lap as f64 * perimeter;
-                [base - half, base + half]
-            })
+            let base = lap as f64 * perimeter;
+            tabs.iter()
+                .flat_map(move |tab| [base + tab.0, base + tab.1])
         })
         .collect();
     if let Some((cut, period)) = perforation {
@@ -675,7 +816,7 @@ mod tests {
             ..CutOptions::OFF
         };
         let started = std::time::Instant::now();
-        let path = super::walk(&outline, &options, &[]).unwrap().unwrap();
+        let path = super::walk(&outline, &options, &[], &[]).unwrap().unwrap();
         assert!(
             started.elapsed().as_secs_f64() < 1.0,
             "{:?}",
@@ -692,7 +833,7 @@ mod tests {
             .map(|(x, y)| Point { x, y })
             .to_vec();
         assert!(matches!(
-            super::walk(&huge, &options, &[]),
+            super::walk(&huge, &options, &[], &[]),
             Err(crate::job::PlanarJobError::OutputTooLarge)
         ));
     }
@@ -960,6 +1101,7 @@ mod tests {
         let options = CutOptions {
             overcut_enabled: true,
             tabs_enabled: true,
+            tabs_avoid_corners: false,
             ..kerf(0.2)
         };
         assert_eq!(
@@ -1020,6 +1162,178 @@ mod tests {
             ..kerf(0.5)
         };
         assert_eq!(job(open.clone(), options), job(open, CutOptions::OFF));
+    }
+
+    fn tabs(count: u8, size: f64) -> CutOptions {
+        CutOptions {
+            tabs_enabled: true,
+            tab_count: count,
+            tab_size_mm: size,
+            ..CutOptions::OFF
+        }
+    }
+
+    /// The middle of each tab in a motion, in the order cut.
+    fn tab_centres(motion: &str) -> Vec<(f64, f64)> {
+        let point = |line: &str| -> (f64, f64) {
+            let end = line.find('S').unwrap_or(line.len());
+            let (x, y) = line[3..end].split_once('Y').unwrap();
+            (x.parse().unwrap(), y.parse().unwrap())
+        };
+        motion
+            .split("# breakPointStart\n")
+            .skip(1)
+            .map(|tab| {
+                let tab = tab.split("# breakPointEnd").next().unwrap();
+                let ends: Vec<_> = tab.lines().map(point).collect();
+                let (a, b) = (ends[0], ends[ends.len() - 1]);
+                ((a.0 + b.0) / 2., (a.1 + b.1) / 2.)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn automatic_tabs_keep_off_sharp_corners() {
+        // Evenly spread, two tabs of a square fall on two of its corners: each
+        // starts 1 mm past its corner instead.
+        assert_eq!(
+            job(box_at(10.0, 10.0, 20.0, 20.0), tabs(2, 2.0)),
+            "G0X10Y10\nG0Z3.000\nG0X10Y10\nG1X30Y10S10F960\nG1X30Y11\n\
+             # breakPointStart\nG0X30Y11\nG1X30Y13S0F960\n# breakPointEnd\n\
+             G0X30Y13\nG1X30Y30S10F960\nG1X10Y30\nG1X10Y29\n\
+             # breakPointStart\nG0X10Y29\nG1X10Y27S0F960\n# breakPointEnd\n\
+             G0X10Y27\nG1X10Y10S10F960\n"
+        );
+        let on_corners = CutOptions {
+            tabs_avoid_corners: false,
+            ..tabs(2, 2.0)
+        };
+        assert!(
+            job(box_at(10.0, 10.0, 20.0, 20.0), on_corners)
+                .contains("G0X29Y10\nG1X30Y10S0F960\nG1X30Y11\n# breakPointEnd\n")
+        );
+        // Four fall mid-side already and stay there.
+        assert_eq!(
+            tab_centres(&job(box_at(10.0, 10.0, 20.0, 20.0), tabs(4, 2.0))),
+            [(20.0, 10.0), (30.0, 20.0), (20.0, 30.0), (10.0, 20.0)]
+        );
+        // Sides too short to clear both corners: the middle of a side.
+        assert_eq!(
+            tab_centres(&job(box_at(10.0, 10.0, 2.0, 2.0), tabs(2, 0.5))),
+            [(12.0, 11.0), (10.0, 11.0)]
+        );
+        // Many tabs keep their number and never meet.
+        let many = job(box_at(10.0, 10.0, 12.0, 8.0), tabs(9, 1.0));
+        assert_eq!(tab_centres(&many).len(), 9);
+        // A circle has no corner: the tabs stay evenly spread.
+        let circle = Shape::Ellipse {
+            id: 1,
+            radius_x: 20.0,
+            radius_y: 20.0,
+            transform: crate::curves::CurveTransform {
+                translate_x: 50.0,
+                translate_y: 50.0,
+                ..Default::default()
+            },
+        };
+        let centres = tab_centres(&job(circle, tabs(2, 0.5)));
+        assert_eq!(centres.len(), 2);
+        let across = (centres[0].0 - centres[1].0).hypot(centres[0].1 - centres[1].1);
+        assert!((across - 40.0).abs() < 0.02, "{centres:?}");
+    }
+
+    /// A 20 mm square with a 10 mm hole, and tabs placed on the canvas.
+    fn washer(options: CutOptions, placed: &[(f64, f64)]) -> String {
+        let contour = |x0: f64, x1: f64| OutlineContour {
+            start: Point { x: x0, y: x0 },
+            segments: [(x1, x0), (x1, x1), (x0, x1), (x0, x0)]
+                .map(|(x, y)| CurveSegment::Line { to: Point { x, y } })
+                .to_vec(),
+            closed: true,
+        };
+        let shape = Shape::Outline {
+            id: 1,
+            outline: CompoundOutline {
+                contours: vec![contour(10.0, 30.0), contour(15.0, 25.0)],
+            },
+            transform: Default::default(),
+        };
+        let points: Vec<_> = placed.iter().map(|&(x, y)| Point { x, y }).collect();
+        let anchors = crate::hand_tabs::place(&shape, &points).unwrap();
+        let (mut document, context) = prepare(shape, options);
+        document.processing_settings[0].hand_tabs = anchors;
+        motion(&document, context)
+    }
+
+    #[test]
+    fn placed_tabs_replace_the_automatic_ones_on_their_outline_only() {
+        let sorted = |motion: &str| {
+            let mut centres = tab_centres(motion);
+            centres.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            centres
+        };
+        // Automatic: one on each outline, a half turn from the start.
+        let automatic = sorted(&washer(tabs(1, 2.0), &[]));
+        assert_eq!(automatic, [(23.0, 25.0), (28.0, 30.0)]);
+        // Two on the outside; the hole keeps its automatic tab.
+        assert_eq!(
+            sorted(&washer(tabs(1, 2.0), &[(20.0, 10.0), (30.0, 12.5)])),
+            [(20.0, 10.0), (23.0, 25.0), (30.0, 12.5)]
+        );
+        // One on the hole only.
+        assert_eq!(
+            sorted(&washer(tabs(1, 2.0), &[(15.0, 18.0)])),
+            [(15.0, 18.0), (28.0, 30.0)]
+        );
+        // Holes without automatic tabs; one placed there by hand stays.
+        let skip = CutOptions {
+            tabs_skip_holes: true,
+            ..tabs(1, 2.0)
+        };
+        assert_eq!(sorted(&washer(skip, &[])), [(28.0, 30.0)]);
+        assert_eq!(
+            sorted(&washer(skip, &[(15.0, 18.0)])),
+            [(15.0, 18.0), (28.0, 30.0)]
+        );
+        // With tabs off, placed tabs do nothing.
+        assert_eq!(
+            washer(CutOptions::OFF, &[(20.0, 10.0)]),
+            washer(CutOptions::OFF, &[])
+        );
+    }
+
+    /// Placed at the start of the outline, a tab covers both sides of it; the
+    /// kerf offset moves the tab with the cut.
+    #[test]
+    fn a_placed_tab_may_sit_on_the_start_and_moves_with_the_kerf() {
+        let place = |options: CutOptions, at: &[(f64, f64)]| {
+            let (mut document, context) = prepare(box_at(10.0, 10.0, 20.0, 20.0), options);
+            let points: Vec<_> = at.iter().map(|&(x, y)| Point { x, y }).collect();
+            document.processing_settings[0].hand_tabs =
+                crate::hand_tabs::place(&document.shapes[0], &points).unwrap();
+            motion(&document, context)
+        };
+        assert_eq!(
+            place(tabs(2, 2.0), &[(10.0, 10.0)]),
+            "G0X10Y10\nG0Z3.000\nG0X10Y10\n\
+             # breakPointStart\nG0X10Y10\nG1X11Y10S0F960\n# breakPointEnd\n\
+             G0X11Y10\nG1X30Y10S10F960\nG1X30Y30\nG1X10Y30\nG1X10Y11\n\
+             # breakPointStart\nG0X10Y11\nG1X10Y10S0F960\n# breakPointEnd\n"
+        );
+        let options = CutOptions {
+            kerf_enabled: true,
+            kerf_distance_mm: 0.5,
+            ..tabs(2, 2.0)
+        };
+        assert_eq!(
+            tab_centres(&place(options, &[(20.0, 10.0), (30.0, 15.0)])),
+            [(20.0, 9.5), (30.5, 15.0)]
+        );
+        // Overlapping tabs are one.
+        assert_eq!(
+            tab_centres(&place(tabs(2, 2.0), &[(20.0, 10.0), (21.0, 10.0)])),
+            [(20.5, 10.0)]
+        );
     }
 
     fn perforated(cut: f64, skip: f64) -> CutOptions {
@@ -1135,6 +1449,7 @@ mod tests {
             tab_count: 1,
             tab_size_mm: 4.0,
             tab_power_percent: 5.0,
+            tabs_avoid_corners: false,
             overcut_enabled: true,
             overcut_mm: 1.0,
             ..perforated(6.0, 4.0)

@@ -401,7 +401,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "object",
         "test-grid",
         "create_material_test_grid",
-        "Add a material test grid of power, speed or passes cells with labels",
+        "Add a material test grid of power, speed, passes, focus or lines per cm with labels",
     ),
     (
         "object",

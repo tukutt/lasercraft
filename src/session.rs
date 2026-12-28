@@ -923,6 +923,7 @@ impl SessionState {
                 | Command::AdvanceTextVariables(_)
                 | Command::SetCode(_)
                 | Command::EditPath(_)
+                | Command::SetHandTabs(_)
                 | Command::VectorBegin(_)
                 | Command::VectorAddPoint(_)
                 | Command::VectorFinish(_)

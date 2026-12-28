@@ -32,6 +32,7 @@ mod framing_panel;
 mod framing_ui;
 mod generator_ui;
 mod geometry;
+mod hand_tabs_ui;
 mod history_ui;
 mod inspector_ui;
 mod jog_ui;
@@ -1557,6 +1558,8 @@ struct Studio {
     geometry: Geometry,
     canvas_paths: std::rc::Rc<std::cell::RefCell<CanvasPaths>>,
     preview_geometry: Option<Geometry>,
+    /// The object Cut tabs are being placed on by hand.
+    tab_placing: Option<u64>,
     preview_playback: Option<preview_ui::Playback>,
     preview_scrub_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     preview_revision: Option<(String, u64)>,
@@ -2019,6 +2022,7 @@ impl Studio {
             geometry,
             canvas_paths: Default::default(),
             preview_geometry: None,
+            tab_placing: None,
             preview_playback: None,
             preview_scrub_bounds: Default::default(),
             preview_revision: None,
@@ -2406,6 +2410,7 @@ impl Studio {
         if sheet_context_changed {
             // The node editor is bound to the shape in the sheet it was opened in.
             self.pen.edit = None;
+            self.tab_placing = None;
             // So is marking the bed photo, and a phone page waiting to send one.
             self.bed_photo.marking = None;
             if self.bed_photo.phone.take().is_some() {
