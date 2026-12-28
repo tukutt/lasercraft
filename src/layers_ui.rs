@@ -310,6 +310,27 @@ impl Studio {
                         cx.notify();
                     })),
             );
+            for later in row.operations.into_iter().skip(1) {
+                let id = format!("layer-row-{layer}-operation-{}", later.number);
+                panel = panel.child(
+                    div()
+                        .debug_selector(move || id)
+                        .h(px(20.))
+                        .pl(px(21.))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .text_size(px(10.))
+                        .text_color(rgb(palette().text_muted))
+                        .when(!later.output, |el| el.opacity(0.5))
+                        .child("then")
+                        .child(object_tree_ui::operation_badge(
+                            self.document.tool,
+                            later.operation,
+                        ))
+                        .child(div().min_w_0().truncate().child(later.summary)),
+                );
+            }
         }
         panel
     }

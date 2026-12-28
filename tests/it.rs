@@ -133,6 +133,8 @@ mod job_actions;
 mod job_archive;
 #[path = "joined_frame_cut_session.rs"]
 mod joined_frame_cut_session;
+#[path = "layer_operations.rs"]
+mod layer_operations;
 #[path = "layer_ordering.rs"]
 mod layer_ordering;
 #[path = "layer_ordering_adapters.rs"]

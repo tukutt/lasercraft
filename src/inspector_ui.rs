@@ -794,7 +794,8 @@ impl Studio {
             .flex_col()
             .child(self.selection_layer_row(cx))
             .children(self.layer_name_row(cx))
-            .children(self.layer_default_row(cx));
+            .children(self.layer_default_row(cx))
+            .children(self.layer_operations_section(cx));
         let selection_ids = lasercraft::controller::resolve_target_leaf_ids(
             &self.document,
             &self.selection.observed.targets,

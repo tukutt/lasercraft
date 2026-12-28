@@ -161,6 +161,7 @@ fn a_layer_set_to_info_takes_its_objects_off_the_laser() {
     LayerEdit {
         layer: 7,
         name: None,
+        number: None,
         output: None,
         operation: Some(VectorOperation::Info),
         score: None,

@@ -9,6 +9,7 @@ use crate::job::PlanarJobError;
 use crate::leads::{self, LeadReport};
 use crate::model::{CutOptions, Point, ProcessSettings};
 use crate::processing::{ProcessingDocumentPreview, ProcessingItem};
+use lasercraft_model::layer_operations::operation_index;
 use std::collections::HashMap;
 
 /// One outline of an object, as the job will cut it before its Cut options.
@@ -182,7 +183,12 @@ fn shared_stretches(outlines: &[Outline]) -> Result<Vec<Vec<Shared>>, PlanarJobE
         let settings = outline.item.settings;
         if applies(&settings.cut_options) {
             groups
-                .entry(format!("{:?} {settings:?}", outline.item.mode))
+                // Two operations of a layer never share: both were asked for.
+                .entry(format!(
+                    "{:?} {} {settings:?}",
+                    outline.item.mode,
+                    operation_index(outline.item.source.id())
+                ))
                 .or_insert((settings, Vec::new()))
                 .1
                 .push(index);

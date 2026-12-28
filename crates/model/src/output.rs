@@ -90,11 +90,8 @@ impl Document {
                         .is_none_or(|layer| self.layer_output(*layer))
             })
             .collect();
-        shapes.sort_by_cached_key(|shape| {
-            layers
-                .get(&shape.id())
-                .map_or(0, |layer| self.layer_rank(*layer))
-        });
+        let rank = self.output_rank();
+        shapes.sort_by_cached_key(|shape| rank(shape.id()));
         shapes.into_iter()
     }
     pub(crate) fn validate_output(&self) -> Result<(), crate::model::DocumentError> {

@@ -188,6 +188,7 @@ impl Studio {
             .chain(self.material_search_input.iter())
             .chain(self.rename_input.iter())
             .chain(self.layer_names.inputs())
+            .chain(self.layer_operations.inputs())
             .chain(self.sheets.input.iter())
             .chain(self.object_tree.input.iter())
             .map(|input| input.read(cx).focus_handle(cx))

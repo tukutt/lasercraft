@@ -1760,6 +1760,10 @@ pub struct Document {
     /// The cut list: layers in the order the job runs them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<crate::layers::Layer>,
+    /// Set only while a job is prepared, by [`Document::for_output`]: the job
+    /// then follows the cut list strictly, operation by operation.
+    #[serde(skip)]
+    pub several_operations: bool,
     /// A photo of the bed shown under the artwork; never part of a job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed_photo: Option<crate::bed_photo::BedPhoto>,
@@ -1810,6 +1814,7 @@ impl Default for Document {
             power_scales: Vec::new(),
             clip_masks: Vec::new(),
             layers: Vec::new(),
+            several_operations: false,
             bed_photo: None,
         }
     }
@@ -2721,6 +2726,7 @@ mod tests {
             power_scales: Vec::new(),
             clip_masks: Vec::new(),
             layers: Vec::new(),
+            several_operations: false,
             bed_photo: None,
         }
         .with_vector_bindings();

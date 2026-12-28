@@ -300,11 +300,24 @@ impl Studio {
                         div()
                             .flex_shrink_0()
                             .text_color(rgb(palette().text_muted))
-                            .child(format!(
-                                "{} · {}",
-                                self.document.tool.operation_label(row.operation),
-                                row.summary
-                            )),
+                            .child(if row.operations.is_empty() {
+                                format!(
+                                    "{} · {}",
+                                    self.document.tool.operation_label(row.operation),
+                                    row.summary
+                                )
+                            } else {
+                                // What goes out, in the order it runs.
+                                (row.operations.iter())
+                                    .filter(|operation| operation.output)
+                                    .map(|operation| {
+                                        let label =
+                                            self.document.tool.operation_label(operation.operation);
+                                        format!("{label} · {}", operation.summary)
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(", then ")
+                            }),
                     ),
             );
         }

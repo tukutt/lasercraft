@@ -8970,6 +8970,89 @@ fn layers_are_renamed_in_the_list_and_the_layer_tab(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_layer_runs_several_operations_from_the_layer_tab(cx: &mut TestAppContext) {
+    use lasercraft::material_context::VectorOperation::{Cut, Fill, Score};
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    handle.add_rectangle(20., 30., 40., 20.).unwrap();
+    let list = |studio: &Studio| -> Vec<_> {
+        (studio.document.layers.iter())
+            .flat_map(|entry| {
+                std::iter::once((entry.settings.active_operation, entry.first_output))
+                    .chain((entry.more.iter()).map(|o| (o.settings.active_operation, o.output)))
+            })
+            .collect()
+    };
+    settle(cx, &view, "drawn", |studio| {
+        studio.document.shapes.len() == 1
+    });
+    click(cx, "layer-row-1");
+    settle(cx, &view, "layer 1 selected", |studio| {
+        studio.selection_layer() == Some(1)
+    });
+    bounds(cx, "layer-name");
+    assert!(cx.debug_bounds("layer-operation-row-1").is_none());
+    click(cx, "layer-operation-add-fill");
+    settle(cx, &view, "engrave added", |studio| {
+        list(studio) == [(Score, true), (Fill, true)]
+    });
+    click(cx, "layer-operation-add-cut");
+    settle(cx, &view, "cut added", |studio| list(studio).len() == 3);
+    bounds(cx, "layer-row-1-operation-3");
+
+    // The Cut's own fields; what isn't a number is refused.
+    click(cx, "layer-operation-row-3");
+    let enter = |cx: &mut VisualTestContext, field: usize, value: &str| {
+        click(cx, &format!("layer-operation-field-{field}"));
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+        cx.simulate_keystrokes("enter");
+    };
+    enter(cx, 0, "64");
+    enter(cx, 2, "3");
+    settle(cx, &view, "cut at 64%, three passes", |studio| {
+        let cut = &studio.document.layers[0].more[1].settings.cut.settings;
+        cut.power_percent == 64. && cut.passes == 3
+    });
+    enter(cx, 1, "fast");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.message, "Enter a number for Speed (mm/s)");
+        let first = &studio.document.layers[0].settings;
+        assert_ne!(first.cut.settings.power_percent, 64.);
+    });
+
+    // To the top: the tab then edits it in full.
+    click(cx, "layer-operation-up-3");
+    settle(cx, &view, "cut second", |studio| {
+        list(studio) == [(Score, true), (Cut, true), (Fill, true)]
+    });
+    click(cx, "layer-operation-output-1");
+    settle(cx, &view, "score off", |studio| !list(studio)[0].1);
+    view.update(cx, |studio, cx| {
+        studio.enter_preview();
+        cx.notify();
+    });
+    settle(cx, &view, "preview", |studio| {
+        studio.scene == Scene::Preview
+    });
+    bounds(cx, "preview-layers-1");
+    view.update(cx, |studio, cx| {
+        studio.scene = Scene::Editor;
+        cx.notify();
+    });
+    settle(cx, &view, "editor", |studio| studio.scene == Scene::Editor);
+    click(cx, "layer-operation-remove-1");
+    settle(cx, &view, "score removed", |studio| {
+        list(studio) == [(Cut, true), (Fill, true)]
+    });
+    click(cx, "layer-operation-remove-2");
+    settle(cx, &view, "one operation", |studio| {
+        list(studio) == [(Cut, true)] && studio.document.layer_output(1)
+    });
+    assert!(cx.debug_bounds("layer-operation-row-1").is_none());
+}
+
+#[gpui::test]
 fn the_cut_list_reorders_switches_output_and_edits_a_layer(cx: &mut TestAppContext) {
     use lasercraft::material_context::VectorOperation;
     let (view, cx) = open(cx, Studio::new());

@@ -352,6 +352,7 @@ pub(crate) fn candidate(
     source =
         crate::controller::preview_targets_translation(&source, &fragment.roots, delta.x, delta.y)?;
     let mut next = document.clone();
+    (next.fit_pasted_operations(&mut source)).map_err(|e| invalid(e.to_string()))?;
     let mut shape_map = HashMap::new();
     let mut group_map = HashMap::new();
     let first = document.next_id()?;

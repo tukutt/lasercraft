@@ -39,6 +39,7 @@ mod inspector_ui;
 mod jog_ui;
 mod kerf_test_ui;
 mod layer_names_ui;
+mod layer_operations_ui;
 mod layers_ui;
 mod length_field_ui;
 mod local_frame_ui;
@@ -1502,6 +1503,7 @@ struct Studio {
     line_fields: Option<shape_options_ui::LineFields>,
     power_scale_field: Option<length_field_ui::LengthField>,
     layer_names: layer_names_ui::LayerNames,
+    layer_operations: layer_operations_ui::LayerOperations,
     arc: arc_ui::ArcDraft,
     arc_fields: Option<arc_ui::ArcFields>,
     node_corner: Option<node_corner_ui::NodeCorner>,
@@ -1997,6 +1999,7 @@ impl Studio {
             line_fields: None,
             power_scale_field: None,
             layer_names: Default::default(),
+            layer_operations: Default::default(),
             arc: Default::default(),
             arc_fields: None,
             node_corner: None,
@@ -4179,6 +4182,7 @@ impl Render for Studio {
         self.ensure_line_fields(window, cx);
         self.ensure_power_scale_field(window, cx);
         self.ensure_layer_name(window, cx);
+        self.ensure_operation_editor(window, cx);
         self.ensure_arc_fields(window, cx);
         self.ensure_node_corner_input(window, cx);
         self.ensure_tool_fields(window, cx);

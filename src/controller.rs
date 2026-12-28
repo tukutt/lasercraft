@@ -1183,6 +1183,7 @@ impl Controller {
         {
             binding.active_operation = crate::material_context::VectorOperation::Fill;
         }
+        next.keep_own_operation(&[id]);
         self.commit_composition(next, vec![SelectionTarget::Shape { id }], false)?;
         Ok(id)
     }
@@ -2047,6 +2048,10 @@ impl Controller {
                 binding.active_operation = *operation;
             }
         }
+        let marked: Vec<u64> = (candidate.leaf_operations.keys())
+            .filter_map(|index| shape_ids.get(*index).copied())
+            .collect();
+        next.keep_own_operation(&marked);
         self.validate_document_candidate(&mut next)?;
         let next_epoch = self
             .selection_epoch
@@ -2251,6 +2256,7 @@ impl Controller {
                 }
             }));
         }
+        next.keep_own_operation(&(first..=last).collect::<Vec<_>>());
         let (left, top, right, bottom) = shapes.iter().map(Shape::bounds).fold(
             (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
             |(l, t, r, b), (x, y, w, h)| (l.min(x), t.min(y), r.max(x + w), b.max(y + h)),
@@ -2401,6 +2407,7 @@ impl Controller {
                 binding.active_operation = operation;
             }
         }
+        next.keep_own_operation(&ids);
         if generator.plain_cut() {
             Self::give_plain_layers(&mut next, &operations);
         }
@@ -4998,6 +5005,7 @@ mod tests {
             version: crate::model::DOCUMENT_VERSION,
             name: None,
             tool: Default::default(),
+            several_operations: false,
             electrostatic_mat: false,
             output_scopes: Vec::new(),
             width_mm: 300.0,

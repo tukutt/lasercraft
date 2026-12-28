@@ -1854,10 +1854,13 @@ impl Studio {
         true
     }
     pub(super) fn low_power_tip_required(&self) -> bool {
-        self.document
+        let Ok(document) = self.document.for_output() else {
+            return false;
+        };
+        document
             .output_shapes(lasercraft::output::OutputScope::PRIMARY)
             .any(|shape| {
-                self.document
+                document
                     .processing_settings(shape.id())
                     .is_ok_and(|resolved| resolved.active_settings().power_percent == 1.0)
             })
