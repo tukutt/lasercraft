@@ -493,6 +493,7 @@ fn settled_command_status_requires_repaint_even_when_callback_ticket_is_obsolete
         attempt_id: 7,
         epoch: 9,
         command: "pause",
+        admitted: true,
     };
     let mut status = super::ProcessingSnapshot {
         elapsed: None,
@@ -577,6 +578,7 @@ fn pending_process_command_settles_only_for_matching_lifecycle_and_fences_late_r
         attempt_id: 7,
         epoch: 9,
         command: "pause",
+        admitted: true,
     };
     let mut status = super::ProcessingSnapshot {
         elapsed: None,
@@ -599,6 +601,30 @@ fn pending_process_command_settles_only_for_matching_lifecycle_and_fences_late_r
     status.state = "paused".into();
     assert!(!pending.waiting_on(Some(&status)));
     status.state = "working".into();
+    // The machine refused it and goes on: the buttons must come back.
+    use lasercraft::transport::upload_session::{
+        ProcessingCommandOutcome as Outcome, ProcessingCommandStatus,
+    };
+    for (outcome, waiting) in [
+        (Outcome::Queued, true),
+        (Outcome::Sent, true),
+        (Outcome::Refused, false),
+        (Outcome::Unsent, false),
+    ] {
+        status.command = Some(ProcessingCommandStatus {
+            command: "pause".into(),
+            outcome,
+            code: None,
+        });
+        assert_eq!(pending.waiting_on(Some(&status)), waiting, "{outcome:?}");
+        // Until the session takes a new command, that is about the last one.
+        let asked = super::PendingProcessCommand {
+            admitted: false,
+            ..pending
+        };
+        assert!(asked.waiting_on(Some(&status)), "{outcome:?}");
+    }
+    status.command = None;
     status.connection_epoch += 1;
     assert!(!pending.waiting_on(Some(&status)));
     status.connection_epoch = 9;

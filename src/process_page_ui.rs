@@ -1234,6 +1234,16 @@ impl Studio {
                             .when(pending, |panel| panel.child(tr("Waiting for machine state…")))
                             .when_some(self.processing_feedback.as_ref().filter(|(attempt, epoch, _)| *attempt == status.attempt_id && *epoch == status.connection_epoch),
                                 |panel, (_, _, message)| panel.child(div().text_color(rgb(palette().danger)).child(tr(*message))))
+                            .when_some(
+                                // Until the job has moved on without the command.
+                                processing_command_notice(status).filter(|_| {
+                                    !pending
+                                        && (phase == "unknown"
+                                            || status.command.as_ref().is_some_and(|sent| {
+                                                process_command_available(&sent.command, phase)
+                                            }))
+                                }),
+                                |panel, notice| panel.child(div().debug_selector(|| "processing-command-notice".into()).text_center().text_color(rgb(palette().danger)).child(notice)))
                             .when_some(status.error.as_ref(), |panel, error| panel.child(div().text_color(rgb(palette().danger)).child(tr(processing_error_text(error)))))))
                     .child(actions)))
             .when(processing_camera_hint(self.hover_hint).is_some(), |page| page.children(self.hover_hint_tooltip(size)))
