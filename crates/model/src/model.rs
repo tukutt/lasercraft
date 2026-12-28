@@ -839,6 +839,47 @@ impl Shape {
         }
     }
 
+    /// A Line's length in mm and its direction on the canvas: degrees clockwise
+    /// from pointing right, within (-180, 180].
+    pub fn line_measure(&self) -> Result<(f64, f64), DocumentError> {
+        let [start, end] = self.world_line_endpoints()?;
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        let degrees = dy.atan2(dx).to_degrees();
+        Ok((
+            dx.hypot(dy),
+            if degrees <= -180. {
+                degrees + 360.
+            } else {
+                degrees
+            },
+        ))
+    }
+
+    /// Give a Line a length, a direction or both; its start stays put.
+    pub fn set_line_measure(
+        &mut self,
+        length: Option<f64>,
+        degrees: Option<f64>,
+    ) -> Result<(), DocumentError> {
+        let [start, _] = self.world_line_endpoints()?;
+        let (old_length, old_degrees) = self.line_measure()?;
+        let length = length.unwrap_or(old_length);
+        if !length.is_finite() || length <= 0. {
+            return Err("Line length must be finite and greater than zero".into());
+        }
+        let turn = degrees.unwrap_or(old_degrees) - old_degrees;
+        if !turn.is_finite() {
+            return Err("Line angle must be finite".into());
+        }
+        let at = kurbo::Vec2::new(start.x, start.y);
+        self.retransform(
+            kurbo::Affine::translate(at)
+                * kurbo::Affine::rotate(turn.to_radians())
+                * kurbo::Affine::scale(length / old_length)
+                * kurbo::Affine::translate(-at),
+        )
+    }
+
     /// Apply `affine` after the shape's own transform.
     pub fn retransform(&mut self, affine: kurbo::Affine) -> Result<(), DocumentError> {
         let (Self::Bitmap { transform, .. }

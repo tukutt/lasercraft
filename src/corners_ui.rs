@@ -1,5 +1,5 @@
-//! Corner radius and style of selected rectangles, in the selection bar as in
-//! Studio. The shared `set_corner_radius` action owns the change; the last value
+//! Corner radius and style of selected rectangles, in the Object tab.
+//! The shared `set_corner_radius` action owns the change; the last value
 //! set here is also the Rectangle tool's corners for new rectangles.
 use super::*;
 use crate::length_field_ui::LengthField;

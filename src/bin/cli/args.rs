@@ -461,6 +461,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "line",
+        "set_line",
+        "Set the length and direction of a line",
+    ),
+    (
+        "object",
         "align",
         "align_targets",
         "Align objects by edge or centre to each other, the bed or a key object",

@@ -322,6 +322,65 @@ fn translation_refuses_loss_of_a_nonzero_line_axis_without_history_or_group_muta
 }
 
 #[test]
+fn set_line_changes_length_and_direction_from_a_fixed_start() {
+    let mut c = Controller::new();
+    let id = c
+        .create_line(Point { x: 50., y: 60. }, Point { x: 30., y: 40. }, 0)
+        .unwrap();
+    let line = |c: &Controller| {
+        let shape = &c.document().shapes[0];
+        let [start, _] = shape.world_line_endpoints().unwrap();
+        let (length, degrees) = shape.line_measure().unwrap();
+        ((start.x, start.y), length, degrees)
+    };
+    let near = |got: ((f64, f64), f64, f64), length: f64, degrees: f64| {
+        let ((x, y), l, d) = got;
+        assert!(
+            (x - 50.).abs() < 1e-9
+                && (y - 60.).abs() < 1e-9
+                && (l - length).abs() < 1e-9
+                && (d - degrees).abs() < 1e-9,
+            "{got:?}, wanted {length} at {degrees}"
+        );
+    };
+    let slope = 40f64.atan2(30.).to_degrees();
+    near(line(&c), 50., slope);
+    let set = |c: &mut Controller, mut arguments: Value| {
+        arguments["id"] = json!(id);
+        run_action(c, "set_line", arguments)
+    };
+    assert_eq!(
+        set(&mut c, json!({"length_mm":100})).unwrap()["changed"],
+        true
+    );
+    near(line(&c), 100., slope);
+    set(&mut c, json!({"angle_degrees":-90,"length_mm":20})).unwrap();
+    near(line(&c), 20., -90.);
+    // One step each.
+    assert!(c.undo());
+    near(line(&c), 100., slope);
+    assert!(c.undo());
+    near(line(&c), 50., slope);
+    // Unchanged, refused and off-bed values leave the document alone.
+    let before = c.document().clone();
+    assert_eq!(
+        set(&mut c, json!({"length_mm":50})).unwrap()["changed"],
+        false
+    );
+    for bad in [
+        json!({}),
+        json!({"length_mm":0}),
+        json!({"length_mm":-5}),
+        json!({"length_mm":10000}),
+    ] {
+        assert!(set(&mut c, bad.clone()).is_err(), "{bad}");
+        assert_eq!(c.document(), &before);
+    }
+    let rectangle = c.add_rectangle(10., 10., 5., 5.).unwrap();
+    assert!(run_action(&mut c, "set_line", json!({"id":rectangle,"length_mm":9})).is_err());
+}
+
+#[test]
 fn private_token_kind_guards_and_pending_effects_preserve_one_commit() {
     let h_owner = lasercraft::session::SessionOwner::new().unwrap();
     let h = h_owner.client();

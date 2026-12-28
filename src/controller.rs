@@ -2391,6 +2391,40 @@ impl Controller {
         Ok(id)
     }
 
+    /// Set the length (mm), the direction (degrees clockwise from pointing
+    /// right) or both of a Line in one history step; its start stays put.
+    pub fn set_line(
+        &mut self,
+        id: u64,
+        length: Option<f64>,
+        degrees: Option<f64>,
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        if length.is_none() && degrees.is_none() {
+            return Err(CompositionError::validation(
+                "Give a length, an angle or both",
+            ));
+        }
+        let mut next = self.document().clone();
+        let Some(line) = next
+            .shapes
+            .iter_mut()
+            .find(|shape| shape.id() == id && matches!(shape, Shape::Line { .. }))
+        else {
+            return Err(CompositionError::validation(format!(
+                "Shape #{id} is not a line"
+            )));
+        };
+        let (old_length, old_degrees) = line.line_measure()?;
+        if length.is_none_or(|length| length == old_length)
+            && degrees.is_none_or(|degrees| degrees == old_degrees)
+        {
+            return Ok(false);
+        }
+        line.set_line_measure(length, degrees)?;
+        self.commit_transformed_target(next).map_err(Into::into)
+    }
+
     pub fn create_polygon(
         &mut self,
         x: f64,
