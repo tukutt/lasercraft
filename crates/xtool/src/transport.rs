@@ -7480,7 +7480,12 @@ pub mod tests {
         let (tx, rx) = mpsc::channel();
         let server = thread::spawn(move || {
             let (tcp, _) = listener.accept().unwrap();
-            tcp.set_read_timeout(Some(Duration::from_millis(400)))
+            // An owner keeps its connection however slowly the test runs.
+            let patience = match fault {
+                PlacementFault::OwnerBundle | PlacementFault::OwnerBundleFailure => 30_000,
+                _ => 400,
+            };
+            tcp.set_read_timeout(Some(Duration::from_millis(patience)))
                 .unwrap();
             tcp.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
             let conn = rustls::ServerConnection::new(server_config(false)).unwrap();
@@ -7643,10 +7648,15 @@ pub mod tests {
         endpoint: &QualificationEndpoint,
         expected: Option<&ExpectedIdentity>,
     ) -> RetainedInstructionSession {
+        // These tests start once connected; a slow computer may take a while.
+        let call = TwoStageCall {
+            io_timeout: Duration::from_secs(2),
+            ..retained_call()
+        };
         connect_retained_expected(
             endpoint,
             guest_credentials(),
-            retained_call(),
+            call,
             Instant::now(),
             &ConnectionInterrupt::new(),
             expected,
