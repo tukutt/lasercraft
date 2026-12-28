@@ -191,7 +191,7 @@ impl SessionState {
             .ok_or_else(|| {
                 ActionError::new("marking_revision_limit", "Marked areas revision exhausted")
             })?;
-        let mut xs_notes = None;
+        let mut import_notes = None;
         let mut next = if let Some(controller) = reload {
             ParkedProject {
                 saved_json: controller
@@ -240,9 +240,10 @@ impl SessionState {
                         let path = path.ok_or_else(|| {
                             ActionError::new("invalid_arguments", "A project path is required")
                         })?;
-                        if automation::is_xs(&path) {
-                            // A Studio project opens as a new, unsaved project.
-                            xs_notes = Some(automation::open_xs_project(&mut controller, &path)?);
+                        if automation::is_foreign_project(&path) {
+                            // Another program's project opens as a new, unsaved one.
+                            import_notes =
+                                Some(automation::open_foreign_project(&mut controller, &path)?);
                             None
                         } else {
                             let open = json!({"path":path});
@@ -252,7 +253,7 @@ impl SessionState {
                     } else {
                         None
                     };
-                    let saved_json = if xs_notes.is_some() {
+                    let saved_json = if import_notes.is_some() {
                         Vec::new()
                     } else {
                         controller
@@ -326,7 +327,7 @@ impl SessionState {
         if let Some(info) = recovered {
             self.adopt_recovered(&info);
         }
-        Ok(match xs_notes {
+        Ok(match import_notes {
             Some(warnings) => json!({"projects": self.project_tabs(), "warnings": warnings}),
             None => json!(self.project_tabs()),
         })

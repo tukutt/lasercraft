@@ -2360,6 +2360,61 @@ fn imports_a_dxf_and_processes_it_to_the_simulator(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// Opens a LightBurn project through the Open chooser path: it shows what was
+/// skipped, its layers and their LightBurn settings, and engraves on the
+/// simulator with Lasercraft's own.
+#[gpui::test]
+fn opens_a_lightburn_project_and_processes_it_to_the_simulator(cx: &mut TestAppContext) {
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    let handle = owner.client();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/lightburn/layer-modes.lbrn2");
+    view.update(cx, |studio, cx| {
+        let guard = studio.guard();
+        studio.accept_file_choice(super::FileAction::Open, guard, Some(path), cx);
+    });
+    settle(cx, &view, "LightBurn project opened", |studio| {
+        studio.document.name.as_deref() == Some("layer-modes")
+    });
+    view.read_with(cx, |studio, _| {
+        let message = &studio.message.text;
+        assert!(message.starts_with("Import notes · "), "{message}");
+        assert!(message.contains("choose settings for this laser"));
+        assert!(studio.metadata.dirty && studio.metadata.path.is_none());
+        assert_eq!(studio.geometry.error, None);
+        assert_eq!(
+            studio.document.layer_title(1),
+            "CUT (LightBurn: 35 %, 20 mm/s)"
+        );
+    });
+    let revision = handle.job().preparation_distance.revision;
+    action(
+        &handle,
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":revision}),
+    );
+    settle(cx, &view, "Distance accepted", |studio| {
+        studio
+            .automatic_distance
+            .ready(studio.upload.setup.distance_mm().ok())
+    });
+    click(cx, "process");
+    if view.read_with(cx, |studio, _| studio.process_tip_open.is_some()) {
+        click(cx, "process-tip-continue");
+    }
+    settle(cx, &view, "Process review open", |studio| {
+        studio.scene == Scene::Process && studio.upload.candidate.is_some() && !studio.upload.busy
+    });
+    click(cx, "process-start");
+    settle(cx, &view, "job prepared on the simulator", |_| {
+        simulator.operator(json!({"action":"query"})).unwrap()["state"]["status"] == "WORK_PREPARED"
+    });
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// Opens an xTool Studio project through the Open chooser path as a new unsaved project,
 /// shows what was skipped and processes its first canvas (every documented object kind,
 /// with Studio's settings) on the simulator.

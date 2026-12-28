@@ -69,15 +69,22 @@ fn project<T>(result: Result<T, crate::project::ProjectError>) -> ActionResult<T
         other => other.into(),
     })
 }
-/// An xTool Studio project, opened as a new unsaved project.
-pub fn is_xs(path: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("xs"))
+fn has_extension(path: &str, extensions: &[&str]) -> bool {
+    (Path::new(path).extension())
+        .is_some_and(|e| extensions.iter().any(|known| e.eq_ignore_ascii_case(known)))
 }
-/// Open an xTool Studio `.xs` project into `controller`; returns notes on what was skipped.
-pub fn open_xs_project(controller: &mut Controller, path: &str) -> ActionResult<Vec<String>> {
-    project(controller.open_xs_project(&file_io::read_project(path)?))
+/// A project of another program (`.xs`, `.lbrn2`, `.lbrn`), opened as a new unsaved project.
+pub fn is_foreign_project(path: &str) -> bool {
+    has_extension(path, &["xs", "lbrn2", "lbrn"])
+}
+/// Open such a project into `controller`; returns notes on what was skipped.
+pub fn open_foreign_project(controller: &mut Controller, path: &str) -> ActionResult<Vec<String>> {
+    let bytes = file_io::read_project(path)?;
+    if has_extension(path, &["xs"]) {
+        return project(controller.open_xs_project(&bytes));
+    }
+    let name = Path::new(path).file_stem().and_then(|name| name.to_str());
+    project(controller.open_lbrn_project(&bytes, name))
 }
 /// The bed photo as replies show it: its stored size and marks.
 fn layer_defaults_reply(controller: &Controller, changed: bool) -> Result<Value, ActionError> {
@@ -1211,8 +1218,8 @@ fn run_labelled_command(
             controller.load_json(&bytes)?;
             Ok(json!({"document": controller.document()}))
         }
-        Command::OpenFile(a) if is_xs(&a.path) => {
-            let warnings = open_xs_project(controller, &a.path)?;
+        Command::OpenFile(a) if is_foreign_project(&a.path) => {
+            let warnings = open_foreign_project(controller, &a.path)?;
             Ok(json!({"document": controller.document(), "warnings": warnings}))
         }
         Command::OpenFile(a) => {

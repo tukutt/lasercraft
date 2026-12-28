@@ -3,7 +3,7 @@ pub use lasercraft_model::ErrorCode;
 pub use lasercraft_model::{
     alignment, arc, arrays, bed_markers, bed_photo, clip_mask, code, composition, compound,
     corners, curves, design, detail_test, dxf_import, engraving_geometry, export, flip,
-    font_inventory, generators, hand_tabs, handles, index, io, layer_ordering, layers,
+    font_inventory, generators, hand_tabs, handles, index, io, layer_ordering, layers, lbrn_import,
     material_catalogue, material_context, material_test, measure, model, native_spaced,
     native_uniform, nesting, node_edit, object_state, output, path_edit, path_ops, pdf_import,
     picture, power_scale, primitives, print_and_cut, project, raster, raster_preprocess,
