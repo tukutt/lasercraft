@@ -47,12 +47,15 @@ impl Controller {
     }
 
     /// Let `mask`, a closed vector shape, clip the other targeted images and
-    /// closed shapes: they show and burn only inside it, keeping their own
-    /// geometry. `mask` defaults to the front-most targeted vector. One undo
-    /// step; the mask and what it clips are selected. Returns the mask's id.
+    /// closed shapes: they show and burn only inside it, or only `outside`,
+    /// keeping their own geometry. `mask` defaults to the front-most targeted
+    /// vector. An existing mask with objects it clips changes the side it
+    /// keeps. One undo step; the mask and what it clips are selected. Returns
+    /// the mask's id.
     pub fn make_clip_mask(
         &mut self,
         mask: Option<u64>,
+        outside: bool,
         targets: &[SelectionTarget],
     ) -> Result<u64, CompositionError> {
         self.composition_edit()?;
@@ -71,10 +74,16 @@ impl Controller {
             })?;
         let members: Vec<u64> = ids.into_iter().filter(|id| *id != mask).collect();
         let mut next = self.document().clone();
-        next.make_clip_mask(mask, members.clone())
+        next.make_clip_mask(mask, members, outside)
             .map_err(|e| CompositionError::validation(e.to_string()))?;
+        if next == *self.document() {
+            return Err(CompositionError::validation(
+                "Those objects already have that clipping mask",
+            ));
+        }
+        let clipped = next.clip_mask_of(mask).map(|clip| clip.members.clone());
         let selection = std::iter::once(mask)
-            .chain(members)
+            .chain(clipped.unwrap_or_default())
             .map(|id| SelectionTarget::Shape { id })
             .collect();
         self.commit_composition(next, selection, false)?;

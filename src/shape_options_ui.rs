@@ -190,7 +190,7 @@ fn path_facts(contours: &[node_edit::NodeContour]) -> String {
     }
 }
 
-fn option_button(id: &'static str, label: &'static str) -> Stateful<Div> {
+pub(super) fn option_button(id: &'static str, label: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .debug_selector(move || id.into())

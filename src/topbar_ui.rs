@@ -458,6 +458,11 @@ impl Studio {
                     self.make_clip_mask_enabled(),
                 ),
                 (
+                    "Mask the inside",
+                    "make-outside-mask",
+                    self.make_clip_mask_enabled(),
+                ),
+                (
                     "Release clipping mask",
                     "release-clipping-mask",
                     self.release_clip_mask_enabled(),
@@ -764,8 +769,9 @@ impl Studio {
             "split-text" => self.convert_selected_text(true),
             "trace-image" => self.open_trace_dialog(),
             "crop-image" => self.open_crop_dialog(window, cx),
-            "make-clipping-mask" => self.clip_mask_action(true),
-            "release-clipping-mask" => self.clip_mask_action(false),
+            "make-clipping-mask" => self.make_clip_mask(false),
+            "make-outside-mask" => self.make_clip_mask(true),
+            "release-clipping-mask" => self.release_clip_mask(),
             "attach-text-to-path" => self.attach_selected_text(true),
             "detach-text-from-path" => self.attach_selected_text(false),
             "front" => {

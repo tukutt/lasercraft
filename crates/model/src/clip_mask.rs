@@ -1,7 +1,7 @@
 //! Clipping masks (Studio's Mask): a closed vector shape that limits what
-//! the images and shapes it clips show and burn. They keep their own
-//! geometry; [`Document::masked`] clips them for display and processing, so
-//! releasing the mask gives them back whole.
+//! the images and shapes it clips show and burn, to its inside or its
+//! outside. They keep their own geometry; [`Document::masked`] clips them for
+//! display and processing, so releasing the mask gives them back whole.
 use crate::model::{Document, DocumentError, Shape};
 use crate::output::OutputScope;
 use crate::path_ops::{BooleanOperation, combine, world_path};
@@ -14,6 +14,9 @@ use std::collections::{HashMap, HashSet};
 pub struct ClipMask {
     /// The closed vector shape that clips. It is drawn but never processed.
     pub mask: u64,
+    /// Keep what is outside the mask instead of inside.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
     /// The images and closed vector shapes it clips.
     pub members: Vec<u64>,
 }
@@ -26,13 +29,30 @@ impl Document {
             .find(|clip| clip.mask == id || clip.members.contains(&id))
     }
 
-    /// Let `mask`, a closed vector shape, clip `members`: images or closed
-    /// vector shapes in no other clipping mask.
-    pub fn make_clip_mask(&mut self, mask: u64, members: Vec<u64>) -> Result<(), DocumentError> {
-        if members.is_empty() {
+    /// Let `mask`, a closed vector shape, clip `members` to its inside or
+    /// `outside`: images or closed vector shapes in no other clipping mask.
+    /// An existing mask, with some or none of the objects it clips, changes
+    /// the side it keeps for all of them.
+    pub fn make_clip_mask(
+        &mut self,
+        mask: u64,
+        members: Vec<u64>,
+        outside: bool,
+    ) -> Result<(), DocumentError> {
+        let same = |clip: &&mut ClipMask| {
+            clip.mask == mask && members.iter().all(|id| clip.members.contains(id))
+        };
+        if let Some(clip) = self.clip_masks.iter_mut().find(same) {
+            clip.outside = outside;
+        } else if members.is_empty() {
             return Err("Select the mask shape and at least one object to clip".into());
+        } else {
+            self.clip_masks.push(ClipMask {
+                mask,
+                outside,
+                members,
+            });
         }
-        self.clip_masks.push(ClipMask { mask, members });
         self.validate_clip_masks()?;
         // Check the geometry now, not first when the design is processed.
         self.masked().map(|_| ())
@@ -68,7 +88,11 @@ impl Document {
                 .copied()
                 .collect();
             if !members.is_empty() {
-                self.clip_masks.push(ClipMask { mask, members });
+                self.clip_masks.push(ClipMask {
+                    mask,
+                    outside: clip.outside,
+                    members,
+                });
             }
         }
     }
@@ -96,8 +120,8 @@ impl Document {
 
     /// The document as it is drawn and processed: each clipping mask's shape
     /// left out of Output, the vectors it clips cut to it (keeping their ids
-    /// and settings) and the images it clips transparent outside it. An
-    /// object the mask doesn't reach is left out of Output. Borrowed when the
+    /// and settings) and the images it clips transparent where they are cut. An
+    /// object with nothing left is left out of Output. Borrowed when the
     /// document has no clipping masks.
     pub fn masked(&self) -> Result<Cow<'_, Self>, DocumentError> {
         if self.clip_masks.is_empty() {
@@ -125,7 +149,7 @@ impl Document {
                     Shape::Bitmap {
                         asset, transform, ..
                     } => match asset
-                        .clipped(*transform, &path)
+                        .clipped(*transform, &path, clip.outside)
                         .map_err(|e| format!("Image #{id} can't be clipped: {e}"))?
                     {
                         Some(clipped) => {
@@ -141,11 +165,15 @@ impl Document {
                             )
                         };
                         let own = world_path(member).map_err(|_| unclippable())?;
-                        let outline = combine(&[own, path.clone()], BooleanOperation::Intersect)
+                        let operation = match clip.outside {
+                            true => BooleanOperation::Subtract,
+                            false => BooleanOperation::Intersect,
+                        };
+                        let outline = combine(&[own, path.clone()], operation)
                             .map_err(|_| unclippable())?
                             .pop()
                             .ok_or_else(unclippable)?;
-                        // An empty outline is invalid, so a missed vector
+                        // An empty outline is invalid, so a vector cut away
                         // keeps its geometry and only leaves Output.
                         let reached = !outline.contours.is_empty();
                         if reached {
@@ -217,7 +245,7 @@ mod tests {
             square(3, 15., 15., 10.),
         ]);
         let before = d.clone();
-        d.make_clip_mask(3, vec![1, 2]).unwrap();
+        d.make_clip_mask(3, vec![1, 2], false).unwrap();
         d.validate().unwrap();
         let masked = d.masked().unwrap();
         assert!(!masked.output_enabled(OutputScope::PRIMARY, 3));
@@ -255,9 +283,62 @@ mod tests {
     }
 
     #[test]
+    fn keeping_the_outside_cuts_a_hole_in_vectors_and_images() {
+        let mut d = document(vec![
+            black_image(1),
+            square(2, 0., 0., 40.),
+            square(3, 15., 15., 10.),
+            square(4, 17., 17., 2.),
+            square(5, 100., 100., 5.),
+        ]);
+        let before = d.clone();
+        d.make_clip_mask(3, vec![1, 2, 4, 5], true).unwrap();
+        d.validate().unwrap();
+        let masked = d.masked().unwrap();
+        masked.validate().unwrap();
+        let output = |id| masked.output_enabled(OutputScope::PRIMARY, id);
+        // Neither the mask nor the square it covers burns; the far one does.
+        assert_eq!([2, 3, 4, 5].map(output), [true, false, false, true]);
+        let hole = |shape: &Shape| kurbo::Shape::area(&world_path(shape).unwrap()).abs();
+        assert_eq!(masked.shapes[1].bounds(), d.shapes[1].bounds());
+        assert!((hole(&masked.shapes[1]) - 1500.).abs() < 1e-6);
+        assert!((hole(&masked.shapes[4]) - 25.).abs() < 1e-6);
+        // The image keeps its size and place, clear only under the mask:
+        // pixels 5 to 14 both ways.
+        let Shape::Bitmap {
+            asset, transform, ..
+        } = &masked.shapes[0]
+        else {
+            panic!("still an image")
+        };
+        assert_eq!((asset.info.pixel_width, asset.info.pixel_height), (20, 20));
+        assert_eq!((transform.translate_x, transform.translate_y), (10., 10.));
+        let rgba = asset.asset().unwrap().rgba_bytes();
+        for (i, alpha) in rgba.iter().skip(3).step_by(4).enumerate() {
+            let under = (5..15).contains(&(i % 20)) && (5..15).contains(&(i / 20));
+            assert_eq!(*alpha, if under { 0 } else { 255 }, "pixel {i}");
+        }
+        // The same objects can keep the other side; release gives all back.
+        d.make_clip_mask(3, vec![4], false).unwrap();
+        assert_eq!((d.clip_masks.len(), d.clip_masks[0].outside), (1, false));
+        d.release_clip_masks(&[4]);
+        assert_eq!(d, before);
+    }
+
+    #[test]
+    fn a_mask_that_covers_or_misses_an_image_drops_or_keeps_all_of_it() {
+        for (x, side, burns) in [(0., 50., false), (100., 5., true)] {
+            let mut d = document(vec![black_image(1), square(2, x, x, side)]);
+            d.make_clip_mask(2, vec![1], true).unwrap();
+            let masked = d.masked().unwrap();
+            assert_eq!(masked.output_enabled(OutputScope::PRIMARY, 1), burns);
+        }
+    }
+
+    #[test]
     fn a_vector_the_mask_misses_keeps_its_geometry_and_leaves_output() {
         let mut d = document(vec![square(1, 0., 0., 10.), square(2, 50., 50., 10.)]);
-        d.make_clip_mask(1, vec![2]).unwrap();
+        d.make_clip_mask(1, vec![2], false).unwrap();
         let masked = d.masked().unwrap();
         masked.validate().unwrap();
         assert_eq!(masked.shapes[1], d.shapes[1]);
@@ -279,7 +360,7 @@ mod tests {
                 },
             },
         ]);
-        d.make_clip_mask(2, vec![1]).unwrap();
+        d.make_clip_mask(2, vec![1], false).unwrap();
         let masked = d.masked().unwrap();
         let Shape::Bitmap { asset, .. } = &masked.shapes[0] else {
             panic!()
@@ -315,12 +396,12 @@ mod tests {
             (3, vec![3]),
             (3, vec![9]),
         ] {
-            assert!(d.clone().make_clip_mask(mask, members).is_err());
+            assert!(d.clone().make_clip_mask(mask, members, false).is_err());
         }
         let mut d = d;
-        d.make_clip_mask(3, vec![1]).unwrap();
-        assert!(d.clone().make_clip_mask(2, vec![1]).is_err());
-        assert!(d.clone().make_clip_mask(3, vec![2]).is_err());
+        d.make_clip_mask(3, vec![1], false).unwrap();
+        assert!(d.clone().make_clip_mask(2, vec![1], false).is_err());
+        assert!(d.clone().make_clip_mask(3, vec![2], false).is_err());
         // Deleting the mask's shape takes the mask with it.
         d.shapes.retain(|s| s.id() != 3);
         d.processing_settings.retain(|p| p.shape_id != 3);

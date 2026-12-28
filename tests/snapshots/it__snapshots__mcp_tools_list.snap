@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-177 tools (* marks a required argument), full list sha256 ecf14f16f99fde4f51aeaffb4c7585a1b3ed603c14242be55a4617e4ff0a6271
+177 tools (* marks a required argument), full list sha256 7e070c026841f8e22d9643763ab9251a33fe49da3334c9eedceb15c182334a40
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -206,7 +206,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: c38e525baade51ac
+schema sha256: bd51217a8b5d330d
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project or xTool Studio `.xs` project (unsaved, with `warnings`); clears undo history on success.
@@ -455,10 +455,10 @@ annotations: none
 schema sha256: 57e5efcfc59cd3be
 
 ## make_clipping_mask
-Studio's Mask: a closed vector shape (`mask`, default the front-most targeted vector) clips the other targeted images and closed shapes, which then show and burn only inside it. They keep their own geometry until the mask is released; the mask shape itself is not processed. One undoable edit; returns the mask's id.
-arguments: mask, targets*, expected_selection_epoch
+Studio's Mask: a closed vector shape (`mask`, default the front-most targeted vector) clips the other targeted images and closed shapes, which then show and burn only inside it, or only `outside`. They keep their own geometry until the mask is released; the mask shape itself is not processed. An existing mask with objects it clips changes side for all of them. One undoable edit; returns the mask's id.
+arguments: mask, outside, targets*, expected_selection_epoch
 annotations: none
-schema sha256: f081bf0554e49392
+schema sha256: bebeeb9e7d2924c2
 
 ## release_clipping_mask
 Release the clipping masks the targets are in (as mask or clipped object), giving the objects back whole. One undoable edit; returns the released shapes' ids.

@@ -148,6 +148,10 @@ pub fn outline_path(
     })
 }
 
+/// Contours thinner than this on average are dropped from combined shapes: a
+/// tenth of the 0.001 mm output grid.
+const SLIVER_MM: f64 = 1e-4;
+
 /// Combine closed paths, back-most first, each filled nonzero on its own.
 /// Returns one outline per result object: one for every operation except
 /// [`BooleanOperation::RemoveOverlap`], which returns one per operand. An
@@ -176,6 +180,12 @@ pub fn combine(
     let extract = |inside: &dyn Fn(&PartWinding) -> bool| {
         let mut contours = Vec::new();
         for contour in topology.contours(inside).contours() {
+            // Edges that only touch leave slivers too thin for the output
+            // grid; they burn nothing and no job can hold them.
+            let length = kurbo::Shape::perimeter(&contour.path, 1e-6);
+            if kurbo::Shape::area(&contour.path).abs() * 2. < length * SLIVER_MM {
+                continue;
+            }
             contours.extend(
                 path_contours(&contour.path)?
                     .into_iter()
@@ -600,6 +610,33 @@ mod tests {
         );
         assert!((area(&bite) - (100. - std::f64::consts::PI * 12.5)).abs() < 1e-3);
         assert!(combine(&[], BooleanOperation::Union).is_err());
+    }
+
+    /// The square's sides pass exactly through the circle's top and left
+    /// points, where they only touch it.
+    #[test]
+    fn edges_that_touch_leave_no_slivers() {
+        let circle = world_path(&Shape::Ellipse {
+            id: 1,
+            radius_x: 10.,
+            radius_y: 10.,
+            transform: CurveTransform {
+                translate_x: 150.,
+                translate_y: 150.,
+                ..CurveTransform::default()
+            },
+        })
+        .unwrap();
+        let parts = [square(135., 135., 15., false), circle];
+        let quarter = 25. * std::f64::consts::PI;
+        for (operation, expected) in [
+            (BooleanOperation::Subtract, 225. - quarter),
+            (BooleanOperation::Intersect, quarter),
+        ] {
+            let outline = combine(&parts, operation).unwrap().remove(0);
+            assert_eq!(outline.contours.len(), 1, "{operation:?}");
+            assert!((area(&outline) - expected).abs() < 1e-2, "{operation:?}");
+        }
     }
 
     /// Studio's offsets of square A at 2 mm.
