@@ -643,6 +643,24 @@ impl Studio {
     fn object_tab(&self, cx: &mut Context<Self>) -> Div {
         let targets = &self.selection.observed.targets;
         let mut tab = div().w_full().flex().flex_col().text_size(px(11.));
+        let heading = |title: String| {
+            div()
+                .debug_selector(|| "object-tab-title".into())
+                .px(px(16.))
+                .pt(px(12.))
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .truncate()
+                .child(title)
+        };
+        if self.text_creating() {
+            return tab.child(heading("New text".into())).child(
+                div()
+                    .px(px(16.))
+                    .py(px(12.))
+                    .children(self.text_options(cx)),
+            );
+        }
         if targets.is_empty() {
             return tab.child(
                 div()
@@ -657,16 +675,7 @@ impl Studio {
             _ => objects_ui::summary(&self.document, targets),
         };
         tab = tab
-            .child(
-                div()
-                    .debug_selector(|| "object-tab-title".into())
-                    .px(px(16.))
-                    .pt(px(12.))
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .truncate()
-                    .child(title),
-            )
+            .child(heading(title))
             .child(self.selection_layer_row(cx))
             .child(self.transform_fields(cx));
         let options = div()
@@ -678,6 +687,8 @@ impl Studio {
             .children(self.corner_controls(cx))
             .children(self.shape_options(cx))
             .children(self.code_controls(cx))
+            .children(self.text_attach_control(cx))
+            .children(self.text_options(cx))
             .when(self.primitive_draft.is_some(), |row| {
                 row.child(self.primitive_parameters(cx))
             });

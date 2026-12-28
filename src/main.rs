@@ -83,6 +83,7 @@ mod snapping_ui;
 mod templates_ui;
 mod text_creation_ui;
 mod text_editing_ui;
+mod text_options_ui;
 mod text_toolbar_ui;
 mod theme;
 mod tool_ui;
@@ -193,10 +194,10 @@ static FIRST_RENDER: AtomicBool = AtomicBool::new(false);
 enum TextEntryControl {
     Content,
     SizePresets,
-    More,
+    /// One of the draft's number fields.
+    Field(usize),
     Font,
     Style,
-    Size,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2811,8 +2812,7 @@ impl Studio {
             || self.shape_menu_open
             || (!allow_text
                 && (self.text_panel.is_open(TextDrawer::Styles)
-                    || self.text_panel.is_open(TextDrawer::Sizes)
-                    || self.text_panel.is_open(TextDrawer::More)))
+                    || self.text_panel.is_open(TextDrawer::Sizes)))
             || self.drawing.dragging.is_some()
             || self.drawing.finishing.is_some()
             || self.processing_slider_gesture.is_some()
@@ -3899,7 +3899,7 @@ impl Render for Studio {
         self.sync_bed_photo(cx);
         self.refresh_history_panel();
         self.properties_tabs
-            .observe(!self.selection.observed.targets.is_empty());
+            .observe(!self.selection.observed.targets.is_empty() || self.text_creation.active);
         self.request_material_thumbnails(cx);
         window.set_window_title(&format!(
             "{}{} — Lasercraft",
@@ -4476,7 +4476,6 @@ impl Render for Studio {
                 } else if this.text_panel.is_open(TextDrawer::Fonts)
                     || this.text_panel.is_open(TextDrawer::Styles)
                     || this.text_panel.is_open(TextDrawer::Sizes)
-                    || this.text_panel.is_open(TextDrawer::More)
                 {
                     this.text_panel.close_all();
                     cx.stop_propagation();

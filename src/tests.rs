@@ -1011,8 +1011,8 @@ fn selected_typography_intents_open_the_requested_control_once() {
         TextEntryControl::SizePresets,
         TextEntryControl::Font,
         TextEntryControl::Style,
-        TextEntryControl::Size,
-        TextEntryControl::More,
+        TextEntryControl::Field(1),
+        TextEntryControl::Field(4),
     ] {
         let mut studio = Studio::new_with_fixture(false);
         studio.text_creation.begin();
@@ -1031,15 +1031,11 @@ fn selected_typography_intents_open_the_requested_control_once() {
                 assert!(studio.text_font_search_reset_pending);
                 assert_eq!(studio.text_focus_field, Some(super::FONT_SEARCH_FIELD));
             }
-            TextEntryControl::More => {
-                assert!(studio.text_panel.is_open(TextDrawer::More));
-                assert!(!studio.text_creation.needs_focus);
-            }
             TextEntryControl::Style => {
                 assert!(studio.text_panel.is_open(TextDrawer::Styles));
                 assert!(!studio.text_creation.needs_focus);
             }
-            TextEntryControl::Size => assert_eq!(studio.text_focus_field, Some(1)),
+            TextEntryControl::Field(field) => assert_eq!(studio.text_focus_field, Some(field)),
         }
         assert_eq!(studio.handle.metadata().revision, 0);
     }

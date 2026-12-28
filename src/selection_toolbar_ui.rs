@@ -93,7 +93,7 @@ impl Studio {
                         })
                         .map(|row| match self.offset_dialog {
                             Some(settings) => row.child(self.offset_panel(settings, cx)),
-                            None if text => row.child(self.text_typography_toolbar(cx)),
+                            None if text => row.child(self.text_content_toolbar(cx)),
                             None => row,
                         }),
                 )
