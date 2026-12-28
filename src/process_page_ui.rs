@@ -1499,6 +1499,7 @@ impl Studio {
                                                 .child(div().text_color(rgb(palette().text_muted)).child("Estimated time:"))
                                                 .child(div().text_size(px(14.)).child(ordinary_process_estimate_ui::label(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate).strip_prefix("Estimated time: ").unwrap_or("Unavailable").to_string())))
                                             .child(div().id("process-air-request").text_size(px(12.)).child(self.upload.air_request_label()))
+                                            .children(self.lead_crossing_note())
                                             .when(!status.is_empty(),|panel|panel.child(status.clone()))
                                             .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(operation_message.clone().unwrap_or_default()))),
                                     )

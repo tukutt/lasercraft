@@ -1064,6 +1064,11 @@ commands! {
     /// follow the object and replace the automatic tabs on their outline when Cut tabs are on.
     /// One undoable edit.
     SetHandTabs(HandTabsArgs) = NONE.guarded(),
+    /// Choose where the cut of an object's closed outlines starts: canvas points in mm, each moved
+    /// to the nearest outline (refused past 5 mm) or to a sharp corner within 0.5 mm; an outline
+    /// keeps the last one, and an empty list goes back to the outlines' own starts. They follow
+    /// the object. Leads, set with the Cut options, are added there. One undoable edit.
+    SetStartPoints(HandTabsArgs) = NONE.guarded(),
     /// The nodes of a vector shape as `edit_path` addresses them: contours of nodes with their
     /// handles, in world millimetres.
     PathNodes(IdArgs) = NONE,
@@ -2581,7 +2586,7 @@ pub struct PatchSettingsTargetsArgs {
     #[schemars(length(min = 1, max = MAX_TARGETS))]
     pub targets: Vec<SelectionTarget>,
     pub mode: ProcessingMode,
-    pub patch: crate::model::ProcessSettingsPatch,
+    pub patch: Box<crate::model::ProcessSettingsPatch>,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
     /// for select_targets only the prior epoch is checked.
     #[serde(

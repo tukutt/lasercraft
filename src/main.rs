@@ -1573,8 +1573,8 @@ struct Studio {
     geometry: Geometry,
     canvas_paths: std::rc::Rc<std::cell::RefCell<CanvasPaths>>,
     preview_geometry: Option<Geometry>,
-    /// The object Cut tabs are being placed on by hand.
-    tab_placing: Option<u64>,
+    /// The object Cut tabs or start points are being placed on by hand.
+    tab_placing: Option<(u64, hand_tabs_ui::Placing)>,
     preview_playback: Option<preview_ui::Playback>,
     preview_scrub_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     preview_revision: Option<(String, u64)>,

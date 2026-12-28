@@ -1,6 +1,7 @@
-//! Placing Cut tabs by hand on the canvas: a click on an outline of the
-//! object adds a tab, a click on a tab removes it. Each click is one
-//! `set_hand_tabs` edit; the geometry lives in `lasercraft::hand_tabs`.
+//! Placing Cut tabs and start points by hand on the canvas: a click on an
+//! outline of the object adds one, a click on one removes it. Each click is one
+//! `set_hand_tabs` or `set_start_points` edit; the geometry lives in
+//! `lasercraft::hand_tabs`.
 use super::pen_ui::{near, to_mm, to_px};
 use super::*;
 use lasercraft::hand_tabs;
@@ -9,9 +10,25 @@ use lasercraft::model::Point;
 /// Pointer reach of a tab or an outline, in pixels.
 const REACH_PX: f32 = 8.;
 
+/// What clicks on an outline place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Placing {
+    Tabs,
+    /// Where the cut starts, one on each outline.
+    Start,
+}
+impl Placing {
+    fn command(self) -> &'static str {
+        match self {
+            Self::Tabs => "set_hand_tabs",
+            Self::Start => "set_start_points",
+        }
+    }
+}
+
 impl Studio {
-    /// The one selected object, when it is cut with tabs.
-    fn tabbed_shape(&self) -> Option<u64> {
+    /// The one selected object, when it is cut, and with tabs to place those.
+    fn placeable_shape(&self, kind: Placing) -> Option<u64> {
         if self.scene != Scene::Editor {
             return None;
         }
@@ -23,47 +40,62 @@ impl Studio {
         let [id] = ids.as_slice() else { return None };
         let assignment = self.document.vector_assignment(*id).ok()?;
         (assignment.active_operation == VectorOperation::Cut
-            && assignment.cut.settings.cut_options.tabs_enabled)
+            && (kind == Placing::Start || assignment.cut.settings.cut_options.tabs_enabled))
             .then_some(*id)
     }
 
-    /// The object tabs are being placed on; selecting something else, or
-    /// turning its tabs off, ends it.
-    pub(crate) fn placing_tabs(&self) -> Option<u64> {
+    /// The object tabs or start points are being placed on; selecting something
+    /// else, or turning its tabs off, ends it.
+    pub(crate) fn placing_tabs(&self) -> Option<(u64, Placing)> {
         self.tab_placing
-            .filter(|id| self.tabbed_shape() == Some(*id))
+            .filter(|&(id, kind)| self.placeable_shape(kind) == Some(id))
     }
 
-    /// The placed tabs of object `id`, on its outline.
-    fn placed_tabs(&self, id: u64) -> Vec<Point> {
+    /// The placed tabs or start points of object `id`, on its outline.
+    fn placed_tabs(&self, id: u64, kind: Placing) -> Vec<Point> {
         let shape = self.document.shapes.iter().find(|s| s.id() == id);
         let assignment = self.document.vector_assignment(id).ok();
         shape.zip(assignment).map_or_else(Vec::new, |(shape, a)| {
-            hand_tabs::positions(shape, &a.hand_tabs)
+            let placed = match kind {
+                Placing::Tabs => &a.hand_tabs,
+                Placing::Start => &a.start_points,
+            };
+            hand_tabs::positions(shape, placed)
                 .into_iter()
                 .map(|p| hand_tabs::nearest_point(shape, p).map_or(p, |(p, _)| p))
                 .collect()
         })
     }
 
-    fn set_placed_tabs(&mut self, id: u64, points: Vec<Point>) {
-        self.pen_command("set_hand_tabs", json!({"id": id, "points": points}), |_| {});
+    fn set_placed_tabs(&mut self, id: u64, kind: Placing, points: Vec<Point>) {
+        self.pen_command(kind.command(), json!({"id": id, "points": points}), |_| {});
     }
 
-    fn toggle_tab_placing(&mut self) {
-        if self.placing_tabs().is_some() {
+    fn toggle_tab_placing(&mut self, kind: Placing) {
+        if self
+            .placing_tabs()
+            .is_some_and(|(_, placing)| placing == kind)
+        {
             self.finish_tab_placing();
             return;
         }
-        let Some(id) = self.tabbed_shape() else {
-            self.message = Notice::info("Select one object that is cut with tabs");
+        let Some(id) = self.placeable_shape(kind) else {
+            self.message = Notice::info(match kind {
+                Placing::Tabs => "Select one object that is cut with tabs",
+                Placing::Start => "Select one object that is cut",
+            });
             return;
         };
         self.change_draw_tool(Tool::Select);
-        self.tab_placing = Some(id);
-        self.message = Notice::progress(
-            "Click an outline to add a tab, or a tab to remove it · Escape to finish",
-        );
+        self.tab_placing = Some((id, kind));
+        self.message = Notice::progress(match kind {
+            Placing::Tabs => {
+                "Click an outline to add a tab, or a tab to remove it · Escape to finish"
+            }
+            Placing::Start => {
+                "Click an outline where its cut should start, or a start point to remove it · Escape to finish"
+            }
+        });
     }
 
     fn finish_tab_placing(&mut self) {
@@ -78,17 +110,17 @@ impl Studio {
         position: (f32, f32),
         layout: drawing_ui::Layout,
     ) -> bool {
-        let Some(id) = self.placing_tabs() else {
+        let Some((id, kind)) = self.placing_tabs() else {
             self.tab_placing = None;
             return false;
         };
-        let mut tabs = self.placed_tabs(id);
+        let mut tabs = self.placed_tabs(id, kind);
         if let Some(hit) = tabs
             .iter()
             .position(|&tab| near(to_px(layout, tab), position, REACH_PX))
         {
             tabs.remove(hit);
-            self.set_placed_tabs(id, tabs);
+            self.set_placed_tabs(id, kind, tabs);
             return true;
         }
         let shape = self.document.shapes.iter().find(|s| s.id() == id);
@@ -98,7 +130,7 @@ impl Studio {
         match on_outline {
             Some((point, _)) => {
                 tabs.push(point);
-                self.set_placed_tabs(id, tabs);
+                self.set_placed_tabs(id, kind, tabs);
             }
             None => {
                 self.message = Notice::info("Click on a closed outline of the selected object");
@@ -120,9 +152,9 @@ impl Studio {
 
     /// The tabs of the object they are being placed on.
     pub(crate) fn tab_overlay(&self) -> Option<impl IntoElement + use<>> {
-        let id = self.placing_tabs()?;
+        let (id, kind) = self.placing_tabs()?;
         let layout = current_layout(&self.drawing_layout)?;
-        let tabs = self.placed_tabs(id);
+        let tabs = self.placed_tabs(id, kind);
         Some(
             canvas(
                 |_, _, _| {},
@@ -133,7 +165,10 @@ impl Studio {
                             Bounds::new(point(px(x - 5.), px(y - 5.)), size(px(10.), px(10.)));
                         window.paint_quad(
                             fill(dot, rgb(palette().accent))
-                                .corner_radii(px(5.))
+                                .corner_radii(px(match kind {
+                                    Placing::Tabs => 5.,
+                                    Placing::Start => 1.,
+                                }))
                                 .border_widths(px(2.))
                                 .border_color(rgb(palette().panel)),
                         );
@@ -145,16 +180,27 @@ impl Studio {
         )
     }
 
-    /// Place and remove buttons under the Tabs option, for one object.
-    pub(crate) fn placed_tabs_rows(&self, cx: &mut Context<Self>) -> Div {
-        let Some(id) = self.tabbed_shape() else {
+    /// Place and remove buttons for the tabs or the start points of one object.
+    pub(crate) fn placed_tabs_rows(&self, kind: Placing, cx: &mut Context<Self>) -> Div {
+        let Some(id) = self.placeable_shape(kind) else {
             return div();
         };
-        let count = self
-            .document
-            .vector_assignment(id)
-            .map_or(0, |a| a.hand_tabs.len());
-        let placing = self.placing_tabs().is_some();
+        let count = self.placed_tabs(id, kind).len();
+        let placing = self.placing_tabs().is_some_and(|(_, k)| k == kind);
+        let (place, clear, label, remove) = match kind {
+            Placing::Tabs => (
+                "cut-option-tabs-place",
+                "cut-option-tabs-clear",
+                "Place tabs by hand",
+                format!("Remove placed ({count})"),
+            ),
+            Placing::Start => (
+                "cut-option-start-place",
+                "cut-option-start-clear",
+                "Pick start point",
+                "Default start".to_owned(),
+            ),
+        };
         let button = |id: &'static str, label: String| {
             div()
                 .id(id)
@@ -178,32 +224,23 @@ impl Studio {
             .gap(px(4.))
             .text_size(px(11.))
             .child(
-                button(
-                    "cut-option-tabs-place",
-                    if placing {
-                        "Done"
-                    } else {
-                        "Place tabs by hand"
-                    }
-                    .into(),
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_tab_placing();
-                    // The canvas takes Escape while placing.
-                    if let Some(focus) = this.drawing_focus.as_ref() {
-                        focus.focus(window, cx);
-                    }
-                    cx.notify();
-                })),
+                button(place, if placing { "Done" } else { label }.into()).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.toggle_tab_placing(kind);
+                        // The canvas takes Escape while placing.
+                        if let Some(focus) = this.drawing_focus.as_ref() {
+                            focus.focus(window, cx);
+                        }
+                        cx.notify();
+                    },
+                )),
             )
             .when(count > 0, |row| {
                 row.child(
-                    button("cut-option-tabs-clear", format!("Remove placed ({count})")).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.set_placed_tabs(id, Vec::new());
-                            cx.notify();
-                        }),
-                    ),
+                    button(clear, remove).on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_placed_tabs(id, kind, Vec::new());
+                        cx.notify();
+                    })),
                 )
             })
     }

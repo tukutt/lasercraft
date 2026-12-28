@@ -16,6 +16,7 @@ pub mod foil;
 pub mod framing;
 pub mod job;
 pub mod job_archive;
+mod leads;
 pub mod planar_calibration;
 pub mod prepared_processing;
 pub mod process_estimator;

@@ -2444,6 +2444,7 @@ impl Controller {
                 options.tabs_enabled = false;
                 options.perforation_enabled = false;
                 options.shared_edges_enabled = false;
+                options.leads_enabled = false;
             }
             let layer = free.next();
             // With every layer in use it keeps its own settings instead.
@@ -6765,8 +6766,9 @@ fn replace_shape(next: &mut Document, id: u64, shapes: Vec<Shape>) -> Vec<u64> {
             let mut value = binding.clone();
             value.shape_id = shape.id();
             if let Some(index) = replaced {
-                value.hand_tabs =
-                    crate::hand_tabs::split(&next.shapes[index], &binding.hand_tabs, shape);
+                for placed in [&mut value.hand_tabs, &mut value.start_points] {
+                    *placed = crate::hand_tabs::split(&next.shapes[index], placed, shape);
+                }
             }
             value
         }));

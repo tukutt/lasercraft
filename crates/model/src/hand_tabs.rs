@@ -1,4 +1,4 @@
-//! Tabs placed by hand on an object's closed outlines. Each is kept as a place
+//! Tabs and start points placed by hand on an object's closed outlines. Each is kept as a place
 //! in the object's own box, before its transform, so it follows the object when
 //! that moves, scales, turns or flips. The job puts it at the nearest point of
 //! the outline.
@@ -186,6 +186,36 @@ pub fn place(shape: &Shape, points: &[Point]) -> Result<Vec<TabAnchor>, Document
     Ok(tabs)
 }
 
+/// Start points for `points` of the canvas, each moved onto the nearest closed
+/// outline; the last one asked for on an outline is the one it keeps.
+pub fn place_starts(shape: &Shape, points: &[Point]) -> Result<Vec<TabAnchor>, DocumentError> {
+    let outlines = closed_outlines(shape);
+    if outlines.is_empty() && !points.is_empty() {
+        return Err("A start point needs a closed outline".into());
+    }
+    let mut starts: Vec<(usize, Point)> = Vec::new();
+    for &at in points {
+        let nearest = outlines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, outline)| Some((i, nearest_on(outline, at)?)))
+            .min_by(|a, b| a.1.2.total_cmp(&b.1.2));
+        let Some((outline, (_, point, _))) = nearest.filter(|(_, (.., d))| *d <= REACH_MM) else {
+            return Err(format!(
+                "The start point at {}, {} mm is not on an outline of this object",
+                at.x, at.y
+            )
+            .into());
+        };
+        starts.retain(|&(other, _)| other != outline);
+        starts.push((outline, point));
+    }
+    let points: Vec<Point> = starts.into_iter().map(|(_, point)| point).collect();
+    let starts = anchors(shape, &points);
+    validate(&starts)?;
+    Ok(starts)
+}
+
 /// The tabs of `from` that lie on the outlines of `part`, split off it.
 pub fn split(from: &Shape, tabs: &[TabAnchor], part: &Shape) -> Vec<TabAnchor> {
     if tabs.is_empty() {
@@ -212,12 +242,12 @@ fn same_outline(before: &Shape, after: &Shape) -> bool {
 }
 
 impl Document {
-    /// After an edit from `previous`, tabs of objects whose outline itself
+    /// After an edit from `previous`, tabs and start points of objects whose outline itself
     /// changed (nodes edited, text retyped, converted to a path) stay where
     /// they were on the canvas; the job moves them to the new outline.
     pub fn keep_hand_tabs(&mut self, previous: &Document) {
         for assignment in &mut self.processing_settings {
-            if assignment.hand_tabs.is_empty() {
+            if assignment.hand_tabs.is_empty() && assignment.start_points.is_empty() {
                 continue;
             }
             let id = assignment.shape_id;
@@ -229,12 +259,19 @@ impl Document {
             ) else {
                 continue;
             };
-            let unchanged_tabs = previous
-                .vector_assignment(id)
-                .is_ok_and(|old| old.hand_tabs == assignment.hand_tabs);
-            if unchanged_tabs && before != after && !same_outline(before, after) {
-                let kept = positions(before, &assignment.hand_tabs);
-                assignment.hand_tabs = anchors(after, &kept);
+            let Ok(old) = previous.vector_assignment(id) else {
+                continue;
+            };
+            if before == after || same_outline(before, after) {
+                continue;
+            }
+            for (old, placed) in [
+                (&old.hand_tabs, &mut assignment.hand_tabs),
+                (&old.start_points, &mut assignment.start_points),
+            ] {
+                if old == placed {
+                    *placed = anchors(after, &positions(before, placed));
+                }
             }
         }
     }

@@ -410,6 +410,7 @@ mod tests {
             gcode_sha256: "b".repeat(64),
             ordinary_process_binding: None,
             preparation_distance: None,
+            lead_crossings: Vec::new(),
         }
     }
 
@@ -559,6 +560,7 @@ mod tests {
                     gcode_sha256: "b".repeat(64),
                     ordinary_process_binding: None,
                     preparation_distance: None,
+                    lead_crossings: Vec::new(),
                 },
                 CompletionPolicy::Configure,
                 "c".repeat(64),

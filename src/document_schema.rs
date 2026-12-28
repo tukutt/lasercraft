@@ -163,6 +163,7 @@ fn vector_assignment_schema(s: &Schemas) -> Value {
     schema["properties"]["layer"] = json!({"type":"integer","minimum":1,"maximum":16});
     schema["properties"]["follow_layer"] = json!({"type":"boolean"});
     schema["properties"]["hand_tabs"] = json!({"type":"array","maxItems":500,"items":object_schema(json!({"u":{"type":"number"},"v":{"type":"number"}}))});
+    schema["properties"]["start_points"] = json!({"type":"array","maxItems":500,"items":object_schema(json!({"u":{"type":"number"},"v":{"type":"number"}}))});
     schema
 }
 fn material_context_schema(s: &Schemas) -> Value {

@@ -532,6 +532,9 @@ pub struct JobPreparationSummary {
     /// Length of the edges cut once for two outlines (Shared edges once).
     #[serde(skip_serializing_if = "is_zero")]
     pub shared_edges_mm: f64,
+    /// Objects with a lead that cuts into another object.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lead_crossings: Vec<u64>,
     pub ordering: crate::model::ProcessingDocumentOrdering,
     /// Qualification of the actual emitted route, including explicit preservation.
     pub vector_plan_qualification: &'static str,
@@ -674,6 +677,7 @@ pub(crate) fn job_summary(
         },
         processing_length_mm: job.processing.total_processing_length_mm,
         shared_edges_mm: job.shared_edges_mm,
+        lead_crossings: job.lead_crossings.clone(),
         ordering: job.processing.ordering,
         vector_plan_qualification: job.processing.vector_plan_qualification.summary(),
         repeat_order: job.processing.repeat_order,
@@ -1621,7 +1625,7 @@ fn run_labelled_command(
         Command::PatchTargetsProcessSettings(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
             let result =
-                controller.patch_targets_process_settings(&args.targets, args.mode, args.patch)?;
+                controller.patch_targets_process_settings(&args.targets, args.mode, *args.patch)?;
             Ok(
                 json!({"changed":result,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
@@ -2064,6 +2068,19 @@ fn run_labelled_command(
             Ok(json!({
                 "changed": changed,
                 "tabs": controller.hand_tabs(a.id)?,
+                "vector_state": controller.vector_state(),
+            }))
+        }
+        Command::SetStartPoints(a) => {
+            composition_guard(
+                controller,
+                &[crate::composition::SelectionTarget::Shape { id: a.id }],
+                a.expected_selection_epoch,
+            )?;
+            let changed = controller.set_start_points(a.id, &a.points)?;
+            Ok(json!({
+                "changed": changed,
+                "start_points": controller.start_points(a.id)?,
                 "vector_state": controller.vector_state(),
             }))
         }

@@ -934,6 +934,7 @@ impl SessionState {
                 | Command::SetCode(_)
                 | Command::EditPath(_)
                 | Command::SetHandTabs(_)
+                | Command::SetStartPoints(_)
                 | Command::VectorBegin(_)
                 | Command::VectorAddPoint(_)
                 | Command::VectorFinish(_)

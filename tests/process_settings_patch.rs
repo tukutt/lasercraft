@@ -307,7 +307,7 @@ fn patch_json_is_sparse_strict_and_nonnullable() {
 }
 
 #[test]
-fn cut_options_patch_round_trips_and_score_takes_all_but_overcut_and_tabs() {
+fn cut_options_patch_round_trips_and_score_takes_all_but_overcut_tabs_and_leads() {
     use lasercraft::model::{CutOptions, TabPlacement};
     let (mut c, targets) = fixture(Mode::Cut);
     let patch: Patch = serde_json::from_value(json!({
@@ -316,7 +316,9 @@ fn cut_options_patch_round_trips_and_score_takes_all_but_overcut_and_tabs() {
         "tab_count": 4, "tab_spacing_mm": 50.0, "tab_size_mm": 0.8, "tab_power_percent": 5.0,
         "tabs_skip_holes": true, "tabs_avoid_corners": false,
         "perforation_enabled": true, "perforation_cut_mm": 4.0, "perforation_skip_mm": 0.5,
-        "shared_edges_enabled": true, "shared_edge_tolerance_mm": 0.25
+        "shared_edges_enabled": true, "shared_edge_tolerance_mm": 0.25,
+        "leads_enabled": true, "lead_in_mm": 3.0, "lead_in_angle_degrees": 60.0,
+        "lead_out_mm": 0.0, "lead_out_angle_degrees": 90.0
     }))
     .unwrap();
     assert!(patch.edits_cut_only_options());
@@ -342,6 +344,11 @@ fn cut_options_patch_round_trips_and_score_takes_all_but_overcut_and_tabs() {
         perforation_skip_mm: 0.5,
         shared_edges_enabled: true,
         shared_edge_tolerance_mm: 0.25,
+        leads_enabled: true,
+        lead_in_mm: 3.0,
+        lead_in_angle_degrees: 60.0,
+        lead_out_mm: 0.0,
+        lead_out_angle_degrees: 90.0,
         ..CutOptions::OFF
     };
     for binding in &c.document().processing_settings {
@@ -369,6 +376,10 @@ fn cut_options_patch_round_trips_and_score_takes_all_but_overcut_and_tabs() {
         json!({"shared_edge_tolerance_mm": 0.0}),
         json!({"shared_edge_tolerance_mm": 1.1}),
         json!({"perforation_skip_mm": 0.05}),
+        json!({"lead_in_mm": 20.5}),
+        json!({"lead_out_mm": -1.0}),
+        json!({"lead_in_angle_degrees": 5.0}),
+        json!({"lead_out_angle_degrees": 91.0}),
         json!({"perforation_skip_mm": 100.5}),
     ] {
         let patch: Patch = serde_json::from_value(bad.clone()).unwrap();

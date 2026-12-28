@@ -42,6 +42,9 @@ pub struct UploadCandidateSummary {
     /// compiled from shared Distance. None is the legacy explicit-context path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preparation_distance: Option<DistanceCandidateSnapshot>,
+    /// Objects with a lead that cuts into another object.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lead_crossings: Vec<u64>,
 }
 
 /// Complete automatic route receipt bound to the immutable candidate. This is
@@ -191,6 +194,7 @@ impl PreparedUpload {
             gcode_sha256: format!("{:x}", Sha256::digest(gcode)),
             ordinary_process_binding: None,
             preparation_distance: None,
+            lead_crossings: Vec::new(),
         };
         Ok(Self {
             summary,
@@ -263,6 +267,11 @@ impl PreparedUpload {
                 })
                 .collect(),
         );
+        self
+    }
+
+    pub(crate) fn with_lead_crossings(mut self, objects: &[u64]) -> Self {
+        self.summary.lead_crossings = objects.to_vec();
         self
     }
 

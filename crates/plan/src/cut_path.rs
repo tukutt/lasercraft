@@ -5,6 +5,7 @@
 //! which merges, splits and drops offset fronts where they meet.
 use crate::engraving_geometry::{self, contains_point};
 use crate::job::PlanarJobError;
+use crate::leads::{LeadPlaces, joint};
 use crate::material_context::{FillSettings, OffsetDirection};
 use crate::model::{CutOptions, Point, TabPlacement};
 use crate::processing::{ProcessingError, ProcessingItem};
@@ -45,6 +46,8 @@ pub(crate) struct CutStep {
 pub(crate) struct CutPath {
     pub start: Point,
     pub steps: Vec<CutStep>,
+    /// Where `leads` may add to the path, until it has.
+    pub leads: Option<LeadPlaces>,
 }
 impl CutPath {
     /// The lines followed with the laser on; `tabs` says whether tabs have power.
@@ -69,6 +72,68 @@ pub(crate) fn closed(points: &[Point]) -> bool {
     points.len() >= 4 && points.first() == points.last()
 }
 
+/// Where the outline was asked to start, if it was.
+fn chosen_start(item: &ProcessingItem, contour_index: Option<u32>) -> Option<Point> {
+    item.start_points
+        .iter()
+        .find(|start| item.contours.is_none() || start.contour_index == contour_index)
+        .map(|start| start.point)
+}
+
+/// A start this near a sharp corner is at the corner, where a mark shows less
+/// and a lead has more room than just beside it.
+const START_AT_CORNER_MM: f64 = 0.5;
+
+/// The closed outline `points`, beginning at the point nearest `at`, or at a
+/// sharp corner within `snap` of it.
+fn restart(points: &[Point], at: Point, snap: f64) -> Option<Vec<Point>> {
+    let lengths: Vec<f64> = points
+        .windows(2)
+        .map(|e| (e[1].x - e[0].x).hypot(e[1].y - e[0].y))
+        .collect();
+    let perimeter: f64 = lengths.iter().sum();
+    let (along, point, _) = crate::hand_tabs::nearest_on(points, at)?;
+    let around = |corner: f64| {
+        let d = (corner - along).abs();
+        d.min(perimeter - d)
+    };
+    let corner = sharp_corners(points, &lengths)
+        .into_iter()
+        .filter(|&corner| around(corner) <= snap)
+        .min_by(|&a, &b| around(a).total_cmp(&around(b)));
+    let along = corner.unwrap_or(along);
+    // The edge that holds the start: it begins at or before it.
+    let (mut edge, mut before) = (0, 0.0);
+    while edge + 1 < lengths.len() && before + lengths[edge] <= along + EPSILON {
+        before += lengths[edge];
+        edge += 1;
+    }
+    let vertex = points[edge];
+    let start = match corner {
+        Some(_) => vertex,
+        None => Point {
+            x: quantize(point.x).ok()?,
+            y: quantize(point.y).ok()?,
+        },
+    };
+    let mut outline = vec![start];
+    outline.extend_from_slice(&points[edge + 1..]);
+    outline.extend_from_slice(&points[1..=edge]);
+    outline.push(start);
+    outline.dedup();
+    closed(&outline).then_some(outline)
+}
+
+/// `points` from the start chosen for them; `None` to leave them as they are.
+pub(crate) fn started(
+    item: &ProcessingItem,
+    contour_index: Option<u32>,
+    points: &[Point],
+) -> Option<Vec<Point>> {
+    let at = chosen_start(item, contour_index).filter(|_| closed(points))?;
+    restart(points, at, START_AT_CORNER_MM)
+}
+
 /// The pass of `points` that `item` cuts, with its Cut options applied.
 /// Refuses a kerf offset that makes the outline vanish or split apart.
 /// The `shared` stretches are left to the neighbours that cut them.
@@ -90,6 +155,7 @@ pub(crate) fn cut_path(
                 stretch: Stretch::Cut,
             })
             .collect(),
+        leads: None,
     };
     // Tabs placed by hand replace the automatic ones on their outline.
     let hand_tabs: Vec<Point> = item
@@ -107,9 +173,15 @@ pub(crate) fn cut_path(
         kerf_enabled: options.kerf_enabled && closed(points),
         overcut_enabled: options.overcut_enabled && closed(points),
         tabs_enabled: options.tabs_enabled && closed(points) && !without_tabs,
+        // A perforated line stays in place; its dashes need no leads.
+        leads_enabled: options.leads_enabled && closed(points) && !options.perforation_enabled,
         ..*options
     };
-    if !options.needs_closed_outline() && !options.perforation_enabled && shared.is_empty() {
+    if !options.needs_closed_outline()
+        && !options.perforation_enabled
+        && !options.leads_enabled
+        && shared.is_empty()
+    {
         return Ok(plain());
     }
     if !(options.kerf_enabled && options.kerf_distance_mm != 0.0) {
@@ -155,6 +227,11 @@ pub(crate) fn cut_path(
     outline.pop();
     outline.rotate_left(nearest);
     outline.push(outline[0]);
+    if chosen_start(item, contour_index).is_some() {
+        // The corner nearest the start lies off by the offset both ways.
+        let snap = START_AT_CORNER_MM + options.kerf_distance_mm.abs();
+        outline = restart(&outline, start, snap).ok_or_else(too_large)?;
+    }
     walk(&outline, options, &hand_tabs, &[])?.ok_or_else(too_large)
 }
 
@@ -198,7 +275,7 @@ fn ring(contour: &[[f64; 2]]) -> Option<Vec<Point>> {
     Some(points)
 }
 
-fn twice_area(points: &[Point]) -> f64 {
+pub(crate) fn twice_area(points: &[Point]) -> f64 {
     points
         .windows(2)
         .map(|e| e[0].x * e[1].y - e[1].x * e[0].y)
@@ -206,7 +283,7 @@ fn twice_area(points: &[Point]) -> f64 {
 }
 
 /// A contour inside an odd number of the object's other closed contours is a hole.
-fn is_hole(item: &ProcessingItem, contour_index: Option<u32>, point: Point) -> bool {
+pub(crate) fn is_hole(item: &ProcessingItem, contour_index: Option<u32>, point: Point) -> bool {
     let Some(contours) = &item.contours else {
         return false;
     };
@@ -670,9 +747,27 @@ fn walk(
             edge_start = edge_end;
         }
     }
+    let leads = options.leads_enabled.then(|| {
+        // Leads join a plain cut: not a tab, which holds the part there, nor
+        // an edge shared with a neighbour, where there is no waste.
+        let probe = 1e-6;
+        let whole = shared_at(probe).is_none() && shared_at(perimeter - probe).is_none();
+        let plain = |s: f64| whole && stretch(s) == Stretch::Cut && shared_at(s).is_none();
+        let place = |wanted: f64, probe: f64, at: f64| {
+            (wanted > 0.0 && plain(probe))
+                .then(|| joint(outline, &lengths, at))
+                .flatten()
+        };
+        LeadPlaces {
+            outline: outline.to_vec(),
+            lead_in: place(options.lead_in_mm, probe, 0.0),
+            lead_out: place(options.lead_out_mm, end - probe, end),
+        }
+    });
     let mut path = CutPath {
         start: outline[0],
         steps,
+        leads,
     };
     if !skipped.is_empty() {
         let joins: Option<Vec<_>> = skipped
@@ -707,6 +802,7 @@ fn walk(
 /// to the neighbour's line and starts again from it, so edges a little apart
 /// leave no uncut bridge. Leading gaps move the start instead.
 fn leave_to_neighbours(path: CutPath, skips: &[(usize, Point, Point)], closed: bool) -> CutPath {
+    let leads = path.leads;
     let mut start = path.start;
     let mut steps: Vec<CutStep> = Vec::with_capacity(path.steps.len() + 2 * skips.len());
     let mut joins = skips.iter().peekable();
@@ -777,7 +873,11 @@ fn leave_to_neighbours(path: CutPath, skips: &[(usize, Point, Point)], closed: b
             );
         }
     }
-    CutPath { start, steps }
+    CutPath {
+        start,
+        steps,
+        leads,
+    }
 }
 
 #[cfg(test)]

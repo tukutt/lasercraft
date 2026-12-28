@@ -189,6 +189,8 @@ pub struct PreparedPlanarJob {
     pub motion_line_metadata: Vec<MotionLineMetadata>,
     /// Length of the edges cut once for two outlines.
     pub shared_edges_mm: f64,
+    /// Objects with a lead that reaches another object.
+    pub lead_crossings: Vec<u64>,
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
 }
@@ -581,7 +583,11 @@ fn prepare_planar_job_with_context(
     // Output is already clipped to the bed; this independent check still
     // refuses any motion past it, such as Engrave run-up beside a side edge.
     // Cut paths are validated once here and reused to write the motion.
-    let (blocks, shared_edges_mm) = check_bed_bounds(&processing)?;
+    let CheckedCuts {
+        blocks,
+        shared_edges_mm,
+        lead_crossings,
+    } = check_bed_bounds(&processing)?;
     let mut blocks = blocks.into_iter();
     let mut next_paths = || {
         blocks
@@ -810,6 +816,7 @@ fn prepare_planar_job_with_context(
         gcode,
         motion_line_metadata: motion_lines.metadata,
         shared_edges_mm,
+        lead_crossings,
         machine_sequence_verified: false,
         device_acceptance_verified: false,
     })
@@ -834,16 +841,22 @@ impl ErrorCode for PlanarJobError {
         }
     }
 }
+/// What `check_bed_bounds` checked.
+#[derive(Debug)]
+struct CheckedCuts {
+    /// The cut paths of each vector motion block, in job order. An outline that
+    /// neighbours cut whole has no path.
+    blocks: Vec<BlockPaths>,
+    shared_edges_mm: f64,
+    lead_crossings: Vec<u64>,
+}
 /// Refuse a plan whose head motion leaves the bed. This checks every planned
 /// destination, so Engrave approach and departure overscan count, not only the
 /// artwork bounds. Artwork itself is clipped to the bed before this check;
 /// motion beside it that would still leave the bed is refused, not clipped.
-/// Returns the checked cut paths of each vector motion block, in job order,
-/// and the length of the edges left to a neighbour. An outline that neighbours
-/// cut whole has no path.
 fn check_bed_bounds(
     processing: &crate::prepared_processing::PreparedDocument,
-) -> Result<(Vec<BlockPaths>, f64), PlanarJobError> {
+) -> Result<CheckedCuts, PlanarJobError> {
     use crate::prepared_processing::PreparedItem;
     // Motion blocks set `useOffset`, so the head moves to each emitted point
     // plus the block offset.
@@ -898,13 +911,48 @@ fn check_bed_bounds(
                 .map(item_outlines),
         ),
     }
-    let mut paths = cut_paths(&outlines.concat())?.into_iter();
+    let engraved: Vec<_> = processing
+        .items
+        .iter()
+        .filter_map(|item| {
+            let (id, points) = match item {
+                PreparedItem::Vector(_) => return None,
+                PreparedItem::Fill(item) => (
+                    item.source_id,
+                    crate::leads::boxed(item.moves.iter().filter_map(|m| {
+                        (m.phase == crate::vector_fill::FillPhase::Powered)
+                            .then_some(m.destination_mm)
+                    })),
+                ),
+                PreparedItem::Raster(item) => (
+                    item.source_id,
+                    crate::leads::boxed(item.scan.records().iter().filter_map(
+                        |record| match record {
+                            crate::raster_scan::RasterScanRecord::Move {
+                                destination_mm,
+                                phase: crate::raster_scan::RasterScanPhase::GrayRun,
+                                ..
+                            } => Some(*destination_mm),
+                            _ => None,
+                        },
+                    )),
+                ),
+            };
+            Some((id, points?))
+        })
+        .collect();
+    let mut paths = cut_paths(&outlines.concat(), &engraved)?.into_iter();
+    let mut lead_crossings = Vec::new();
     let mut shared_mm = 0.0;
     let mut blocks = Vec::with_capacity(outlines.len());
     for outlines in &outlines {
         let mut block = BlockPaths::with_capacity(outlines.len());
-        for (outline, (path, shared)) in outlines.iter().zip(&mut paths) {
-            shared_mm += shared.iter().map(|s| s.end - s.start).sum::<f64>();
+        for (outline, cut) in outlines.iter().zip(&mut paths) {
+            shared_mm += cut.shared_mm();
+            if !cut.leads.crossing.is_empty() {
+                lead_crossings.push(outline.item.source.id());
+            }
+            let (path, shared) = (cut.path, cut.shared);
             let worst = overrun(
                 &mut std::iter::once(&path.start).chain(path.steps.iter().map(|s| &s.point)),
             );
@@ -941,7 +989,13 @@ fn check_bed_bounds(
             )?,
         }
     }
-    Ok((blocks, shared_mm))
+    lead_crossings.sort_unstable();
+    lead_crossings.dedup();
+    Ok(CheckedCuts {
+        blocks,
+        shared_edges_mm: shared_mm,
+        lead_crossings,
+    })
 }
 fn append_job(out: &mut String, text: &str) -> Result<(), PlanarJobError> {
     checked_bytes(out.len(), text.len())?;

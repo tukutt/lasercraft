@@ -1,7 +1,8 @@
-//! Cut options in the inspector: kerf offset, overcut, tabs, perforation and
-//! shared edges of a Cut; a Score has no overcut or tabs. Each click sends
+//! Cut options in the inspector: kerf offset, overcut, leads, tabs, perforation
+//! and shared edges of a Cut; a Score has no overcut, leads or tabs. Each click sends
 //! one processing settings patch; the engine owns and checks the values.
 use super::*;
+use crate::hand_tabs_ui::Placing;
 use lasercraft::model::{CutOptions, ProcessSettingsPatch, TabPlacement};
 
 /// The mode and outline options every selected leaf shares, when all of
@@ -26,6 +27,7 @@ enum Toggle {
     Tabs,
     Perforation,
     SharedEdges,
+    Leads,
     TabCorners,
     TabHoles,
 }
@@ -37,6 +39,7 @@ impl Toggle {
             Self::Tabs => "cut-option-tabs",
             Self::Perforation => "cut-option-perforation",
             Self::SharedEdges => "cut-option-shared-edges",
+            Self::Leads => "cut-option-leads",
             Self::TabCorners => "cut-option-tabs-corners",
             Self::TabHoles => "cut-option-tabs-holes",
         }
@@ -48,6 +51,7 @@ impl Toggle {
             Self::Tabs => o.tabs_enabled,
             Self::Perforation => o.perforation_enabled,
             Self::SharedEdges => o.shared_edges_enabled,
+            Self::Leads => o.leads_enabled,
             Self::TabCorners => o.tabs_avoid_corners,
             Self::TabHoles => o.tabs_skip_holes,
         }
@@ -60,6 +64,7 @@ impl Toggle {
             Self::Tabs => patch.tabs_enabled = Some(on),
             Self::Perforation => patch.perforation_enabled = Some(on),
             Self::SharedEdges => patch.shared_edges_enabled = Some(on),
+            Self::Leads => patch.leads_enabled = Some(on),
             Self::TabCorners => patch.tabs_avoid_corners = Some(on),
             Self::TabHoles => patch.tabs_skip_holes = Some(on),
         }
@@ -78,6 +83,10 @@ enum Value {
     PerforationCut,
     PerforationSkip,
     SharedTolerance,
+    LeadIn,
+    LeadInAngle,
+    LeadOut,
+    LeadOutAngle,
 }
 impl Value {
     fn id(self) -> &'static str {
@@ -91,6 +100,10 @@ impl Value {
             Self::PerforationCut => "cut-option-perforation-cut",
             Self::PerforationSkip => "cut-option-perforation-skip",
             Self::SharedTolerance => "cut-option-shared-tolerance",
+            Self::LeadIn => "cut-option-lead-in",
+            Self::LeadInAngle => "cut-option-lead-in-angle",
+            Self::LeadOut => "cut-option-lead-out",
+            Self::LeadOutAngle => "cut-option-lead-out-angle",
         }
     }
     /// Label, step and range, matching the engine's limits.
@@ -105,6 +118,10 @@ impl Value {
             Self::PerforationCut => ("Cut length (mm)", 0.5, 0.1, 100.0),
             Self::PerforationSkip => ("Skip length (mm)", 0.5, 0.1, 100.0),
             Self::SharedTolerance => ("Tolerance (mm)", 0.05, 0.01, 1.0),
+            Self::LeadIn => ("Lead-in length (mm)", 0.5, 0.0, 20.0),
+            Self::LeadInAngle => ("Lead-in angle (°)", 5.0, 10.0, 90.0),
+            Self::LeadOut => ("Lead-out length (mm)", 0.5, 0.0, 20.0),
+            Self::LeadOutAngle => ("Lead-out angle (°)", 5.0, 10.0, 90.0),
         }
     }
     fn get(self, o: &CutOptions) -> f64 {
@@ -118,6 +135,10 @@ impl Value {
             Self::PerforationCut => o.perforation_cut_mm,
             Self::PerforationSkip => o.perforation_skip_mm,
             Self::SharedTolerance => o.shared_edge_tolerance_mm,
+            Self::LeadIn => o.lead_in_mm,
+            Self::LeadInAngle => o.lead_in_angle_degrees,
+            Self::LeadOut => o.lead_out_mm,
+            Self::LeadOutAngle => o.lead_out_angle_degrees,
         }
     }
     fn patch(self, value: f64) -> ProcessSettingsPatch {
@@ -132,6 +153,10 @@ impl Value {
             Self::PerforationCut => patch.perforation_cut_mm = Some(value),
             Self::PerforationSkip => patch.perforation_skip_mm = Some(value),
             Self::SharedTolerance => patch.shared_edge_tolerance_mm = Some(value),
+            Self::LeadIn => patch.lead_in_mm = Some(value),
+            Self::LeadInAngle => patch.lead_in_angle_degrees = Some(value),
+            Self::LeadOut => patch.lead_out_mm = Some(value),
+            Self::LeadOutAngle => patch.lead_out_angle_degrees = Some(value),
         }
         patch
     }
@@ -151,7 +176,7 @@ impl Studio {
             command: cmd::Command::PatchTargetsProcessSettings(cmd::PatchSettingsTargetsArgs {
                 targets: self.selection.observed.targets.clone(),
                 mode,
-                patch,
+                patch: Box::new(patch),
                 expected_selection_epoch: Some(self.selection.observed.epoch),
             }),
             expected_document_id: Some(self.metadata.document_id.clone()),
@@ -375,6 +400,16 @@ impl Studio {
                 cx,
             )
         };
+        let note = |id: &'static str, text: &'static str| {
+            div()
+                .debug_selector(move || id.into())
+                .mt(px(4.))
+                .pl(px(30.))
+                .pr(px(18.))
+                .text_size(px(11.))
+                .text_color(rgb(palette().text_muted))
+                .child(text)
+        };
         let kerf = div()
             .mt(px(6.))
             .child(self.cut_toggle_row("Kerf offset", Toggle::Kerf, &options, cx))
@@ -388,16 +423,10 @@ impl Studio {
                     .when(
                         options.kerf_enabled && options.kerf_distance_mm != 0.0,
                         |el| {
-                            el.child(
-                                div()
-                                    .debug_selector(|| "cut-option-shared-kerf-note".into())
-                                    .mt(px(4.))
-                                    .pl(px(30.))
-                                    .pr(px(18.))
-                                    .text_size(px(11.))
-                                    .text_color(rgb(palette().text_muted))
-                                    .child("Not used while Kerf offset is on: it moves the two edges apart."),
-                            )
+                            el.child(note(
+                                "cut-option-shared-kerf-note",
+                                "Not used while Kerf offset is on: it moves the two edges apart.",
+                            ))
                         },
                     )
             });
@@ -413,6 +442,26 @@ impl Studio {
         kerf.child(self.cut_toggle_row("Overcut", Toggle::Overcut, &options, cx))
             .when(options.overcut_enabled, |el| {
                 el.child(self.cut_value_row(Value::Overcut, &options, cx))
+            })
+            .child(self.placed_tabs_rows(Placing::Start, cx))
+            .child(self.cut_toggle_row("Lead-in and lead-out", Toggle::Leads, &options, cx))
+            .when(options.leads_enabled, |el| {
+                [
+                    Value::LeadIn,
+                    Value::LeadInAngle,
+                    Value::LeadOut,
+                    Value::LeadOutAngle,
+                ]
+                .into_iter()
+                .fold(el, |el, value| {
+                    el.child(self.cut_value_row(value, &options, cx))
+                })
+                .when(options.perforation_enabled, |el| {
+                    el.child(note(
+                        "cut-option-leads-perforation-note",
+                        "Not used while Perforation is on.",
+                    ))
+                })
             })
             .child(self.cut_toggle_row("Tabs", Toggle::Tabs, &options, cx))
             .when(options.tabs_enabled, |el| {
@@ -449,9 +498,30 @@ impl Studio {
                     &options,
                     cx,
                 ))
-                .child(self.placed_tabs_rows(cx))
+                .child(self.placed_tabs_rows(Placing::Tabs, cx))
             })
             .child(perforation)
             .child(shared_edges)
+    }
+
+    /// Warns on the Process page that leads of the prepared job cut into other
+    /// objects.
+    pub(super) fn lead_crossing_note(&self) -> Option<Div> {
+        let objects = self.upload.candidate.as_ref()?.lead_crossings.len();
+        let text = match objects {
+            0 => return None,
+            1 => "A lead of 1 object cuts into another object".to_owned(),
+            n => format!("Leads of {n} objects cut into another object"),
+        };
+        Some(
+            div()
+                .debug_selector(|| "process-crossing-leads".into())
+                .p(px(8.))
+                .rounded(px(4.))
+                .bg(rgb(palette().danger_soft))
+                .child(format!(
+                    "{text}. Open Preview to see where, then pick another start point."
+                )),
+        )
     }
 }

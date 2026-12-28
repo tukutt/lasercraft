@@ -52,9 +52,12 @@ pub struct ProcessingItem {
     /// Tabs placed by hand on the outlines of a Cut with tabs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hand_tabs: Vec<HandTab>,
+    /// Where the outlines of a Cut start, for those given a start point.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub start_points: Vec<HandTab>,
 }
 
-/// A tab placed by hand, near a closed outline of its object.
+/// A tab or start point placed by hand, near a closed outline of its object.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HandTab {
@@ -64,7 +67,7 @@ pub struct HandTab {
     pub point: Point,
 }
 
-/// Give each hand-placed tab of `shape` to its nearest closed outline.
+/// Give each hand-placed tab or start point of `shape` to its nearest closed outline.
 fn hand_tabs(
     shape: &Shape,
     tabs: &[crate::hand_tabs::TabAnchor],
@@ -791,10 +794,11 @@ fn compile_document(
                 .collect(),
             None => vec![one_pass.emitted_points.as_slice()],
         };
-        let hand_tabs = if settings.cut_options.tabs_enabled
-            && resolved.active_mode == ProcessingMode::Cut
-            && !binding?.hand_tabs.is_empty()
-        {
+        let cuts = resolved.active_mode == ProcessingMode::Cut;
+        let placed = |anchors: &[crate::hand_tabs::TabAnchor]| {
+            if anchors.is_empty() || !cuts {
+                return Vec::new();
+            }
             let indexed: Vec<(Option<u32>, &[Point])> = match &contours {
                 Some(contours) => contours
                     .iter()
@@ -802,10 +806,14 @@ fn compile_document(
                     .collect(),
                 None => vec![(None, one_pass.emitted_points.as_slice())],
             };
-            hand_tabs(shape, &binding?.hand_tabs, &indexed, translation)
+            hand_tabs(shape, anchors, &indexed, translation)
+        };
+        let hand_tabs = if settings.cut_options.tabs_enabled {
+            placed(&binding?.hand_tabs)
         } else {
             Vec::new()
         };
+        let start_points = placed(&binding?.start_points);
         let mut outline_length_mm = 0.0;
         for edge in outlines.iter().flat_map(|points| points.windows(2)) {
             let length = (edge[1].x - edge[0].x).hypot(edge[1].y - edge[0].y);
@@ -870,6 +878,7 @@ fn compile_document(
             processing_length_mm,
             curve_approximation,
             hand_tabs,
+            start_points,
         });
     }
     // The internal prepared compiler still consumes vectors in document order.

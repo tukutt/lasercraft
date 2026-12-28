@@ -81,6 +81,31 @@ impl Studio {
                 .text_color(rgb(SHARED))
                 .child(format!("{} of shared edges cut once", format_mm(shared_mm)))
         });
+        let crossing: Vec<[lasercraft::model::Point; 2]> = self
+            .preview_geometry
+            .as_ref()
+            .map_or_else(Vec::new, |geometry| geometry.crossing_leads.clone());
+        let shortened = self
+            .preview_geometry
+            .as_ref()
+            .map_or(0, |geometry| geometry.shortened_leads);
+        let leads = |n: usize| if n == 1 { "lead" } else { "leads" };
+        let crossing_note = (!crossing.is_empty()).then(|| {
+            let n = crossing.len();
+            let cuts = if n == 1 { "cuts" } else { "cut" };
+            div()
+                .debug_selector(|| "preview-crossing-leads".into())
+                .text_size(px(12.))
+                .text_color(rgb(HEAD))
+                .child(format!("{n} {} {cuts} into another object", leads(n)))
+        });
+        let shortened_note = (shortened > 0).then(|| {
+            div()
+                .debug_selector(|| "preview-shortened-leads".into())
+                .text_size(px(12.))
+                .text_color(rgb(palette().text_muted))
+                .child(format!("{shortened} {} shortened to fit", leads(shortened)))
+        });
         let summary = playback.as_ref().map_or_else(String::new, |p| {
             format!(
                 "{} path {} · Moves between shapes {}",
@@ -111,6 +136,8 @@ impl Studio {
                     .text_color(rgb(palette().text_muted))
                     .child(summary),
             )
+            .children(crossing_note)
+            .children(shortened_note)
             .children(shared_note)
             .child(
                 div()
@@ -231,6 +258,11 @@ impl Studio {
                         .iter()
                         .flat_map(|edge| edge.windows(2))
                         .map(|e| (e[0], e[1])),
+                );
+                stroke(
+                    HEAD,
+                    2.0,
+                    &mut crossing.iter().map(|lead| (lead[0], lead[1])),
                 );
                 if let Some(head) = head.filter(|_| playback.distance_mm < playback.total_mm) {
                     let centre = at(head);
