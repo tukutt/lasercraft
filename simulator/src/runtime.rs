@@ -521,12 +521,21 @@ async fn connection(
     let (incoming_tx, mut incoming_rx) = mpsc::channel(32);
     let reader_shared = shared.clone();
     let reader_closed = closed.clone();
+    let retired = Arc::new(tokio::sync::Notify::new());
+    let peer_closing = Arc::new(AtomicBool::new(false));
+    let (reader_retired, reader_closing) = (retired.clone(), peer_closing.clone());
     let mut reader = tokio::spawn(async move {
         while let Some(message) = source.next().await {
             match message {
-                // Poll once more so Tungstenite flushes its automatic close
-                // acknowledgement before the stream is retired.
-                Ok(Message::Close(_)) => continue,
+                // Tungstenite acknowledges the close on the next poll. Free
+                // the role first, so that a peer that waited for the
+                // acknowledgement can connect again at once.
+                Ok(Message::Close(_)) => {
+                    reader_closing.store(true, Ordering::SeqCst);
+                    reader_closed.store(true, Ordering::SeqCst);
+                    reader_shared.wake.notify_waiters();
+                    let _ = timeout(Duration::from_secs(3), reader_retired.notified()).await;
+                }
                 Err(_) => break,
                 Ok(Message::Ping(_) | Message::Pong(_)) => continue,
                 Ok(message) => {
@@ -550,6 +559,9 @@ async fn connection(
         reader_shared.wake.notify_waiters();
     });
     let (result, firmware_token) = process_peer(&shared, &owner, &role, &c, &mut incoming_rx).await;
+    // Before the peer can see the connection end, whichever side ends it.
+    retire_connection(&shared, &owner, &role, &c, firmware_token).await;
+    retired.notify_one();
     if result.is_err() {
         close_reason(&c, "simulator protocol refusal").await;
         if timeout(Duration::from_secs(3), &mut writer).await.is_err() {
@@ -560,7 +572,7 @@ async fn connection(
         writer.abort();
         let _ = writer.await;
     }
-    if c.retiring.load(Ordering::SeqCst) {
+    if c.retiring.load(Ordering::SeqCst) || peer_closing.load(Ordering::SeqCst) {
         if timeout(Duration::from_secs(3), &mut reader).await.is_err() {
             reader.abort();
             let _ = reader.await;
@@ -571,7 +583,6 @@ async fn connection(
     }
     c.closed.store(true, Ordering::SeqCst);
     shared.wake.notify_waiters();
-    retire_connection(&shared, &owner, &role, &c, firmware_token).await;
     result
 }
 async fn operator_connection(

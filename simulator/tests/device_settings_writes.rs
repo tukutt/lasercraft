@@ -270,6 +270,26 @@ async fn wait_phase(simulator: &framing_client::Simulator, phase: &str) -> Value
     .await
     .unwrap()
 }
+/// Wait until `count` instruction peers have given their role back.
+async fn instruction_roles_retired(simulator: &framing_client::Simulator, count: usize) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let trace =
+                std::fs::read_to_string(simulator.out.join("trace.jsonl")).unwrap_or_default();
+            let retired = trace
+                .lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter(|event| event["kind"] == "disconnect" && event["role"] == "instruction")
+                .count();
+            if retired >= count {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the instruction role is free again");
+}
 async fn assert_closed_without_ack(simulator: &mut framing_client::Simulator, seconds: u64) {
     use futures_util::StreamExt;
     use tokio_tungstenite::tungstenite::Message;
@@ -461,7 +481,7 @@ async fn settings_hold_release_timeout_and_retirement_are_bounded() {
     wait_phase(&simulator, "holding").await;
     assert_closed_without_ack(&mut simulator, 7).await;
     assert!(simulator.operator("query", json!({})).await["state"]["settings_fault"].is_null());
-    simulator.ws.take();
+    framing_client::end_role(simulator.ws.take().unwrap()).await;
     simulator.admitted().await;
     assert_eq!(
         simulator
@@ -474,8 +494,9 @@ async fn settings_hold_release_timeout_and_retirement_are_bounded() {
         .await;
     raw_settings(&mut simulator, "PUT", request(2)["data"].clone()).await;
     let held = wait_phase(&simulator, "holding").await;
+    // Dropped without a close, like the peer that ended before it.
     simulator.ws.take();
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    instruction_roles_retired(&simulator, 2).await;
     assert_eq!(
         simulator
             .operator(
@@ -516,22 +537,7 @@ async fn settings_fault_unresponsive_peer_retires_and_shutdown_discards_gate() {
         .await;
     raw_settings(&mut simulator, "PUT", request(2)["data"].clone()).await;
     // Keep the socket alive without polling: no WebSocket close acknowledgement is sent.
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            let trace =
-                std::fs::read_to_string(simulator.out.join("trace.jsonl")).unwrap_or_default();
-            if trace
-                .lines()
-                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-                .any(|event| event["kind"] == "disconnect" && event["role"] == "instruction")
-            {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
+    instruction_roles_retired(&simulator, 1).await;
     let _unresponsive_old_socket = simulator.ws.take();
     simulator.admitted().await;
     assert_eq!(

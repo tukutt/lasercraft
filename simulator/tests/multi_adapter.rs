@@ -322,7 +322,7 @@ async fn child() {
         checks.push(format!(
             "machineInfo uses accepted socket address {address}"
         ));
-        ws.close(None).await.unwrap();
+        framing_client::end_role(ws).await;
     }
     assert_eq!(checks.len(), 22);
     std::fs::write(

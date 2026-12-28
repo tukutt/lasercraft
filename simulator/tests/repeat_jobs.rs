@@ -73,14 +73,7 @@ async fn prepare(client: &mut RepeatClient, raw: &[u8]) {
     );
     client.sim.file_ws = Some(client.sim.role("file_stream").await);
     client.drain_upload(raw, true).await;
-    client
-        .sim
-        .file_ws
-        .take()
-        .unwrap()
-        .close(None)
-        .await
-        .unwrap();
+    framing_client::end_role(client.sim.file_ws.take().unwrap()).await;
     assert_eq!(code(&client.config().await), 0);
     client.event_type("WORK_PREPARED").await;
 }
@@ -181,14 +174,7 @@ async fn distinct_jobs() {
             );
         }
         if index == 0 {
-            client
-                .sim
-                .file_ws
-                .take()
-                .unwrap()
-                .close(None)
-                .await
-                .unwrap();
+            framing_client::end_role(client.sim.file_ws.take().unwrap()).await;
         }
     }
     assert_eq!(receipts.len(), 3);
@@ -226,7 +212,7 @@ async fn repeat_finished_owner_retirement_allows_new_client() {
     client.admitted().await;
     prepare(&mut client, &inherited_default_archive()).await;
     finish(&mut client).await;
-    client.sim.ws.take().unwrap().close(None).await.unwrap();
+    framing_client::end_role(client.sim.ws.take().unwrap()).await;
     timeout(Duration::from_secs(3), async {
         while !client.state().await["transfer_phase"].is_null() {
             sleep(Duration::from_millis(10)).await;
