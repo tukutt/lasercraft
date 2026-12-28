@@ -754,6 +754,109 @@ fn adds_a_qr_code_and_edits_it_into_a_barcode(cx: &mut TestAppContext) {
     });
 }
 
+/// Both arc tools: clicks place the points, snapping to artwork; the Object
+/// tab shows the radius and angle, and typed ones are held.
+#[gpui::test]
+fn arcs_are_drawn_by_clicks_and_typed_values(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, studio_with_preferences());
+    draw_rectangle(cx, &view);
+    let shapes = |studio: &Studio| studio.document.shapes.len();
+    let box_of = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |studio, _| {
+            studio.document.shapes.last().unwrap().bounds()
+        })
+    };
+    let hover_bed = |cx: &mut VisualTestContext, mm: (f32, f32)| {
+        let at = bed_point(cx, &view, mm);
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.run_until_parked();
+        at
+    };
+    let click_bed = |cx: &mut VisualTestContext, mm: (f32, f32)| {
+        let at = hover_bed(cx, mm);
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    };
+    let field = |cx: &mut VisualTestContext, angle: bool| -> f64 {
+        view.update(cx, |studio, cx| {
+            let text = studio.arc_field_text(angle, cx);
+            text.parse().unwrap_or(f64::NAN)
+        })
+    };
+    click(cx, "rail-6");
+    click(cx, "shape-menu-arc");
+    bounds(cx, "arc-step");
+    // Near the rectangle's corners (60, 130) and (60, 150): both ends snap.
+    click_bed(cx, (60.6, 130.5));
+    click_bed(cx, (60.6, 149.5));
+    hover_bed(cx, (70., 140.));
+    assert!((field(cx, false) - 10.).abs() < 0.3);
+    assert!((field(cx, true) - 180.).abs() < 3.);
+    // Escape drops the points and keeps the tool.
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.message, "Arc cancelled");
+        assert_eq!(studio.drawing.tool, Tool::Arc);
+        assert_eq!(shapes(studio), 1);
+    });
+    click_bed(cx, (60.6, 130.5));
+    click_bed(cx, (60.6, 149.5));
+    // A held radius too short for the ends is refused, then one that fits.
+    hover_bed(cx, (64., 140.));
+    click(cx, "arc-radius");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("5");
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.message,
+            "The radius must be at least 10.00 mm to reach both ends"
+        );
+        assert_eq!(shapes(studio), 1);
+    });
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("12.5");
+    cx.run_until_parked();
+    // Ends 20 mm apart on a 12.5 mm circle: 106.26°, 5 mm deep.
+    assert!((field(cx, true) - 106.26).abs() < 0.01);
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "arc drawn", |studio| shapes(studio) == 2);
+    let (x, y, w, h) = box_of(cx);
+    for (got, want) in [(x, 60.), (y, 130.), (w, 5.), (h, 20.)] {
+        assert!((got - want).abs() < 1e-3, "{got} {want}");
+    }
+
+    click(cx, "rail-6");
+    click(cx, "shape-menu-arc-centre");
+    click_bed(cx, (150., 150.));
+    click_bed(cx, (180., 150.));
+    for at in [(150., 180.), (120., 150.), (150., 120.)] {
+        hover_bed(cx, at);
+    }
+    let (radius, angle) = (field(cx, false), field(cx, true));
+    assert!((radius - 30.).abs() < 1. && (angle - 270.).abs() < 3.);
+    click(cx, "arc-angle");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("-90");
+    cx.run_until_parked();
+    // The held angle stays while the pointer moves; the click draws it.
+    click_bed(cx, (120., 170.));
+    settle(cx, &view, "arc from centre", |studio| shapes(studio) == 3);
+    let (_, y, w, h) = box_of(cx);
+    assert!((w - radius).abs() < 0.1 && (h - radius).abs() < 0.1);
+    assert!(y < 125., "anticlockwise, over the top: {y}");
+    view.read_with(cx, |studio, _| assert_eq!(studio.message, "Arc created"));
+    // The next arc starts from the pointer, not from the typed angle.
+    click_bed(cx, (150., 230.));
+    click_bed(cx, (180., 230.));
+    hover_bed(cx, (150., 260.));
+    assert!((field(cx, true) - 90.).abs() < 3.);
+    // Another tool ends it.
+    click(cx, "rail-0");
+    assert!(cx.debug_bounds("arc-step").is_none());
+    assert_eq!(view.read_with(cx, |studio, _| shapes(studio)), 3);
+}
+
 /// The Object tab holds the options of a line, a path and a group.
 #[gpui::test]
 fn the_object_tab_shows_line_path_and_group_options(cx: &mut TestAppContext) {

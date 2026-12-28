@@ -209,7 +209,7 @@ fn option_button(id: &'static str, label: &'static str) -> Stateful<Div> {
         .child(label)
 }
 
-fn line_input(
+pub(super) fn line_input(
     id: &'static str,
     hint: &'static str,
     field: &LengthField,

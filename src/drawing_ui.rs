@@ -14,6 +14,10 @@ pub enum Tool {
     Polygon,
     Star,
     Measure,
+    /// Both ends, then a point the arc passes through (`arc_ui`).
+    Arc,
+    /// Centre, start, then how far round.
+    ArcCenter,
     /// Studio's pen: click for sharp nodes, click-drag for curves.
     Vector,
     /// Click a vector between its crossings to remove that piece.
@@ -23,7 +27,12 @@ pub enum Tool {
 impl Tool {
     pub fn kind(self) -> Option<ShapeDrawKind> {
         match self {
-            Self::Select | Self::Measure | Self::Vector | Self::Trim => None,
+            Self::Select
+            | Self::Measure
+            | Self::Arc
+            | Self::ArcCenter
+            | Self::Vector
+            | Self::Trim => None,
             Self::Line => Some(ShapeDrawKind::Line),
             Self::Rectangle => Some(ShapeDrawKind::Rectangle),
             Self::Circle => Some(ShapeDrawKind::Ellipse),

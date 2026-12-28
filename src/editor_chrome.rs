@@ -29,6 +29,7 @@ pub enum Icon {
     Polygon,
     Star,
     Line,
+    Arc,
     Scissors,
     Shapes,
     Grid,
@@ -295,6 +296,15 @@ pub fn icon(kind: Icon, color: u32) -> impl IntoElement {
                     (10., 2.),
                 ]],
                 Icon::Line => &[&[(3., 17.), (17., 3.)]],
+                Icon::Arc => &[&[
+                    (2., 15.),
+                    (3.1, 11.),
+                    (6., 8.1),
+                    (10., 7.),
+                    (14., 8.1),
+                    (16.9, 11.),
+                    (18., 15.),
+                ]],
                 Icon::Measure => &[
                     &[(2., 14.), (14., 2.), (18., 6.), (6., 18.), (2., 14.)],
                     &[(5., 11.), (7., 13.)],

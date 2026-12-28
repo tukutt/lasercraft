@@ -1,5 +1,6 @@
 //! Document model, geometry, text, import and project files shared by every layer.
 pub mod alignment;
+pub mod arc;
 pub mod arrays;
 pub mod bed_markers;
 pub mod bed_photo;

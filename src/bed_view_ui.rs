@@ -125,6 +125,14 @@ impl Studio {
                         cx.notify();
                         return;
                     }
+                    if this.arc_click(position, event.modifiers) {
+                        if let Some(focus) = this.drawing_focus.as_ref() {
+                            focus.focus(window, cx);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
                     if this.drawing.tool != Tool::Select {
                         if let Some(focus) = this.drawing_focus.as_ref() {
                             focus.focus(window, cx);
@@ -335,6 +343,10 @@ impl Studio {
                         .pen_mouse_move((f32::from(event.position.x), f32::from(event.position.y)))
                 {
                     cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                if this.arc_move(position, event.modifiers) {
                     cx.notify();
                     return;
                 }
@@ -931,6 +943,7 @@ impl Studio {
             );
         }
         bed = bed.children(self.measure_overlay(viewport));
+        bed = bed.children(self.arc_overlay(viewport));
         if let Some(drag) = self.drawing.dragging.as_ref()
             && drag.kind == lasercraft::session::ShapeDrawKind::Line
             && current_layout(&self.drawing_layout) == Some(drag.layout)

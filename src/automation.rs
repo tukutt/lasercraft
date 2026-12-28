@@ -1782,6 +1782,9 @@ fn run_labelled_command(
         Command::CreateMaterialTestGrid(a) => Ok(
             json!({"ids": controller.create_material_test_grid(&a.grid, a.position, a.expected_selection_epoch)?, "vector_state": controller.vector_state()}),
         ),
+        Command::CreateArc(a) => {
+            Ok(json!({"id": controller.create_arc(&a.arc, a.expected_selection_epoch)?}))
+        }
         Command::CreateLine(a) => Ok(
             json!({"id": controller.create_line(a.start, a.end_point, a.expected_selection_epoch)?}),
         ),

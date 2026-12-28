@@ -144,6 +144,7 @@ impl Command {
             Self::CommitCutFragment(_) => "Cut",
             Self::AddRectangle(_) | Self::CreateRectangle(_) => "Rectangle",
             Self::CreateLine(_) => "Line",
+            Self::CreateArc(_) => "Arc",
             Self::CreatePolygon(_) => "Polygon",
             Self::CreateStar(_) => "Star",
             Self::AddEllipse(_) => "Ellipse",

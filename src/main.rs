@@ -1,5 +1,6 @@
 //! Native GPUI Studio shell attached to the offline document session.
 mod actions_ui;
+mod arc_ui;
 mod array_ui;
 mod automatic_distance_ui;
 mod bed_photo_ui;
@@ -1483,6 +1484,8 @@ struct Studio {
     corner_field: Option<length_field_ui::LengthField>,
     /// The selected line's length and direction.
     line_fields: Option<shape_options_ui::LineFields>,
+    arc: arc_ui::ArcDraft,
+    arc_fields: Option<arc_ui::ArcFields>,
     /// The Offset panel's distance.
     offset_field: Option<length_field_ui::LengthField>,
     /// Corners the Rectangle tool gives new rectangles: the last ones set.
@@ -1960,6 +1963,8 @@ impl Studio {
             transform_subscriptions: Vec::new(),
             corner_field: None,
             line_fields: None,
+            arc: Default::default(),
+            arc_fields: None,
             offset_field: None,
             rectangle_corners: Default::default(),
             transform_aspect: false,
@@ -4110,6 +4115,7 @@ impl Render for Studio {
         self.ensure_transform_inputs(window, cx);
         self.ensure_corner_input(window, cx);
         self.ensure_line_fields(window, cx);
+        self.ensure_arc_fields(window, cx);
         self.ensure_offset_field(window, cx);
         if !FIRST_RENDER.swap(true, Ordering::Relaxed) {
             eprintln!("Lasercraft GPUI: first Studio::render");

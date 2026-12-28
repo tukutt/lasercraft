@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-173 tools (* marks a required argument), full list sha256 97bc66ccfd617f98a48ed007be81c69bbd389d35e99e69045b8a3fdf5e1e310b
+174 tools (* marks a required argument), full list sha256 42ea12e816ed6ac4fd2c0ff93b45e58a542d3f39615145eea487a447a2d8eb71
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -765,6 +765,12 @@ Create and select one directed open Line from a start point and signed endpoint 
 arguments: start*, end_point*, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: c8af53d31824ffae
+
+## create_arc
+Create and select one open circular arc in one Undo step: through three points, or around a centre from a start angle. Angles are degrees clockwise from pointing right; a negative sweep runs anticlockwise. A required selection epoch refuses changed selection.
+arguments: arc*, expected_selection_epoch*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: c0bb31a5bb423739
 
 ## create_polygon
 Create and select one retained regular Polygon from positive nominal millimetre bounds in one Undo step, initially with three corners. The projected contour may have a smaller true bounding box.
