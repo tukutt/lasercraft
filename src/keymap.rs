@@ -146,6 +146,7 @@ actions! {
     CombineRemoveOverlap "object.combine_remove_overlap" ["combine_remove_overlap"] "Combine: remove overlap" Object Editor ["shift-alt-r"],
     GridArray "object.grid_array" [] "Grid array…" Object Editor [],
     CircularArray "object.circular_array" [] "Circular array…" Object Editor [],
+    PathArray "object.path_array" [] "Array along path…" Object Editor [],
     MakeClippingMask "object.make_clipping_mask" [] "Make clipping mask" Object Editor [],
     MakeOutsideMask "object.make_outside_mask" [] "Mask the inside" Object Editor [],
     ReleaseClippingMask "object.release_clipping_mask" [] "Release clipping mask" Object Editor [],

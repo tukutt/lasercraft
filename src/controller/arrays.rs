@@ -1,4 +1,4 @@
-//! Grid and circular arrays of the selection, in one history step.
+//! Arrays of the selection, in one history step.
 use super::*;
 use crate::arrays::{ArrayLayout, array_copies, bounds_center};
 
@@ -12,13 +12,28 @@ impl Controller {
         layout: &ArrayLayout,
     ) -> Result<DuplicateResult, CompositionError> {
         self.composition_edit()?;
-        let roots = composition::normalize_targets(self.document(), targets)?;
+        let mut roots = composition::normalize_targets(self.document(), targets)?;
+        if let ArrayLayout::Path(array) = layout {
+            // The path is often selected with what goes along it.
+            roots.retain(|target| *target != SelectionTarget::Shape { id: array.path });
+            if roots.is_empty() {
+                return Err(CompositionError::validation(
+                    "Select something to copy besides the path",
+                ));
+            }
+        }
+        let leaves = composition::resolve_targets(self.document(), &roots)?;
+        if matches!(layout, ArrayLayout::Path(array) if leaves.contains(&array.path)) {
+            return Err(CompositionError::validation(
+                "The path can't be part of a copied group",
+            ));
+        }
         let bounds = self.targets_bounds(&roots)?;
-        let copies = array_copies(layout, bounds)?;
+        let copies = array_copies(layout, bounds, self.document())?;
         if copies.is_empty() {
             return Err(CompositionError::validation("The array adds no copies"));
         }
-        let leaves = composition::resolve_targets(self.document(), &roots)?.len();
+        let leaves = leaves.len();
         if self.document.shapes.len() + leaves * copies.len() > MAX_SHAPES {
             return Err(CompositionError::validation(
                 crate::model::SHAPE_LIMIT_REACHED,

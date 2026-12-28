@@ -7651,6 +7651,78 @@ fn arrange_menu_arrays_a_group_into_a_grid_and_round_a_circle_with_a_live_previe
 }
 
 #[gpui::test]
+fn objects_are_arrayed_along_a_selected_path(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let square = handle.add_rectangle(20., 20., 10., 10.).unwrap();
+    action(
+        &handle,
+        "add_ellipse",
+        json!({"x": 100, "y": 100, "width": 60, "height": 60}),
+    );
+    let circle = handle.document().shapes[1].id();
+    let select = |ids: &[u64]| {
+        let targets: Vec<_> = (ids.iter())
+            .map(|id| json!({"kind": "shape", "id": id}))
+            .collect();
+        action(
+            &handle,
+            "select_targets",
+            json!({"targets": targets, "change": "replace"}),
+        );
+    };
+    let selected = |cx: &mut VisualTestContext, count: usize| {
+        settle(cx, &view, "selected", |studio| {
+            studio.selection.observed.targets.len() == count
+        });
+    };
+    // With nothing to follow the entry says so and opens nothing.
+    select(&[square]);
+    selected(cx, 1);
+    assert!(view.read_with(cx, |studio, _| !studio.path_array_enabled()));
+    select(&[square, circle]);
+    selected(cx, 2);
+    let preview = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |studio, cx| {
+            studio.array_preview(&studio.geometry.outlines, cx).len()
+        })
+    };
+    click(cx, "object-Arrange");
+    click(cx, "editor-menu-path-array");
+    // The front-most shape is the path: eight squares round the circle.
+    assert_eq!(preview(cx), 8);
+    type_into(cx, &[("array-copies", "5")]);
+    assert_eq!(preview(cx), 5);
+    // The square's 40 mm outline instead holds two circles 15 mm apart.
+    click(cx, "array-next-path");
+    click(cx, "array-by-spacing");
+    type_into(cx, &[("array-spacing", "15")]);
+    assert_eq!(preview(cx), 2);
+    // A spacing that can't work previews nothing.
+    type_into(cx, &[("array-spacing", "0")]);
+    assert_eq!(preview(cx), 0);
+    // Back round the circle, upright.
+    click(cx, "array-next-path");
+    click(cx, "array-by-number");
+    click(cx, "array-rotate");
+    assert_eq!(preview(cx), 5);
+    click(cx, "array-confirm");
+    settle(cx, &view, "path array added", |studio| {
+        studio.document.shapes.len() == 7 && studio.array_dialog.is_none()
+    });
+    view.read_with(cx, |studio, _| {
+        // The square and its copies are selected, not the path.
+        assert_eq!(studio.selection.observed.targets.len(), 6);
+        for shape in &studio.document.shapes[2..] {
+            assert_eq!(shape.rotation_degrees(), 0.);
+            let (x, y, w, h) = shape.bounds();
+            let radius = (x + w / 2. - 130.).hypot(y + h / 2. - 130.);
+            assert!((radius - 30.).abs() < 0.05, "{radius}");
+        }
+    });
+}
+
+#[gpui::test]
 fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(cx: &mut TestAppContext) {
     use lasercraft::corners::{CornerStyle, RectangleCorners};
     let (view, cx) = open(cx, Studio::new());

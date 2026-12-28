@@ -821,7 +821,8 @@ commands! {
     /// undoable edit.
     NestTargets(NestTargetsArgs) = EDIT.guarded(),
     /// Array shapes or groups, as one block: a grid (columns right, rows down, spacing between
-    /// edges or centres) or copies round a circle (optionally turned with their angle). Adds
+    /// edges or centres), copies round a circle, or copies along the line or outline of another
+    /// shape by number or spacing (both optionally turned with their direction). Adds
     /// independent copies, keeps the source and selects all of them, in one undoable edit.
     ArrayTargets(ArrayTargetsArgs) = EDIT.guarded(),
     /// Resize the aggregate box of explicit targets to a width and/or height in one undo step,
@@ -2412,7 +2413,9 @@ pub struct ArrayTargetsArgs {
     #[schemars(length(min = 1, max = MAX_TARGETS))]
     pub targets: Vec<SelectionTarget>,
     /// {"kind":"grid","columns","rows","x_spacing","y_spacing","spacing"} or
-    /// {"kind":"circular","copies","center","start_degrees","end_degrees","rotate_copies"}.
+    /// {"kind":"circular","copies","center","start_degrees","end_degrees","rotate_copies"} or
+    /// {"kind":"path","path","copies" or "spacing_mm","rotate_copies"}; the path itself may be among
+    /// the targets and is not copied.
     pub layout: crate::arrays::ArrayLayout,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
     /// for select_targets only the prior epoch is checked.

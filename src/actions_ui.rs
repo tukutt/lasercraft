@@ -107,6 +107,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         A::CombineRemoveOverlap => "combine-remove-overlap",
         A::GridArray => "grid-array",
         A::CircularArray => "circular-array",
+        A::PathArray => "path-array",
         A::MakeClippingMask => "make-clipping-mask",
         A::MakeOutsideMask => "make-outside-mask",
         A::ReleaseClippingMask => "release-clipping-mask",

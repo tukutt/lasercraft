@@ -75,6 +75,7 @@ fn items(menu: EditorMenu) -> Option<&'static [Item]> {
             Sep,
             A(X::GridArray),
             A(X::CircularArray),
+            A(X::PathArray),
             Sep,
             A(X::MakeClippingMask),
             A(X::MakeOutsideMask),
