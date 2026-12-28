@@ -1,5 +1,6 @@
 //! The transform dialog and inline fields, resize, duplicate, text conversion and the path preview.
 use super::*;
+use crate::number_step_ui::{NumberStep, stepped_input};
 use lasercraft::handles::ResizeAnchor;
 
 impl Studio {
@@ -554,11 +555,19 @@ impl Studio {
             draft.field_pending(field) && draft.request(field, self.transform_aspect).is_err()
         });
         let focus_input = input.clone();
+        let (width, height) = (self.document.width_mm, self.document.height_mm);
+        let step = match field {
+            0 => NumberStep::length(self.display_units, 0., width),
+            1 => NumberStep::length(self.display_units, 0., height),
+            2 => NumberStep::length(self.display_units, 0.1, width),
+            3 => NumberStep::length(self.display_units, 0.1, height),
+            _ => NumberStep::number(-360., 360.),
+        };
         let paste_input = input.clone();
         div()
             .id(SharedString::from(format!("transform-input-{field}")))
             .debug_selector(move || format!("transform-input-{field}"))
-            .w(px(70.))
+            .w(px(78.))
             .flex_shrink_0()
             .h(px(28.))
             .flex()
@@ -631,7 +640,12 @@ impl Studio {
                     .text_color(rgb(palette().text_muted))
                     .child(["X", "Y", "W", "H", "°"][field]),
             )
-            .child(div().flex_1().min_w(px(0.)).child(Input::new(&input)))
+            .child(stepped_input(
+                format!("transform-step-{field}"),
+                &input,
+                step,
+                cx,
+            ))
     }
     #[cfg(test)]
     pub(super) fn resize_selected(&mut self, axis: &'static str, delta_mm: f64) {

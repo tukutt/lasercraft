@@ -286,52 +286,6 @@ impl Studio {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .child(
-                        div()
-                            .w(px(26.))
-                            .h(px(28.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(12.))
-                            .cursor_pointer()
-                            .border_1()
-                            .border_color(rgba(0x00000000))
-                            .id(SharedString::from(format!("processing-minus-{field}")))
-                            .focusable()
-                            .tab_stop(true)
-                            .focus_visible(|style| style.border_color(rgb(palette().success)))
-                            .hover(|style| style.bg(rgb(palette().window)))
-                            .rounded(px(4.))
-                            .child(icon(Icon::Minus, palette().text_muted))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.change(field, -1);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .w(px(26.))
-                            .h(px(28.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(12.))
-                            .cursor_pointer()
-                            .border_1()
-                            .border_color(rgba(0x00000000))
-                            .id(SharedString::from(format!("processing-plus-{field}")))
-                            .focusable()
-                            .tab_stop(true)
-                            .focus_visible(|style| style.border_color(rgb(palette().success)))
-                            .hover(|style| style.bg(rgb(palette().window)))
-                            .rounded(px(4.))
-                            .child(icon(Icon::Plus, palette().text_muted))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.change(field, 1);
-                                cx.notify();
-                            })),
-                    )
                     .child(self.processing_input(field, cx)),
             )
     }
@@ -348,6 +302,8 @@ impl Studio {
 }
 
 impl Studio {
+    /// One applied step of a setting, for engine tests.
+    #[cfg(test)]
     pub(super) fn change(&mut self, field: usize, delta: i32) {
         if self.editor_settings_pending() {
             self.message =

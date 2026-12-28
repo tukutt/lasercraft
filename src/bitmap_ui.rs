@@ -1,5 +1,6 @@
 //! A local edit buffer only; shared raster controllers own committed settings.
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
+use lasercraft::app_preferences::decimal;
 use lasercraft::raster::{BitmapMode, EngraveSettings, Halftone, ImageAdjustments};
 #[derive(Clone, Debug, PartialEq)]
 pub struct BitmapDraft {
@@ -136,7 +137,7 @@ impl BitmapDraft {
     fn value(&self, field: usize) -> Result<f64, String> {
         let raw = self.values[field].trim();
         let parsed = if field < 2 {
-            raw.parse::<f64>().ok()
+            decimal(raw).parse::<f64>().ok()
         } else {
             raw.parse::<u16>().ok().map(f64::from)
         };

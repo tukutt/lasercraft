@@ -3,7 +3,9 @@
 //! set here is also the Rectangle tool's corners for new rectangles.
 use super::*;
 use crate::length_field_ui::LengthField;
+use crate::number_step_ui::{NumberStep, stepped_input};
 use lasercraft::corners::{BedCorner, CornerStyle, RectangleCorners};
+use lasercraft::model::MAX_CANVAS_MM;
 
 /// The toggles' order, id and hint.
 const CORNERS: [(BedCorner, &str, &str); 4] = [
@@ -199,6 +201,7 @@ impl Studio {
         let corners = self.shown_rectangle_corners()?;
         let input = self.corner_field.as_ref()?.input.clone();
         let focus_input = input.clone();
+        let step = NumberStep::length(self.display_units, 0., MAX_CANVAS_MM);
         let row = div()
             .flex()
             .flex_wrap()
@@ -210,7 +213,7 @@ impl Studio {
                 div()
                     .id("corner-radius")
                     .debug_selector(|| "corner-radius".into())
-                    .w(px(56.))
+                    .w(px(72.))
                     .flex_shrink_0()
                     .h(px(28.))
                     .px(px(4.))
@@ -230,7 +233,7 @@ impl Studio {
                         "Corner radius · at most half the shorter side · Enter to apply",
                         cx,
                     ))
-                    .child(Input::new(&input)),
+                    .child(stepped_input("corner-radius-step", &input, step, cx)),
             );
         let mut styles = div().flex().gap(px(3.));
         for (style, key, label) in STYLES {

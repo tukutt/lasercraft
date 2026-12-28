@@ -35,6 +35,12 @@ fn trimmed(decimals: usize, value: f64) -> String {
 
 /// Lengths are millimetres everywhere; these convert only what a field shows
 /// and what is typed into it. Kerf, speed, lines per cm and font size keep their own units.
+/// A typed number with its decimal comma, if any, as a point: "12,5" is 12.5.
+/// "1,234.5" gets two points, so it is refused rather than misread.
+pub fn decimal(text: &str) -> String {
+    text.replace(',', ".")
+}
+
 impl DisplayUnits {
     pub fn label(self) -> &'static str {
         match self {
@@ -57,10 +63,10 @@ impl DisplayUnits {
         };
         trimmed(decimals, mm / self.mm_per_unit())
     }
-    /// A typed length in this unit, in millimetres. Plain numbers only, as in
-    /// Studio: "25.4mm", "1+1", "1e3" and "inf" are refused.
+    /// A typed length in this unit, in millimetres. Plain numbers only, with a
+    /// point or a comma for decimals: "25.4mm", "1+1", "1e3" and "inf" are refused.
     pub fn parse_length(self, text: &str) -> Option<f64> {
-        let text = text.trim();
+        let text = decimal(text.trim());
         if !text
             .bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'+' | b'-'))
@@ -1198,8 +1204,9 @@ mod tests {
         assert_eq!(In.parse_length(" 0.25 "), Some(6.35));
         assert_eq!(In.parse_length("-.5"), Some(-12.7));
         assert_eq!(Mm.parse_length("+3.5"), Some(3.5));
+        assert_eq!(Mm.parse_length("3,5"), Some(3.5));
         for refused in [
-            "", "25.4mm", "1in", "1+1", "1e3", "inf", "NaN", "1,5", "-", ".",
+            "", "25.4mm", "1in", "1+1", "1e3", "inf", "NaN", "1,234.5", "-", ".",
         ] {
             assert_eq!(In.parse_length(refused), None, "{refused}");
             assert_eq!(Mm.parse_length(refused), None, "{refused}");

@@ -3,6 +3,7 @@
 //! draws it as it is typed and adds it with the shared `generate` command;
 //! checks and geometry live in the engine.
 use super::*;
+use lasercraft::app_preferences::decimal;
 use lasercraft::generators::{
     BoxParams, FitTestParams, Generator, HexagonParams, HingeParams, KerfTestParams, Lid, Part,
     PuzzleParams, SlotTestParams, TagParams,
@@ -143,7 +144,7 @@ impl GeneratorDialog {
             } else if let Ok(whole) = text.parse::<u64>() {
                 json!(whole)
             } else {
-                json!(text.parse::<f64>().map_err(|_| missing())?)
+                json!(decimal(&text).parse::<f64>().map_err(|_| missing())?)
             };
         }
         serde_json::from_value(value).map_err(|_| {

@@ -2,6 +2,8 @@
 //! Bevel, their size, and the preview on the canvas until Apply.
 use super::*;
 use crate::length_field_ui::LengthField;
+use crate::number_step_ui::{NumberStep, stepped_input};
+use lasercraft::model::MAX_CANVAS_MM;
 use lasercraft::node_edit::{self, CornerCut, NodeContour, PathEdit};
 
 pub(super) struct NodeCorner {
@@ -149,8 +151,13 @@ impl Studio {
             div()
                 .id("node-corner-size")
                 .debug_selector(|| "node-corner-size".into())
-                .w(px(64.))
-                .child(Input::new(&corner.field.input)),
+                .w(px(76.))
+                .child(stepped_input(
+                    "node-corner-step",
+                    &corner.field.input,
+                    NumberStep::length(self.display_units, 0.1, MAX_CANVAS_MM).live(),
+                    cx,
+                )),
         )
         .child(self.display_units.label())
         .child(

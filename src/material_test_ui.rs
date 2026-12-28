@@ -2,6 +2,7 @@
 //! it with the shared `create_material_test_grid` or `create_detail_test`
 //! command. Layout and checks live in the engine.
 use super::*;
+use lasercraft::app_preferences::decimal;
 use lasercraft::detail_test::{DetailTest, DetailTestKind};
 use lasercraft::material_test::{MaterialTestGrid, TestAxis, TestOperation, TestParameter};
 use lasercraft::model::ProcessSettings;
@@ -65,7 +66,7 @@ impl MaterialTestDialog {
     fn read(&self, cx: &App) -> Result<MaterialTestGrid, String> {
         let text = |index: usize| self.inputs[index].read(cx).value().trim().to_string();
         let number = |index: usize, axis: &str| {
-            text(index).parse::<f64>().map_err(|_| {
+            decimal(&text(index)).parse::<f64>().map_err(|_| {
                 format!(
                     "Enter a number for {axis} {}",
                     AXIS_FIELDS[(index - 1) % 4].to_lowercase()

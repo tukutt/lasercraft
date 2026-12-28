@@ -1,3 +1,4 @@
+use lasercraft::app_preferences::decimal;
 use lasercraft::score::PlanarTranslation;
 
 pub const MAX_DRAFT_BYTES: usize = 32;
@@ -37,9 +38,9 @@ impl NumericDraft {
     pub fn micrometres(&self) -> Result<i64, &'static str> {
         const INVALID: &str = "Enter a complete planning coordinate in mm, up to 3 decimal places";
         self.number(INVALID)?;
-        let text = self.0.trim_matches(' ');
+        let text = decimal(self.0.trim_matches(' '));
         let negative = text.starts_with('-');
-        let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+        let unsigned = text.strip_prefix(['+', '-']).unwrap_or(&text);
         let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
         const RANGE: &str = "Planning coordinates must be between −1000000 and 1000000 mm";
         let whole = whole.parse::<i64>().map_err(|_| RANGE)?;
@@ -59,8 +60,8 @@ impl NumericDraft {
     }
 
     fn number(&self, label: &'static str) -> Result<f64, &'static str> {
-        let value = self.0.trim_matches(' ');
-        let unsigned = value.strip_prefix(['+', '-']).unwrap_or(value);
+        let value = decimal(self.0.trim_matches(' '));
+        let unsigned = value.strip_prefix(['+', '-']).unwrap_or(&value);
         let (whole, fraction) = unsigned
             .split_once('.')
             .map_or((unsigned, None), |(a, b)| (a, Some(b)));
@@ -179,6 +180,7 @@ mod tests {
             ("0", 0.0),
             ("26.2", 26.2),
             ("26.250", 26.25),
+            ("26,25", 26.25),
             ("+0.001", 0.001),
             ("33", 33.0),
             ("-0", 0.0),
@@ -187,7 +189,7 @@ mod tests {
             assert_eq!(setup.distance_mm(), Ok(expected));
         }
         for text in [
-            "", "-", ".", "26.", "33.001", "-0.001", "NaN", "Infinity", "1e1", "1,2", "1 mm",
+            "", "-", ".", "26.", "33.001", "-0.001", "NaN", "Infinity", "1e1", "1,2.3", "1 mm",
             "1.0001",
         ] {
             setup.distance.replace(text);

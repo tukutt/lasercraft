@@ -3717,6 +3717,110 @@ fn geometry_fields_refuse_invalid_sizes_and_move_with_one_undo(cx: &mut TestAppC
     });
 }
 
+/// Buttons, arrows and the focused wheel step a number; a run is one undo step.
+#[gpui::test]
+fn number_fields_step_with_buttons_arrows_and_the_focused_wheel(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    view.read_with(cx, |s, _| {
+        s.handle.add_rectangle(80., 100., 40., 20.).unwrap();
+    });
+    view.update(cx, |s, cx| {
+        s.refresh();
+        s.composition_action(super::CompositionAction::SelectAll);
+        cx.notify();
+    });
+    settle(cx, &view, "selected", |s| {
+        !s.selection.observed.targets.is_empty()
+    });
+    let wheel = |cx: &mut VisualTestContext, at: Point<Pixels>, delta: ScrollDelta| {
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta,
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        cx.run_until_parked();
+    };
+    let x_is = |cx: &mut VisualTestContext, wanted: f64, revision: u64| {
+        settle(cx, &view, &format!("x {wanted}"), |s| {
+            !s.transform_pending() && (s.document.shapes[0].bounds().0 - wanted).abs() < 1e-9
+        });
+        view.read_with(cx, |s, _| assert_eq!(s.metadata.revision, revision));
+    };
+    let start = view.read_with(cx, |s, _| s.metadata.revision);
+
+    // Unfocused, the wheel changes nothing.
+    let field = center(cx, "transform-input-0");
+    wheel(cx, field, ScrollDelta::Lines(point(0., 1.)));
+    x_is(cx, 80., start);
+    assert!(!view.read_with(cx, |s, _| s.transform_pending()));
+
+    // Three presses of the button, then the same field from the keyboard.
+    for _ in 0..3 {
+        click(cx, "transform-step-0-more");
+    }
+    x_is(cx, 83., start + 1);
+    cx.simulate_keystrokes("up up shift-up secondary-down down");
+    x_is(cx, 93.9, start + 2);
+    wheel(cx, field, ScrollDelta::Lines(point(0., -1.)));
+    // Touchpad travel adds up to a step.
+    wheel(cx, field, ScrollDelta::Pixels(point(px(0.), px(-12.))));
+    wheel(cx, field, ScrollDelta::Pixels(point(px(0.), px(-12.))));
+    x_is(cx, 91.9, start + 3);
+
+    // Each run is undone at once.
+    for wanted in [93.9, 83., 80.] {
+        view.update(cx, |s, cx| {
+            s.undo();
+            cx.notify();
+        });
+        settle(cx, &view, "undone", |s| {
+            (s.document.shapes[0].bounds().0 - wanted).abs() < 1e-9
+        });
+    }
+
+    // A decimal comma; two separators are refused.
+    click(cx, "transform-input-0");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("12,5");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "comma", |s| {
+        s.document.shapes[0].bounds().0 == 12.5
+    });
+    let revision = view.read_with(cx, |s, _| s.metadata.revision);
+    click(cx, "transform-input-0");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("1,234.5");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    view.read_with(cx, |s, _| {
+        assert_eq!(s.metadata.revision, revision);
+        assert!(s.transform_draft.as_ref().unwrap().error.is_some());
+    });
+    cx.simulate_keystrokes("escape");
+
+    // Layer settings step through the same field and stop at their limit.
+    let power = |s: &Studio| {
+        s.document
+            .processing_settings(s.selected)
+            .unwrap()
+            .active_settings()
+            .power_percent
+    };
+    let before = view.read_with(cx, |s, _| power(s));
+    for _ in 0..2 {
+        click(cx, "processing-step-0-more");
+    }
+    settle(cx, &view, "power", |s| {
+        !s.processing_settings_pending() && power(s) == before + 2.
+    });
+    cx.simulate_keystrokes(&["shift-up"; 12].join(" "));
+    settle(cx, &view, "full power", |s| {
+        !s.processing_settings_pending() && power(s) == 100.
+    });
+}
+
 #[gpui::test]
 fn the_object_tab_edits_size_and_angle_from_the_picked_points(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());

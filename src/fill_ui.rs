@@ -1,5 +1,6 @@
 //! Retained Fill drafts; execution stays in the shared compiler capability gate.
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
+use lasercraft::app_preferences::decimal;
 use lasercraft::material_context::{EngravingStyle, FillSettings};
 
 /// Plain reason shown beside Pass while Engrave supports a single pass.
@@ -118,7 +119,7 @@ impl FillDraft {
         };
         let raw = self.values[field].trim();
         let parsed = if field < 2 || field == 4 {
-            raw.parse::<f64>().ok()
+            decimal(raw).parse::<f64>().ok()
         } else {
             raw.parse::<u16>().ok().map(f64::from)
         };
