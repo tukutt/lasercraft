@@ -189,7 +189,7 @@ impl Studio {
                 .when(on, |el| el.bg(rgb(palette().accent_soft)))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .child(label)
+                .child(tr_in("slot", label))
         };
         let mut panel = div()
             .id("slots-panel")
@@ -209,14 +209,14 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child("Resize slots");
+            .child(tr("Resize slots"));
         for ((label, name), field) in FIELDS.into_iter().zip(&dialog.fields) {
             panel = panel.child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(format!("{label} ({})", self.display_units.label()))
+                    .child(format!("{} ({})", tr(label), self.display_units.label()))
                     .child(
                         div()
                             .id(name)
@@ -258,25 +258,24 @@ impl Studio {
             Ok(found) if found.is_empty() => "No match in the selection".into(),
             Ok(found) => {
                 let count = |kind| found.iter().filter(|m| m.kind == kind).count();
-                format!(
-                    "Lit on the canvas: {} slots, {} tabs, {} finger depths",
-                    count(SlotKind::Slot),
-                    count(SlotKind::Tab),
-                    count(SlotKind::Depth)
+                t!(
+                    "Lit on the canvas: {a} slots, {b} tabs, {c} finger depths",
+                    a = count(SlotKind::Slot),
+                    b = count(SlotKind::Tab),
+                    c = count(SlotKind::Depth)
                 )
             }
         };
         Some(
             panel
-                .child("Look for")
+                .child(tr("Look for"))
                 .child(kinds)
-                .child("Side of slots and tabs that moves")
+                .child(tr("Side of slots and tabs that moves"))
                 .child(sides)
-                .child(div().text_color(rgb(palette().text_muted)).child(note))
-                .child(
-                    refusal
-                        .unwrap_or_else(|| "The outside of each part stays the same size".into()),
-                )
+                .child(div().text_color(rgb(palette().text_muted)).child(tr(note)))
+                .child(tr(refusal.unwrap_or_else(|| {
+                    "The outside of each part stays the same size".into()
+                })))
                 .child(
                     div()
                         .flex()

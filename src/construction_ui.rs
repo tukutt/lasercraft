@@ -25,13 +25,13 @@ pub(super) struct ConstructionPanel {
 fn title(line: &ConstructionLine, units: DisplayUnits) -> String {
     let length = |mm: f64| units.format_length((mm * 1000.).round() / 1000.);
     match line.angle_degrees {
-        0. => format!("Horizontal · Y {}", length(line.y)),
-        90. => format!("Vertical · X {}", length(line.x)),
-        angle => format!(
-            "{}° · X {} Y {}",
-            (angle * 1000.).round() / 1000.,
-            length(line.x),
-            length(line.y)
+        0. => t!("Horizontal · Y {a}", a = length(line.y)),
+        90. => t!("Vertical · X {a}", a = length(line.x)),
+        angle => t!(
+            "{a}° · X {b} Y {c}",
+            a = (angle * 1000.).round() / 1000.,
+            b = length(line.x),
+            c = length(line.y)
         ),
     }
 }
@@ -351,7 +351,7 @@ impl Studio {
                 .border_color(rgb(palette().border))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let add = |id: &str, label, angle: f64| {
             button(format!("construction-add-{id}"), label).on_click(cx.listener(
@@ -366,7 +366,7 @@ impl Studio {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(label)
+                .child(tr(label))
                 .child(
                     button(format!("construction-{id}"), if on { "On" } else { "Off" }).on_click(
                         cx.listener(move |this, _, _, cx| {
@@ -423,7 +423,7 @@ impl Studio {
                 div()
                     .flex_1()
                     .debug_selector(move || format!("construction-field-{at}"))
-                    .child(label)
+                    .child(tr(label))
                     .child(Input::new(&panel.fields[at]))
             };
             div()
@@ -464,7 +464,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("Construction lines")
+                    .child(tr("Construction lines"))
                     .child(
                         button("construction-close".into(), "Close").on_click(cx.listener(
                             |this, _, _, cx| {
@@ -478,7 +478,7 @@ impl Studio {
                 div()
                     .text_color(rgb(palette().text_muted))
                     .whitespace_normal()
-                    .child("Lines to draw against. Objects snap to them; they are never processed or exported. You can also drag one out of a ruler."),
+                    .child(tr("Lines to draw against. Objects snap to them; they are never processed or exported. You can also drag one out of a ruler.")),
             )
             .child(
                 div()

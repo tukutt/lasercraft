@@ -71,7 +71,7 @@ impl Studio {
                                 .bg(rgb(palette().accent))
                                 .text_color(rgb(palette().on_accent))
                                 .cursor_pointer()
-                                .child("Done")
+                                .child(tr("Done"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.commit_text_creation(cx);
                                     cx.notify();
@@ -88,7 +88,7 @@ impl Studio {
                                 .border_color(rgb(palette().border))
                                 .rounded(px(4.))
                                 .cursor_pointer()
-                                .child("Cancel")
+                                .child(tr("Cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if !this.text_creation.busy
                                         || this.text_creation.origin.is_none()
@@ -299,14 +299,14 @@ impl Studio {
             .rounded(px(4.))
             .child(tabs);
         if custom {
-            panel = panel.child("Drag the corner and edge handles on the canvas.");
+            panel = panel.child(tr("Drag the corner and edge handles on the canvas."));
         } else {
-            panel = panel.child(div().child("Style").child(styles)).child(
+            panel = panel.child(div().child(tr("Style")).child(styles)).child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("Direction")
+                    .child(tr("Direction"))
                     .child(directions),
             );
         }
@@ -324,7 +324,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(label)
+                    .child(tr(label))
                     .child(
                         div()
                             .id(name)
@@ -527,7 +527,7 @@ impl Studio {
                         .pt(px(8.))
                         .pb(px(2.))
                         .text_color(rgb(palette().text_muted))
-                        .child(heading),
+                        .child(tr(heading)),
                 );
             }
             for index in rows {
@@ -613,7 +613,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("Fonts")
+                    .child(tr("Fonts"))
                     .child(
                         div()
                             .id("text-font-close")
@@ -630,7 +630,7 @@ impl Studio {
                 div()
                     .px(px(12.))
                     .text_color(rgb(palette().text_muted))
-                    .child("Local Fonts"),
+                    .child(tr("Local Fonts")),
             )
             .child(
                 div()

@@ -10,7 +10,22 @@ Option+
 String
 Autosave: on
 Autosave: off
+Vec::is_empty
+BTreeSet::is_empty
+WarpDirection::is_horizontal
+# Dithering methods, named after people.
+Jarvis
+Bayer
+Floyd
+Stucki
+Atkinson
+Sierra
 # Read by the CLI and MCP only.
+dock sizes must be finite numbers
+{} can't dock {}
+on the left
+on the right
+at the bottom
 An earlier send_to_laser is still under way
 A job is already on the laser or being prepared; let it finish or Stop it first
 Shift+

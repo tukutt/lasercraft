@@ -190,7 +190,7 @@ impl Studio {
                                     .unwrap_or_else(|| {
                                         div()
                                             .text_color(rgb(palette().text_muted))
-                                            .child("Select something to edit it here")
+                                            .child(tr("Select something to edit it here"))
                                     }),
                                 ),
                         )
@@ -227,7 +227,7 @@ impl Studio {
                             .unwrap_or_else(|| {
                                 div()
                                     .text_color(rgb(palette().text_muted))
-                                    .child("Select something to edit it here")
+                                    .child(tr("Select something to edit it here"))
                             }),
                     ),
             ));

@@ -111,7 +111,7 @@ impl Studio {
         true
     }
 }
-fn paste_feedback(result: Option<&serde_json::Value>) -> String {
+fn paste_feedback(result: Option<&serde_json::Value>) -> Message {
     let Some(result) = result else {
         return "Processing settings pasted".into();
     };
@@ -130,7 +130,12 @@ fn paste_feedback(result: Option<&serde_json::Value>) -> String {
         .and_then(|v| v.as_str())
         .unwrap_or("incompatible artwork")
         .replace('_', " ");
-    format!("Settings pasted to {applied} objects; skipped {count}: {reason}")
+    message!(
+        "Settings pasted to {applied} objects; skipped {count}: {reason}",
+        applied = applied,
+        count = count,
+        reason = reason
+    )
 }
 
 #[cfg(test)]
@@ -183,13 +188,13 @@ mod tests {
     #[test]
     fn partial_feedback_reports_eligibility_not_complete_success() {
         assert_eq!(
-            paste_feedback(Some(&json!({"status":"complete"}))),
+            paste_feedback(Some(&json!({"status":"complete"}))).english,
             "Processing settings pasted"
         );
         assert_eq!(
             paste_feedback(Some(
                 &json!({"status":"partial","applied_ids":[1],"skipped":[{"id":2,"reason":"material_mismatch"}]})
-            )),
+            )).english,
             "Settings pasted to 1 objects; skipped 1: material mismatch"
         );
     }

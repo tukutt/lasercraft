@@ -212,7 +212,7 @@ impl Studio {
             .flex_wrap()
             .items_center()
             .gap(px(6.))
-            .child("Mask keeps");
+            .child(tr("Mask keeps"));
         for (outside, id, label) in [
             (false, "mask-keep-inside", "Inside"),
             (true, "mask-keep-outside", "Outside"),
@@ -259,7 +259,7 @@ impl Studio {
                         .bg(rgb(palette().accent_soft))
                         .border_color(rgb(palette().accent))
                 })
-                .child(label)
+                .child(tr(label))
         };
         let mut panel = div()
             .id("crop-panel")
@@ -279,12 +279,10 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child("Crop image")
-            .child(
-                div()
-                    .text_color(rgb(palette().text_muted))
-                    .child("Keeps the outlined part of the image. Undo brings back the rest."),
-            );
+            .child(tr("Crop image"))
+            .child(div().text_color(rgb(palette().text_muted)).child(tr(
+                "Keeps the outlined part of the image. Undo brings back the rest.",
+            )));
         for ((label, name), field) in CROP_FIELDS.iter().zip(&dialog.fields) {
             let name = *name;
             panel = panel.child(
@@ -292,7 +290,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(*label)
+                    .child(tr(*label))
                     .child(
                         div()
                             .id(name)
@@ -331,7 +329,7 @@ impl Studio {
                     .text_color(rgb(palette().text_muted))
                     .child(kept.map_or_else(
                         || "Enter whole numbers of pixels".to_owned(),
-                        |r| format!("Keeps {} × {} px", r.width, r.height),
+                        |r| t!("Keeps {a} × {b} px", a = r.width, b = r.height),
                     )),
             )
             .child(

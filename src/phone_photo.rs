@@ -2,6 +2,7 @@
 //! that takes one photo from a phone's browser. The page's address carries a
 //! one-time random token; anything without it is refused. The server stops
 //! after the first photo, when dropped, or after `LIFETIME`.
+use lasercraft_ui_model::i18n::{locale, set_locale, tr};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::Arc;
@@ -61,9 +62,11 @@ pub fn start(
     let (send, receive) = oneshot::channel();
     let stopped = stop.clone();
     let path = format!("/{token}");
+    let locale = locale();
     std::thread::Builder::new()
         .name("phone-photo".into())
         .spawn(move || {
+            set_locale(locale);
             let deadline = Instant::now() + lifetime;
             while !stopped.load(Ordering::Relaxed) && Instant::now() < deadline {
                 match listener.accept() {
@@ -154,21 +157,33 @@ fn answer(mut stream: TcpStream, path: &str, max_bytes: usize, limits: &Limits) 
                 );
             }
             Ok(httparse::Status::Partial) if buffer.len() < MAX_HEAD => {}
-            _ => return reply(stream, "400 Bad Request", "text/plain", "Bad request"),
+            _ => {
+                return reply(
+                    stream,
+                    "400 Bad Request",
+                    "text/plain; charset=utf-8",
+                    tr("Bad request"),
+                );
+            }
         }
     };
     if !target_ok {
-        return reply(stream, "404 Not Found", "text/plain", "Not found");
+        return reply(
+            stream,
+            "404 Not Found",
+            "text/plain; charset=utf-8",
+            tr("Not found"),
+        );
     }
     if !post {
-        return reply(stream, "200 OK", "text/html; charset=utf-8", PAGE);
+        return reply(stream, "200 OK", "text/html; charset=utf-8", &page());
     }
     let Some(length) = length.filter(|&length: &usize| length <= max_bytes) else {
         return reply(
             stream,
             "413 Content Too Large",
-            "text/plain",
-            "The photo is too large",
+            "text/plain; charset=utf-8",
+            tr("The photo is too large"),
         );
     };
     let mut body = buffer.split_off(head);
@@ -185,15 +200,15 @@ fn answer(mut stream: TcpStream, path: &str, max_bytes: usize, limits: &Limits) 
         return reply(
             stream,
             "415 Unsupported Media Type",
-            "text/plain",
-            "Send a JPEG, PNG or WebP photo",
+            "text/plain; charset=utf-8",
+            tr("Send a JPEG, PNG or WebP photo"),
         );
     }
     reply(
         stream,
         "200 OK",
         "text/plain; charset=utf-8",
-        "Photo sent. Mark the bed's corners on the computer.",
+        tr("Photo sent. Mark the bed's corners on the computer."),
     );
     Some(body)
 }
@@ -210,22 +225,35 @@ fn reply(mut stream: TcpStream, status: &str, kind: &str, body: &str) -> Option<
 
 /// The phone's page: take a photo, scale it to at most 2400 pixels (which
 /// also applies the camera's rotation) and send it back to the same address.
+fn page() -> String {
+    [
+        "Bed photo",
+        "Take a photo of the whole bed from above, with all four corners in view.",
+        "Take photo",
+        "Sending…",
+        "Could not send the photo. Is the phone on the same network as the computer?",
+    ]
+    .iter()
+    .fold(PAGE.to_owned(), |page, text| {
+        page.replace(&format!("[{text}]"), tr(text))
+    })
+}
 const PAGE: &str = r#"<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bed photo</title>
+<title>[Bed photo]</title>
 <style>body{font:18px system-ui,sans-serif;margin:24px;text-align:center}
 label{display:block;padding:20px;border-radius:12px;background:#2f6fde;color:#fff}
 input{display:none}</style></head>
-<body><h1>Bed photo</h1>
-<p>Take a photo of the whole bed from above, with all four corners in view.</p>
-<label>Take photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
+<body><h1>[Bed photo]</h1>
+<p>[Take a photo of the whole bed from above, with all four corners in view.]</p>
+<label>[Take photo]<input id="photo" type="file" accept="image/*" capture="environment"></label>
 <p id="status"></p>
 <script>
 const status = document.getElementById("status");
 document.getElementById("photo").onchange = async (event) => {
   const file = event.target.files[0];
   if (!file) return;
-  status.textContent = "Sending…";
+  status.textContent = "[Sending…]";
   let body = file;
   try {
     const bitmap = await createImageBitmap(file);
@@ -240,7 +268,7 @@ document.getElementById("photo").onchange = async (event) => {
     const response = await fetch(location.pathname, { method: "POST", body });
     status.textContent = await response.text();
   } catch (_) {
-    status.textContent = "Could not send the photo. Is the phone on the same network as the computer?";
+    status.textContent = "[Could not send the photo. Is the phone on the same network as the computer?]";
   }
 };
 </script></body></html>"#;

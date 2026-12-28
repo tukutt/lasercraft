@@ -134,7 +134,12 @@ impl GeneratorDialog {
             .zip(&self.defaults)
         {
             let text = input.read(cx).value().trim().to_string();
-            let missing = || format!("Enter a number for {}", field_label(label, self.units));
+            let missing = || {
+                t!(
+                    "Enter a number for {a}",
+                    a = field_label(tr(label), self.units)
+                )
+            };
             value[*key] = if text == *shown {
                 default.clone()
             } else if text.is_empty() && *key == "finger_mm" {
@@ -285,7 +290,7 @@ impl Studio {
             .is_some_and(|queued| queued.dialog_create());
         if !queued && let Some(dialog) = self.generator.as_mut().filter(|d| d.pending) {
             dialog.pending = false;
-            dialog.error = Some(std::mem::take(&mut self.message).text);
+            dialog.error = Some(std::mem::take(&mut self.message).shown);
         }
     }
 
@@ -340,23 +345,28 @@ impl Studio {
                 let title = dialog.generator.title();
                 let sheets = dialog.sheets;
                 self.message = Notice::done(match &dialog.generator {
-                    Generator::Box(p) if sheets > 1 && usize::from(p.sheet) < sheets => format!(
-                        "{title} sheet {} of {sheets} added, set to Cut. For the next one, \
+                    Generator::Box(p) if sheets > 1 && usize::from(p.sheet) < sheets => message!(
+                        "{title} sheet {a} of {sheets} added, set to Cut. For the next one, \
                          add a sheet and open Box again",
-                        p.sheet
+                        title = title,
+                        a = p.sheet,
+                        sheets = sheets
                     ),
-                    Generator::FitTest(_) => format!(
+                    Generator::FitTest(_) => message!(
                         "{title} added: pieces set to Cut, labels to Score. Cut it in scrap and \
-                         use the kerf of the pair that fits snugly"
+                         use the kerf of the pair that fits snugly",
+                        title = title
                     ),
-                    Generator::KerfTest(_) => format!(
-                        "{title} added, set to Cut. Once it is cut, open {title} again and type the gap"
+                    Generator::KerfTest(_) => message!(
+                        "{title} added, set to Cut. Once it is cut, open {title} again and type the gap",
+                        title = title
                     ),
-                    Generator::SlotTest(_) => format!(
+                    Generator::SlotTest(_) => message!(
                         "{title} added: slots set to Cut, labels to Score. The slot a scrap of the \
-                         sheet fits snugly gives the width to draw"
+                         sheet fits snugly gives the width to draw",
+                        title = title
                     ),
-                    _ => format!("{title} added, set to Cut; Undo removes it"),
+                    _ => message!("{title} added, set to Cut; Undo removes it", title = title),
                 });
                 // Box opens again with these values, on the next sheet.
                 if let Generator::Box(p) = &dialog.generator {
@@ -368,7 +378,7 @@ impl Studio {
                 }
                 self.generator = None;
             }
-            Some(false) => dialog.error = Some(std::mem::take(&mut self.message).text),
+            Some(false) => dialog.error = Some(std::mem::take(&mut self.message).shown),
             None => {}
         }
     }
@@ -451,7 +461,7 @@ impl Studio {
                     .text_size(px(12.))
                     .cursor_pointer()
                     .hover(|style| style.bg(rgb(palette().accent_soft)))
-                    .child(label)
+                    .child(tr(label))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.applications_open = false;
                         match generator.clone() {
@@ -569,7 +579,7 @@ impl Studio {
                 palette().border
             }))
             .cursor_pointer()
-            .child(label)
+            .child(tr(label))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(dialog) = this.generator.as_mut() {
                     change(&mut dialog.generator);
@@ -595,7 +605,7 @@ impl Studio {
                 .border_1()
                 .border_color(rgb(palette().border))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let (preview, refusal) = match self.generated(cx) {
             Ok((_, parts, _)) => (Some(Self::generator_preview(parts)), None),
@@ -616,7 +626,7 @@ impl Studio {
                     .child(
                         div()
                             .text_color(rgb(palette().text_muted))
-                            .child(field_label(label, dialog.units)),
+                            .child(field_label(tr(label), dialog.units)),
                     )
                     .child(
                         div()
@@ -706,12 +716,12 @@ impl Studio {
                         div()
                             .whitespace_normal()
                             .text_color(rgb(palette().text_muted))
-                            .child(
+                            .child(tr(
                                 "The sheet bends around a line along the slits. Longer slits, \
                                  smaller gaps and closer columns bend more easily. If they \
                                  reach the edge of a part you also cut, put the hinge on its own \
                                  layer above the part's, so it is cut before the part comes loose.",
-                            ),
+                            )),
                     )
                 },
             )
@@ -722,7 +732,7 @@ impl Studio {
                     div()
                         .debug_selector(|| "generator-rectangle".into())
                         .text_color(rgb(palette().text_muted))
-                        .child("Centred on the selected rectangle"),
+                        .child(tr("Centred on the selected rectangle")),
                 )
             })
             .when_some(self.generator_area(), |panel, (_, _, w, h)| {
@@ -730,13 +740,15 @@ impl Studio {
                     div()
                         .debug_selector(|| "generator-marked-area".into())
                         .text_color(rgb(palette().text_muted))
-                        .child(format!(
-                            "Fits inside the selected {w:.0} × {h:.0} mm marked area"
+                        .child(t!(
+                            "Fits inside the selected {w} × {h} mm marked area",
+                            w = format!("{:.0}", w),
+                            h = format!("{:.0}", h)
                         )),
                 )
             })
             .when_some(refusal.or_else(|| dialog.error.clone()), |panel, error| {
-                panel.child(div().text_color(rgb(palette().danger)).child(error))
+                panel.child(div().text_color(rgb(palette().danger)).child(tr(error)))
             })
             .child(
                 div()

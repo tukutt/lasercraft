@@ -30,6 +30,26 @@ const NOT_SHOWN: [&str; 17] = [
     "doc =",
 ];
 
+/// Engine files whose labels and refusals the window shows.
+const ENGINE: [&str; 5] = [
+    "crates/model/src/raster.rs",
+    "crates/model/src/tool.rs",
+    "crates/model/src/warp.rs",
+    "crates/plan/src/templates.rs",
+    "src/controller/history.rs",
+];
+
+/// `{a} of {b:.1}` as `{} of {}`.
+fn open(text: &str) -> String {
+    let mut pieces = text.split('{');
+    let mut open = pieces.next().unwrap().to_owned();
+    for piece in pieces {
+        open.push_str("{}");
+        open.push_str(piece.split_once('}').map_or("", |(_, after)| after));
+    }
+    open
+}
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -67,9 +87,7 @@ fn interface_files() -> Vec<String> {
         }
     }
     // Labels the window takes from the engine.
-    for file in ["src/controller/history.rs", "crates/model/src/tool.rs"] {
-        files.push(file.to_owned());
-    }
+    files.extend(ENGINE.map(str::to_owned));
     files.sort();
     files
 }
@@ -84,10 +102,11 @@ struct Literal {
 /// The string literals of a source file, without its comments and tests.
 fn literals(path: &Path) -> Vec<Literal> {
     let source = std::fs::read_to_string(path).unwrap();
-    let source = match source.find("#[cfg(test)]\nmod ") {
-        Some(tests) => &source[..tests],
-        None => &source,
-    };
+    // The tests of a file come last in it; `mod tests;` is another file.
+    let tests = source
+        .match_indices("#[cfg(test)]\nmod ")
+        .find(|(at, _)| source[*at..].lines().nth(1).unwrap().ends_with('{'));
+    let source = tests.map_or(&*source, |(at, _)| &source[..at]);
     let bytes = source.as_bytes();
     let (mut found, mut at) = (Vec::new(), 0);
     while at < bytes.len() {
@@ -141,6 +160,13 @@ fn literals(path: &Path) -> Vec<Literal> {
 
 /// Whether a literal reads as words rather than an id, a key or a symbol.
 fn words(text: &str) -> bool {
+    // The outline of an SVG, and the answer to a browser.
+    let mut start = text.chars();
+    let outline = matches!(start.next(), Some('M' | 'L'))
+        && start.next().is_some_and(|c| c == '{' || c.is_ascii_digit());
+    if (outline && text.contains(":.3}")) || text.starts_with("HTTP/") {
+        return false;
+    }
     let lower = |c: char| c.is_ascii_lowercase();
     let mut letters = text.trim_start_matches(|c: char| !c.is_alphanumeric());
     let capital = letters.starts_with(|c: char| c.is_ascii_uppercase());
@@ -172,13 +198,20 @@ fn every_text_of_the_interface_has_its_french() {
     let (french, pending, kept) = (french(), lines(PENDING), lines(NOT_TRANSLATED));
     let known =
         |text: &str| french.contains_key(text) || kept.contains(text.replace('\n', "\\n").as_str());
+    let opened: BTreeSet<_> = french.keys().map(|key| open(key)).collect();
     let mut missing = Vec::new();
     for file in interface_files() {
         if pending.contains(file.as_str()) {
             continue;
         }
         for literal in literals(&root().join(&file)) {
-            if shown(&literal) && !known(&literal.text) {
+            // `t!` finds the sentence itself; one put together elsewhere is
+            // found again by its words, so its values may have any name.
+            let exact = ["t!(", "message!("]
+                .iter()
+                .any(|m| literal.before.ends_with(m) && !literal.before.ends_with("format!("));
+            let engine = !exact && opened.contains(&open(&literal.text));
+            if shown(&literal) && !engine && !known(&literal.text) {
                 missing.push(format!("{file}:{}: {:?}", literal.line, literal.text));
             } else if words(&literal.text)
                 && [".child(", ".placeholder("]
@@ -227,7 +260,7 @@ fn every_translation_is_used_and_keeps_its_values() {
             if path.is_dir() {
                 folders.push(path);
             } else if path.extension().is_some_and(|e| e == "rs") {
-                used.extend(literals(&path).into_iter().map(|l| l.text));
+                used.extend(literals(&path).into_iter().map(|l| open(&l.text)));
             }
         }
     }
@@ -242,7 +275,7 @@ fn every_translation_is_used_and_keeps_its_values() {
         }
         let text = english.rsplit_once('|').map_or(&*english, |(_, text)| text);
         assert!(
-            used.contains(text),
+            used.contains(&open(text)),
             "{english:?} is no longer in the sources"
         );
     }

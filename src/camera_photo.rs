@@ -1,6 +1,7 @@
 //! Bed photo from a camera on this computer (Linux, V4L2). One still is
 //! taken at the camera's highest resolution after a few frames, so its
 //! exposure has settled; it comes back as JPEG or PNG bytes for the importer.
+use lasercraft_ui_model::t;
 use nokhwa::Camera;
 use nokhwa::pixel_format::RgbFormat;
 use nokhwa::utils::{ApiBackend, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType};
@@ -24,16 +25,16 @@ pub fn capture() -> Result<Vec<u8>, String> {
                 RequestedFormat::new::<RgbFormat>(RequestedFormatType::None),
             )
         })
-        .map_err(|e| format!("Couldn't open the camera: {e}"))?;
+        .map_err(|e| t!("Couldn't open the camera: {e}", e = e))?;
     camera
         .open_stream()
-        .map_err(|e| format!("Couldn't start the camera: {e}"))?;
+        .map_err(|e| t!("Couldn't start the camera: {e}", e = e))?;
     let mut frame = None;
     for _ in 0..SETTLE_FRAMES {
         frame = Some(
             camera
                 .frame()
-                .map_err(|e| format!("The camera sent no picture: {e}"))?,
+                .map_err(|e| t!("The camera sent no picture: {e}", e = e))?,
         );
     }
     let _ = camera.stop_stream();
@@ -44,10 +45,10 @@ pub fn capture() -> Result<Vec<u8>, String> {
     }
     let image = frame
         .decode_image::<RgbFormat>()
-        .map_err(|e| format!("Couldn't read the camera's picture: {e}"))?;
+        .map_err(|e| t!("Couldn't read the camera's picture: {e}", e = e))?;
     let mut png = Vec::new();
     image
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|e| format!("Couldn't keep the camera's picture: {e}"))?;
+        .map_err(|e| t!("Couldn't keep the camera's picture: {e}", e = e))?;
     Ok(png)
 }

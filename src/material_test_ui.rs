@@ -67,9 +67,10 @@ impl MaterialTestDialog {
         let text = |index: usize| self.inputs[index].read(cx).value().trim().to_string();
         let number = |index: usize, axis: &str| {
             decimal(&text(index)).parse::<f64>().map_err(|_| {
-                format!(
-                    "Enter a number for {axis} {}",
-                    AXIS_FIELDS[(index - 1) % 4].to_lowercase()
+                t!(
+                    "Enter a number for {axis} {a}",
+                    axis = axis,
+                    a = AXIS_FIELDS[(index - 1) % 4].to_lowercase()
                 )
             })
         };
@@ -79,7 +80,7 @@ impl MaterialTestDialog {
                 max: number(start + 1, name)?,
                 count: text(start + 2)
                     .parse()
-                    .map_err(|_| format!("{name} count must be between 1 and 20"))?,
+                    .map_err(|_| t!("{name} count must be between 1 and 20", name = name))?,
                 spacing_mm: number(start + 3, name)?,
                 ..axis
             })
@@ -96,7 +97,7 @@ impl MaterialTestDialog {
         let text = |field: usize| self.inputs[DETAIL_FIELDS[field].0].read(cx).value();
         let number = |field: usize| {
             (text(field).trim().parse::<f64>())
-                .map_err(|_| format!("Enter a number for {}", DETAIL_FIELDS[field].1))
+                .map_err(|_| t!("Enter a number for {a}", a = DETAIL_FIELDS[field].1))
         };
         let test = DetailTest {
             kind,
@@ -227,7 +228,7 @@ impl Studio {
             .is_some_and(|queued| queued.dialog_create());
         if !queued && let Some(dialog) = self.material_test.as_mut().filter(|d| d.pending) {
             dialog.pending = false;
-            dialog.error = Some(std::mem::take(&mut self.message).text);
+            dialog.error = Some(std::mem::take(&mut self.message).shown);
         }
     }
 
@@ -246,7 +247,7 @@ impl Studio {
                 });
                 self.material_test = None;
             }
-            Some(false) => dialog.error = Some(std::mem::take(&mut self.message).text),
+            Some(false) => dialog.error = Some(std::mem::take(&mut self.message).shown),
             None => {}
         }
     }
@@ -272,7 +273,7 @@ impl Studio {
                 palette().border
             }))
             .cursor_pointer()
-            .child(label)
+            .child(tr(label))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(dialog) = this.material_test.as_mut() {
                     choose(dialog);
@@ -289,7 +290,7 @@ impl Studio {
             .flex_col()
             .gap(px(2.))
             .flex_1()
-            .child(div().text_color(rgb(palette().text_muted)).child(label))
+            .child(div().text_color(rgb(palette().text_muted)).child(tr(label)))
             .child(
                 div()
                     .debug_selector(move || format!("material-test-field-{index}"))
@@ -308,7 +309,7 @@ impl Studio {
         } else {
             ("Columns (X)", grid.columns)
         };
-        let mut choices = div().flex().gap(px(6.));
+        let mut choices = div().flex().flex_wrap().gap(px(6.));
         for (parameter, label) in PARAMETERS {
             let id = format!(
                 "material-test-{}-{label}",
@@ -338,7 +339,7 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(div().child(name))
+            .child(div().child(tr(name)))
             .child(choices)
             .child(fields)
     }
@@ -365,7 +366,8 @@ impl Studio {
                 move |dialog| dialog.detail = kind,
             ));
         }
-        let muted = |text: &'static str| div().text_color(rgb(palette().text_muted)).child(text);
+        let muted =
+            |text: &'static str| div().text_color(rgb(palette().text_muted)).child(tr(text));
         let options = match dialog.detail {
             None => vec![
                 muted(
@@ -405,7 +407,7 @@ impl Studio {
                 .border_1()
                 .border_color(rgb(palette().border))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let panel = div()
             .w(px(420.))
@@ -419,11 +421,11 @@ impl Studio {
             .id("material-test-panel")
             .track_focus(&dialog.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child("Material test"))
+            .child(div().text_size(px(14.)).child(tr("Material test")))
             .child(kinds)
             .children(options)
             .when_some(dialog.error.clone(), |panel, error| {
-                panel.child(div().text_color(rgb(palette().danger)).child(error))
+                panel.child(div().text_color(rgb(palette().danger)).child(tr(error)))
             })
             .child(
                 div()

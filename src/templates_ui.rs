@@ -122,7 +122,7 @@ impl Studio {
             .map(|(param, input)| {
                 decimal(input.read(cx).value().trim())
                     .parse::<f64>()
-                    .map_err(|_| format!("Enter a number for {}", param.label))
+                    .map_err(|_| t!("Enter a number for {a}", a = tr(param.label)))
             })
             .collect::<Result<Vec<_>, _>>()
             .and_then(|values| template.svg(&values));
@@ -197,7 +197,7 @@ impl Studio {
                 div()
                     .text_size(px(11.))
                     .whitespace_normal()
-                    .child(template.name),
+                    .child(tr(template.name)),
             )
     }
 
@@ -208,7 +208,7 @@ impl Studio {
                 .text_size(px(12.))
                 .whitespace_normal()
                 .text_color(rgb(palette().text_muted))
-                .child(text)
+                .child(tr(text))
         };
         let pane = div()
             .w(px(220.))
@@ -224,7 +224,7 @@ impl Studio {
             ));
         };
         let mut pane = pane
-            .child(div().text_size(px(14.)).child(template.name))
+            .child(div().text_size(px(14.)).child(tr(template.name)))
             .child(muted(template.description));
         for (index, (param, input)) in template.params().iter().zip(&browser.inputs).enumerate() {
             pane = pane.child(
@@ -236,7 +236,7 @@ impl Studio {
                     .child(
                         div()
                             .text_color(rgb(palette().text_muted))
-                            .child(param.label),
+                            .child(tr(param.label)),
                     )
                     .child(
                         div()
@@ -254,7 +254,7 @@ impl Studio {
                 div()
                     .text_size(px(12.))
                     .text_color(rgb(palette().danger))
-                    .child(error),
+                    .child(tr(error)),
             )
         })
         .child(
@@ -268,7 +268,7 @@ impl Studio {
                 .border_color(rgb(palette().accent))
                 .text_color(rgb(palette().accent))
                 .cursor_pointer()
-                .child("Add to canvas")
+                .child(tr("Add to canvas"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.add_template(cx);
                     cx.notify();
@@ -302,7 +302,7 @@ impl Studio {
                 }))
                 .text_size(px(12.))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let mut chips = div().flex().flex_wrap().gap(px(6.)).child(
             chip("template-category-all".into(), "All", category.is_none()).on_click(cx.listener(
@@ -365,9 +365,9 @@ impl Studio {
                 }
             }
             list = list
-                .child(div().text_size(px(12.)).child("Recently used"))
+                .child(div().text_size(px(12.)).child(tr("Recently used")))
                 .child(recent)
-                .child(div().text_size(px(12.)).child("All templates"));
+                .child(div().text_size(px(12.)).child(tr("All templates")));
         }
         list = list.child(if any {
             tiles
@@ -375,7 +375,7 @@ impl Studio {
             div()
                 .text_size(px(12.))
                 .text_color(rgb(palette().text_muted))
-                .child("No template matches")
+                .child(tr("No template matches"))
         });
         let panel = div()
             .w(px(820.))
@@ -393,12 +393,12 @@ impl Studio {
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                div().flex().justify_between().child("Templates").child(
+                div().flex().justify_between().child(tr("Templates")).child(
                     div()
                         .id("templates-close")
                         .debug_selector(|| "templates-close".into())
                         .cursor_pointer()
-                        .child("Close")
+                        .child(tr("Close"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.templates_open = false;
                             cx.notify();

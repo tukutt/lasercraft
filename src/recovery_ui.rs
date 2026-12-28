@@ -10,9 +10,9 @@ fn age(saved_at_ms: u64) -> String {
         .map_or(0, |d| d.as_secs());
     match now.saturating_sub(saved_at_ms / 1000) {
         0..60 => "just now".into(),
-        s @ 60..3600 => format!("{} min ago", s / 60),
-        s @ 3600..86400 => format!("{} h ago", s / 3600),
-        s => format!("{} days ago", s / 86400),
+        s @ 60..3600 => t!("{a} min ago", a = s / 60),
+        s @ 3600..86400 => t!("{a} h ago", a = s / 3600),
+        s => t!("{a} days ago", a = s / 86400),
     }
 }
 
@@ -104,7 +104,7 @@ impl Studio {
                 } else {
                     palette().text
                 }))
-                .child(label)
+                .child(tr(label))
         };
         let mut list = div().flex().flex_col().gap(px(6.));
         for snapshot in snapshots {
@@ -148,11 +148,11 @@ impl Studio {
                     .text_size(px(13.))
                     .text_color(rgb(palette().text))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(div().text_size(px(17.)).child("Recover unsaved work"))
+                    .child(div().text_size(px(17.)).child(tr("Recover unsaved work")))
                     .child(div().text_size(px(12.)).text_color(rgb(palette().text_muted)).child(
-                        "Lasercraft closed unexpectedly. These projects had unsaved changes. \
+                        tr("Lasercraft closed unexpectedly. These projects had unsaved changes. \
                          Recover opens them as unsaved projects; your saved files are not changed \
-                         until you save.",
+                         until you save."),
                     ))
                     .child(list)
                     .child(

@@ -128,8 +128,12 @@ impl Studio {
         let title = self.document.layer_title(layer);
         match own {
             0 => title,
-            1 => format!("{title}; 1 object keeps its own settings"),
-            own => format!("{title}; {own} objects keep their own settings"),
+            1 => t!("{title}; 1 object keeps its own settings", title = title),
+            own => t!(
+                "{title}; {own} objects keep their own settings",
+                title = title,
+                own = own
+            ),
         }
     }
 
@@ -138,9 +142,10 @@ impl Studio {
             self.measured_kerf_mm = Some(kerf.kerf_mm);
         }
         let notice = if reply.ok {
-            Ok(format!(
-                "Kerf offset {} mm set on {place}",
-                kerf.kerf_offset_mm
+            Ok(t!(
+                "Kerf offset {a} mm set on {place}",
+                a = kerf.kerf_offset_mm,
+                place = place
             ))
         } else {
             Err(reply
@@ -234,7 +239,7 @@ impl Studio {
             div()
                 .whitespace_normal()
                 .text_color(rgb(palette().text_muted))
-                .child(text)
+                .child(tr(text))
         };
         let section = div()
             .flex()
@@ -245,16 +250,17 @@ impl Studio {
                  and focus you will use, then cut it. Its kerf offset is off."
                     .into(),
             ))
-            .child(muted(format!(
+            .child(muted(t!(
                 "2. Leave the frame in place, push all the strips to one side and measure the gap \
-                 that is left. It is {KERF_TEST_CUTS} times the kerf."
+                 that is left. It is {kerf_test_cuts} times the kerf.",
+                kerf_test_cuts = KERF_TEST_CUTS
             )))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(format!("Measured gap ({})", dialog.units().label()))
+                    .child(t!("Measured gap ({a})", a = dialog.units().label()))
                     .child(
                         div()
                             .debug_selector(|| "kerf-gap".into())
@@ -269,7 +275,9 @@ impl Studio {
         let kerf = match self.typed_kerf(cx) {
             None => return Some(section),
             Some(Err(error)) => {
-                return Some(section.child(div().text_color(rgb(palette().danger)).child(error)));
+                return Some(
+                    section.child(div().text_color(rgb(palette().danger)).child(tr(error))),
+                );
             }
             Some(Ok(kerf)) => kerf,
         };
@@ -284,7 +292,7 @@ impl Studio {
                 .border_color(rgb(palette().border))
                 .when(reading.pending, |d| d.opacity(0.5))
                 .when(!reading.pending, |d| d.cursor_pointer())
-                .child(label)
+                .child(tr(label))
         };
         let pending = reading.pending;
         let mut places = div()
@@ -332,9 +340,10 @@ impl Studio {
                     div()
                         .debug_selector(|| "kerf-result".into())
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!(
-                            "Kerf {} mm · Kerf offset {} mm on each side",
-                            kerf.kerf_mm, kerf.kerf_offset_mm
+                        .child(t!(
+                            "Kerf {a} mm · Kerf offset {b} mm on each side",
+                            a = kerf.kerf_mm,
+                            b = kerf.kerf_offset_mm
                         )),
                 )
                 .child(muted(if none {
@@ -351,7 +360,7 @@ impl Studio {
                     div()
                         .debug_selector(|| "kerf-notice".into())
                         .text_color(rgb(colour))
-                        .child(text.clone())
+                        .child(tr_text(text))
                 })),
         )
     }

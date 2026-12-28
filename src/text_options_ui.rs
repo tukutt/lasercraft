@@ -113,7 +113,7 @@ impl Studio {
                 .child(
                     div()
                         .text_color(rgb(palette().text_muted))
-                        .child("Spacing and leading in tenths of an em, -20 to 100"),
+                        .child(tr("Spacing and leading in tenths of an em, -20 to 100")),
                 )
                 .when(path.is_none(), |options| {
                     options
@@ -272,7 +272,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child("Size")
+                    .child(tr("Size"))
                     .child(self.text_field(draft, 1, live, cx))
                     .child(
                         text_button("text-size-presets-toggle", "▾", false)
@@ -289,7 +289,7 @@ impl Studio {
                         div()
                             .debug_selector(|| "text-size-mm".into())
                             .text_color(rgb(palette().text_muted))
-                            .child(format!("pt · {}", text_creation_ui::size_mm_label(points))),
+                            .child(t!("pt · {a}", a = text_creation_ui::size_mm_label(points))),
                     ),
             )
             .when(self.text_panel.is_open(TextDrawer::Sizes), |section| {
@@ -579,12 +579,12 @@ impl Studio {
             .gap(px(4.))
             .child(insert(
                 "text-var-serial".into(),
-                "Serial".into(),
+                tr("Serial").into(),
                 "{serial}".into(),
             ))
             .child(insert(
                 "text-var-date".into(),
-                "Date".into(),
+                tr("Date").into(),
                 "{date:%Y-%m-%d}".into(),
             ))
             .child(
@@ -697,7 +697,7 @@ impl Studio {
             .child(
                 div()
                     .debug_selector(|| "text-copy-index".into())
-                    .child(format!("Copy {}", u64::from(index) + 1)),
+                    .child(t!("Copy {a}", a = u64::from(index) + 1)),
             )
             .child(step("text-copy-next", "Next ›", 1))
     }
@@ -740,7 +740,7 @@ pub(super) fn drop_button(name: &'static str, label: String) -> Stateful<Div> {
         .flex()
         .items_center()
         .justify_between()
-        .child(label)
+        .child(tr(label))
         .child("▾")
 }
 
@@ -750,7 +750,7 @@ pub(super) fn option_row(label: &'static str, control: Div) -> Div {
         .items_center()
         .justify_between()
         .gap(px(8.))
-        .child(label)
+        .child(tr(label))
         .child(control)
 }
 
@@ -759,6 +759,6 @@ fn option_block(label: &'static str, control: Div) -> Div {
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(label)
+        .child(tr(label))
         .child(control)
 }

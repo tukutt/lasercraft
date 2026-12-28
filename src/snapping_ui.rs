@@ -132,7 +132,7 @@ impl Studio {
                     }))
                     .when(on, |b| b.bg(rgb(palette().accent))),
             )
-            .child("Snap")
+            .child(tr("Snap"))
             .on_hover(Studio::hint(
                 "Snap to objects and construction lines · Ctrl+R · hold Ctrl to override",
                 cx,

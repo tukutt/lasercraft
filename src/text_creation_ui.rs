@@ -7,6 +7,7 @@ use lasercraft::session::{CommandRequest, LiveReply, SessionHandle, SessionMetad
 use lasercraft::text::{FontRef, TextAlign, TextBox, TextOrientation, TextPlacement, TextSpec};
 use lasercraft::text_variables::{CsvTable, TextVariables};
 use lasercraft::warp::Warp;
+use lasercraft_ui_model::t;
 
 pub use lasercraft_ui_model::text::drawer_sections;
 
@@ -55,7 +56,7 @@ pub fn font_choice_label(fonts: &[FontRef], index: usize) -> String {
             && other == font
     });
     format!(
-        "{} · {} · {} · {}â¦ / face {}{}",
+        "{} · {} · {} · {}… / face {}{}",
         font.family,
         font.style,
         font.postscript_name,
@@ -120,12 +121,13 @@ pub fn missing_fonts_warning(missing: &[FontRef]) -> Option<String> {
     let names: Vec<String> = missing.iter().map(font_name).collect();
     match names.as_slice() {
         [] => None,
-        [one] => Some(format!(
-            "Font {one} isn't installed · its text keeps its saved shape; pick another font to edit it"
+        [one] => Some(t!(
+            "Font {one} isn't installed · its text keeps its saved shape; pick another font to edit it",
+            one = one
         )),
-        _ => Some(format!(
-            "Fonts {} aren't installed · their text keeps its saved shape; pick other fonts to edit it",
-            names.join(", ")
+        _ => Some(t!(
+            "Fonts {a} aren't installed · their text keeps its saved shape; pick other fonts to edit it",
+            a = names.join(", ")
         )),
     }
 }
@@ -512,9 +514,9 @@ impl TextCreationUi {
             self.warp = original.warp;
             self.font_index = original.font.find_in(self.fonts.iter());
             self.error = self.font_index.is_none().then(|| {
-                format!(
-                    "{} isn't installed · pick a font to edit this text",
-                    font_name(&original.font)
+                t!(
+                    "{a} isn't installed · pick a font to edit this text",
+                    a = font_name(&original.font)
                 )
             });
         }

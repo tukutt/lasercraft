@@ -1397,7 +1397,7 @@ impl Studio {
                     div()
                         .text_size(px(11.))
                         .text_color(rgb(palette().text_muted))
-                        .child("Updating sheets…"),
+                        .child(tr("Updating sheets…")),
                 );
         }
         div().id("sheet-tabs").h(px(38.)).flex_shrink_0().min_w_0().flex().items_center()
@@ -1446,7 +1446,7 @@ impl Studio {
                             } else { this.dispatch_sheet_control(&click_origin, SheetControl::Switch(id), window, cx); }
                             cx.notify();
                         }))
-                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).child(tab.name.clone()))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).child(tr_name(&tab.name)))
                         .child(div().text_size(px(10.)).text_color(rgb(palette().text_muted)).child(tab.shape_count.to_string()))
                 })))
             // Keep the arrows in a fixed footprint so overflow cannot oscillate
@@ -1454,11 +1454,11 @@ impl Studio {
             .child(div().flex().items_center().flex_shrink_0()
                 .child(self.sheet_scroll_button(false, cx))
                 .child(self.sheet_scroll_button(true, cx)))
-            .when(self.sheets.pending.is_some(), |bar| bar.child(div().text_size(px(11.)).text_color(rgb(palette().text_muted)).child("Waiting…")))
+            .when(self.sheets.pending.is_some(), |bar| bar.child(div().text_size(px(11.)).text_color(rgb(palette().text_muted)).child(tr("Waiting…"))))
             .children([("sheet-overview", "Sheets", "View all sheets"), ("sheet-add", "+", "Add a blank sheet with copied settings"), ("sheet-menu", "···", "Sheet actions")].into_iter().map(|(id, caption, hint)| {
                 let origin = self.metadata.clone();
                 div().id(id).debug_selector(|| id.into()).h(px(32.)).min_w(px(32.)).px(px(9.)).text_size(px(12.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(4.)).hover(|s| s.bg(rgb(palette().window)))
-                    .focusable().tab_stop(true).focus_visible(|s| s.bg(rgb(palette().accent_soft))).cursor_pointer().child(caption)
+                    .focusable().tab_stop(true).focus_visible(|s| s.bg(rgb(palette().accent_soft))).cursor_pointer().child(tr(caption))
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     if *hovered { this.hover_hint = Some(hint); }
                     else if this.hover_hint == Some(hint) { this.hover_hint = None; }
@@ -1546,7 +1546,7 @@ impl Studio {
                     .rounded(px(8.))
                     .bg(rgb(palette().panel))
                     .text_color(rgb(palette().text))
-                    .child("Sheet dialog unavailable. Close and open it again.")
+                    .child(tr("Sheet dialog unavailable. Close and open it again."))
                     .child(
                         div()
                             .id("unavailable-sheet-close")
@@ -1555,7 +1555,7 @@ impl Studio {
                             .focusable()
                             .tab_stop(true)
                             .cursor_pointer()
-                            .child("Close")
+                            .child(tr("Close"))
                             .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close_sheet_dialog(window, cx);
@@ -1627,7 +1627,7 @@ impl Studio {
                     } else {
                         palette().text_faint
                     }))
-                    .child(label)
+                    .child(tr(label))
                     .when(enabled, |row| {
                         row.cursor_pointer()
                             .when_some(focus.as_ref(), |row, focus| {
@@ -1654,7 +1654,7 @@ impl Studio {
                 div()
                     .p(px(8.))
                     .text_color(rgb(palette().danger))
-                    .child(error.clone()),
+                    .child(tr_text(error)),
             );
         }
         if self.sheets.pending.is_some() {
@@ -1662,7 +1662,7 @@ impl Studio {
                 div()
                     .p(px(8.))
                     .text_color(rgb(palette().text_muted))
-                    .child("Waiting…"),
+                    .child(tr("Waiting…")),
             );
         }
         div().absolute().inset_0().child(
@@ -1772,7 +1772,7 @@ impl Studio {
                     .flex_shrink_0()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
+                    .child(tr(title)),
             );
         let buttons = dialog.actions(&self.sheets.tabs);
         match &dialog.kind {
@@ -1816,11 +1816,11 @@ impl Studio {
                 );
             }
             DialogKind::Delete(_) => {
-                panel = panel.child("This sheet contains artwork. Delete it from the design? You can restore it from Sheet actions.");
+                panel = panel.child(tr("This sheet contains artwork. Delete it from the design? You can restore it from Sheet actions."));
             }
             DialogKind::Overview => {
                 if self.sheets.overview_loading {
-                    panel = panel.child("Loading sheets…");
+                    panel = panel.child(tr("Loading sheets…"));
                 }
                 panel = panel.child(
                     div()
@@ -1861,7 +1861,7 @@ impl Studio {
                                     })
                                     .cursor_pointer()
                                     .child(thumbnail(geometry.clone()))
-                                    .child(div().truncate().child(tab.name.clone()))
+                                    .child(div().truncate().child(tr_name(&tab.name)))
                                     .child(
                                         div()
                                             .text_size(px(11.))
@@ -1906,7 +1906,7 @@ impl Studio {
                 div()
                     .flex_shrink_0()
                     .text_color(rgb(palette().text_muted))
-                    .child("Waiting…"),
+                    .child(tr("Waiting…")),
             );
         }
         if let Some(error) = &dialog.error {
@@ -1914,7 +1914,7 @@ impl Studio {
                 div()
                     .flex_shrink_0()
                     .text_color(rgb(palette().danger))
-                    .child(error.clone()),
+                    .child(tr_text(error)),
             );
         }
         panel = panel.child(
@@ -1943,7 +1943,7 @@ impl Studio {
                             } else {
                                 palette().text_muted
                             }))
-                            .child(label.to_owned())
+                            .child(tr_text(label))
                             .when(enabled, |el| {
                                 el.when_some(self.sheets.controls.get(index), |button, focus| {
                                     button.track_focus(focus).tab_stop(true)
