@@ -4071,6 +4071,32 @@ fn the_object_tab_edits_size_and_angle_from_the_picked_points(cx: &mut TestAppCo
     click(cx, "transform-cancel");
     assert!(view.read_with(cx, |s, _| !s.transform_pending()));
     reads(cx, ["70", "100", "60", "40", "0"]);
+
+    // A skew is added once and its field goes back to 0.
+    let revision = view.read_with(cx, |s, _| s.metadata.revision);
+    type_only(cx, 5, "45");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "slanted", |s| {
+        !s.transform_pending()
+            && s.inline_transform_value(2) == "100"
+            && s.inline_transform_value(5) == "0"
+    });
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(!view.read_with(cx, |s, _| s.transform_pending()));
+    assert_eq!(view.read_with(cx, |s, _| s.metadata.revision), revision + 1);
+    // Too steep an angle is refused and stays visible.
+    type_only(cx, 6, "85");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "refused", |s| {
+        s.transform_draft
+            .as_ref()
+            .is_some_and(|draft| draft.error.is_some())
+    });
+    assert_eq!(view.read_with(cx, |s, _| s.metadata.revision), revision + 1);
+    let field = bounds(cx, "transform-input-6");
+    assert!(field.right() <= bounds(cx, "properties-panel").right());
+    click(cx, "transform-cancel");
 }
 
 #[gpui::test]

@@ -5611,13 +5611,48 @@ pub fn rotated_targets_document(
     if !degrees.is_finite() {
         return Err(CompositionError::validation("Rotation must be finite"));
     }
-    let ids = composition::resolve_targets(document, targets)?;
     let center = kurbo::Vec2::new(center.x, center.y);
     let rotation = kurbo::Affine::translate(center)
         * kurbo::Affine::rotate(degrees.rem_euclid(360.0).to_radians())
         * kurbo::Affine::translate(-center);
-    CurveTransform::from_affine(rotation)
-        .map_err(|e| CompositionError::validation(e.to_string()))?;
+    mapped_targets_document(document, targets, rotation)
+}
+/// A skew is refused past this angle: the result would be a sliver.
+const MAX_SKEW_DEGREES: f64 = 80.;
+fn skew_about(
+    center: Point,
+    horizontal: f64,
+    vertical: f64,
+) -> Result<kurbo::Affine, CompositionError> {
+    if ![horizontal, vertical]
+        .iter()
+        .all(|degrees| degrees.abs() <= MAX_SKEW_DEGREES)
+    {
+        return Err(CompositionError::validation(format!(
+            "Skew angles must be between -{MAX_SKEW_DEGREES} and {MAX_SKEW_DEGREES} degrees"
+        )));
+    }
+    let [across, down] = [horizontal, vertical].map(|degrees| degrees.to_radians().tan());
+    // Opposite angles that add up to 90 degrees flatten everything to a line,
+    // and beyond that they mirror it.
+    if 1. + across * down < 0.01 {
+        return Err(CompositionError::validation(
+            "These two skew angles together would flatten the objects",
+        ));
+    }
+    let center = kurbo::Vec2::new(center.x, center.y);
+    Ok(kurbo::Affine::translate(center)
+        * kurbo::Affine::new([1., down, -across, 1., 0., 0.])
+        * kurbo::Affine::translate(-center))
+}
+/// The document with `map` applied to every resolved leaf of `targets`.
+fn mapped_targets_document(
+    document: &Document,
+    targets: &[SelectionTarget],
+    map: kurbo::Affine,
+) -> Result<Document, CompositionError> {
+    let ids = composition::resolve_targets(document, targets)?;
+    CurveTransform::from_affine(map).map_err(|e| CompositionError::validation(e.to_string()))?;
     let mut next = document.clone();
     for shape in &mut next.shapes {
         if !ids.contains(&shape.id()) {
@@ -5635,7 +5670,7 @@ pub fn rotated_targets_document(
             | Shape::RegularPolygon { transform, .. }
             | Shape::Star { transform, .. }
             | Shape::Rectangle { transform, .. } => {
-                *transform = CurveTransform::from_affine(rotation * transform.affine())
+                *transform = CurveTransform::from_affine(map * transform.affine())
                     .map_err(|e| CompositionError::validation(e.to_string()))?;
             }
         }
@@ -5964,6 +5999,25 @@ impl Controller {
         }
         let next =
             rotated_targets_document(self.document(), targets, pivot.point(bounds), degrees)?;
+        self.commit_transformed_target(next).map_err(Into::into)
+    }
+    /// Slants the targets together about the `pivot` point of their union box.
+    /// Positive `horizontal` degrees lean the top to the right; positive
+    /// `vertical` degrees lower the right side.
+    pub fn skew_targets(
+        &mut self,
+        targets: &[SelectionTarget],
+        horizontal: f64,
+        vertical: f64,
+        pivot: crate::handles::ResizeAnchor,
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let bounds = self.targets_bounds(targets)?;
+        if horizontal == 0. && vertical == 0. {
+            return Ok(false);
+        }
+        let skew = skew_about(pivot.point(bounds), horizontal, vertical)?;
+        let next = mapped_targets_document(self.document(), targets, skew)?;
         self.commit_transformed_target(next).map_err(Into::into)
     }
     /// Reorder selected sibling nodes, then flatten the source-style group tree.

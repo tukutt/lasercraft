@@ -273,6 +273,8 @@ mod simulator_corpus;
 mod singleton_group_controllers;
 #[path = "singleton_groups.rs"]
 mod singleton_groups;
+#[path = "skew.rs"]
+mod skew;
 #[path = "snapping.rs"]
 mod snapping;
 #[path = "snapshots.rs"]
