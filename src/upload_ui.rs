@@ -1144,6 +1144,7 @@ mod tests {
             gcode_sha256: "gcode".into(),
             ordinary_process_binding: None,
             preparation_distance: None,
+            lead_crossings: Vec::new(),
         }
     }
 

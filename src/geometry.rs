@@ -71,6 +71,10 @@ pub struct Geometry {
     pub outlines: Vec<Outline>,
     /// Edges the job leaves out because a neighbour cuts them.
     pub shared_edges: Vec<Vec<Point>>,
+    /// Leads that cut into another object.
+    pub crossing_leads: Vec<[Point; 2]>,
+    /// Leads shortened or left out for lack of room.
+    pub shortened_leads: usize,
     pub error: Option<String>,
 }
 
@@ -323,6 +327,8 @@ impl Geometry {
         Self {
             outlines,
             shared_edges: Vec::new(),
+            crossing_leads: Vec::new(),
+            shortened_leads: 0,
             error,
         }
     }
@@ -346,11 +352,15 @@ impl Geometry {
                     })
                     .collect(),
                 shared_edges: Vec::new(),
+                crossing_leads: Vec::new(),
+                shortened_leads: 0,
                 error: None,
             },
             Err(error) => Self {
                 outlines: Vec::new(),
                 shared_edges: Vec::new(),
+                crossing_leads: Vec::new(),
+                shortened_leads: 0,
                 error: Some(format!("Processing preview unavailable: {error}")),
             },
         }
@@ -373,8 +383,12 @@ impl Geometry {
             Ok((compiled, cuts)) => {
                 let mut outlines = Vec::with_capacity(cuts.len());
                 let mut shared_edges = Vec::new();
+                let mut crossing_leads = Vec::new();
+                let mut shortened_leads = 0;
                 for cut in cuts {
                     shared_edges.extend(cut.shared);
+                    crossing_leads.extend(cut.crossing_leads);
+                    shortened_leads += cut.shortened_leads;
                     outlines.push(Outline {
                         image: None,
                         id: cut.object_id,
@@ -421,12 +435,16 @@ impl Geometry {
                 Self {
                     outlines,
                     shared_edges,
+                    crossing_leads,
+                    shortened_leads,
                     error: None,
                 }
             }
             Err(error) => Self {
                 outlines: Vec::new(),
                 shared_edges: Vec::new(),
+                crossing_leads: Vec::new(),
+                shortened_leads: 0,
                 error: Some(format!("Processing preview unavailable: {error}")),
             },
         }

@@ -179,11 +179,18 @@ impl Document {
                         // keeps its geometry and only leaves Output.
                         let reached = !outline.contours.is_empty();
                         if reached {
-                            *member = Shape::Outline {
+                            let clipped = Shape::Outline {
                                 id,
                                 outline,
                                 transform: Default::default(),
                             };
+                            let whole = std::mem::replace(member, clipped);
+                            let settings = &mut next.processing_settings;
+                            if let Some(own) = settings.iter_mut().find(|a| a.shape_id == id) {
+                                for placed in [&mut own.hand_tabs, &mut own.start_points] {
+                                    *placed = crate::hand_tabs::split(&whole, placed, member);
+                                }
+                            }
                         }
                         reached
                     }
@@ -325,6 +332,26 @@ mod tests {
         assert_eq!((d.clip_masks.len(), d.clip_masks[0].outside), (1, false));
         d.release_clip_masks(&[4]);
         assert_eq!(d, before);
+    }
+
+    #[test]
+    fn a_clipped_shape_keeps_its_tabs_and_start_where_they_were() {
+        let mut d = document(vec![square(1, 10., 10., 40.), square(2, 0., 0., 30.)]);
+        let places = [Point { x: 20., y: 10. }, Point { x: 45., y: 10. }];
+        let placed = crate::hand_tabs::place(&d.shapes[0], &places).unwrap();
+        let own = d.processing_settings.iter_mut().find(|a| a.shape_id == 1);
+        let own = own.unwrap();
+        own.start_points = placed[..1].to_vec();
+        own.hand_tabs = placed;
+        d.make_clip_mask(2, vec![1], false).unwrap();
+        // What is left is the 20 mm corner; the tab at 45 mm is clipped away.
+        let masked = d.masked().unwrap();
+        let own = masked.vector_assignment(1).unwrap();
+        for kept in [&own.hand_tabs, &own.start_points] {
+            let kept = crate::hand_tabs::positions(&masked.shapes[0], kept);
+            assert_eq!(kept.len(), 1);
+            assert!((kept[0].x - 20.).abs() < 1e-6 && (kept[0].y - 10.).abs() < 1e-6);
+        }
     }
 
     #[test]

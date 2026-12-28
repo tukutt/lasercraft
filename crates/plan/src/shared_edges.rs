@@ -4,8 +4,9 @@
 //!
 //! The outline of the object with the lowest ID keeps its edge, whatever order
 //! the job runs in, so Preview and every way of preparing the job agree.
-use crate::cut_path::{CutPath, cut_path};
+use crate::cut_path::{CutPath, cut_path, started};
 use crate::job::PlanarJobError;
+use crate::leads::{self, LeadReport};
 use crate::model::{CutOptions, Point, ProcessSettings};
 use crate::processing::{ProcessingDocumentPreview, ProcessingItem};
 use std::collections::HashMap;
@@ -37,19 +38,60 @@ const CELL_MM: f64 = 2.0;
 /// Bounds the search on artwork with very many overlapping lines.
 const MAX_WORK: usize = 100_000_000;
 
-/// The cut path of every outline, in the order given, and what each leaves to
-/// a neighbour. An outline a neighbour cuts whole has no steps.
+/// How the job cuts one outline.
+pub(crate) struct OutlineCut {
+    /// An outline a neighbour cuts whole has no steps.
+    pub path: CutPath,
+    /// The edges left to a neighbour.
+    pub shared: Vec<Vec<Point>>,
+    pub leads: LeadReport,
+}
+impl OutlineCut {
+    pub fn shared_mm(&self) -> f64 {
+        let edges = self.shared.iter().flat_map(|piece| piece.windows(2));
+        edges.map(|e| distance(e[0], e[1])).sum()
+    }
+}
+
+/// The cut of every outline, in the order given. `engraved` are the boxes of
+/// engraved objects, which leads look out for.
 pub(crate) fn cut_paths(
     outlines: &[Outline],
-) -> Result<Vec<(CutPath, Vec<Shared>)>, PlanarJobError> {
-    outlines
+    engraved: &[(u64, Vec<Point>)],
+) -> Result<Vec<OutlineCut>, PlanarJobError> {
+    let moved: Vec<Option<Vec<Point>>> = outlines
         .iter()
-        .zip(shared_stretches(outlines)?)
-        .map(|(outline, shared)| {
-            let path = cut_path(outline.item, outline.contour, outline.points, &shared)?;
-            Ok((path, shared))
+        .map(|o| started(o.item, o.contour, o.points))
+        .collect();
+    let outlines: Vec<Outline> = outlines
+        .iter()
+        .zip(&moved)
+        .map(|(outline, moved)| Outline {
+            points: moved.as_deref().unwrap_or(outline.points),
+            ..*outline
         })
-        .collect()
+        .collect();
+    let mut cuts = outlines
+        .iter()
+        .zip(shared_stretches(&outlines)?)
+        .map(|(outline, shared)| {
+            Ok(OutlineCut {
+                path: cut_path(outline.item, outline.contour, outline.points, &shared)?,
+                shared: shared
+                    .iter()
+                    .map(|s| stretch_points(outline.points, s.start, s.end))
+                    .collect(),
+                leads: LeadReport::default(),
+            })
+        })
+        .collect::<Result<Vec<_>, PlanarJobError>>()?;
+    if cuts.iter().any(|cut| cut.path.leads.is_some()) {
+        let areas = leads::areas(&outlines, engraved);
+        for (outline, cut) in outlines.iter().zip(&mut cuts) {
+            cut.leads = leads::add_leads(outline, &mut cut.path, &areas);
+        }
+    }
+    Ok(cuts)
 }
 
 /// What one object really cuts, for a preview.
@@ -59,6 +101,10 @@ pub struct CutPreview {
     pub cut: Vec<Vec<Point>>,
     /// Edges left to a neighbour.
     pub shared: Vec<Vec<Point>>,
+    /// Leads that reach another object.
+    pub crossing_leads: Vec<[Point; 2]>,
+    /// Leads shortened or left out for lack of room.
+    pub shortened_leads: usize,
 }
 
 /// The lines the job for `document` burns, with every Cut option applied.
@@ -66,24 +112,38 @@ pub fn cut_preview(
     document: &ProcessingDocumentPreview,
 ) -> Result<Vec<CutPreview>, PlanarJobError> {
     let outlines: Vec<Outline> = document.items.iter().flat_map(item_outlines).collect();
-    let mut paths = cut_paths(&outlines)?.into_iter().zip(&outlines).peekable();
+    let engraved: Vec<_> = document
+        .fill_items
+        .iter()
+        .filter_map(|fill| {
+            let powered = |m: &&crate::vector_fill::FillMove| {
+                m.phase == crate::vector_fill::FillPhase::Powered
+            };
+            let points = fill.moves.iter().filter(powered).map(|m| m.destination_mm);
+            Some((fill.source_id, leads::boxed(points)?))
+        })
+        .collect();
+    let mut paths = cut_paths(&outlines, &engraved)?
+        .into_iter()
+        .zip(&outlines)
+        .peekable();
     let mut previews = Vec::with_capacity(document.items.len());
     for item in &document.items {
         let mut preview = CutPreview {
             object_id: item.source.id(),
             cut: Vec::new(),
             shared: Vec::new(),
+            crossing_leads: Vec::new(),
+            shortened_leads: 0,
         };
-        while let Some(((path, shared), outline)) =
-            paths.next_if(|(_, outline)| std::ptr::eq(outline.item, item))
-        {
-            preview
-                .cut
-                .extend(path.burned(item.settings.cut_options.tab_power_percent > 0.0));
-            let pieces = shared
-                .iter()
-                .map(|s| stretch_points(outline.points, s.start, s.end));
-            preview.shared.extend(pieces);
+        while let Some((cut, _)) = paths.next_if(|(_, outline)| std::ptr::eq(outline.item, item)) {
+            preview.cut.extend(
+                cut.path
+                    .burned(item.settings.cut_options.tab_power_percent > 0.0),
+            );
+            preview.shared.extend(cut.shared);
+            preview.crossing_leads.extend(cut.leads.crossing);
+            preview.shortened_leads += cut.leads.shortened;
         }
         previews.push(preview);
     }

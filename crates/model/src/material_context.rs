@@ -753,6 +753,10 @@ pub struct VectorAssignment {
     /// recipes and pasted settings leave them alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hand_tabs: Vec<crate::hand_tabs::TabAnchor>,
+    /// Where the cut of a closed outline starts, at most one on each. Kept
+    /// like the tabs above.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub start_points: Vec<crate::hand_tabs::TabAnchor>,
 }
 impl VectorAssignment {
     pub fn defaults(shape_id: u64) -> Self {
@@ -777,6 +781,7 @@ impl VectorAssignment {
             blade: default_blade_profile(),
             pen: default_pen_profile(),
             hand_tabs: Vec::new(),
+            start_points: Vec::new(),
         }
     }
     pub fn origin(&self, operation: VectorOperation) -> &ProfileOrigin {
@@ -798,7 +803,7 @@ impl VectorAssignment {
     pub fn validate(&self) -> Result<(), DocumentError> {
         crate::layers::validate_layer_number(self.layer)?;
         if !self.score.settings.cut_options.score_compatible() {
-            return Err("Overcut and tabs apply to Cut only".into());
+            return Err("Overcut, tabs and leads apply to Cut only".into());
         }
         self.score.settings.validate()?;
         self.cut.settings.validate()?;
@@ -807,6 +812,7 @@ impl VectorAssignment {
         self.blade.settings.validate()?;
         self.pen.settings.validate()?;
         crate::hand_tabs::validate(&self.hand_tabs)?;
+        crate::hand_tabs::validate(&self.start_points)?;
         if [&self.foil.origin, &self.blade.origin, &self.pen.origin]
             .iter()
             .any(|origin| matches!(origin, ProfileOrigin::OfficialRecipe { .. }))

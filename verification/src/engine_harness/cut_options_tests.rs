@@ -141,3 +141,44 @@ fn placed_tabs_move_with_the_object_to_the_simulator() {
     );
     finish(harness, &owner);
 }
+
+/// The simulator burns a lead into the picked start point and out of it, in the
+/// waste above the 2 mm square.
+#[test]
+fn leads_and_a_start_point_reach_the_simulator() {
+    let (harness, handle, output, owner) = fixture("cut");
+    let id = handle.document().shapes[0].id();
+    action(
+        &handle,
+        "patch_targets_process_settings",
+        json!({"targets":[{"kind":"shape","id":id}],"mode":"cut","patch":{
+            "leads_enabled":true,"lead_in_mm":1,"lead_in_angle_degrees":90,
+            "lead_out_mm":0.5,"lead_out_angle_degrees":90}}),
+    );
+    action(
+        &handle,
+        "set_start_points",
+        json!({"id":id,"points":[{"x":11,"y":10}]}),
+    );
+    let prepared = prepare(&handle);
+    let preview = upload_preview(&handle, &output, &prepared);
+    let burned: Vec<_> = preview
+        .segments
+        .iter()
+        .filter(|segment| segment.laser)
+        .map(|segment| (segment.from, segment.to))
+        .collect();
+    assert_eq!(
+        burned,
+        [
+            ([11., 9.], [11., 10.]),
+            ([11., 10.], [12., 10.]),
+            ([12., 10.], [12., 12.]),
+            ([12., 12.], [10., 12.]),
+            ([10., 12.], [10., 10.]),
+            ([10., 10.], [11., 10.]),
+            ([11., 10.], [11., 9.5]),
+        ]
+    );
+    finish(harness, &owner);
+}

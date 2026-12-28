@@ -536,6 +536,7 @@ impl SessionHandle {
                     Arc::new(
                         candidate
                             .with_recipe_attribution(document, &job.processing)
+                            .with_lead_crossings(&job.lead_crossings)
                             .with_preparation_distance(distance_binding)
                             .with_placement(setup),
                     )
@@ -759,6 +760,7 @@ impl SessionHandle {
                     Arc::new(
                         candidate
                             .with_recipe_attribution(document, &job.processing)
+                            .with_lead_crossings(&job.lead_crossings)
                             .with_preparation_distance(distance_binding),
                     )
                 })
@@ -2019,6 +2021,7 @@ impl SessionHandle {
         )
         .map_err(|code| ActionError::new(code.code(), "Could not package the prepared upload"))?
         .with_recipe_attribution(&source, &job.processing)
+        .with_lead_crossings(&job.lead_crossings)
         .with_preparation_distance(Some(distance_binding.clone()))
         .with_ordinary_process_binding(binding);
         let candidate = Arc::new(if let Some(setup) = calibrated_setup.as_ref() {

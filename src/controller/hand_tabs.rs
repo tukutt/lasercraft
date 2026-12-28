@@ -1,4 +1,4 @@
-//! Tabs placed by hand; see `crate::hand_tabs`.
+//! Tabs and start points placed by hand; see `crate::hand_tabs`.
 use super::*;
 
 impl Controller {
@@ -22,6 +22,35 @@ impl Controller {
             .find(|a| a.shape_id == id)
             .expect("found above")
             .hand_tabs = tabs;
+        self.commit_composition(next, self.selection_targets.clone(), false)?;
+        Ok(true)
+    }
+    /// Where the cuts of object `id` start on the canvas, for the outlines given
+    /// a start point.
+    pub fn start_points(&self, id: u64) -> Result<Vec<Point>, CompositionError> {
+        let (shape, assignment) = self.tabbed(id)?;
+        Ok(crate::hand_tabs::positions(shape, &assignment.start_points))
+    }
+    /// Replace the start points of object `id`, each at the nearest point of its
+    /// closed outlines, the last one on an outline counting; one undo step.
+    /// False when nothing changed.
+    pub fn set_start_points(
+        &mut self,
+        id: u64,
+        points: &[Point],
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let (shape, assignment) = self.tabbed(id)?;
+        let starts = crate::hand_tabs::place_starts(shape, points)?;
+        if starts == assignment.start_points {
+            return Ok(false);
+        }
+        let mut next = self.document().clone();
+        next.processing_settings
+            .iter_mut()
+            .find(|a| a.shape_id == id)
+            .expect("found above")
+            .start_points = starts;
         self.commit_composition(next, self.selection_targets.clone(), false)?;
         Ok(true)
     }
@@ -109,6 +138,39 @@ mod tests {
         let mut project = Controller::new();
         project.load_json(&c.document().to_json().unwrap()).unwrap();
         near(&project, copy, &[(40., 70.)]);
+    }
+
+    /// Start points are kept, copied and cleared the way tabs are, but an
+    /// outline has only one.
+    #[test]
+    fn a_start_point_follows_its_object_and_each_outline_has_one() {
+        let mut c = Controller::new();
+        let id = c.add_rectangle(20., 20., 40., 20.).unwrap();
+        let start = |c: &Controller, id: u64| c.start_points(id).unwrap()[0];
+        assert!(
+            c.set_start_points(id, &[point(30., 20.), point(60., 31.)])
+                .unwrap()
+        );
+        assert_eq!(c.start_points(id).unwrap(), [point(60., 31.)]);
+        assert!(c.set_start_points(id, &[point(40., 30.)]).is_err());
+        c.translate_targets(&target(id), 100., 10.).unwrap();
+        assert!((start(&c, id).x - 160.).abs() < 1e-9);
+        assert!((start(&c, id).y - 41.).abs() < 1e-9);
+        let copies = c.duplicate_targets(&target(id)).unwrap();
+        let SelectionTarget::Shape { id: copy } = copies.selection_targets[0] else {
+            panic!("{copies:?}");
+        };
+        assert_eq!(c.start_points(copy).unwrap().len(), 1);
+        let new = c.add_rectangle(20., 100., 10., 10.).unwrap();
+        assert!(c.start_points(new).unwrap().is_empty());
+        assert!(c.hand_tabs(id).unwrap().is_empty());
+        // Joined, the two outlines each have their own.
+        let hole = c.add_rectangle(125., 35., 5., 5.).unwrap();
+        let both = [id, hole].map(|id| SelectionTarget::Shape { id });
+        let joined = c.make_compound(&both).unwrap();
+        c.set_start_points(joined, &[point(120., 40.), point(130., 37.)])
+            .unwrap();
+        assert_eq!(c.start_points(joined).unwrap().len(), 2);
     }
 
     /// Released from a compound path, each outline takes the tabs on it.

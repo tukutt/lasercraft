@@ -2927,6 +2927,100 @@ fn preview_shows_the_shared_edges_it_left_out(cx: &mut TestAppContext) {
     }
 }
 
+/// Leads and a picked start point, from the Layer tab to Preview, which warns
+/// about a lead that cuts into the next object.
+#[gpui::test]
+fn a_start_point_is_picked_and_leads_are_previewed(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = handle.add_rectangle(20., 20., 80., 60.).unwrap();
+    let next = handle.add_rectangle(101., 20., 40., 60.).unwrap();
+    let target = |id: u64| json!([{"kind":"shape","id":id}]);
+    for id in [next, id] {
+        action(
+            &handle,
+            "set_targets_processing_mode",
+            json!({"targets":target(id),"mode":"cut"}),
+        );
+    }
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":target(id),"change":"replace"}),
+    );
+    settle(cx, &view, "selected", |studio| {
+        studio.selection.observed.targets.len() == 1
+            && studio.metadata.revision == studio.handle.metadata().revision
+    });
+    click(cx, "properties-tab-layer");
+    assert!(cx.debug_bounds("cut-option-lead-in").is_none());
+    click(cx, "cut-option-leads");
+    let options = |studio: &Studio| {
+        let assignment = studio.document.vector_assignment(id).unwrap();
+        assignment.cut.settings.cut_options
+    };
+    settle(cx, &view, "leads on", |studio| {
+        options(studio).leads_enabled
+    });
+    click(cx, "cut-option-lead-in-plus");
+    settle(cx, &view, "longer lead-in", |studio| {
+        options(studio).lead_in_mm == 2.5
+    });
+    click(cx, "cut-option-start-place");
+    let press = |cx: &mut VisualTestContext, at: (f32, f32)| {
+        let at = bed_point(cx, &view, at);
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    };
+    let starts = || {
+        handle
+            .document()
+            .vector_assignment(id)
+            .unwrap()
+            .start_points
+            .clone()
+    };
+    // A second click on the outline moves its start.
+    press(cx, (50., 20.));
+    assert_eq!(starts().len(), 1);
+    press(cx, (100., 50.));
+    assert_eq!(starts().len(), 1);
+    assert!((starts()[0].u - 1.).abs() < 1e-6 && (starts()[0].v - 0.5).abs() < 0.02);
+    cx.simulate_keystrokes("escape");
+    let preview = |cx: &mut VisualTestContext| {
+        settle(cx, &view, "edit shown", |studio| {
+            studio.metadata.revision == studio.handle.metadata().revision
+        });
+        view.update(cx, |studio, cx| {
+            studio.enter_preview();
+            cx.notify();
+        });
+        settle(cx, &view, "preview open", |studio| {
+            studio.scene == Scene::Preview
+        });
+        cx.run_until_parked();
+    };
+    // Both leads run into the object 1 mm to the right.
+    preview(cx);
+    bounds(cx, "preview-crossing-leads");
+    view.read_with(cx, |studio, _| {
+        let geometry = studio.preview_geometry.as_ref().unwrap();
+        assert_eq!(geometry.crossing_leads.len(), 2);
+    });
+    cx.simulate_keystrokes("escape");
+    settle(cx, &view, "preview closed", |studio| {
+        studio.scene != Scene::Preview
+    });
+    click(cx, "cut-option-start-clear");
+    settle(cx, &view, "own start", |studio| {
+        let assignment = studio.document.vector_assignment(id).unwrap();
+        assignment.start_points.is_empty()
+    });
+    preview(cx);
+    assert!(cx.debug_bounds("preview-crossing-leads").is_none());
+}
+
 /// A full key press. `simulate_keystrokes` sends only key-down, but GPUI
 /// turns Enter and Space into clicks on key-up.
 fn press(cx: &mut VisualTestContext, key: &str) {
@@ -8772,7 +8866,11 @@ fn cut_tabs_are_placed_and_removed_on_the_canvas(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |studio, _| studio.placing_tabs().is_none()));
     // Placing again, then another tool: the canvas is free for drawing.
     click(cx, "cut-option-tabs-place");
-    assert!(view.read_with(cx, |studio, _| studio.placing_tabs() == Some(id)));
+    assert!(view.read_with(cx, |studio, _| {
+        studio
+            .placing_tabs()
+            .is_some_and(|(placing, _)| placing == id)
+    }));
     view.update(cx, |studio, _| studio.change_draw_tool(Tool::Rectangle));
     assert!(view.read_with(cx, |studio, _| studio.placing_tabs().is_none()));
     view.update(cx, |studio, _| studio.change_draw_tool(Tool::Select));

@@ -461,8 +461,8 @@ impl Drop for AttendedFramePermit {
 }
 
 enum RetiredCapture {
-    Upload(EvidenceCollector),
-    Frame(FrameEvidenceCollector),
+    Upload(Box<EvidenceCollector>),
+    Frame(Box<FrameEvidenceCollector>),
 }
 
 impl AttendedFramePermit {
@@ -5550,7 +5550,7 @@ impl DeviceService {
                                 snapshot.as_ref().map_or(0, |s| s.covered_bytes),
                                 false,
                             );
-                            return Some(RetiredCapture::Upload(capture));
+                            return Some(RetiredCapture::Upload(Box::new(capture)));
                         }
                         break;
                     }
@@ -5674,7 +5674,7 @@ impl DeviceService {
                                 progress.map_or(0, |s| s.covered_bytes),
                                 false,
                             );
-                            return Some(RetiredCapture::Frame(capture));
+                            return Some(RetiredCapture::Frame(Box::new(capture)));
                         }
                         break;
                     }
@@ -5920,13 +5920,13 @@ impl DeviceService {
             let mut capture = permit.capture.take()?;
             capture.bind(command.flight.attempt_id, 1);
             capture.finish(reason.to_owned(), 0, 0, false);
-            return Some(RetiredCapture::Upload(capture));
+            return Some(RetiredCapture::Upload(Box::new(capture)));
         }
         if let Some((_, _, FrameAuthority::Attended(mut permit))) = command.frame {
             let mut capture = permit.capture.take()?;
             capture.bind(command.flight.attempt_id, 1);
             capture.finish(reason.to_owned(), 0, 0, false);
-            return Some(RetiredCapture::Frame(capture));
+            return Some(RetiredCapture::Frame(Box::new(capture)));
         }
         None
     }

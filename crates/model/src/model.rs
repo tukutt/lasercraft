@@ -146,6 +146,27 @@ pub struct CutOptions {
     #[serde(default = "CutOptions::shared_edge_tolerance")]
     #[schemars(range(min = 0.01, max = 1))]
     pub shared_edge_tolerance_mm: f64,
+    /// Start and end a closed cut with a short cut in the waste, so that the
+    /// marks of the laser turning on and off are not on the part: outside an
+    /// outline, inside a hole. Cut only, and not used with perforation.
+    #[serde(default)]
+    pub leads_enabled: bool,
+    /// Length of the cut before the start; 0 for none. Shorter where there is
+    /// no room for it.
+    #[serde(default = "CutOptions::lead_length")]
+    #[schemars(range(min = 0, max = 20))]
+    pub lead_in_mm: f64,
+    /// Angle between the lead-in and the outline; 90 meets it square.
+    #[serde(default = "CutOptions::lead_angle")]
+    #[schemars(range(min = 10, max = 90))]
+    pub lead_in_angle_degrees: f64,
+    /// Length of the cut after the end; 0 for none.
+    #[serde(default = "CutOptions::lead_length")]
+    #[schemars(range(min = 0, max = 20))]
+    pub lead_out_mm: f64,
+    #[serde(default = "CutOptions::lead_angle")]
+    #[schemars(range(min = 10, max = 90))]
+    pub lead_out_angle_degrees: f64,
     /// Moves the focus down into the material (positive) or up above it
     /// (negative): the job's Z is the Distance plus this, as with Studio's
     /// focus descent. The planner refuses a Z outside the machine's range.
@@ -187,6 +208,11 @@ impl CutOptions {
         perforation_skip_mm: 1.0,
         shared_edges_enabled: false,
         shared_edge_tolerance_mm: 0.1,
+        leads_enabled: false,
+        lead_in_mm: 2.0,
+        lead_in_angle_degrees: 45.0,
+        lead_out_mm: 2.0,
+        lead_out_angle_degrees: 45.0,
         focus_offset_mm: 0.0,
         focus_step_mm: 0.0,
         focus_step_passes: 1,
@@ -204,12 +230,18 @@ impl CutOptions {
     fn shared_edge_tolerance() -> f64 {
         Self::OFF.shared_edge_tolerance_mm
     }
+    fn lead_length() -> f64 {
+        Self::OFF.lead_in_mm
+    }
+    fn lead_angle() -> f64 {
+        Self::OFF.lead_in_angle_degrees
+    }
     fn is_off(&self) -> bool {
         *self == Self::OFF
     }
-    /// Overcut and tabs, which only Cut has, are off.
+    /// Overcut, tabs and leads, which only Cut has, are off.
     pub fn score_compatible(&self) -> bool {
-        !self.overcut_enabled && !self.tabs_enabled
+        !self.overcut_enabled && !self.tabs_enabled && !self.leads_enabled
     }
     /// The focus offset of pass `pass` (from 0), with the focus step.
     pub fn pass_focus_mm(&self, pass: u8) -> f64 {
@@ -231,6 +263,10 @@ impl CutOptions {
             (self.perforation_cut_mm, 0.1, 100.0),
             (self.perforation_skip_mm, 0.1, 100.0),
             (self.shared_edge_tolerance_mm, 0.01, 1.0),
+            (self.lead_in_mm, 0.0, 20.0),
+            (self.lead_in_angle_degrees, 10.0, 90.0),
+            (self.lead_out_mm, 0.0, 20.0),
+            (self.lead_out_angle_degrees, 10.0, 90.0),
             (
                 self.focus_offset_mm,
                 -Self::MAX_FOCUS_OFFSET_MM,
@@ -245,7 +281,7 @@ impl CutOptions {
             || !(1..=10).contains(&self.focus_step_passes)
         {
             return Err(
-                "Kerf offset, overcut, tab, perforation, shared edge or focus offset settings are invalid"
+                "Kerf offset, overcut, tab, perforation, shared edge, lead or focus offset settings are invalid"
                     .into(),
             );
         }
@@ -420,6 +456,41 @@ pub struct ProcessSettingsPatch {
     )]
     #[schemars(with = "f64", range(min = 0.01, max = 1))]
     pub shared_edge_tolerance_mm: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    pub leads_enabled: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "f64", range(min = 0, max = 20))]
+    pub lead_in_mm: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "f64", range(min = 10, max = 90))]
+    pub lead_in_angle_degrees: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "f64", range(min = 0, max = 20))]
+    pub lead_out_mm: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_patch_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "f64", range(min = 10, max = 90))]
+    pub lead_out_angle_degrees: Option<f64>,
 }
 
 pub(crate) fn deserialize_present_patch_field<'de, D, T>(
@@ -513,6 +584,21 @@ impl ProcessSettingsPatch {
         }
         if let Some(value) = self.shared_edge_tolerance_mm {
             settings.cut_options.shared_edge_tolerance_mm = value;
+        }
+        if let Some(value) = self.leads_enabled {
+            settings.cut_options.leads_enabled = value;
+        }
+        if let Some(value) = self.lead_in_mm {
+            settings.cut_options.lead_in_mm = value;
+        }
+        if let Some(value) = self.lead_in_angle_degrees {
+            settings.cut_options.lead_in_angle_degrees = value;
+        }
+        if let Some(value) = self.lead_out_mm {
+            settings.cut_options.lead_out_mm = value;
+        }
+        if let Some(value) = self.lead_out_angle_degrees {
+            settings.cut_options.lead_out_angle_degrees = value;
         }
         settings.validate()?;
         Ok(settings)

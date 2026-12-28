@@ -126,6 +126,7 @@ impl Layer {
         settings.layer = layer;
         settings.follow_layer = true;
         settings.hand_tabs = Vec::new();
+        settings.start_points = Vec::new();
         Self {
             layer,
             name: None,
@@ -169,10 +170,10 @@ pub struct LayerEdit {
     pub operation: Option<VectorOperation>,
     /// Score power, speed or passes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub score: Option<ProcessSettingsPatch>,
-    /// Cut power, speed, passes, kerf offset, overcut or tabs.
+    pub score: Option<Box<ProcessSettingsPatch>>,
+    /// Cut power, speed, passes, kerf offset, overcut, leads or tabs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cut: Option<ProcessSettingsPatch>,
+    pub cut: Option<Box<ProcessSettingsPatch>>,
     /// Engrave (Fill) settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<FillSettingsPatch>,
@@ -218,7 +219,7 @@ impl LayerEdit {
         if let Some(operation) = self.operation {
             s.active_operation = operation;
         }
-        for (patch, profile) in [(self.score, &mut s.score), (self.cut, &mut s.cut)] {
+        for (patch, profile) in [(&self.score, &mut s.score), (&self.cut, &mut s.cut)] {
             if let Some(patch) = patch {
                 let settings = patch.apply(profile.settings)?;
                 if settings != profile.settings {

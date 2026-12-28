@@ -1398,7 +1398,7 @@ impl Studio {
             command: cmd::Command::PatchTargetsProcessSettings(cmd::PatchSettingsTargetsArgs {
                 targets: draft.origin.targets.clone(),
                 mode,
-                patch,
+                patch: Box::new(patch),
                 expected_selection_epoch: Some(draft.origin.epoch),
             }),
             expected_document_id: Some(draft.origin.document_id),
