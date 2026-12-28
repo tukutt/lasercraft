@@ -708,7 +708,7 @@ impl Studio {
             .when(self.primitive_draft.is_some(), |row| {
                 row.child(self.primitive_parameters(cx))
             });
-        tab.child(options)
+        tab.child(options).children(self.picture_options(cx))
     }
 
     /// Colour and output of the selection, with the colour picker when open.
@@ -1024,16 +1024,21 @@ impl Studio {
                         draft.mode != lasercraft::raster::BitmapMode::PassThrough
                     });
                     panel
-                        .child(self.bitmap_mode_controls(cx))
                         .when(resampled, |panel| {
-                            panel
-                                .child(div().px(px(18.)).child(self.processing_slider_row(
-                                    "Lines per cm",
-                                    3,
-                                    cx,
-                                )))
-                                .child(self.bitmap_adjust_controls(cx))
+                            panel.child(div().px(px(18.)).child(self.processing_slider_row(
+                                "Lines per cm",
+                                3,
+                                cx,
+                            )))
                         })
+                        .child(
+                            div()
+                                .px(px(18.))
+                                .mt(px(10.))
+                                .text_size(px(11.))
+                                .text_color(rgb(palette().text_muted))
+                                .child("Mode and adjustments are in the Object tab."),
+                        )
                 })
                 .when(fill_active, |panel| {
                     panel

@@ -361,7 +361,7 @@ impl Geometry {
                 shared_edges: Vec::new(),
                 crossing_leads: Vec::new(),
                 shortened_leads: 0,
-                error: Some(format!("Processing preview unavailable: {error}")),
+                error: Some(preview_error(&error)),
             },
         }
     }
@@ -446,9 +446,19 @@ impl Geometry {
                 shared_edges: Vec::new(),
                 crossing_leads: Vec::new(),
                 shortened_leads: 0,
-                error: Some(format!("Processing preview unavailable: {error}")),
+                error: Some(preview_error(&error)),
             },
         }
+    }
+}
+
+/// Why the outline preview is missing, without its bare codes.
+fn preview_error(error: &impl std::fmt::Display) -> String {
+    match error.to_string().as_str() {
+        "raster_processing_not_implemented" => {
+            "Preview can't show a sheet with pictures yet. Process checks the whole job.".into()
+        }
+        error => format!("Processing preview unavailable: {error}"),
     }
 }
 

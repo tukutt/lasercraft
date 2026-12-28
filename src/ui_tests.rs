@@ -6271,6 +6271,61 @@ fn engrave_panel_sets_fill_type_engraving_mode_angle_ramp_and_offset_direction(
     assert!(view.read_with(cx, |studio, _| studio.handle.can_undo()));
 }
 
+/// The Object tab says whether a picture has enough pixels for its size, and
+/// opens Crop and Trace.
+#[gpui::test]
+fn a_picture_enlarged_too_far_warns_in_the_object_tab(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let path =
+        std::env::temp_dir().join(format!("lasercraft-ui-coarse-{}.png", std::process::id()));
+    image::GrayImage::from_pixel(120, 60, image::Luma([90]))
+        .save(&path)
+        .unwrap();
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    // 120 pixels over 20 mm: 60 per cm, one for each line.
+    let imported = handle.action(
+        "import_bitmap_file",
+        json!({"path":path,"width_mm":20}),
+        false,
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert!(imported.ok, "{imported:?}");
+    settle(cx, &view, "selected", |s| s.active_bitmap().is_some());
+    bounds(cx, "picture-detail");
+    assert!(cx.debug_bounds("picture-too-coarse").is_none());
+
+    let resize = |cx: &mut VisualTestContext, width: f64| {
+        let epoch = handle.editor_snapshot().1.selection_epoch;
+        let id = handle.document().shapes[0].id();
+        action(
+            &handle,
+            "resize_targets",
+            json!({"targets":[{"kind":"shape","id":id}],"width":width,"lock_aspect":true,
+                "expected_selection_epoch":epoch}),
+        );
+        settle(cx, &view, "resized", |s| {
+            (s.document.shapes[0].bounds().2 - width).abs() < 1e-6
+        });
+        cx.run_until_parked();
+    };
+    // Two lines per pixel is the limit; past it the warning shows.
+    resize(cx, 40.);
+    bounds(cx, "picture-detail");
+    assert!(cx.debug_bounds("picture-too-coarse").is_none());
+    resize(cx, 60.);
+    let (warning, panel) = (
+        bounds(cx, "picture-too-coarse"),
+        bounds(cx, "properties-panel"),
+    );
+    assert!(warning.right() <= panel.right());
+
+    click(cx, "picture-crop");
+    assert!(cx.debug_bounds("crop-panel").is_some());
+    click(cx, "crop-cancel");
+    click(cx, "picture-trace");
+    assert!(view.read_with(cx, |s, _| s.trace_dialog.is_some()));
+}
+
 #[gpui::test]
 fn bitmap_panel_sets_mode_density_and_adjustments(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());
