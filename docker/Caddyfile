@@ -21,7 +21,10 @@
 		basicauth bcrypt Lasercraft {
 			lasercraft {$LASERCRAFT_HASH}
 		}
-		header Set-Cookie "lasercraft_session={$LASERCRAFT_SESSION}; Path=/; HttpOnly; SameSite=Strict"
+		@encrypted header X-Forwarded-Proto https
+		@plain not header X-Forwarded-Proto https
+		header @plain Set-Cookie "lasercraft_session={$LASERCRAFT_SESSION}; Path=/; HttpOnly; SameSite=Strict"
+		header @encrypted Set-Cookie "lasercraft_session={$LASERCRAFT_SESSION}; Path=/; HttpOnly; SameSite=Strict; Secure"
 		# A page kept from before a restart would hold the old cookie.
 		header Cache-Control no-cache
 		rewrite / /vnc.html

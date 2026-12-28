@@ -1,0 +1,10 @@
+{
+	auto_https disable_redirects
+}
+
+{$LASERCRAFT_SITE} {
+	# A certificate from Caddy's own authority, which works without internet.
+	# For a public name, remove this line and Caddy asks for a real one.
+	tls internal
+	reverse_proxy lasercraft:6080
+}

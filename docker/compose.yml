@@ -9,9 +9,15 @@ services:
     image: lasercraft-web
     restart: unless-stopped
     environment:
-      LASERCRAFT_PASSWORD: ${LASERCRAFT_PASSWORD:?Choose one in docker/.env, 12 characters or more}
+      LASERCRAFT_PASSWORD_FILE: /run/secrets/password
+    secrets:
+      - source: password
+        uid: "1000"
+        gid: "1000"
+        mode: 0400
     ports:
-      # This computer only. See "From another computer" in README.md.
+      # This computer only: the page is not encrypted. For other computers,
+      # see "From another computer" in README.md.
       - "127.0.0.1:6080:6080"
     volumes:
       - ./data:/data
@@ -25,3 +31,8 @@ services:
       dockerfile: docker/Dockerfile
       target: simulator
     image: lasercraft-simulator
+
+# Handed over as a file, so that `docker inspect` does not show it.
+secrets:
+  password:
+    environment: LASERCRAFT_PASSWORD

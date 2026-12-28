@@ -9,5 +9,5 @@
 /docs
 /docker/data
 /docker/projects
+/docker/https
 /docker/.env
-/docker/password.txt
