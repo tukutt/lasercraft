@@ -1380,7 +1380,10 @@ impl Machine {
                 && !timezone.contains("//");
             if method != "GET"
                 || *p != json!({})
-                || !keys(d, &["userID", "userKey", "timezone", "token"])
+                || !(keys(d, &["userID", "userKey", "timezone", "token"])
+                    // Recent clients also say whether the owner pressed Connect.
+                    || keys(d, &["userID", "userKey", "timezone", "token", "manualConnect"])
+                        && d["manualConnect"].is_boolean())
                 || d["userID"] != "mk-guest"
                 || d["userKey"] != "bWFrZWJsb2NrLXh0b29s"
                 || d["token"] != ""
@@ -1941,12 +1944,13 @@ impl Machine {
 }
 
 /// A laser module fitted and locked with no error. The accessory side may be
-/// empty (41) or hold the hot foil pen (44), as on the real laser.
+/// empty (41) or hold the drawing pen (42), fine-point blade (43) or hot foil
+/// pen (44).
 fn laser_head_ready(head: &Value) -> bool {
     (head["driving"] == 3 || head["driving"] == 16 || head["driving"] == TEN_WATT_HEAD)
         && head["drivingLock"] == 1
         && head["drivingError"] == 0
-        && (head["drived"] == 41 || head["drived"] == 44)
+        && (41..=44).contains(&head["drived"].as_i64().unwrap_or_default())
 }
 
 #[cfg(test)]

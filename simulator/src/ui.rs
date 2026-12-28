@@ -133,6 +133,15 @@ impl Render for ButtonHint {
     }
 }
 
+/// Codes the machine reports for what is fitted on each side of the head.
+const LASER_MODULES: [(u64, &str); 2] = [(15, "10 W"), (3, "20 W")];
+const ACCESSORIES: [(u64, &str); 4] = [
+    (41, "None"),
+    (42, "Drawing pen"),
+    (43, "Fine-point blade"),
+    (44, "Hot foil pen"),
+];
+
 fn render_segments(playback: &Value) -> Arc<Vec<RenderSegment>> {
     let frame = playback["kind"] == "frame";
     Arc::new(
@@ -1226,6 +1235,60 @@ impl OperatorUi {
             }))
     }
 
+    /// One side of the head: what is fitted there, and what can be.
+    fn head_choices(
+        &self,
+        label: &'static str,
+        side: &'static str,
+        choices: &[(u64, &'static str)],
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let head = self.state.as_ref().map(|s| s["head"].clone());
+        let fitted = head.as_ref().and_then(|h| h[side].as_u64());
+        // Like on the machine, modules are not changed during a job.
+        let enabled = fitted.is_some() && self.movement_allowed();
+        let mut row = div().flex().flex_wrap().gap(px(4.));
+        for &(code, name) in choices {
+            let selected = fitted == Some(code);
+            let id = format!("sim-{side}-{code}");
+            let next = head.clone();
+            row = row.child(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id.clone())
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(rgb(if selected { 0x147b8a } else { 0xb8c8d0 }))
+                    .bg(rgb(if selected { 0xd1e2e9 } else { 0xffffff }))
+                    .text_size(px(11.))
+                    .text_color(rgb(if enabled || selected { INK } else { MUTED }))
+                    .focusable()
+                    .when(enabled, |el| el.tab_stop(true))
+                    .focus_visible(|style| style.border_color(rgb(0x147b8a)).border_2())
+                    .cursor(if enabled {
+                        CursorStyle::PointingHand
+                    } else {
+                        CursorStyle::OperationNotAllowed
+                    })
+                    .child(name)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(mut head) = next.clone().filter(|_| enabled && !selected) {
+                            head[side] = json!(code);
+                            this.request(json!({"action":"head","value":head}), window, cx);
+                        }
+                    })),
+            );
+        }
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().text_size(px(12.)).child(label))
+            .child(row)
+    }
+
     fn field(&self, index: usize) -> Div {
         let field = &self.fields.as_ref().expect("fields initialized")[index];
         let disabled =
@@ -1786,6 +1849,16 @@ impl Render for OperatorUi {
             .min_w(px(0.))
             .h_full()
             .min_h(px(0.))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(20.))
+                    .gap_y(px(6.))
+                    .pb(px(6.))
+                    .child(self.head_choices("Laser module", "driving", &LASER_MODULES, cx))
+                    .child(self.head_choices("Accessory", "drived", &ACCESSORIES, cx)),
+            )
             .child(
                 div()
                     .flex()

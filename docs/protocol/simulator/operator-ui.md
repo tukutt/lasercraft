@@ -40,6 +40,9 @@ The operator CLI also has `pause`, `resume`, `stop`, `reset`, `shutdown` and
 numeric XY and focused arrow-key movement (1 mm, Shift 10 mm), material
 Distance, physical Start/Pause/Resume/Stop, clock advance and a communications
 log. It displays confirmed model state; refused moves do not move the marker.
+Laser module (10 W or 20 W) and Accessory (none, drawing pen, fine-point blade or
+hot foil pen) choose what the machine reports as fitted; they cannot change during
+a job, and a connected app reads the laser's power again only when it reconnects.
 Movement is refused while automatic Distance owns the carriage. Start requires
 an appropriately prepared job. Controls do not simulate physical laser output.
 
