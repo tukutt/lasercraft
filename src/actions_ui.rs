@@ -158,6 +158,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         | A::HistoryPanel
         | A::DockSelectionToolbar
         | A::TabsBesideMenus
+        | A::GeometryInToolbar
         | A::SwapPanels
         | A::ResetLayout
         | A::CompactLayout
@@ -246,6 +247,7 @@ impl Studio {
                 Some(self.panels.toolbars.selection == lasercraft::panels::ToolbarPlace::Top)
             }
             A::TabsBesideMenus => Some(self.panels.toolbars.tabs_beside_menus),
+            A::GeometryInToolbar => Some(self.panels.toolbars.geometry_fields),
             _ => None,
         };
         let disabled = self.action_disabled(action, menus);
@@ -273,6 +275,7 @@ impl Studio {
             | A::HistoryPanel
             | A::DockSelectionToolbar
             | A::TabsBesideMenus
+            | A::GeometryInToolbar
             | A::SwapPanels => true,
             A::ResetLayout => self.panels != Default::default(),
             A::CompactLayout => self.panels != Preset::Compact.layout(),
@@ -513,6 +516,11 @@ impl Studio {
             A::TabsBesideMenus => {
                 let mut layout = self.panels.clone();
                 layout.toolbars.tabs_beside_menus = !layout.toolbars.tabs_beside_menus;
+                self.set_panel_layout(layout, cx);
+            }
+            A::GeometryInToolbar => {
+                let mut layout = self.panels.clone();
+                layout.toolbars.geometry_fields = !layout.toolbars.geometry_fields;
                 self.set_panel_layout(layout, cx);
             }
             A::SwapPanels => {

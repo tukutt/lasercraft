@@ -186,6 +186,7 @@ actions! {
     HistoryPanel "view.history_panel" [] "History panel" View Editor [],
     DockSelectionToolbar "view.dock_selection_toolbar" [] "Dock selection toolbar at the top" View Editor [],
     TabsBesideMenus "view.tabs_beside_menus" [] "Project tabs beside the menus" View Editor [],
+    GeometryInToolbar "view.geometry_in_toolbar" [] "Position and size in the toolbar when Properties is closed" View Editor [],
     SwapPanels "view.swap_panels" [] "Swap side panels" View Editor [],
     ResetLayout "view.reset_layout" [] "Reset panel layout" View Editor [],
     CompactLayout "view.compact_layout" [] "Compact layout for small windows" View Editor [],

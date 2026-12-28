@@ -1,6 +1,6 @@
 //! Options of one selected line, path or group in the Object tab. The shared
-//! `set_line` command owns the line's length and direction; Edit nodes and
-//! Ungroup are the toolbar's own actions.
+//! `set_line` command owns the line's length and direction. Edit nodes is here
+//! for every shape with nodes, and in the toolbar while this panel is closed.
 use super::*;
 use crate::length_field_ui::LengthField;
 use lasercraft::node_edit;
@@ -118,18 +118,7 @@ impl Studio {
             .ok()?
             .len();
             let objects = format!("{count} object{}", if count == 1 { "" } else { "s" });
-            return Some(
-                row()
-                    .child(muted(objects).debug_selector(|| "group-count".into()))
-                    .child(
-                        option_button("group-ungroup", "Ungroup").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.composition_action(CompositionAction::Ungroup);
-                                cx.notify();
-                            },
-                        )),
-                    ),
-            );
+            return Some(row().child(muted(objects).debug_selector(|| "group-count".into())));
         }
         let shape = self.selected_leaf()?;
         match shape {
@@ -157,18 +146,19 @@ impl Studio {
             }
             Shape::Path { .. } | Shape::CurvePath { .. } | Shape::Outline { .. } => {
                 let facts = path_facts(&node_edit::editable(shape).ok()?);
-                Some(
-                    row()
-                        .child(muted(facts).debug_selector(|| "path-facts".into()))
-                        .child(option_button("path-edit-nodes", "Edit nodes").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.open_node_edit(window, cx);
-                            }),
-                        )),
-                )
+                Some(row().child(muted(facts).debug_selector(|| "path-facts".into())))
             }
             _ => None,
         }
+    }
+
+    /// Node editing, for one shape that has nodes.
+    pub(super) fn edit_nodes_option(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        node_edit::editable(self.selected_leaf()?).ok()?;
+        Some(
+            option_button("path-edit-nodes", "Edit nodes")
+                .on_click(cx.listener(|this, _, window, cx| this.open_node_edit(window, cx))),
+        )
     }
 }
 

@@ -162,6 +162,9 @@ pub struct Toolbars {
     /// Project tabs share the menu bar's row instead of a row of their own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tabs_beside_menus: bool,
+    /// X, Y, W and H show in the selection toolbar while Properties is closed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub geometry_fields: bool,
 }
 
 fn tools_default() -> ToolbarPlace {
@@ -178,6 +181,7 @@ impl Default for Toolbars {
             tools: tools_default(),
             selection: selection_default(),
             tabs_beside_menus: false,
+            geometry_fields: false,
         }
     }
 }
