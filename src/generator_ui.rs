@@ -641,7 +641,7 @@ impl Studio {
             .id("generator-panel")
             .track_focus(&dialog.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child(dialog.generator.title()))
+            .child(div().text_size(px(14.)).child(tr(dialog.generator.title())))
             .child(grid)
             .when_some(
                 lid_mut(&mut dialog.generator.clone()).copied(),

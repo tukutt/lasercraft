@@ -101,7 +101,7 @@ impl Studio {
                     .rounded(px(4.))
                     .cursor_pointer()
                     .when(shown, |button| button.bg(rgb(palette().accent)))
-                    .child(workspace.title())
+                    .child(tr(workspace.title()))
                     .on_hover(Studio::hint(hint, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_workspace(workspace, cx);
@@ -125,9 +125,9 @@ impl Studio {
             .flex_col()
             .gap(px(6.))
             .text_size(px(11.))
-            .child(muted().child("Job"));
+            .child(muted().child(tr("Job")));
         let Some(status) = &self.processing_status else {
-            return section.child("No job sent since the app started");
+            return section.child(tr("No job sent since the app started"));
         };
         section
             .child(div().child(job_state(&status.state).to_owned()))
@@ -151,7 +151,7 @@ impl Studio {
                     )
                     .child(muted().child(processing_progress_label(progress.fraction)))
             })
-            .children(processing_remaining_label(status).map(|label| muted().child(label)))
+            .children(processing_remaining_label(status).map(|label| muted().child(tr(label))))
     }
 
     /// The Run panel.

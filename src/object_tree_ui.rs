@@ -152,7 +152,7 @@ impl Studio {
             intent.origin = self.selection.observed.clone();
         }
         let value = objects_ui::title(&self.document, intent.targets[0]);
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Object name"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Object name")));
         input.update(cx, |state, cx| {
             state.set_value(value, window, cx);
             state.select_all(window, cx);

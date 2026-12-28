@@ -24,29 +24,34 @@ pub(super) enum Kind {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Notice {
     pub(super) kind: Kind,
+    /// In English, as the CLI and MCP read it.
     pub(super) text: String,
+    /// In the window's language.
+    pub(super) shown: String,
 }
 
 impl Notice {
-    fn new(kind: Kind, text: impl Into<String>) -> Self {
+    fn new(kind: Kind, text: impl Into<Message>) -> Self {
+        let Message { english, shown } = text.into();
         Self {
             kind,
-            text: text.into(),
+            text: english,
+            shown,
         }
     }
-    pub(super) fn info(text: impl Into<String>) -> Self {
+    pub(super) fn info(text: impl Into<Message>) -> Self {
         Self::new(Kind::Info, text)
     }
-    pub(super) fn progress(text: impl Into<String>) -> Self {
+    pub(super) fn progress(text: impl Into<Message>) -> Self {
         Self::new(Kind::Progress, text)
     }
-    pub(super) fn done(text: impl Into<String>) -> Self {
+    pub(super) fn done(text: impl Into<Message>) -> Self {
         Self::new(Kind::Done, text)
     }
-    pub(super) fn warning(text: impl Into<String>) -> Self {
+    pub(super) fn warning(text: impl Into<Message>) -> Self {
         Self::new(Kind::Warning, text)
     }
-    pub(super) fn error(text: impl Into<String>) -> Self {
+    pub(super) fn error(text: impl Into<Message>) -> Self {
         Self::new(Kind::Error, text)
     }
     pub(super) fn as_str(&self) -> &str {
@@ -179,7 +184,8 @@ impl Studio {
     }
 
     pub(super) fn message_area(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let message = self.message_area_text()?;
+        self.message_area_text()?;
+        let message = &*self.message.shown;
         let (background, border, text) = colours(self.message.kind);
         let summary = plain_summary(message);
         let details = summary != message;
@@ -233,9 +239,9 @@ impl Studio {
                                     .cursor_pointer()
                                     .underline()
                                     .child(if self.message_details_open {
-                                        "Hide details"
+                                        tr("Hide details")
                                     } else {
-                                        "Details"
+                                        tr("Details")
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.message_details_open = !this.message_details_open;

@@ -40,6 +40,9 @@ mod history_ui;
 mod inspector_ui;
 mod jog_ui;
 mod kerf_test_ui;
+mod language_ui;
+use lasercraft_ui_model::i18n::{Message, tr, tr_text};
+use lasercraft_ui_model::{message, t};
 mod layer_material_ui;
 mod layer_names_ui;
 mod layer_operations_ui;
@@ -1505,6 +1508,7 @@ struct Studio {
     recovery_queue: Vec<String>,
     autosave_enabled: bool,
     appearance: lasercraft::app_preferences::Appearance,
+    language: lasercraft::app_preferences::Language,
     /// Redraws when the desktop switches between light and dark.
     appearance_subscription: Option<Subscription>,
     processing_sliders_fill: bool,
@@ -1805,7 +1809,8 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
         cx.listener(move |this, on: &bool, _, cx| {
-            this.hover_hint = on.then_some(text);
+            // An open menu is not covered by the hint of its button.
+            this.hover_hint = (*on && this.editor_menu.is_none()).then_some(text);
             cx.notify();
         })
     }
@@ -1862,6 +1867,8 @@ impl Studio {
     ) -> anyhow::Result<Self> {
         let handle = owner.client();
         let preferences = handle.preferences();
+        // Before the fields are made, whose placeholders stay as they are.
+        language_ui::apply(preferences.language);
         let editor = handle.editor();
         let restored = !editor.document.shapes.is_empty()
             || editor.sheets.len() > 1
@@ -2031,6 +2038,7 @@ impl Studio {
             recovery_queue: Vec::new(),
             autosave_enabled: preferences.autosave.enabled,
             appearance: preferences.appearance,
+            language: preferences.language,
             appearance_subscription: None,
             processing_sliders_fill: false,
             primitive_draft: None,
@@ -2301,7 +2309,8 @@ impl Studio {
             || self.import_diagnostic != snapshot.diagnostic;
         let mut changed = changed
             || self.autosave_enabled != snapshot.autosave.enabled
-            || self.appearance != snapshot.appearance;
+            || self.appearance != snapshot.appearance
+            || self.language != snapshot.language;
         self.panels_persist = snapshot.persistence_available;
         let panels = (
             snapshot.workspace,
@@ -2322,6 +2331,7 @@ impl Studio {
         }
         if changed {
             self.appearance = snapshot.appearance;
+            self.language = snapshot.language;
             self.autosave_enabled = snapshot.autosave.enabled;
             self.snap_aids.snapping = snapshot.snapping;
             self.import_profile = snapshot.svg_import_profile;
@@ -2368,6 +2378,15 @@ impl Studio {
             "set_appearance",
             json!({"appearance": next}),
             theme::label(next),
+            cx,
+        );
+    }
+    fn cycle_language(&mut self, cx: &mut Context<Self>) {
+        let next = self.language.next();
+        self.save_preference(
+            "set_language",
+            json!({"language": next}),
+            language_ui::label(next),
             cx,
         );
     }
@@ -4037,6 +4056,7 @@ impl Render for Studio {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.publish_ui_state(window, cx);
         theme::apply(theme::is_dark(self.appearance, window.appearance()), cx);
+        language_ui::apply(self.language);
         // A layout loaded from preferences or set by an attached session
         // opens or closes panel windows; windows can't open mid-draw.
         if self.panels.windowed().count() != self.panel_windows.len()

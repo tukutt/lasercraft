@@ -357,7 +357,10 @@ impl Studio {
         // before the close that follows it.
         let capture = action == FileAction::Save && self.workspace_restore_tabs.is_some();
         self.file_busy = true;
-        self.message = Notice::progress(format!("Working: {action_name}…"));
+        self.message = Notice::progress(message!(
+            "Working: {action_name}…",
+            action_name = action_name
+        ));
         cx.spawn(async move |view, cx| {
             let (reply, recents, inventory, marked) = cx
                 .background_executor()
@@ -397,8 +400,9 @@ impl Studio {
                     match result {
                         Ok(paths) => studio.set_recent_projects(paths),
                         Err(error) => {
-                            studio.message = Notice::error(format!(
-                                "Project operation completed; could not update Recents: {error}"
+                            studio.message = Notice::error(message!(
+                                "Project operation completed; could not update Recents: {error}",
+                                error = error
                             ))
                         }
                     }

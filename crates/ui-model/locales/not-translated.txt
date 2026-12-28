@@ -1,0 +1,16 @@
+# Names, data and contract: the same in every language.
+Liberation Sans
+Lasercraft
+{} – Lasercraft
+Cmd+
+Ctrl+
+Super+
+Alt+
+Option+
+String
+Autosave: on
+Autosave: off
+# Read by the CLI and MCP only.
+An earlier send_to_laser is still under way
+A job is already on the laser or being prepared; let it finish or Stop it first
+Shift+

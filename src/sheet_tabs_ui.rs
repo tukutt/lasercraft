@@ -1124,7 +1124,7 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Sheet name"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Sheet name")));
         input.update(cx, |state, cx| {
             state.set_value(value, window, cx);
             state.select_all(window, cx);

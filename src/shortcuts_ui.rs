@@ -147,7 +147,8 @@ impl Studio {
             }
             Ok(_) => (),
             Err(error) => {
-                self.message = Notice::error(format!("keymap.json not applied: {error}"));
+                self.message =
+                    Notice::error(message!("keymap.json not applied: {error}", error = error));
                 cx.notify();
             }
         }
@@ -155,8 +156,9 @@ impl Studio {
 
     pub(super) fn open_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = cx.focus_handle();
-        let search =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search shortcuts by name or key"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr("Search shortcuts by name or key"))
+        });
         let subscription = cx.subscribe_in(&search, window, |this, input, event, _, cx| {
             if let InputEvent::Change = event
                 && let Some(panel) = &mut this.shortcuts_panel
@@ -258,7 +260,7 @@ impl Studio {
                 .border_1()
                 .border_color(rgb(palette().border))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let mut rows = div()
             .id("shortcuts-list")
@@ -287,7 +289,7 @@ impl Studio {
                             .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette().text_muted))
-                            .child(label),
+                            .child(tr(label)),
                     );
                 }
                 rows = self.shortcut_row(rows, action, &keys, &button, cx);
@@ -298,7 +300,7 @@ impl Studio {
                 div()
                     .py(px(12.))
                     .text_color(rgb(palette().text_muted))
-                    .child("No shortcut matches"),
+                    .child(tr("No shortcut matches")),
             );
         }
         let finding = panel.capturing == Some(Capture::Find);
@@ -347,8 +349,9 @@ impl Studio {
                     Some(rest) => format!("~/{}", rest.display()),
                     None => path.display().to_string(),
                 };
-                format!(
-                    "Changed shortcuts are also kept in {shown}; edits to that file apply at once."
+                t!(
+                    "Changed shortcuts are also kept in {shown}; edits to that file apply at once.",
+                    shown = shown
                 )
             }
             None => String::new(),
@@ -365,9 +368,9 @@ impl Studio {
             .id("shortcuts-panel")
             .track_focus(&panel.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child("Keyboard shortcuts"))
+            .child(div().text_size(px(14.)).child(tr("Keyboard shortcuts")))
             .child(div().text_color(rgb(palette().text_muted)).child(
-                "Click a shortcut and press the new keys. Arrow keys nudge (Shift ×10, Ctrl ×0.1) and Escape cancels; those stay fixed.",
+                tr("Click a shortcut and press the new keys. Arrow keys nudge (Shift ×10, Ctrl ×0.1) and Escape cancels; those stay fixed."),
             ))
             .child(search_row)
             .child(rows)
@@ -450,13 +453,13 @@ impl Studio {
                 .py(px(3.))
                 .border_b_1()
                 .border_color(rgb(palette().divider))
-                .child(div().flex_1().child(action.label()))
+                .child(div().flex_1().child(tr(action.label())))
                 .when(context != lasercraft::keymap::KeyContext::Editor, |row| {
                     row.child(
                         div()
                             .text_size(px(10.))
                             .text_color(rgb(palette().text_muted))
-                            .child(context.label()),
+                            .child(tr(context.label())),
                     )
                 })
                 .child(
@@ -475,22 +478,24 @@ impl Studio {
                         }))
                         .when(changed, |cell| cell.font_weight(FontWeight::SEMIBOLD))
                         .cursor_pointer()
-                        .child(text)
+                        .child(tr(text))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.start_capture(Capture::Rebind(action), window, cx);
                         })),
                 )
                 .child(div().w(px(54.)).when(changed, |cell| {
-                    cell.child(button(format!("shortcut-reset-{name}"), "Reset").on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.save_preference(
-                                "set_shortcut",
-                                json!({"action": action, "keys": null}),
-                                "Shortcut reset",
-                                cx,
-                            );
-                        }),
-                    ))
+                    cell.child(
+                        button(format!("shortcut-reset-{name}", name = name), "Reset").on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.save_preference(
+                                    "set_shortcut",
+                                    json!({"action": action, "keys": null}),
+                                    "Shortcut reset",
+                                    cx,
+                                );
+                            }),
+                        ),
+                    )
                 })),
         );
         if let Some((_, error)) = panel.error.as_ref().filter(|(a, _)| *a == action) {

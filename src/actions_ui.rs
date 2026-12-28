@@ -996,7 +996,7 @@ impl Studio {
                         .flex()
                         .justify_between()
                         .gap(px(8.))
-                        .child(div().child(label))
+                        .child(div().child(tr(label)))
                         .child(
                             div()
                                 .px(px(5.))
@@ -1040,11 +1040,11 @@ impl Studio {
                         div()
                             .flex()
                             .justify_between()
-                            .child(div().text_size(px(15.)).child("Keyboard shortcuts"))
-                            .child(div().text_color(rgb(palette().text_muted)).child(format!(
-                                "{} all commands · {} to change keys · Esc closes",
-                                self.action_chord(Action::CommandPalette),
-                                self.action_chord(Action::EditShortcuts),
+                            .child(div().text_size(px(15.)).child(tr("Keyboard shortcuts")))
+                            .child(div().text_color(rgb(palette().text_muted)).child(t!(
+                                "{a} all commands · {b} to change keys · Esc closes",
+                                a = self.action_chord(Action::CommandPalette),
+                                b = self.action_chord(Action::EditShortcuts)
                             ))),
                     )
                     .child(columns),

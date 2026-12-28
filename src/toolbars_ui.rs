@@ -38,7 +38,7 @@ impl Render for ToolbarDrag {
             .rounded(px(4.))
             .text_size(px(12.))
             .text_color(rgb(palette().text))
-            .child(self.0.title())
+            .child(tr(self.0.title()))
     }
 }
 

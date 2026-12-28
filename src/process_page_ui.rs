@@ -2414,7 +2414,7 @@ impl Studio {
                         .top(px(7.))
                         .text_size(px(11.))
                         .text_color(rgb(palette().text_muted))
-                        .child(self.display_units.label()),
+                        .child(tr(self.display_units.label())),
                 )
             })
             .when(index == 0, |field| {

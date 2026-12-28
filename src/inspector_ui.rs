@@ -644,7 +644,7 @@ impl Studio {
                         palette().text_muted
                     }))
                     .cursor_pointer()
-                    .child(tab.title())
+                    .child(tr(tab.title()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.properties_tabs.show(tab);
                         cx.notify();

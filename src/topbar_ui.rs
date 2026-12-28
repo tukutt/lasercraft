@@ -164,6 +164,7 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.hover_hint = None;
         if self.rename.is_some() {
             if let Some(input) = &self.rename_input {
                 input.read(cx).focus_handle(cx).focus(window, cx);
@@ -298,7 +299,11 @@ impl Studio {
                 ),
                 ("Keyboard shortcuts", "shortcuts", true),
                 ("sep", "separator-settings", false),
-                ("Language", "language", false),
+                (
+                    language_ui::label(self.language),
+                    "language",
+                    !self.preference_busy,
+                ),
                 ("Account", "account", false),
             ],
             EditorMenu::Tab => vec![
@@ -678,8 +683,10 @@ impl Studio {
                 // finish out of order must not bring entries back.
                 if let Err(error) = result {
                     let _ = view.update(cx, |studio, cx| {
-                        studio.message =
-                            Notice::error(format!("Could not update Recents: {error}"));
+                        studio.message = Notice::error(message!(
+                            "Could not update Recents: {error}",
+                            error = error
+                        ));
                         cx.notify();
                     });
                 }
@@ -826,6 +833,7 @@ impl Studio {
             "snap-grid" => self.toggle_grid_snapping(cx),
             "autosave" => self.toggle_autosave(cx),
             "appearance" => self.cycle_appearance(cx),
+            "language" => self.cycle_language(cx),
             "construction-lines" => self.toggle_construction_panel(window, cx),
             "edit-line" => self.edit_construction_line(window, cx),
             "remove-line" | "remove-lines" => {
@@ -891,6 +899,12 @@ impl Studio {
             let recent = (menu == EditorMenu::Recents)
                 .then(|| self.recent_projects.get(index))
                 .flatten();
+            // A project's name is not ours to translate.
+            let label = if recent.is_some() {
+                label
+            } else {
+                menubar_ui::shown_label(&label)
+            };
             panel = panel.child(
                 div()
                     .id(SharedString::from(format!("editor-menu-{action}")))
@@ -915,7 +929,7 @@ impl Studio {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(div().truncate().child(label))
+                            .child(div().truncate().child(tr(label)))
                             .when_some(recent, |entry, path| {
                                 let directory = std::path::Path::new(path)
                                     .parent()
@@ -1257,7 +1271,7 @@ impl Studio {
         let accepted_len = std::rc::Rc::new(std::cell::Cell::new(initial_len));
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Please enter text")
+                .placeholder(tr("Please enter text"))
                 .validate(move |text, _| {
                     let len = text.encode_utf16().count();
                     if len <= 50 || len <= accepted_len.get() {
@@ -1432,7 +1446,7 @@ impl Studio {
                                 div()
                                     .text_size(px(14.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("Rename"),
+                                    .child(tr("Rename")),
                             )
                             .child(
                                 div()
@@ -1507,7 +1521,7 @@ impl Studio {
                         )
                     })
                     .when(draft.queued.is_some(), |el| {
-                        el.child(div().mt(px(8.)).child("Waiting for project…"))
+                        el.child(div().mt(px(8.)).child(tr("Waiting for project…")))
                     })
                     .child(
                         div()
@@ -1548,7 +1562,7 @@ impl Studio {
                                             .focus_visible(|s| {
                                                 s.border_color(rgb(palette().accent))
                                             })
-                                            .child(label)
+                                            .child(tr(label))
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 if label == "Cancel" {
                                                     this.cancel_rename(window, cx);

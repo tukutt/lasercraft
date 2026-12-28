@@ -29,7 +29,8 @@ fn previews() -> &'static [std::sync::Arc<Image>] {
 impl Studio {
     pub(super) fn open_templates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.template_browser.is_none() {
-            let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search templates"));
+            let search =
+                cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search templates")));
             let subscription = cx.subscribe_in(&search, window, |_, _, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();

@@ -1,6 +1,7 @@
 //! Independent editor artwork and presentation geometry. No document mutations.
 use crate::theme::palette;
 use gpui_kit::*;
+use lasercraft_ui_model::i18n::tr;
 
 #[derive(Clone, Copy)]
 pub enum Icon {
@@ -553,7 +554,7 @@ pub fn hover_tooltip(
                     .bg(rgb(0x111827))
                     .text_color(rgb(0xffffff))
                     .text_size(px(11.))
-                    .child(hint),
+                    .child(tr(hint)),
             ),
     )
     .with_priority(4)

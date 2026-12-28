@@ -218,7 +218,7 @@ impl Studio {
                             cx,
                         )),
                 )
-                .child(self.display_units.label())
+                .child(tr(self.display_units.label()))
                 .when(self.outline_converts_text(), |row| {
                     row.child(
                         div()

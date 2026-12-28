@@ -6,6 +6,7 @@
 pub mod device_connection;
 pub mod framing;
 pub mod history;
+pub mod i18n;
 pub mod layers;
 pub mod layout;
 pub mod material;

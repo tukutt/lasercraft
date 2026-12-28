@@ -294,7 +294,7 @@ impl Studio {
         }
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search Materials")
+                .placeholder(tr("Search Materials"))
                 .validate(|text, _| text.len() <= 200 && !text.chars().any(char::is_control))
         });
         self.material_search_subscription =
@@ -1118,7 +1118,7 @@ impl Studio {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(operation.label()),
+                                    .child(tr(operation.label())),
                             )
                             .child(
                                 div()

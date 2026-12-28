@@ -1333,6 +1333,9 @@ commands! {
     /// Draw the app light, dark or following the desktop (`system`, the default). An application
     /// preference; no document guards.
     SetAppearance(AppearanceArgs) = SET.attached(),
+    /// Show the window in English, French or the system's language (`system`, the default).
+    /// Commands, errors and files stay English. An application preference; no document guards.
+    SetLanguage(LanguageArgs) = SET.attached(),
     /// Remember where the bed's corners were marked on a bed photo, so the next photo of the
     /// same size on the same bed is placed without marking; null forgets them. An application
     /// preference; no document guards.
@@ -3651,6 +3654,11 @@ pub struct AutosaveArgs {
 #[serde(deny_unknown_fields)]
 pub struct AppearanceArgs {
     pub appearance: crate::app_preferences::Appearance,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LanguageArgs {
+    pub language: crate::app_preferences::Language,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
