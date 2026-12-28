@@ -591,6 +591,9 @@ commands! {
     /// uses the pen; unnamed fields keep
     /// each object's value.
     PatchTargetsFoilSettings(PatchTargetsFoilSettingsArgs) = EDIT.guarded(),
+    /// Change only the named drawing pen settings of explicit targets on a sheet that uses the
+    /// pen; unnamed fields keep each object's value.
+    PatchTargetsPenSettings(PatchTargetsPenSettingsArgs) = EDIT.guarded(),
     /// Change only the named fine-point blade settings of explicit targets on a sheet that uses
     /// the blade; unnamed fields keep each object's value.
     PatchTargetsBladeSettings(PatchTargetsBladeSettingsArgs) = EDIT.guarded(),
@@ -877,8 +880,8 @@ commands! {
     /// contours; unsupported geometry refuses without fallback. Does not prepare, upload or start a
     /// device.
     SetProcessingOrdering(ProcessingOrderingArgs) = SET.guarded(),
-    /// Choose the tool the active sheet is made with: laser, hot_foil_pen or fine_blade. Objects
-    /// keep their laser operation and every tool's settings. A job is refused when its tool is
+    /// Choose the tool the active sheet is made with: laser, pen, hot_foil_pen or fine_blade.
+    /// Objects keep their laser operation and every tool's settings. A job is refused when its tool is
     /// not fitted. electrostatic_mat says whether the material lies on that mat, which changes
     /// the blade's height; omitted, it keeps its value. One undoable edit.
     SetTool(SetToolArgs) = SET.guarded(),
@@ -1745,6 +1748,13 @@ pub struct SetFillSettingsArgs {
 pub struct PatchTargetsFillSettingsArgs {
     pub targets: Vec<SelectionTarget>,
     pub patch: crate::material_context::FillSettingsPatch,
+    pub expected_selection_epoch: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PatchTargetsPenSettingsArgs {
+    pub targets: Vec<SelectionTarget>,
+    pub patch: crate::material_context::PenSettingsPatch,
     pub expected_selection_epoch: u64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

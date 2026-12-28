@@ -1033,6 +1033,9 @@ fn run_labelled_command(
         Command::PatchTargetsFillSettings(args) => Ok(
             json!({"changed":controller.patch_targets_fill_settings(&args.targets, args.patch, args.expected_selection_epoch)?,"state":controller.canvas_material_state()}),
         ),
+        Command::PatchTargetsPenSettings(args) => Ok(
+            json!({"changed":controller.patch_targets_pen_settings(&args.targets, args.patch, args.expected_selection_epoch)?,"state":controller.canvas_material_state()}),
+        ),
         Command::PatchTargetsBladeSettings(args) => Ok(
             json!({"changed":controller.patch_targets_blade_settings(&args.targets, args.patch, args.expected_selection_epoch)?,"state":controller.canvas_material_state()}),
         ),

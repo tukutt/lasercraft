@@ -16,16 +16,28 @@ pub enum Tool {
     HotFoilPen,
     /// The fine-point drag blade.
     FineBlade,
+    /// The drawing pen; its colour is whichever pen is fitted.
+    Pen,
 }
 
 impl Tool {
-    pub const ALL: [Self; 3] = [Self::Laser, Self::HotFoilPen, Self::FineBlade];
+    pub const ALL: [Self; 4] = [Self::Laser, Self::Pen, Self::HotFoilPen, Self::FineBlade];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Laser => "Laser",
             Self::HotFoilPen => "Hot foil pen",
             Self::FineBlade => "Fine-point blade",
+            Self::Pen => "Drawing pen",
+        }
+    }
+    /// For the Tool row, where all of them share one line.
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Laser => "Laser",
+            Self::Pen => "Pen",
+            Self::HotFoilPen => "Foil pen",
+            Self::FineBlade => "Blade",
         }
     }
     pub fn is_laser(&self) -> bool {
@@ -37,6 +49,7 @@ impl Tool {
         match self {
             Self::HotFoilPen if operation.is_output() => "Foil",
             Self::FineBlade if operation.is_output() => "Cut",
+            Self::Pen if operation.is_output() => "Draw",
             _ => operation.label(),
         }
     }

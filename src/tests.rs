@@ -1626,6 +1626,7 @@ fn process_refusal_feedback_explains_recovery_without_claiming_completion() {
         ("interlock_not_ready", "Check the cover"),
         ("foil_pen_not_fitted", "Fit the hot foil pen"),
         ("fine_blade_not_fitted", "Fit the fine-point blade"),
+        ("pen_not_fitted", "Fit the drawing pen"),
         ("device_not_idle", "device is busy"),
         ("homing_interrupted", "finished resetting"),
         ("expired", "prepare it again"),

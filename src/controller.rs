@@ -6168,17 +6168,28 @@ impl Controller {
         let mut next = self.document().clone();
         next.tool = tool;
         next.electrostatic_mat = electrostatic_mat.unwrap_or(next.electrostatic_mat);
-        if tool == crate::tool::Tool::HotFoilPen {
+        if matches!(tool, crate::tool::Tool::HotFoilPen | crate::tool::Tool::Pen) {
             for binding in &mut next.processing_settings {
-                if binding.foil.settings.style == FoilStyle::Fill
+                let foil = tool == crate::tool::Tool::HotFoilPen;
+                let style = if foil {
+                    binding.foil.settings.style
+                } else {
+                    binding.pen.settings.style
+                };
+                if style == FoilStyle::Fill
                     && next.shapes.iter().any(|shape| {
                         shape.id() == binding.shape_id
                             && crate::engraving_geometry::shape_geometry(shape)
                                 .is_ok_and(|geometry| !geometry.fill_eligible)
                     })
                 {
-                    binding.foil.settings.style = FoilStyle::Line;
-                    binding.foil.origin = ProfileOrigin::Custom;
+                    if foil {
+                        binding.foil.settings.style = FoilStyle::Line;
+                        binding.foil.origin = ProfileOrigin::Custom;
+                    } else {
+                        binding.pen.settings.style = FoilStyle::Line;
+                        binding.pen.origin = ProfileOrigin::Custom;
+                    }
                 }
             }
         }
@@ -7369,6 +7380,54 @@ impl Controller {
             if settings != binding.fill.settings {
                 binding.fill.settings = settings;
                 binding.fill.origin = crate::material_context::ProfileOrigin::Custom;
+            }
+        }
+        if next == *self.document() {
+            return Ok(false);
+        }
+        self.validate_document_candidate(&mut next)?;
+        let history_stamp = self.reserve_history_stamp()?;
+        let before = self.snapshot();
+        self.remember_processing_changes(&next)?;
+        self.clipboard.edited();
+        self.document = Arc::new(next);
+        self.playback = None;
+        self.push_history(before, self.snapshot(), None, history_stamp);
+        Ok(true)
+    }
+    pub fn patch_targets_pen_settings(
+        &mut self,
+        targets: &[SelectionTarget],
+        patch: crate::material_context::PenSettingsPatch,
+        expected_selection_epoch: u64,
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        self.check_composition_selection(targets, expected_selection_epoch)?;
+        let ids = composition::resolve_targets(self.document(), targets)?;
+        let mut next = self.document().clone();
+        if ids.is_empty() || next.tool != crate::tool::Tool::Pen {
+            return Err(CompositionError::validation("Select objects the pen draws"));
+        }
+        for id in ids {
+            let open = next.shapes.iter().any(|shape| {
+                shape.id() == id
+                    && crate::engraving_geometry::shape_geometry(shape)
+                        .is_ok_and(|geometry| !geometry.fill_eligible)
+            });
+            let binding = next
+                .processing_settings
+                .iter_mut()
+                .find(|v| v.shape_id == id && v.active_operation.is_output())
+                .ok_or_else(|| CompositionError::validation("Select only objects the pen draws"))?;
+            let settings = patch.apply(binding.pen.settings)?;
+            if open && settings.style == crate::material_context::FoilStyle::Fill {
+                return Err(CompositionError::validation(
+                    "Open paths can only be drawn as lines",
+                ));
+            }
+            if settings != binding.pen.settings {
+                binding.pen.settings = settings;
+                binding.pen.origin = crate::material_context::ProfileOrigin::Custom;
             }
         }
         if next == *self.document() {

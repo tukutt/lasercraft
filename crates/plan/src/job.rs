@@ -238,6 +238,12 @@ pub enum PlanarJobError {
         object_id: u64,
         cause: crate::foil::FoilError,
     },
+    /// The drawing pen cannot follow this object.
+    #[error("{}", foil_message(*object_id, *cause).replace("Foil", "Pen").replace("foil pen", "pen"))]
+    Pen {
+        object_id: u64,
+        cause: crate::foil::FoilError,
+    },
     #[error("The blade can't cut object #{object_id}. Check that it has an outline.")]
     Blade { object_id: u64 },
 }
@@ -789,6 +795,7 @@ impl ErrorCode for PlanarJobError {
             Self::MixedFoilTips => "job_foil_mixed_tips",
             Self::Foil { .. } => "job_foil_invalid",
             Self::Blade { .. } => "job_blade_invalid",
+            Self::Pen { .. } => "job_pen_invalid",
             _ => "validation_error",
         }
     }

@@ -412,7 +412,7 @@ fn generated_program(
     for (line_index, line) in program.lines().enumerate() {
         if matches!(
             line,
-            "# M1 LITE HOT GOLD PEN START" | "# M1 LITE KNIFE VECTOR START"
+            "# M1 LITE HOT GOLD PEN START" | "# M1 LITE PEN START" | "# M1 LITE KNIFE VECTOR START"
         ) {
             pen_block = true;
             blade_block = line == "# M1 LITE KNIFE VECTOR START";
@@ -420,7 +420,7 @@ fn generated_program(
         }
         if matches!(
             line,
-            "# M1 LITE HOT GOLD PEN END" | "# M1 LITE KNIFE VECTOR TAIL"
+            "# M1 LITE HOT GOLD PEN END" | "# M1 LITE PEN END" | "# M1 LITE KNIFE VECTOR TAIL"
         ) {
             pen_block = false;
             pen_down = false;

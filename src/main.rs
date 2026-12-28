@@ -19,6 +19,7 @@ mod crop_ui;
 mod cut_options_ui;
 mod device_actions_ui;
 mod device_connection_ui;
+mod drawing_pen_ui;
 mod drawing_ui;
 mod editor_chrome;
 mod file_actions_ui;
@@ -858,6 +859,7 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             "PreflightRefused(\"foil_pen_not_fitted\")" => {
                 Some("Fit the hot foil pen, then try again.")
             }
+            "PreflightRefused(\"pen_not_fitted\")" => Some("Fit the drawing pen, then try again."),
             "PreflightRefused(\"fine_blade_not_fitted\")" => {
                 Some("Fit the fine-point blade, then try again.")
             }

@@ -167,6 +167,7 @@ fn a_layer_set_to_info_takes_its_objects_off_the_laser() {
         fill: None,
         foil: None,
         blade: None,
+        pen: None,
     }
     .apply(&mut document)
     .unwrap();
