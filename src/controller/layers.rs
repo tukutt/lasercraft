@@ -1,12 +1,84 @@
 //! The cut list: put objects on a layer, edit a layer and reorder layers,
 //! each in one history step.
 use super::*;
+use crate::layer_material::{LayerMaterial, MaterialState};
 use crate::layers::{CutListRow, LayerEdit, validate_layer_number};
 
 impl Controller {
     /// The layers in use, in the order the job runs them.
     pub fn cut_list(&self) -> Vec<CutListRow> {
-        self.document().cut_list()
+        let states = self.layer_material_states();
+        let mut rows = self.document().cut_list();
+        for row in &mut rows {
+            if let Some(material) = &mut row.material {
+                material.state = states
+                    .iter()
+                    .find(|(layer, _)| *layer == row.layer)
+                    .map(|(_, state)| *state);
+            }
+        }
+        rows
+    }
+
+    /// A linked material as this computer has it now, for the fitted module.
+    fn material_now(&self, link: &LayerMaterial) -> Option<LayerMaterial> {
+        let shared = self.recipes.0.lock().expect("recipe library lock");
+        let recipes = shared
+            .as_ref()
+            .map(|library| library.listed(false))
+            .unwrap_or_default();
+        link.now(&recipes, self.material_catalogue(), self.laser_module())
+    }
+
+    /// Whether each linked layer's material still has the settings it gave.
+    pub fn layer_material_states(&self) -> Vec<(u8, MaterialState)> {
+        (self.document().layers.iter())
+            .filter_map(|entry| {
+                let link = entry.material.as_ref()?;
+                let now = self.material_now(link);
+                Some((entry.layer, link.state(now.as_ref(), &entry.settings)))
+            })
+            .collect()
+    }
+
+    /// Give a layer the settings its material has now, for the fitted laser
+    /// module. Only ever on request; one undo step.
+    pub fn update_layer_material(&mut self, layer: u8) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        self.document().require_laser()?;
+        validate_layer_number(layer)?;
+        let link = self.layer_link(layer)?;
+        let now = self.material_now(&link).ok_or_else(|| {
+            CompositionError::validation(format!(
+                "{} is not in this computer's materials",
+                link.title()
+            ))
+        })?;
+        let mut next = self.document().clone();
+        next.update_layer_material(layer, now)?;
+        self.remember_processing_changes(&next)?;
+        self.commit_layers(next)
+    }
+
+    /// Forget which material a layer's settings came from; they stay.
+    pub fn unlink_layer_material(&mut self, layer: u8) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        validate_layer_number(layer)?;
+        self.layer_link(layer)?;
+        let mut next = self.document().clone();
+        for entry in &mut next.layers {
+            if entry.layer == layer {
+                entry.material = None;
+            }
+        }
+        self.commit_layers(next)
+    }
+
+    fn layer_link(&self, layer: u8) -> Result<LayerMaterial, CompositionError> {
+        self.document()
+            .layer(layer)
+            .and_then(|entry| entry.material.clone())
+            .ok_or_else(|| CompositionError::validation("That layer is not linked to a material"))
     }
 
     /// Put the targets' vector objects on `layer` (colour 1-16) following its
@@ -32,8 +104,12 @@ impl Controller {
         if let Some(default) = default.filter(|default| !default.more.is_empty()) {
             next.layers.push(default.entry());
         }
+        let mut link = None;
         for a in &mut next.processing_settings {
             if ids.contains(&a.shape_id) {
+                if settings.is_none() && a.follow_layer {
+                    link = (self.document().layer(a.layer)).and_then(|from| from.material.clone());
+                }
                 let settings = settings.get_or_insert_with(|| a.clone());
                 a.layer = layer;
                 a.follow_layer = true;
@@ -42,6 +118,15 @@ impl Controller {
         }
         if !ids.iter().any(|id| next.vector_operation(*id).is_some()) {
             return Err(CompositionError::validation("Select vector objects"));
+        }
+        // A new colour that keeps the object's settings keeps their material.
+        if link.is_some() {
+            next.list_layers();
+            for entry in &mut next.layers {
+                if entry.layer == layer {
+                    entry.material = link.take();
+                }
+            }
         }
         self.commit_layers(next)
     }

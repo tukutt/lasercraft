@@ -936,6 +936,13 @@ commands! {
     /// Give a layer its colour's saved default settings again, or the app's own when it has none.
     /// Objects with their own settings keep them. One undoable edit.
     ResetLayer(LayerArgs) = SET.guarded(),
+    /// Give a layer the settings its linked material has now, for the machine's laser module (20 W
+    /// until a machine is configured). Applying a material or a saved recipe links the layers it
+    /// sets; list_layers shows the link and the values changed since. Nothing updates by
+    /// itself. One undoable edit.
+    UpdateLayerMaterial(LayerArgs) = SET.guarded(),
+    /// Forget which material a layer's settings came from; the settings stay. One undoable edit.
+    UnlinkLayerMaterial(LayerArgs) = SET.guarded(),
     /// Put a photo of the machine bed (PNG, JPEG or WebP, up to 32 MB) under the artwork to place
     /// designs on scrap; replaces an earlier one. Large photos are scaled to 1600 px on the long
     /// side. A photo showing all four corner markers (add_bed_markers) places itself and replies

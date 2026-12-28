@@ -6650,6 +6650,22 @@ impl Controller {
         }
         let mut attribution = attribution;
         attribution.shape_id = ids[0];
+        if let Some(name) = crate::material_context::material_name(record) {
+            // The layer's own recipes fill in what the material gave.
+            let material = crate::layer_material::LayerMaterial {
+                source: crate::layer_material::MaterialSource::Catalogue {
+                    material_id: key.material_id,
+                },
+                name,
+                thickness_mm: record.raw_detail["thickness"]
+                    .as_f64()
+                    .filter(|mm| *mm > 0.),
+                score: None,
+                fill: None,
+                cut: None,
+            };
+            next.link_layers(&ids.iter().copied().collect(), &material);
+        }
         if next == *self.document {
             return Ok(AppliedMaterialRecipe {
                 changed: false,
@@ -7431,6 +7447,14 @@ impl Controller {
                 binding.fill.origin = crate::material_context::ProfileOrigin::Custom;
                 binding.cut.origin = crate::material_context::ProfileOrigin::Custom;
             }
+        }
+        if let Some(material) = crate::layer_material::LayerMaterial::from_context(&context) {
+            let ids = next
+                .processing_settings
+                .iter()
+                .map(|b| b.shape_id)
+                .collect();
+            next.link_layers(&ids, &material);
         }
         next.material_contexts = vec![context];
         self.validate_document_candidate(&mut next)?;

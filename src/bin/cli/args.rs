@@ -88,6 +88,18 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "Give a layer its colour's default settings again",
     ),
     (
+        "layer",
+        "update-material",
+        "update_layer_material",
+        "Give a layer the settings its linked material has now",
+    ),
+    (
+        "layer",
+        "unlink-material",
+        "unlink_layer_material",
+        "Forget which material a layer's settings came from",
+    ),
+    (
         "process",
         "context",
         "ordinary_process_context_status",

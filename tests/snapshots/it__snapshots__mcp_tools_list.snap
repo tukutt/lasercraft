@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-193 tools (* marks a required argument), full list sha256 8875a2d2b26c40221b55fa5292d1772ba2bea53afbca798fc5a1c89af9437ffb
+195 tools (* marks a required argument), full list sha256 bb85ba8e769f4891ed2350b7f281456de76d69b2453c8de64b921f8c76820ff6
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -230,7 +230,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 09955cb8a5c64282
+schema sha256: 0c76bb6b17d40e9e
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -696,6 +696,18 @@ schema sha256: c06c6a266aedb0ff
 
 ## reset_layer
 Give a layer its colour's saved default settings again, or the app's own when it has none. Objects with their own settings keep them. One undoable edit.
+arguments: layer*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
+schema sha256: 0e6c388b897f51b8
+
+## update_layer_material
+Give a layer the settings its linked material has now, for the machine's laser module (20 W until a machine is configured). Applying a material or a saved recipe links the layers it sets; list_layers shows the link and the values changed since. Nothing updates by itself. One undoable edit.
+arguments: layer*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
+schema sha256: 0e6c388b897f51b8
+
+## unlink_layer_material
+Forget which material a layer's settings came from; the settings stay. One undoable edit.
 arguments: layer*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
 schema sha256: 0e6c388b897f51b8

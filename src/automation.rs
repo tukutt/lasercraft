@@ -1717,6 +1717,18 @@ fn run_labelled_command(
                 json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
             )
         }
+        Command::UpdateLayerMaterial(args) => {
+            let changed = controller.update_layer_material(args.layer)?;
+            Ok(
+                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
+        Command::UnlinkLayerMaterial(args) => {
+            let changed = controller.unlink_layer_material(args.layer)?;
+            Ok(
+                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
         Command::MoveLayer(args) => {
             let changed = controller.move_layer(args.layer, args.position)?;
             Ok(

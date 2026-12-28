@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// The library, or why it could not be read. Clones share one library.
 #[derive(Clone)]
-pub(crate) struct SharedRecipes(Arc<Mutex<Result<RecipeLibrary, String>>>);
+pub(crate) struct SharedRecipes(pub(super) Arc<Mutex<Result<RecipeLibrary, String>>>);
 impl Default for SharedRecipes {
     fn default() -> Self {
         Self::new(Ok(RecipeLibrary::default()))
@@ -163,6 +163,8 @@ impl Controller {
             }
             applied_ids.push(id);
         }
+        let material = crate::layer_material::LayerMaterial::from_recipe(&recipe);
+        next.link_layers(&applied_ids.iter().copied().collect(), &material);
         if applied_ids.is_empty() {
             return Err(CompositionError::validation(if explicit {
                 "This recipe doesn't apply to the selected artwork"
@@ -310,6 +312,53 @@ mod tests {
         assert!(broken.edit_recipe_library(|l| l.delete(id)).is_err());
         assert!(crate::application_storage::recipe_library(&path).is_err());
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Only the layers a recipe was given to are linked, and a recipe of the
+    /// same number in another library is not mistaken for it.
+    #[test]
+    fn a_saved_recipe_links_the_layers_it_sets() {
+        use crate::layer_material::MaterialState::*;
+        let mut c = Controller::new();
+        let ids = [0; 2].map(|_| c.add_rectangle(10., 10., 5., 5.).unwrap());
+        let targets = ids.map(|id| [SelectionTarget::Shape { id }]);
+        c.set_targets_layer(&targets[1], 2).unwrap();
+        let details = |name: &str| RecipeDetails {
+            name: name.into(),
+            material: "Birch".into(),
+            thickness_mm: Some(4.),
+            notes: String::new(),
+        };
+        let score = |power_percent| {
+            RecipeSettings::Score(ProcessSettings {
+                power_percent,
+                ..crate::model::DEFAULT_SCORE_PROCESS_SETTINGS
+            })
+        };
+        let (id, _) = c
+            .edit_recipe_library(|l| l.add(details("Fine line"), score(33.)))
+            .unwrap();
+        c.apply_user_recipe(id, Some(&targets[1])).unwrap();
+        let rows = c.cut_list();
+        assert!(rows[0].material.is_none());
+        let link = rows[1].material.clone().unwrap();
+        assert_eq!(link.title, "Birch · Fine line");
+        assert_eq!((link.thickness_mm, link.state), (Some(4.), Some(Same)));
+
+        c.edit_recipe_library(|l| l.update(id, details("Fine line"), Some(score(44.)), None))
+            .unwrap();
+        let state = |c: &Controller| c.cut_list()[1].material.as_ref().unwrap().state;
+        assert_eq!(state(&c), Some(Changed));
+        let power = |c: &Controller| c.cut_list()[1].settings.score.settings.power_percent;
+        assert_eq!(power(&c), 33.);
+        c.update_layer_material(2).unwrap();
+        assert_eq!((power(&c), state(&c)), (44., Some(Same)));
+
+        c.edit_recipe_library(|l| l.update(id, details("Deep line"), Some(score(90.)), None))
+            .unwrap();
+        assert_eq!(state(&c), Some(Unavailable));
+        assert!(c.update_layer_material(2).is_err());
+        assert_eq!(power(&c), 44.);
     }
 
     #[test]
