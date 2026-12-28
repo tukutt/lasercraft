@@ -314,6 +314,7 @@ fn cut_options_patch_round_trips_and_score_takes_all_but_overcut_and_tabs() {
         "kerf_enabled": true, "kerf_distance_mm": -0.2, "overcut_enabled": true,
         "overcut_mm": 1.0, "tabs_enabled": true, "tab_placement": "spacing",
         "tab_count": 4, "tab_spacing_mm": 50.0, "tab_size_mm": 0.8, "tab_power_percent": 5.0,
+        "tabs_skip_holes": true, "tabs_avoid_corners": false,
         "perforation_enabled": true, "perforation_cut_mm": 4.0, "perforation_skip_mm": 0.5,
         "shared_edges_enabled": true, "shared_edge_tolerance_mm": 0.25
     }))
@@ -334,6 +335,8 @@ fn cut_options_patch_round_trips_and_score_takes_all_but_overcut_and_tabs() {
         tab_spacing_mm: 50.0,
         tab_size_mm: 0.8,
         tab_power_percent: 5.0,
+        tabs_skip_holes: true,
+        tabs_avoid_corners: false,
         perforation_enabled: true,
         perforation_cut_mm: 4.0,
         perforation_skip_mm: 0.5,

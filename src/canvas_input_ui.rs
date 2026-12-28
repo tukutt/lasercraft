@@ -34,8 +34,9 @@ impl Studio {
         if tool != Tool::Vector {
             self.pen_finish();
         }
-        // Another tool ends node editing.
+        // Another tool ends node editing and placing tabs.
         self.pen.edit = None;
+        self.tab_placing = None;
         if self.drawing.finishing.is_some() {
             if let Some(finishing) = self.drawing.finishing.as_mut() {
                 finishing.deferred_tool = tool;

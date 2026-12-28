@@ -524,6 +524,7 @@ impl SessionHandle {
                 | Command::SetStarCount(_)
                 | Command::SetStarInnerScale(_)
                 | Command::EditPath(_)
+                | Command::SetHandTabs(_)
                 | Command::VectorBegin(_)
                 | Command::VectorAddPoint(_)
                 | Command::VectorFinish(_)

@@ -685,6 +685,8 @@ fn vector_settings(
                 o.overcut_enabled = on("enableOverCut");
                 o.overcut_mm = get("overCutDistance").unwrap_or(o.overcut_mm);
                 o.tabs_enabled = on("enableBreakPoint");
+                // The tabs stay where the imported project has them.
+                o.tabs_avoid_corners = !o.tabs_enabled;
                 if o.tabs_enabled && text("breakPointGenMode").is_some_and(|m| m != "auto") {
                     notes.note("Studio's hand-placed tabs were imported as evenly spaced tabs");
                 }

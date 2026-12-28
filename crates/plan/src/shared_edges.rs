@@ -672,6 +672,7 @@ mod tests {
             tabs_enabled: true,
             tab_count: 1,
             tab_size_mm: 2.,
+            tabs_avoid_corners: false,
             overcut_enabled: true,
             overcut_mm: 1.,
             ..SHARED

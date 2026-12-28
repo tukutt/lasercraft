@@ -1,7 +1,7 @@
 //! Processing, vector planning and planar job preparation above the document model.
 use lasercraft_model::{
-    ErrorCode, compound, curves, engraving_geometry, material_context, model, output, primitives,
-    raster, raster_preprocess, score, tool, vector_fill,
+    ErrorCode, compound, curves, engraving_geometry, hand_tabs, material_context, model, output,
+    primitives, raster, raster_preprocess, score, tool, vector_fill,
 };
 #[cfg(test)]
 use lasercraft_model::{corners, design, text};

@@ -26,6 +26,8 @@ enum Toggle {
     Tabs,
     Perforation,
     SharedEdges,
+    TabCorners,
+    TabHoles,
 }
 impl Toggle {
     fn id(self) -> &'static str {
@@ -35,6 +37,8 @@ impl Toggle {
             Self::Tabs => "cut-option-tabs",
             Self::Perforation => "cut-option-perforation",
             Self::SharedEdges => "cut-option-shared-edges",
+            Self::TabCorners => "cut-option-tabs-corners",
+            Self::TabHoles => "cut-option-tabs-holes",
         }
     }
     fn get(self, o: &CutOptions) -> bool {
@@ -44,6 +48,8 @@ impl Toggle {
             Self::Tabs => o.tabs_enabled,
             Self::Perforation => o.perforation_enabled,
             Self::SharedEdges => o.shared_edges_enabled,
+            Self::TabCorners => o.tabs_avoid_corners,
+            Self::TabHoles => o.tabs_skip_holes,
         }
     }
     fn patch(self, on: bool) -> ProcessSettingsPatch {
@@ -54,6 +60,8 @@ impl Toggle {
             Self::Tabs => patch.tabs_enabled = Some(on),
             Self::Perforation => patch.perforation_enabled = Some(on),
             Self::SharedEdges => patch.shared_edges_enabled = Some(on),
+            Self::TabCorners => patch.tabs_avoid_corners = Some(on),
+            Self::TabHoles => patch.tabs_skip_holes = Some(on),
         }
         patch
     }
@@ -429,6 +437,19 @@ impl Studio {
                 ))
                 .child(self.cut_value_row(Value::TabSize, &options, cx))
                 .child(self.cut_value_row(Value::TabPower, &options, cx))
+                .child(self.cut_toggle_row(
+                    "Keep tabs off corners",
+                    Toggle::TabCorners,
+                    &options,
+                    cx,
+                ))
+                .child(self.cut_toggle_row(
+                    "Leave holes without tabs",
+                    Toggle::TabHoles,
+                    &options,
+                    cx,
+                ))
+                .child(self.placed_tabs_rows(cx))
             })
             .child(perforation)
             .child(shared_edges)

@@ -16,6 +16,7 @@ pub mod engraving_geometry;
 pub mod flip;
 pub mod font_inventory;
 pub mod generators;
+pub mod hand_tabs;
 pub mod handles;
 pub mod history;
 pub mod index;

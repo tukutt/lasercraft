@@ -749,6 +749,10 @@ pub struct VectorAssignment {
         skip_serializing_if = "is_default_pen_profile"
     )]
     pub pen: RetainedProfile<PenSettings>,
+    /// Tabs placed by hand on this object. They are not settings: layers,
+    /// recipes and pasted settings leave them alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hand_tabs: Vec<crate::hand_tabs::TabAnchor>,
 }
 impl VectorAssignment {
     pub fn defaults(shape_id: u64) -> Self {
@@ -772,6 +776,7 @@ impl VectorAssignment {
             foil: default_foil_profile(),
             blade: default_blade_profile(),
             pen: default_pen_profile(),
+            hand_tabs: Vec::new(),
         }
     }
     pub fn origin(&self, operation: VectorOperation) -> &ProfileOrigin {
@@ -801,6 +806,7 @@ impl VectorAssignment {
         self.foil.settings.validate()?;
         self.blade.settings.validate()?;
         self.pen.settings.validate()?;
+        crate::hand_tabs::validate(&self.hand_tabs)?;
         if [&self.foil.origin, &self.blade.origin, &self.pen.origin]
             .iter()
             .any(|origin| matches!(origin, ProfileOrigin::OfficialRecipe { .. }))

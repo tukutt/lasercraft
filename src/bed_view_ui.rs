@@ -64,12 +64,14 @@ impl Studio {
                     if !layout.contains(position) {
                         return;
                     }
-                    if this.pen_mouse_down(
-                        position,
-                        layout,
-                        event.modifiers.shift,
-                        event.modifiers.control,
-                    ) {
+                    if this.tab_mouse_down(position, layout)
+                        || this.pen_mouse_down(
+                            position,
+                            layout,
+                            event.modifiers.shift,
+                            event.modifiers.control,
+                        )
+                    {
                         if let Some(focus) = this.drawing_focus.as_ref() {
                             focus.focus(window, cx);
                         }
@@ -558,7 +560,7 @@ impl Studio {
                 if !canvas_focused {
                     return;
                 }
-                if this.pen_key(event) {
+                if this.tab_key(event) || this.pen_key(event) {
                     cx.stop_propagation();
                     cx.notify();
                     return;
@@ -972,6 +974,9 @@ impl Studio {
             );
         }
         if let Some(overlay) = self.pen_overlay() {
+            bed = bed.child(overlay);
+        }
+        if let Some(overlay) = self.tab_overlay() {
             bed = bed.child(overlay);
         }
         // The Select tool picks artwork itself (`canvas_hit`); a drawing tool
