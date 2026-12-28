@@ -405,7 +405,9 @@ fn home_invalidates_old_distance_before_motion_and_completes_without_measurement
     let handle = owner.client();
     assert!(handle.with_state(|s| s.job.preparation_distance.candidate().is_some()));
     assert!(
-        guard.commit_motion(|| true, || ()).is_err(),
+        guard
+            .commit_motion(&Default::default(), || true, || ())
+            .is_err(),
         "read-only preflight is not homing completion"
     );
     guard.set_phase(AutomaticDistancePhase::Homing);
@@ -418,7 +420,9 @@ fn home_invalidates_old_distance_before_motion_and_completes_without_measurement
         );
     });
     assert!(guard.with_current_source(|| Ok(())).is_ok());
-    guard.commit_motion(|| true, || ()).unwrap();
+    guard
+        .commit_motion(&Default::default(), || true, || ())
+        .unwrap();
     handle.with_state(|s| {
         assert_eq!(s.job.preparation_distance.revision, 2);
         assert!(s.job.preparation_distance.value_mm.is_none());
@@ -430,7 +434,9 @@ fn home_invalidates_old_distance_before_motion_and_completes_without_measurement
     });
     assert!(guard.with_current_source(|| Ok(())).is_err());
     assert!(
-        guard.commit_motion(|| true, || ()).is_err(),
+        guard
+            .commit_motion(&Default::default(), || true, || ())
+            .is_err(),
         "duplicate completion must be stale"
     );
 }
@@ -439,6 +445,17 @@ fn home_invalidates_old_distance_before_motion_and_completes_without_measurement
 /// the end of a measurement can use the machine at once.
 #[test]
 fn a_finished_head_movement_is_published_while_the_device_is_released() {
+    let seen = crate::automatic_distance::DistanceDiagnostics {
+        return_position: Some(crate::automatic_distance::DistanceReturnObservation {
+            requested_x: 20.0,
+            requested_y: 30.0,
+            observed_x: 19.94,
+            observed_y: 29.64,
+            elapsed_ms: 5,
+            samples: 1,
+        }),
+        ..Default::default()
+    };
     for failed in [false, true] {
         let (owner, guard) = home_guard_fixture();
         let handle = owner.client();
@@ -456,7 +473,13 @@ fn a_finished_head_movement_is_published_while_the_device_is_released() {
             );
             guard.record_terminal(&Err(error), release);
         } else {
-            guard.commit_motion(|| true, release).unwrap();
+            guard.commit_motion(&seen, || true, release).unwrap();
+            // Before the worker files anything else.
+            handle.with_state(|s| {
+                let attempt = s.job.preparation_distance.attempt.as_ref().unwrap();
+                assert_eq!(attempt.diagnostics, seen);
+                assert_eq!(attempt.return_position, seen.return_position);
+            });
         }
         assert!(released);
         assert!(handle.with_state(|s| !s.job.preparation_distance.attempt_running()));
@@ -497,7 +520,11 @@ fn home_completion_rejects_changed_source_owner_epoch_and_cancel() {
         }
         assert!(
             guard
-                .commit_motion(|| changed != "owner", || panic!("released"))
+                .commit_motion(
+                    &Default::default(),
+                    || changed != "owner",
+                    || panic!("released")
+                )
                 .is_err(),
             "{changed}"
         );

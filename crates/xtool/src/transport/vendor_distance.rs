@@ -572,7 +572,7 @@ impl RetainedInstructionSession {
         revoked: &AtomicBool,
         mut send: impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
         mut stage: impl FnMut(AutomaticDistancePhase),
-        mut commit: impl FnMut() -> Result<(), RetainedError>,
+        mut commit: impl FnMut(&DistanceDiagnostics) -> Result<(), RetainedError>,
         diagnostics: &mut DistanceDiagnostics,
     ) -> Result<DistanceRunOutcome, RetainedError> {
         stage(AutomaticDistancePhase::Inspecting);
@@ -631,7 +631,7 @@ impl RetainedInstructionSession {
         if !reset_clear(&reset)? || homing["state"].as_u64() != Some(0) || !idle(&runtime)? {
             return Ok(outcome("home_unverified", None, None, false, true));
         }
-        commit()?;
+        commit(diagnostics)?;
         Ok(DistanceRunOutcome {
             error: None,
             raw_value: None,
@@ -695,7 +695,7 @@ impl RetainedInstructionSession {
         revoked: &AtomicBool,
         mut send: impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
         mut stage: impl FnMut(AutomaticDistancePhase),
-        commit: impl FnOnce() -> Result<(), RetainedError>,
+        commit: impl FnOnce(&DistanceDiagnostics) -> Result<(), RetainedError>,
         diagnostics: &mut DistanceDiagnostics,
     ) -> Result<DistanceRunOutcome, RetainedError> {
         stage(AutomaticDistancePhase::Inspecting);
@@ -751,7 +751,7 @@ impl RetainedInstructionSession {
         let mut result = match settled.error {
             Some(error) => outcome(error, None, None, settled.position_known, false),
             None => {
-                commit()?;
+                commit(diagnostics)?;
                 DistanceRunOutcome {
                     error: None,
                     raw_value: None,
@@ -1108,7 +1108,7 @@ impl RetainedInstructionSession {
         mut send: impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
         mut stage: impl FnMut(AutomaticDistancePhase),
         mut candidate: impl FnMut(f64, f64),
-        mut commit: impl FnMut(f64, f64) -> Result<(), RetainedError>,
+        mut commit: impl FnMut(f64, f64, &DistanceDiagnostics) -> Result<(), RetainedError>,
         diagnostics: &mut DistanceDiagnostics,
     ) -> Result<DistanceRunOutcome, RetainedError> {
         stage(AutomaticDistancePhase::Inspecting);
@@ -1174,7 +1174,7 @@ impl RetainedInstructionSession {
         }
         if interrupted {
             let homed =
-                self.run_vendor_home(revoked, &mut send, &mut stage, || Ok(()), diagnostics)?;
+                self.run_vendor_home(revoked, &mut send, &mut stage, |_| Ok(()), diagnostics)?;
             if homed.error.is_some() {
                 return Ok(homed);
             }
@@ -1299,7 +1299,7 @@ impl RetainedInstructionSession {
             failed.return_position = observation;
             return Ok(failed);
         }
-        commit(raw, corrected)?;
+        commit(raw, corrected, diagnostics)?;
         Ok(DistanceRunOutcome {
             error: None,
             raw_value: Some(raw),
