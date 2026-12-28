@@ -163,9 +163,17 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
             .filter(|mode| mode.is_object());
         let mut document =
             canvas_document(&displays, mode, &profiles, &layers, &resources, &mut notes)?;
-        // Layers run in the order Studio lists them.
+        // Studio lists the highest order first and, when it processes by layer,
+        // runs the list from the top. Otherwise it cuts after everything else.
+        let by_layer = mode.is_some_and(processes_by_layer);
+        let cutting: HashSet<u8> = document
+            .processing_settings
+            .iter()
+            .filter(|binding| !by_layer && binding.active_operation == VectorOperation::Cut)
+            .map(|binding| binding.layer)
+            .collect();
         document.layers.sort_by_key(|entry| {
-            canvas["layerData"]
+            let order = canvas["layerData"]
                 .as_object()
                 .into_iter()
                 .flatten()
@@ -173,8 +181,8 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
                     layer_colour(tag).and_then(|colour| layers.get(&colour)) == Some(&entry.layer)
                 })
                 .filter_map(|(_, data)| data["order"].as_u64())
-                .min()
-                .unwrap_or(u64::MAX)
+                .max();
+            (cutting.contains(&entry.layer), std::cmp::Reverse(order))
         });
         let id = sheets.len() as u64 + 1;
         if project["activeCanvasId"].as_str() == Some(canvas_id) {
@@ -232,6 +240,17 @@ fn affine(value: &Value) -> Affine {
     {
         Some(Some(t)) if t.len() == 6 => Affine::new([t[0], t[1], t[2], t[3], t[4], t[5]]),
         _ => Affine::IDENTITY,
+    }
+}
+
+/// Whether Studio runs the canvas layer by layer. Older files say so in
+/// `processPath`.
+fn processes_by_layer(mode: &Value) -> bool {
+    let data = &mode["data"];
+    match data["pathPlanning"].as_str() {
+        Some("custom") => data["isProcessByLayer"] == true,
+        Some("auto") => false,
+        _ => data["processPath"] == "layer",
     }
 }
 
@@ -955,8 +974,13 @@ mod tests {
 
     #[test]
     fn studio_layer_colours_become_layers_shared_by_all_sheets() {
-        let recoloured = |colour: &dyn Fn(&str) -> &'static str| {
+        let recoloured = |planning: Value, colour: &dyn Fn(&str) -> &'static str| {
             let import = edited(|name, bytes| {
+                if name.starts_with("devices/") {
+                    let mut file: Value = serde_json::from_slice(&bytes).unwrap();
+                    file["processing"]["c1"]["modes"]["LASER_PLANE"]["data"] = planning.clone();
+                    return Some(serde_json::to_vec(&file).unwrap());
+                }
                 if !name.starts_with("canvases/c") {
                     return Some(bytes);
                 }
@@ -971,11 +995,13 @@ mod tests {
             });
             import.design
         };
-        let design = recoloured(&|id| match id {
+        let auto = || serde_json::json!({"pathPlanning": "auto", "isProcessByLayer": true});
+        let colours = |id: &str| match id {
             "rect" | "plate" => "#fe0002",
             "path" | "text" => "#00c715",
             _ => "#000000",
-        });
+        };
+        let design = recoloured(auto(), &colours);
         let layer = |sheet: usize, id| {
             let document = &design.sheets[sheet].document;
             document.vector_assignment(id).unwrap().layer
@@ -987,12 +1013,22 @@ mod tests {
         );
         assert_eq!(layer(1, 1), 2, "red is the same layer on the second sheet");
         let first = &design.sheets[0].document;
-        let order: Vec<u8> = first.layers.iter().map(|entry| entry.layer).collect();
-        assert_eq!(order, [6, 1, 2], "Studio's layer order");
+        let order = |design: &Design| -> Vec<u8> {
+            let layers = &design.sheets[0].document.layers;
+            layers.iter().map(|entry| entry.layer).collect()
+        };
+        assert_eq!(order(&design), [1, 6, 2], "the layer that cuts runs last");
+        for planning in [
+            serde_json::json!({"pathPlanning": "custom", "isProcessByLayer": true}),
+            serde_json::json!({"processPath": "layer"}),
+        ] {
+            let by_layer = recoloured(planning, &colours);
+            assert_eq!(order(&by_layer), [2, 1, 6], "Studio's list, from the top");
+        }
         let cut = first.vector_assignment(1).unwrap();
         assert_eq!(cut.cut.settings.power_percent, 85., "settings are kept");
         // One colour stays on the default layer, as for other imports.
-        let plain = recoloured(&|_| "#fe0002");
+        let plain = recoloured(auto(), &|_| "#fe0002");
         let bindings = &plain.sheets[0].document.processing_settings;
         assert!(bindings.iter().all(|binding| binding.layer == 1));
     }
