@@ -178,7 +178,7 @@ fn overlap_epoch_atomicity_and_exact_multitransform() {
     c.translate_targets(&[group(g), leaf(1)], 1.0, 2.0).unwrap();
     assert_eq!(c.document(), &preview);
     let b = c.targets_bounds(&[group(g)]).unwrap();
-    c.set_targets_position(&[group(g)], PositionAxis::X, b.x)
+    c.set_targets_position(&[group(g)], PositionAxis::X, b.x, Default::default())
         .unwrap();
     let epoch = c.vector_state().selection_epoch;
     c.resize_targets(

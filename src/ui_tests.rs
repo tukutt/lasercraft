@@ -243,7 +243,7 @@ fn toolbars_dock_at_the_top_float_and_move_by_their_grips(cx: &mut TestAppContex
     click(cx, "shape-menu-rectangle");
     click(cx, "rail-0");
 
-    // Docked down the left edge, the geometry fields wrap to stay inside it.
+    // Docked down the left edge, the actions wrap to stay inside it.
     view.update(cx, |s, cx| {
         s.move_toolbar(Toolbar::Selection, ToolbarPlace::Left, cx);
         s.composition_action(super::CompositionAction::SelectAll);
@@ -254,11 +254,11 @@ fn toolbars_dock_at_the_top_float_and_move_by_their_grips(cx: &mut TestAppContex
     view.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
     let strip = bounds(cx, "selection-toolbar");
-    for field in 0..5 {
-        let input = bounds(cx, &format!("transform-input-{field}"));
+    for id in ["object-Arrange", "object-Align", "object-Reflect"] {
+        let button = bounds(cx, id);
         assert!(
-            input.right() <= strip.right(),
-            "{field}: {input:?} {strip:?}"
+            button.right() <= strip.right(),
+            "{id}: {button:?} {strip:?}"
         );
     }
 }
@@ -3204,6 +3204,103 @@ fn geometry_fields_refuse_invalid_sizes_and_move_with_one_undo(cx: &mut TestAppC
     settle(cx, &view, "move undone", |studio| {
         studio.document.shapes == drawn.shapes
     });
+}
+
+#[gpui::test]
+fn the_object_tab_edits_size_and_angle_from_the_picked_points(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    view.read_with(cx, |studio, _| {
+        studio.handle.add_rectangle(80., 100., 40., 20.).unwrap();
+    });
+    view.update(cx, |studio, cx| {
+        studio.refresh();
+        studio.composition_action(super::CompositionAction::SelectAll);
+        cx.notify();
+    });
+    settle(cx, &view, "selected", |s| {
+        !s.selection.observed.targets.is_empty()
+    });
+    let type_only = |cx: &mut VisualTestContext, field: usize, value: &str| {
+        click(cx, &format!("transform-input-{field}"));
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+    };
+    let values = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |s, _| {
+            [0, 1, 2, 3, 4].map(|field| s.inline_transform_value(field))
+        })
+    };
+    let reads = |cx: &mut VisualTestContext, wanted: [&str; 5]| {
+        settle(cx, &view, &format!("{wanted:?}"), |s| {
+            !s.transform_pending()
+                && [0, 1, 2, 3, 4].map(|field| s.inline_transform_value(field)) == wanted
+        });
+    };
+    // The fields sit in the panel, not in the toolbar.
+    let panel = bounds(cx, "properties-panel");
+    let toolbar = bounds(cx, "selection-toolbar");
+    for field in 0..5 {
+        let input = bounds(cx, &format!("transform-input-{field}"));
+        assert!(input.left() >= panel.left() && input.right() <= panel.right());
+        assert!(!toolbar.contains(&input.center()));
+    }
+    reads(cx, ["80", "100", "40", "20", "0"]);
+
+    // The bottom right corner: X and Y read it, and it stays put.
+    click(cx, "transform-anchor-8");
+    reads(cx, ["120", "120", "40", "20", "0"]);
+    let revision = view.read_with(cx, |s, _| s.metadata.revision);
+    type_only(cx, 2, "30");
+    cx.simulate_keystrokes("enter");
+    reads(cx, ["120", "120", "30", "20", "0"]);
+    assert_eq!(
+        view.read_with(cx, |s, _| s.metadata.revision),
+        revision + 1,
+        "one step"
+    );
+    // The ratio lock keeps the same corner.
+    click(cx, "transform-aspect");
+    type_only(cx, 3, "40");
+    cx.simulate_keystrokes("enter");
+    reads(cx, ["120", "120", "60", "40", "0"]);
+    // Picking another point first applies what was typed for the old one.
+    type_only(cx, 0, "130");
+    assert!(bounds(cx, "transform-notice").size.height > px(0.));
+    click(cx, "transform-anchor-0");
+    reads(cx, ["70", "80", "60", "40", "0"]);
+
+    // The angle turns around its own point: the top left corner stays, so a
+    // quarter turn puts the box to its left.
+    click(cx, "rotation-pivot-0");
+    type_only(cx, 4, "90");
+    cx.simulate_keystrokes("enter");
+    reads(cx, ["30", "80", "40", "60", "90"]);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("secondary-z");
+    reads(cx, ["70", "80", "60", "40", "0"]);
+
+    // Arrow keys move the point and stop at the edge.
+    click(cx, "transform-anchor-0");
+    cx.simulate_keystrokes("right left left down");
+    assert_eq!(
+        view.read_with(cx, |s, _| s.transform_reference.anchor),
+        lasercraft::handles::ResizeAnchor::Left
+    );
+    assert_eq!(values(cx)[1], "100");
+
+    // A refused value stays visible with Cancel, on any tab.
+    type_only(cx, 2, "0");
+    cx.simulate_keystrokes("enter");
+    click(cx, "properties-tab-machine");
+    assert!(cx.debug_bounds("transform-notice").is_some());
+    let (cancel, panel) = (
+        bounds(cx, "transform-cancel"),
+        bounds(cx, "properties-panel"),
+    );
+    assert!(cancel.right() <= panel.right(), "{cancel:?} {panel:?}");
+    click(cx, "transform-cancel");
+    assert!(view.read_with(cx, |s, _| !s.transform_pending()));
+    reads(cx, ["70", "100", "60", "40", "0"]);
 }
 
 #[gpui::test]
@@ -8194,7 +8291,7 @@ fn inches_show_and_take_lengths_in_every_geometry_field(cx: &mut TestAppContext)
     assert_eq!(saved(cx), in_mm, "the unit is not part of the project");
     assert!(!String::from_utf8_lossy(&in_mm).contains("display_units"));
 
-    // Toolbar X, Y, W, H.
+    // X, Y, W, H.
     let shown = view.read_with(cx, |studio, _| {
         [0, 1, 2, 3].map(|field| studio.inline_transform_value(field))
     });

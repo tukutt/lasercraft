@@ -51,6 +51,8 @@ pub struct Gesture {
     pub keep_aspect: bool,
     /// The selection's angle before the drag, for Shift steps and the readout.
     pub rotation: f64,
+    /// The point of `bounds` a rotate drag turns around.
+    pub pivot: handles::ResizeAnchor,
     pub shift: bool,
     pub alt: bool,
     /// The text a `Curve` or `Anchor` grab edits.
@@ -102,11 +104,9 @@ impl Gesture {
             f64::from((y - self.layout.origin.1) / self.layout.scale),
         )
     }
-    fn centre(&self) -> (f64, f64) {
-        (
-            self.bounds.x + self.bounds.width / 2.,
-            self.bounds.y + self.bounds.height / 2.,
-        )
+    fn pivot_point(&self) -> (f64, f64) {
+        let point = self.pivot.point(self.bounds);
+        (point.x, point.y)
     }
     fn mode(&self) -> handles::ResizeMode {
         handles::ResizeMode {
@@ -170,7 +170,7 @@ impl Gesture {
     pub fn turn(&self) -> f64 {
         match self.grab {
             Grab::Rotate => handles::rotate(
-                self.centre(),
+                self.pivot_point(),
                 self.mm(self.start),
                 self.mm(self.current),
                 self.rotation,
@@ -189,7 +189,7 @@ impl Gesture {
     /// Where a document point lands in the preview.
     pub fn map(&self, (x, y): (f64, f64)) -> (f64, f64) {
         if let Grab::Rotate = self.grab {
-            let (cx, cy) = self.centre();
+            let (cx, cy) = self.pivot_point();
             let (sin, cos) = self.turn().to_radians().sin_cos();
             return (
                 cx + (x - cx) * cos - (y - cy) * sin,
@@ -234,7 +234,7 @@ impl Gesture {
             }
             Grab::Rotate => (
                 "rotate_targets",
-                json!({"targets":targets,"degrees":self.turn(),"expected_selection_epoch":epoch}),
+                json!({"targets":targets,"degrees":self.turn(),"pivot":self.pivot,"expected_selection_epoch":epoch}),
             ),
             Grab::Curve | Grab::Anchor => (
                 "set_text",
@@ -355,6 +355,7 @@ mod tests {
             grab,
             keep_aspect: false,
             rotation: 0.,
+            pivot: handles::ResizeAnchor::Center,
             shift,
             alt: false,
             text: None,
@@ -495,6 +496,13 @@ mod tests {
         let (x, y) = rotate.map((50., 45.));
         assert!((x - 40.).abs() < 1e-9 && (y - 55.).abs() < 1e-9);
         assert_eq!(rotate.preview(), rotate.bounds);
+        // About the box's top left (30, 40), the point below it goes left.
+        rotate.pivot = handles::ResizeAnchor::TopLeft;
+        rotate.start = (80., 80.);
+        rotate.current = (60., 100.);
+        let (x, y) = rotate.map((30., 50.));
+        assert!((x - 20.).abs() < 1e-9 && (y - 40.).abs() < 1e-9);
+        assert_eq!(rotate.request().1["pivot"], "top_left");
         for (drag, action) in [
             (move_, "translate_targets"),
             (resize, "resize_targets"),

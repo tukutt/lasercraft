@@ -1,6 +1,6 @@
 //! Numeric text drafts only; shared controllers own bounds and geometry changes.
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
-use lasercraft::{app_preferences::DisplayUnits, model::Document};
+use lasercraft::{app_preferences::DisplayUnits, handles::ResizeAnchor, model::Document};
 use serde_json::{Value, json};
 /// Rotation in degrees with at most two decimals and no negative zero.
 pub fn format_angle(degrees: f64) -> String {
@@ -12,6 +12,22 @@ pub fn format_angle(degrees: f64) -> String {
         trimmed.into()
     }
 }
+/// The points of the selection box the fields refer to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reference {
+    /// X and Y are this point's, and sizes change from it.
+    pub anchor: ResizeAnchor,
+    /// Rotation turns around this point.
+    pub pivot: ResizeAnchor,
+}
+impl Default for Reference {
+    fn default() -> Self {
+        Self {
+            anchor: ResizeAnchor::TopLeft,
+            pivot: ResizeAnchor::Center,
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct TransformDraft {
     pub origin: Observed,
@@ -20,25 +36,28 @@ pub struct TransformDraft {
     /// Current rotation of the selection; the angle field edits it absolutely.
     angle: f64,
     pub units: DisplayUnits,
+    pub reference: Reference,
     pub error: Option<String>,
 }
 impl TransformDraft {
     #[cfg(test)]
     pub fn new(document: &Document, origin: Observed) -> Result<Self, String> {
-        Self::with_units(document, origin, DisplayUnits::Mm)
+        Self::with_units(document, origin, DisplayUnits::Mm, Reference::default())
     }
     pub fn with_units(
         document: &Document,
         origin: Observed,
         units: DisplayUnits,
+        reference: Reference,
     ) -> Result<Self, String> {
         // Several targets show and edit their combined bounds as one unit.
         let bounds = lasercraft::controller::targets_bounds_in(document, &origin.targets)
             .map_err(|error| error.to_string())?;
-        let (x, y, w, h) = (bounds.x, bounds.y, bounds.width, bounds.height);
+        let at = reference.anchor.point(bounds);
         // The original strings are presentation values, never canonical replacements.
         // An untouched field is a no-op; only explicit edits reach the controller.
-        let [x, y, w, h] = [x, y, w, h].map(|v| units.format_length(v));
+        let [x, y, w, h] =
+            [at.x, at.y, bounds.width, bounds.height].map(|v| units.format_length(v));
         let angle = lasercraft::controller::targets_rotation_in(document, &origin.targets)
             .map_err(|error| error.to_string())?;
         let values = [x, y, w, h, format_angle(angle)];
@@ -46,6 +65,7 @@ impl TransformDraft {
             origin,
             angle,
             units,
+            reference,
             original: values.clone(),
             values,
             error: None,
@@ -80,7 +100,7 @@ impl TransformDraft {
                 .ok_or("Enter a finite angle")?;
             return Ok((
                 "rotate_targets",
-                json!({"targets":self.origin.targets,"expected_selection_epoch":self.origin.epoch,"degrees":degrees}),
+                json!({"targets":self.origin.targets,"expected_selection_epoch":self.origin.epoch,"degrees":degrees,"pivot":self.reference.pivot}),
             ));
         }
         let value = self
@@ -101,10 +121,12 @@ impl TransformDraft {
         let action = if field < 2 {
             args["axis"] = json!(axis);
             args["value"] = json!(value);
+            args["anchor"] = json!(self.reference.anchor);
             "set_targets_position"
         } else {
             args[axis] = json!(value);
             args["lock_aspect"] = json!(lock_aspect);
+            args["anchor"] = json!(self.reference.anchor);
             "resize_targets"
         };
         Ok((action, args))
@@ -115,7 +137,7 @@ impl TransformDraft {
         origin: Observed,
         field: usize,
     ) -> Result<Self, String> {
-        let mut fresh = Self::with_units(document, origin, self.units)?;
+        let mut fresh = Self::with_units(document, origin, self.units, self.reference)?;
         for i in 0..5 {
             if i != field && self.values[i] != self.original[i] {
                 fresh.values[i] = self.values[i].clone();
@@ -149,8 +171,13 @@ mod tests {
             epoch: 1,
             targets: vec![SelectionTarget::Shape { id: 1 }],
         };
-        let mut draft =
-            TransformDraft::with_units(&document, origin.clone(), DisplayUnits::In).unwrap();
+        let mut draft = TransformDraft::with_units(
+            &document,
+            origin.clone(),
+            DisplayUnits::In,
+            Reference::default(),
+        )
+        .unwrap();
         assert_eq!(draft.values[0], "1");
         draft.replace(0, "2.5");
         assert_eq!(draft.request(0, false).unwrap().1["value"], json!(63.5));
@@ -213,7 +240,7 @@ mod tests {
             d.request(3, true).unwrap(),
             (
                 "resize_targets",
-                json!({"targets":origin.targets,"expected_selection_epoch":3,"height":130.,"lock_aspect":true})
+                json!({"targets":origin.targets,"expected_selection_epoch":3,"height":130.,"lock_aspect":true,"anchor":"top_left"})
             )
         );
         let empty = Observed {
@@ -268,7 +295,7 @@ mod tests {
         assert!(d.pending());
         assert_eq!(
             d.request(0, true).unwrap().1,
-            json!({"targets":origin.targets,"expected_selection_epoch":3,"axis":"x","value":100.})
+            json!({"targets":origin.targets,"expected_selection_epoch":3,"axis":"x","value":100.,"anchor":"top_left"})
         );
         for (field, value) in [(0, "-1"), (0, "1e309"), (2, "0"), (3, "")] {
             d.values[field] = value.into();

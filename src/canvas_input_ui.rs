@@ -361,6 +361,7 @@ impl Studio {
             keep_aspect: self.transform_aspect || all_text,
             rotation: lasercraft::controller::targets_rotation_in(&self.document, targets)
                 .unwrap_or(0.),
+            pivot: self.transform_reference.pivot,
             shift: false,
             alt: false,
             text: self

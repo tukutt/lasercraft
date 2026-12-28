@@ -3,6 +3,7 @@
 //! The GUI previews these and commits the result as one `resize_targets`
 //! (sizes and an anchor) or `rotate_targets` command, which CLI and MCP send too.
 use crate::composition::TargetBounds;
+use crate::model::Point;
 use serde::{Deserialize, Serialize};
 
 /// A resize handle on the selection box: -1, 0 or 1 on each axis for the
@@ -37,8 +38,8 @@ pub struct ResizeMode {
     pub from_centre: bool,
 }
 
-/// The point of a selection box that stays put while it is resized: a
-/// corner, the middle of a side, or the center.
+/// A point of a selection box: a corner, the middle of a side, or the center.
+/// Positions refer to it, sizes change from it and rotation turns around it.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -56,7 +57,8 @@ pub enum ResizeAnchor {
     BottomRight,
 }
 impl ResizeAnchor {
-    const ALL: [Self; 9] = [
+    /// In reading order.
+    pub const ALL: [Self; 9] = [
         Self::TopLeft,
         Self::Top,
         Self::TopRight,
@@ -71,6 +73,18 @@ impl ResizeAnchor {
     pub fn sides(self) -> ResizeHandle {
         let i = Self::ALL.iter().position(|a| *a == self).unwrap_or(0) as i8;
         (i % 3 - 1, i / 3 - 1)
+    }
+    /// Where the anchor is on `bounds`.
+    pub fn point(self, bounds: TargetBounds) -> Point {
+        let (x, y) = self.sides();
+        Point {
+            x: bounds.x + bounds.width * f64::from(x + 1) / 2.,
+            y: bounds.y + bounds.height * f64::from(y + 1) / 2.,
+        }
+    }
+    /// What rotation turns around unless told otherwise.
+    pub fn center() -> Self {
+        Self::Center
     }
     /// The anchor at `sides`, each clamped to -1..=1.
     pub fn at(sides: ResizeHandle) -> Self {
@@ -217,6 +231,18 @@ mod tests {
                 assert_eq!(b.y, 40.);
             }
         }
+    }
+
+    #[test]
+    fn anchors_name_the_nine_points_of_a_box() {
+        let points = ResizeAnchor::ALL.map(|anchor| {
+            assert_eq!(ResizeAnchor::at(anchor.sides()), anchor);
+            let p = anchor.point(B);
+            (p.x, p.y)
+        });
+        assert_eq!(points[..3], [(30., 40.), (40., 40.), (50., 40.)]);
+        assert_eq!(points[4], (40., 45.));
+        assert_eq!(points[8], (50., 50.));
     }
 
     #[test]

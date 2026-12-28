@@ -1,5 +1,6 @@
 //! The transform dialog and inline fields, resize, duplicate, text conversion and the path preview.
 use super::*;
+use lasercraft::handles::ResizeAnchor;
 
 impl Studio {
     #[cfg(test)]
@@ -162,7 +163,9 @@ impl Studio {
     pub(super) fn ensure_transform_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let stale_clean = self.transform_draft.as_ref().is_none_or(|draft| {
             !draft.pending()
-                && (draft.origin != self.selection.observed || draft.units != self.display_units)
+                && (draft.origin != self.selection.observed
+                    || draft.units != self.display_units
+                    || draft.reference != self.transform_reference)
         });
         if stale_clean && self.pending_transform.is_none() {
             self.transform_edit_generation = self.transform_edit_generation.wrapping_add(1);
@@ -173,6 +176,7 @@ impl Studio {
                     &self.document,
                     self.selection.observed.clone(),
                     self.display_units,
+                    self.transform_reference,
                 )
                 .ok()
             };
@@ -265,6 +269,7 @@ impl Studio {
         } else if let Some(drag) = self.canvas_gesture.as_ref().filter(|drag| drag.moved()) {
             // Live readout while a handle or the selection is dragged.
             let b = drag.preview();
+            let at = self.transform_reference.anchor.point(b);
             match (field, drag.angle()) {
                 (4, Some(angle)) => transform_ui::format_angle(angle),
                 (4, None) => self
@@ -273,7 +278,7 @@ impl Studio {
                     .map_or_else(String::new, |draft| draft.values[4].clone()),
                 _ => self
                     .display_units
-                    .format_length([b.x, b.y, b.width, b.height][field]),
+                    .format_length([at.x, at.y, b.width, b.height][field]),
             }
         } else {
             self.transform_draft
@@ -287,6 +292,222 @@ impl Studio {
         } else {
             ""
         }
+    }
+    /// X, Y, W, H and angle of the selection, with the points they refer to.
+    pub(super) fn transform_fields(&self, cx: &mut Context<Self>) -> Div {
+        let aspect = div()
+            .id("transform-aspect")
+            .debug_selector(|| "transform-aspect".into())
+            .flex_shrink_0()
+            .focusable()
+            .tab_stop(true)
+            .w(px(26.))
+            .h(px(26.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.))
+            .border_1()
+            .border_color(rgba(0x00000000))
+            .focus_visible(|style| style.border_color(rgb(palette().accent)))
+            .on_hover(Studio::hint(
+                if self.transform_aspect {
+                    "Unlock aspect ratio"
+                } else {
+                    "Lock aspect ratio"
+                },
+                cx,
+            ))
+            .bg(rgb(if self.transform_aspect {
+                palette().accent_soft
+            } else {
+                palette().panel
+            }))
+            .child(icon(
+                if self.transform_aspect {
+                    Icon::Lock
+                } else {
+                    Icon::Unlock
+                },
+                if self.text_creation.active {
+                    palette().text_muted
+                } else {
+                    palette().text
+                },
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if !this.text_creation.active && this.pending_transform.is_none() {
+                    this.transform_aspect = !this.transform_aspect;
+                }
+                cx.notify();
+            }));
+        let units = self
+            .transform_draft
+            .as_ref()
+            .map_or(self.display_units, |draft| draft.units)
+            .label();
+        let row = || div().flex().items_center().gap(px(6.));
+        div()
+            .px(px(16.))
+            .py(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                row()
+                    .child(self.anchor_picker(false, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                row()
+                                    .child(self.inline_transform_input(0, cx))
+                                    .child(div().w(px(26.)).flex_shrink_0())
+                                    .child(self.inline_transform_input(1, cx)),
+                            )
+                            .child(
+                                row()
+                                    .child(self.inline_transform_input(2, cx))
+                                    .child(aspect)
+                                    .child(self.inline_transform_input(3, cx)),
+                            ),
+                    )
+                    .child(div().text_color(rgb(palette().text_muted)).child(units)),
+            )
+            .child(
+                row()
+                    .child(self.anchor_picker(true, cx))
+                    .child(self.inline_transform_input(4, cx))
+                    .child(
+                        div()
+                            .text_color(rgb(palette().text_muted))
+                            .child("Turns around this point"),
+                    ),
+            )
+    }
+    /// Nine dots for a point of the selection box: what rotation turns
+    /// around (`pivot`), or what X and Y refer to and sizes change from.
+    fn anchor_picker(&self, pivot: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let (name, hint, current) = if pivot {
+            (
+                "rotation-pivot",
+                "Point rotation turns around · Arrow keys to move it",
+                self.transform_reference.pivot,
+            )
+        } else {
+            (
+                "transform-anchor",
+                "Point X and Y refer to; sizes change from it · Arrow keys to move it",
+                self.transform_reference.anchor,
+            )
+        };
+        let mut grid = div()
+            .id(name)
+            .debug_selector(move || name.into())
+            .focusable()
+            .tab_stop(true)
+            .w(px(50.))
+            .h(px(50.))
+            .flex_shrink_0()
+            .flex()
+            .flex_wrap()
+            .rounded(px(4.))
+            .border_1()
+            .border_color(rgb(palette().divider))
+            .focus_visible(|style| style.border_color(rgb(palette().accent)))
+            .on_hover(Studio::hint(hint, cx))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                let (x, y) = match event.keystroke.key.as_str() {
+                    "left" => (-1, 0),
+                    "right" => (1, 0),
+                    "up" => (0, -1),
+                    "down" => (0, 1),
+                    _ => return,
+                };
+                let (column, row) = this.reference_point(pivot).sides();
+                *this.reference_point(pivot) = ResizeAnchor::at((column + x, row + y));
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        for (index, anchor) in ResizeAnchor::ALL.into_iter().enumerate() {
+            let id = format!("{name}-{index}");
+            grid = grid.child(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id.clone())
+                    .w(px(16.))
+                    .h(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .size(px(if anchor == current { 8. } else { 5. }))
+                            .rounded_full()
+                            .bg(rgb(if anchor == current {
+                                palette().accent
+                            } else {
+                                palette().border
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        *this.reference_point(pivot) = anchor;
+                        cx.notify();
+                    })),
+            );
+        }
+        grid
+    }
+    fn reference_point(&mut self, pivot: bool) -> &mut ResizeAnchor {
+        if pivot {
+            &mut self.transform_reference.pivot
+        } else {
+            &mut self.transform_reference.anchor
+        }
+    }
+    /// The pending or refused numeric edit, with Cancel.
+    pub(super) fn transform_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let draft = self.transform_draft.as_ref()?;
+        if !draft.pending() && draft.error.is_none() {
+            return None;
+        }
+        let notice = draft
+            .error
+            .clone()
+            .unwrap_or_else(|| "Enter to apply · Escape to cancel".into());
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(10.))
+                .child(
+                    div()
+                        .debug_selector(|| "transform-notice".into())
+                        .min_w(px(0.))
+                        .text_color(rgb(palette().danger))
+                        .child(notice),
+                )
+                .child(
+                    div()
+                        .id("transform-cancel")
+                        .debug_selector(|| "transform-cancel".into())
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .text_color(rgb(palette().accent))
+                        .child("Cancel")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.cancel_transform();
+                            if let Some(focus) = this.drawing_focus.as_ref() {
+                                focus.focus(window, cx);
+                            }
+                            cx.notify();
+                        })),
+                ),
+        )
     }
     pub(super) fn inline_transform_input(
         &self,

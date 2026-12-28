@@ -539,6 +539,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "position",
+        "set_targets_position",
+        "Set the X or Y of selected objects",
+    ),
+    (
+        "object",
         "rotate",
         "rotate_targets",
         "Rotate selected objects by degrees",

@@ -191,6 +191,34 @@ fn live_resize_from_an_anchor_and_rotation_about_the_centre_are_one_undo_step_ea
         assert!(h.undo());
     }
     assert_eq!(h.editor_snapshot().0, before.0);
+    // The bottom right corner lands on X 100, then a quarter turn about the
+    // top left corner puts the box to its left.
+    for (action, arguments, wanted) in [
+        (
+            "set_targets_position",
+            json!({"targets":targets,"axis":"x","value":100.,"anchor":"bottom_right"}),
+            (80., 40., 20., 10.),
+        ),
+        (
+            "rotate_targets",
+            json!({"targets":targets,"degrees":90.,"pivot":"top_left"}),
+            (70., 40., 10., 20.),
+        ),
+    ] {
+        let revision = h.editor_snapshot().2.revision;
+        let reply = h
+            .try_document_request(request(action, arguments, revision))
+            .unwrap();
+        assert!(reply.ok, "{:?}", reply.error);
+        let (x, y, w, h_) = h.editor_snapshot().0.shapes[0].bounds();
+        for (got, want) in [(x, wanted.0), (y, wanted.1), (w, wanted.2), (h_, wanted.3)] {
+            assert!((got - want).abs() < 1e-9, "{action} {:?}", (x, y, w, h_));
+        }
+    }
+    for _ in 0..2 {
+        assert!(h.undo());
+    }
+    assert_eq!(h.editor_snapshot().0, before.0);
     // Neither size given, or a nonpositive one, is refused without an edit.
     for bad in [json!({}), json!({"width":0.}), json!({"anchor":"middle"})] {
         let mut arguments = json!({"targets":targets});

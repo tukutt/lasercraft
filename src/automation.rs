@@ -1372,7 +1372,8 @@ fn run_labelled_command(
         }
         Command::RotateTargets(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
-            let changed = controller.rotate_targets(&args.targets, args.degrees)?;
+            let changed =
+                controller.rotate_targets_about(&args.targets, args.degrees, args.pivot)?;
             Ok(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
@@ -1436,7 +1437,12 @@ fn run_labelled_command(
         }
         Command::SetTargetsPosition(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
-            let result = controller.set_targets_position(&args.targets, args.axis, args.value)?;
+            let result = controller.set_targets_position(
+                &args.targets,
+                args.axis,
+                args.value,
+                args.anchor,
+            )?;
             Ok(
                 json!({"changed":result,"document":controller.document(),"vector_state":controller.vector_state()}),
             )

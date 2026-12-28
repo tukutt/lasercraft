@@ -1484,6 +1484,7 @@ struct Studio {
     /// Corners the Rectangle tool gives new rectangles: the last ones set.
     rectangle_corners: lasercraft::corners::RectangleCorners,
     transform_aspect: bool,
+    transform_reference: transform_ui::Reference,
     /// The Offset panel's choices while it is open.
     offset_dialog: Option<lasercraft::path_ops::OffsetSettings>,
     /// The pen draft and the node editor.
@@ -1957,6 +1958,7 @@ impl Studio {
             offset_field: None,
             rectangle_corners: Default::default(),
             transform_aspect: false,
+            transform_reference: Default::default(),
             offset_dialog: None,
             pen: Default::default(),
             transform_focused: None,

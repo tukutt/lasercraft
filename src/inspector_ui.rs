@@ -667,7 +667,8 @@ impl Studio {
                     .truncate()
                     .child(title),
             )
-            .child(self.selection_layer_row(cx));
+            .child(self.selection_layer_row(cx))
+            .child(self.transform_fields(cx));
         let options = div()
             .px(px(16.))
             .py(px(6.))
@@ -1155,6 +1156,12 @@ impl Studio {
                             .child(tab),
                     )
                     .child(Scrollbar::vertical(&self.inspector_scroll).mode(ScrollbarMode::Always)),
+            )
+            // Below the fields: it goes when a click applies the draft, and
+            // must not move what is being clicked.
+            .children(
+                self.transform_notice(cx)
+                    .map(|notice| notice.flex_shrink_0().px(px(16.)).py(px(4.))),
             )
             .child(
                 div()

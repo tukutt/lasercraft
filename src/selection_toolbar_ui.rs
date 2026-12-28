@@ -20,7 +20,7 @@ pub(super) enum Flow {
 }
 
 impl Studio {
-    /// Transform, arrange and per-kind tools for the selection, plus the text
+    /// Arrange and per-kind tools for the selection, plus the text
     /// draft feedback and any pending transform notice. Absent when there is
     /// nothing to show, so the canvas keeps the whole column.
     /// The toolbar's controls, laid out as `flow` says. Nothing when there
@@ -35,14 +35,12 @@ impl Studio {
             || !self.selection.observed.targets.is_empty();
         let text = self.text_creation.active || self.selected_standalone_text().is_some();
         let feedback = self.text_draft_feedback();
-        let notice = self.transform_draft.as_ref().and_then(|draft| {
-            (draft.pending() || draft.error.is_some()).then(|| {
-                draft
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "Enter to apply · Escape to cancel".into())
-            })
-        });
+        // The Properties panel shows it beside the fields while it is open.
+        let notice = if self.panels.is_visible(Panel::Properties) {
+            None
+        } else {
+            self.transform_notice(cx)
+        };
         // The Array and Crop dialogs take this spot over the canvas.
         if self.array_dialog.is_some() || self.crop_dialog.is_some() {
             return None;
@@ -72,29 +70,7 @@ impl Studio {
                         .text_color(rgb(palette().text_muted))
                         .children(feedback),
                 )
-                .when_some(notice, |line, notice| {
-                    line.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_color(rgb(palette().danger))
-                            .child(notice),
-                    )
-                    .child(
-                        div()
-                            .id("transform-cancel")
-                            .flex_shrink_0()
-                            .cursor_pointer()
-                            .text_color(rgb(palette().accent))
-                            .child("Cancel")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.cancel_transform();
-                                if let Some(focus) = this.drawing_focus.as_ref() {
-                                    focus.focus(window, cx);
-                                }
-                                cx.notify();
-                            })),
-                    )
-                })
+                .children(notice)
         });
         Some(
             div()

@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-172 tools (* marks a required argument), full list sha256 547fc55ebf8713574f5cd6e6f294769f61dfb0d057b2047934d25b82d031f92a
+172 tools (* marks a required argument), full list sha256 75255e41cc3b1cb6c2bec0fa14d90f27e2569b1b07ce835043345edb218c8c01
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -419,10 +419,10 @@ annotations: none
 schema sha256: 3c8780395c7e7f3b
 
 ## rotate_targets
-Rotate retained targets clockwise by degrees around their union center in one undoable edit.
-arguments: targets*, degrees*, expected_selection_epoch
+Rotate retained targets clockwise by degrees around a point of their union box (its center unless pivot names another) in one undoable edit.
+arguments: targets*, degrees*, pivot, expected_selection_epoch
 annotations: none
-schema sha256: 9402e31416779587
+schema sha256: a4446ab9e90c1383
 
 ## flip_targets
 Reflect retained targets horizontally or vertically around their shared projected local-box center in one history step, preserving editable data and selection.
@@ -474,9 +474,9 @@ schema sha256: 67ce12f2dfab7341
 
 ## set_targets_position
 Set the aggregate X or Y of explicit targets in one history step.
-arguments: targets*, axis*, value*, expected_selection_epoch
+arguments: targets*, axis*, value*, anchor, expected_selection_epoch
 annotations: none
-schema sha256: a32792ca397e63ff
+schema sha256: c6023bc8652d872b
 
 ## reorder_targets
 Arrange selected shapes/groups within each parent, preserving existing sibling order; flatten the first-descendant group tree, including interleaved groups. One undoable edit; preserves geometry and settings. Step moves may change again on repetition.

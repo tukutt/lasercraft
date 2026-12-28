@@ -742,7 +742,8 @@ commands! {
     SnapPosition(SnapPositionArgs) = READ,
     /// Translate normalized target leaves once by the same delta in one history step.
     TranslateTargets(TranslateTargetsArgs) = NONE.guarded(),
-    /// Rotate retained targets clockwise by degrees around their union center in one undoable edit.
+    /// Rotate retained targets clockwise by degrees around a point of their union box (its center
+    /// unless pivot names another) in one undoable edit.
     RotateTargets(RotateTargetsArgs) = NONE.guarded(),
     /// Reflect retained targets horizontally or vertically around their shared projected local-box
     /// center in one history step, preserving editable data and selection.
@@ -2105,6 +2106,9 @@ pub struct RotateTargetsArgs {
     #[schemars(length(max = MAX_TARGETS))]
     pub targets: Vec<SelectionTarget>,
     pub degrees: f64,
+    /// The point of the selection box rotation turns around: a corner, a side middle or center.
+    #[serde(default = "crate::handles::ResizeAnchor::center")]
+    pub pivot: crate::handles::ResizeAnchor,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
     /// for select_targets only the prior epoch is checked.
     #[serde(
@@ -2172,6 +2176,9 @@ pub struct PositionTargetsArgs {
     pub axis: crate::controller::PositionAxis,
     #[schemars(range(min = 0, max = 300))]
     pub value: f64,
+    /// The point of the selection box that lands on value: a corner, a side middle or center.
+    #[serde(default)]
+    pub anchor: crate::handles::ResizeAnchor,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
     /// for select_targets only the prior epoch is checked.
     #[serde(

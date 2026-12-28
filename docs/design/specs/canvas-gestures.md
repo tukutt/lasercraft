@@ -18,7 +18,7 @@ without Shift and Shift frees it. A proportional corner follows the axis that
 grew more relatively (Studio, UI-006); a proportional side scales the other axis
 about its centre. Crossing the opposite edge clamps to a positive minimum; this
 does not introduce reflection. The round handle above the top centre rotates
-about the selection centre, clockwise as dragged; Shift lands the angle on 15°
+about the point picked in the Object tab (the centre by default), clockwise as dragged; Shift lands the angle on 15°
 steps. The geometry fields read out the dragged box and angle live. The math is
 `lasercraft_model::handles`. Flat aggregate geometry retains move
 but refuses bounds resize. Escape, focus loss, changed selection/document/view,
