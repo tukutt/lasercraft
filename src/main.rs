@@ -427,6 +427,9 @@ struct PendingProcessCommand {
     attempt_id: u64,
     epoch: u64,
     command: &'static str,
+    /// The session took it, so the status now speaks of this command and no
+    /// longer of an earlier one.
+    admitted: bool,
 }
 impl PendingProcessCommand {
     fn waiting_on(self, status: Option<&ProcessingSnapshot>) -> bool {
@@ -435,6 +438,7 @@ impl PendingProcessCommand {
                 && status.connection_epoch == self.epoch
                 && status.error.is_none()
                 && process_command_available(self.command, &status.state)
+                && !(self.admitted && processing_command_notice(status).is_some())
         })
     }
 }
@@ -938,23 +942,26 @@ fn processing_command_notice(snapshot: &ProcessingSnapshot) -> Option<String> {
     use lasercraft::transport::upload_session::ProcessingCommandOutcome as Outcome;
     let status = snapshot.command.as_ref()?;
     let name = if status.command == "pause" {
-        "Pause"
+        tr_in("command", "Pause")
     } else {
-        "Stop"
+        tr_in("command", "Stop")
     };
     match status.outcome {
-        Outcome::Refused => Some(format!(
+        Outcome::Refused => Some(t!(
             "The machine declined {name}{a}. The job may still be running: use the machine's own buttons if needed.",
+            name = name,
             a = status
                 .code
                 .map(|code| format!(" (code {code})"))
                 .unwrap_or_default()
         )),
-        Outcome::Unsent => Some(format!(
-            "{name} was not sent because the machine stopped reporting this job. Use the machine's own buttons."
+        Outcome::Unsent => Some(t!(
+            "{name} was not sent because the machine stopped reporting this job. Use the machine's own buttons.",
+            name = name
         )),
-        Outcome::Sent if snapshot.state == "unknown" => Some(format!(
-            "{name} was sent but the machine did not confirm it. Check the machine."
+        Outcome::Sent if snapshot.state == "unknown" => Some(t!(
+            "{name} was sent but the machine did not confirm it. Check the machine.",
+            name = name
         )),
         _ => None,
     }

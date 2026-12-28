@@ -1489,6 +1489,7 @@ impl Studio {
             attempt_id,
             epoch: expected_connection_epoch,
             command,
+            admitted: false,
         };
         self.processing_command_pending = Some(ticket);
         self.processing_feedback = None;
@@ -1518,6 +1519,9 @@ impl Studio {
                     return;
                 }
                 studio.upload.message = if reply.ok {
+                    if let Some(pending) = &mut studio.processing_command_pending {
+                        pending.admitted = true;
+                    }
                     format!("{command} requested; waiting for machine state")
                 } else {
                     studio.processing_command_pending = None;
