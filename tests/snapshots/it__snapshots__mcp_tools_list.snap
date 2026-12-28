@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-178 tools (* marks a required argument), full list sha256 53674d66fc97967fdf1cba15382a6e31562bac5147a0f72405f6ba8788cd0b8f
+178 tools (* marks a required argument), full list sha256 89ccc987ac17a56edc878c251b74e5253a349583dd772786a3cf63e8e2838f96
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -212,7 +212,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: bd51217a8b5d330d
+schema sha256: 47df90b85914bdf7
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project or xTool Studio `.xs` project (unsaved, with `warnings`); clears undo history on success.
@@ -752,13 +752,13 @@ schema sha256: c2585fab7bcf87b9
 Create and select one rectangle from positive millimetre bounds in one Undo step, with optional corners (radius and style). A required selection epoch refuses changed selection; attached use also requires current document identity and revision.
 arguments: x*, y*, width*, height*, corners, expected_selection_epoch*, layer
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: b234c788ca8415d8
+schema sha256: 87af05d4fba18a2a
 
 ## set_corner_radius
-Set the corner radius (mm, clamped to half the shorter side; 0 is sharp) and optional style (round, inverted_round, chamfer; omitted keeps each rectangle's) of the rectangles among explicit targets, in one undoable edit.
-arguments: targets*, radius*, style, expected_selection_epoch
+Set the corner radius (mm, clamped to half the shorter side; 0 is sharp) and optional style (round, inverted_round, chamfer; omitted keeps each rectangle's) of the rectangles among explicit targets, on all corners or the ones named, in one undoable edit.
+arguments: targets*, radius*, style, corners, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 8b791e0dca7aab34
+schema sha256: 9338bfc9a9a8e65f
 
 ## set_line
 Set the length, the direction or both of one line in one undoable edit; its start stays put.
@@ -914,7 +914,7 @@ schema sha256: 3ee6880b8ce46f73
 Studio's node editor: one edit of a vector shape's nodes, addressed by contour and node index in world millimetres (read them with `path_nodes`). A shape that is not yet a path (rectangle, ellipse, polygon, line…) becomes one on its first node edit. One undoable edit.
 arguments: id*, edit*, expected_selection_epoch
 annotations: none
-schema sha256: 20cb1e827d3a4f4b
+schema sha256: 25496a3523056062
 
 ## set_hand_tabs
 Replace the tabs placed by hand on one object: canvas points in mm, each moved to the nearest closed outline of the object (refused past 5 mm); an empty list clears them. They follow the object and replace the automatic tabs on their outline when Cut tabs are on. One undoable edit.

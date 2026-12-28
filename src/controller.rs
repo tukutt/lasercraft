@@ -2414,15 +2414,17 @@ impl Controller {
         }
     }
 
-    /// Set the corner radius and style of the targeted rectangles in one history step.
+    /// Set the corner radius and style of the targeted rectangles, on all
+    /// corners or `only` some, in one history step.
     pub fn set_corner_radius(
         &mut self,
         targets: &[SelectionTarget],
         radius: f64,
         style: Option<crate::corners::CornerStyle>,
+        only: Option<&[crate::corners::BedCorner]>,
     ) -> Result<bool, CompositionError> {
         self.composition_edit()?;
-        let next = crate::corners::set_corners(self.document(), targets, radius, style)?;
+        let next = crate::corners::set_corners(self.document(), targets, radius, style, only)?;
         if next == *self.document() {
             return Ok(false);
         }

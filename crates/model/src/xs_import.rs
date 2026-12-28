@@ -505,7 +505,7 @@ fn shape(
             reflection: Default::default(),
             corners: RectangleCorners {
                 radius: num(d, "radius"),
-                style: Default::default(),
+                ..Default::default()
             },
             x: 0.0,
             y: 0.0,

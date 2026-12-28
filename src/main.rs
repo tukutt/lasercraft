@@ -53,6 +53,7 @@ mod material_ui;
 mod measure_ui;
 mod menubar_ui;
 mod nesting_ui;
+mod node_corner_ui;
 mod notice_ui;
 mod object_state_ui;
 mod object_tree_ui;
@@ -1492,6 +1493,7 @@ struct Studio {
     layer_names: layer_names_ui::LayerNames,
     arc: arc_ui::ArcDraft,
     arc_fields: Option<arc_ui::ArcFields>,
+    node_corner: Option<node_corner_ui::NodeCorner>,
     /// The Offset panel's distance.
     offset_field: Option<length_field_ui::LengthField>,
     /// What the drawing tools give the next shape: the last values set.
@@ -1981,6 +1983,7 @@ impl Studio {
             layer_names: Default::default(),
             arc: Default::default(),
             arc_fields: None,
+            node_corner: None,
             offset_field: None,
             new_shapes: Default::default(),
             new_text: Default::default(),
@@ -4149,6 +4152,7 @@ impl Render for Studio {
         self.ensure_line_fields(window, cx);
         self.ensure_layer_name(window, cx);
         self.ensure_arc_fields(window, cx);
+        self.ensure_node_corner_input(window, cx);
         self.ensure_tool_fields(window, cx);
         self.ensure_offset_field(window, cx);
         if !FIRST_RENDER.swap(true, Ordering::Relaxed) {
