@@ -191,6 +191,12 @@ impl Studio {
             .chain(self.layer_operations.inputs())
             .chain(self.sheets.input.iter())
             .chain(self.object_tree.input.iter())
+            .chain(self.size_field.iter().map(|field| &field.input))
+            .chain(
+                self.construction_panel
+                    .iter()
+                    .flat_map(|panel| &panel.fields),
+            )
             .map(|input| input.read(cx).focus_handle(cx))
             .chain(
                 self.text_content_input

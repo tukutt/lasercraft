@@ -188,6 +188,7 @@ actions! {
     SnapObjects "view.snap_objects" ["snap_objects"] "Auto-snapping" View Editor ["ctrl-r"],
     SnapGrid "view.snap_grid" [] "Snap to grid" View Editor [],
     ConstructionLines "view.construction_lines" [] "Construction lines" View Editor [],
+    Dimensions "view.dimensions" [] "Sizes on the drawing" View Editor [],
     DisplayUnits "view.units" [] "Switch mm / inches" View Editor [],
     ObjectsPanel "view.objects_panel" [] "Objects panel" View Editor ["ctrl-b"],
     PropertiesPanel "view.properties_panel" [] "Properties panel" View Editor ["ctrl-alt-b"],

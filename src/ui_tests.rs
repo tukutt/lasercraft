@@ -8894,6 +8894,24 @@ fn construction_lines_are_dragged_from_a_ruler_typed_and_snapped_to(cx: &mut Tes
         (line(studio, 0).y - 90.).abs() < 0.5 && studio.queued_edits.is_empty()
     });
 
+    // With an object selected, which typing in the panel must not touch.
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = action(
+        &handle,
+        "add_rectangle",
+        json!({"x":240.,"y":240.,"width":30.,"height":30.}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":id}],"change":"replace"}),
+    );
+    settle(cx, &view, "selected", |s| {
+        !s.selection.observed.targets.is_empty()
+    });
+
     // Another at an angle, typed in the panel.
     cx.update(|window, cx| {
         view.update(cx, |studio, cx| {
@@ -8914,9 +8932,11 @@ fn construction_lines_are_dragged_from_a_ruler_typed_and_snapped_to(cx: &mut Tes
             ][field],
         );
         cx.simulate_keystrokes("secondary-a");
+        cx.simulate_keystrokes("backspace");
         cx.simulate_input(value);
     }
     cx.simulate_keystrokes("enter");
+    assert_eq!(handle.document().shapes.len(), 1);
     settle(cx, &view, "typed line", |studio| {
         let l = line(studio, 1);
         (l.angle_degrees, l.x, l.y) == (30., 80., 40.)
@@ -8964,6 +8984,78 @@ fn construction_lines_are_dragged_from_a_ruler_typed_and_snapped_to(cx: &mut Tes
     settled(cx, 0);
     cx.simulate_keystrokes("ctrl-z");
     settled(cx, 1);
+}
+
+/// The selection's size is written beside it, and typing there resizes it.
+#[gpui::test]
+fn sizes_on_the_drawing_are_clicked_and_typed(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = action(
+        &handle,
+        "add_rectangle",
+        json!({"x":100.,"y":80.,"width":60.,"height":40.}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    settle(cx, &view, "drawn", |s| s.document.shapes.len() == 1);
+    assert!(cx.debug_bounds("size-width").is_none());
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":id}],"change":"replace"}),
+    );
+    settle(cx, &view, "selected", |s| {
+        !s.selection.observed.targets.is_empty()
+    });
+    let size = |s: &Studio| s.document.shapes[0].bounds();
+    // Outside the object, so that they hide none of it.
+    let edge = bed_point(cx, &view, (160., 120.));
+    assert!(cx.debug_bounds("size-width").unwrap().top() > edge.y);
+    let corner = bed_point(cx, &view, (100., 80.));
+    assert!(cx.debug_bounds("size-height").unwrap().right() < corner.x);
+
+    click(cx, "size-width");
+    // Typing in the field is not a shortcut: nothing is deleted or undone.
+    cx.simulate_keystrokes("backspace");
+    cx.simulate_input("75.5");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "wider", |s| size(s) == (100., 80., 75.5, 40.));
+    assert!(cx.debug_bounds("size-field-width").is_none());
+
+    view.update(cx, |studio, _| {
+        studio.display_units = lasercraft::app_preferences::DisplayUnits::In;
+    });
+    click(cx, "size-height");
+    cx.simulate_input("2");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "2 inches high", |s| {
+        size(s) == (100., 80., 75.5, 50.8)
+    });
+
+    // Escape and a size of nothing change nothing.
+    let revision = handle.metadata().revision;
+    click(cx, "size-width");
+    cx.simulate_input("9");
+    cx.simulate_keystrokes("escape");
+    assert!(cx.debug_bounds("size-field-width").is_none());
+    click(cx, "size-width");
+    cx.simulate_input("0");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    view.read_with(cx, |s, _| assert_eq!(s.message, "Enter a size above 0"));
+    assert_eq!(handle.metadata().revision, revision);
+
+    cx.update(|window, cx| {
+        view.update(cx, |studio, cx| {
+            studio.perform_action(lasercraft::keymap::Action::Dimensions, window, cx);
+            cx.notify();
+        })
+    });
+    settle(cx, &view, "sizes off", |s| {
+        s.panels.toolbars.hide_dimensions
+    });
+    assert!(cx.debug_bounds("size-width").is_none());
 }
 
 /// The nodes of the first shape, as the node editor addresses them.

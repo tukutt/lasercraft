@@ -1088,6 +1088,7 @@ impl Studio {
                     .border_1()
                     .border_color(rgb(palette().accent)),
             );
+            bed = bed.children(self.dimension_labels(b, viewport, cx));
             for (hx, hy) in canvas_gesture_ui::resize_handles(b, viewport.scale) {
                 bed = bed.child(
                     div()

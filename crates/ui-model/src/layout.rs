@@ -165,6 +165,9 @@ pub struct Toolbars {
     /// X, Y, W and H show in the selection toolbar while Properties is closed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub geometry_fields: bool,
+    /// The selection's width and height are not written beside it on the canvas.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_dimensions: bool,
 }
 
 fn tools_default() -> ToolbarPlace {
@@ -182,6 +185,7 @@ impl Default for Toolbars {
             selection: selection_default(),
             tabs_beside_menus: false,
             geometry_fields: false,
+            hide_dimensions: false,
         }
     }
 }

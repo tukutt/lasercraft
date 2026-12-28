@@ -21,6 +21,7 @@ mod crop_ui;
 mod cut_options_ui;
 mod device_actions_ui;
 mod device_connection_ui;
+mod dimension_ui;
 mod drawing_pen_ui;
 mod drawing_ui;
 mod editor_chrome;
@@ -1591,6 +1592,8 @@ struct Studio {
     export_dialog: Option<export_ui::ExportDialog>,
     print_cut: Option<print_cut_ui::PrintCut>,
     construction_panel: Option<construction_ui::ConstructionPanel>,
+    /// The width or height being typed beside the selection.
+    size_field: Option<dimension_ui::SizeField>,
     /// The construction line being dragged.
     line_drag: Option<construction_ui::LineDrag>,
     /// The construction line a right-click opened the menu on.
@@ -2078,6 +2081,7 @@ impl Studio {
             export_dialog: None,
             print_cut: None,
             construction_panel: None,
+            size_field: None,
             line_drag: None,
             construction_menu: None,
             export_choice: Default::default(),
@@ -4084,6 +4088,7 @@ impl Render for Studio {
         // Restore after the editor-root fallback so it cannot overwrite them.
         self.restore_sheet_focus(window, cx);
         self.restore_object_tree_focus(window, cx);
+        self.focus_size_field(window, cx);
         self.install_sheet_input_guard(window, cx);
         self.install_clipboard_window_guard(window, cx);
         self.reconcile_clipboard();
@@ -4436,6 +4441,14 @@ impl Render for Studio {
                         return;
                     }
                     cx.stop_propagation();
+                    return;
+                }
+                if this.typing_size(window, cx) {
+                    if event.keystroke.key == "escape" {
+                        this.size_field = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
                     return;
                 }
                 if this.construction_panel.is_some() {
