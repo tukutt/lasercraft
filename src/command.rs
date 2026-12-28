@@ -855,6 +855,11 @@ commands! {
     /// better. Parts that do not fit stay where they are and are listed in unplaced. One
     /// undoable edit.
     NestTargets(NestTargetsArgs) = EDIT.guarded(),
+    /// Nest targets inside a closed shape of any form, clear of its holes and of other artwork lying
+    /// on it, by their outlines. Makes `copies` of each, or with `fill` as many as fit (at most 500
+    /// parts). A target there is no room for stays where it is; `missing` says how many of which.
+    /// `utilisation_percent` is the share of the sheet covered. One undoable edit.
+    NestInShape(NestInShapeArgs) = EDIT.guarded(),
     /// Array shapes or groups, as one block: a grid (columns right, rows down, spacing between
     /// edges or centres), copies round a circle, or copies along the line or outline of another
     /// shape by number or spacing (both optionally turned with their direction). Adds
@@ -2547,6 +2552,53 @@ pub struct DistributeTargetsArgs {
     )]
     #[schemars(with = "u64")]
     pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NestInShapeArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    /// The id of the sheet: a closed shape, not text. It may be among the targets.
+    #[schemars(range(min = 1))]
+    pub sheet: u64,
+    /// Gap between parts in mm (0-100, default 1); half of it is kept from the sheet's edges.
+    #[serde(default = "default_nest_spacing")]
+    pub spacing_mm: f64,
+    /// Parts may turn by quarter turns and to their tightest angle (default false).
+    #[serde(default)]
+    pub rotate: bool,
+    /// "horizontal" (default) fills rows first, "vertical" fills columns first.
+    #[serde(default)]
+    pub direction: crate::nesting::NestDirection,
+    /// How many of each target, the original included (default 1).
+    #[serde(default = "one_of_each")]
+    #[schemars(range(min = 1, max = crate::shape_nesting::MAX_NESTED_PARTS))]
+    pub copies: u32,
+    /// Add copies in turn until nothing more fits, instead of `copies` (default false).
+    #[serde(default)]
+    pub fill: bool,
+    /// Optional selection guard: ordered normalized targets and epoch must match.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+fn one_of_each() -> u32 {
+    1
+}
+impl NestInShapeArgs {
+    pub fn options(&self) -> crate::shape_nesting::ShapeNestOptions {
+        crate::shape_nesting::ShapeNestOptions {
+            sheet: self.sheet,
+            spacing_mm: self.spacing_mm,
+            rotate: self.rotate,
+            direction: self.direction,
+            copies: (!self.fill).then_some(self.copies),
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

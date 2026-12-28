@@ -292,3 +292,69 @@ fn nesting_parts_that_exactly_fill_the_bed_stay_on_it() {
     assert!(near((b.x, b.y), (bed / 2., 0.)), "{b:?}");
     assert!(a.x >= 0. && b.x + b.width <= bed, "{a:?} {b:?}");
 }
+
+#[test]
+fn nesting_in_a_shape_adds_copies_in_one_undo_step_and_reports_the_rest() {
+    let mut c = fixture();
+    run_action(
+        &mut c,
+        "add_ellipse",
+        json!({"x":100,"y":100,"width":90,"height":90}),
+    )
+    .unwrap();
+    let sheet = c.document().shapes.last().unwrap().id();
+    let before = c.document().clone();
+    let group = json!({"kind":"group","id":1});
+    let result = run_action(
+        &mut c,
+        "nest_in_shape",
+        json!({"targets":[shape(1),group,shape(sheet)],"sheet":sheet,"copies":3,"spacing_mm":1}),
+    )
+    .unwrap();
+    // Three rectangles and three groups of two squares, originals included.
+    assert_eq!(result["placed"].as_array().unwrap().len(), 6, "{result}");
+    assert_eq!(result["missing"], json!([]));
+    assert_eq!(c.document().groups.len(), 3);
+    assert_eq!(c.document().shapes.len(), before.shapes.len() + 2 + 4);
+    assert_eq!(c.selection_targets().len(), 6);
+    let outside = |s: &&lasercraft::model::Shape| s.id() != 4 && s.id() != sheet;
+    for s in c.document().shapes.iter().filter(outside) {
+        let (x, y, w, h) = s.bounds();
+        for (x, y) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
+            assert!((x - 145.).hypot(y - 145.) <= 44.501, "{x} {y}");
+        }
+    }
+    // The 60 mm square was not a target: it and the sheet did not move.
+    for id in [4, sheet] {
+        let find = |d: &lasercraft::model::Document| {
+            d.shapes.iter().find(|s| s.id() == id).unwrap().bounds()
+        };
+        assert_eq!(find(c.document()), find(&before));
+    }
+    assert!(c.undo());
+    assert_eq!(c.document(), &before);
+    let result = run_action(
+        &mut c,
+        "nest_in_shape",
+        json!({"targets":[shape(1)],"sheet":sheet,"copies":20}),
+    )
+    .unwrap();
+    let placed = result["placed"].as_array().unwrap().len() as u64;
+    assert_eq!(placed + result["missing"][0]["count"].as_u64().unwrap(), 20);
+    assert!(c.undo());
+    for (arguments, reason) in [
+        (
+            json!({"targets":[shape(4)],"sheet":1,"copies":1}),
+            "None of the parts",
+        ),
+        (json!({"targets":[shape(1)],"sheet":77}), "closed shape"),
+        (
+            json!({"targets":[group],"sheet":2}),
+            "part of a nested group",
+        ),
+    ] {
+        let error = run_action(&mut c, "nest_in_shape", arguments).unwrap_err();
+        assert!(error.message.contains(reason), "{}", error.message);
+        assert_eq!(c.document(), &before);
+    }
+}

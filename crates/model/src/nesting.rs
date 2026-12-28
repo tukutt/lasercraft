@@ -101,7 +101,7 @@ impl NestPlacement {
     }
 }
 
-fn rotation(center: Point, degrees: f64) -> kurbo::Affine {
+pub(crate) fn rotation(center: Point, degrees: f64) -> kurbo::Affine {
     let c = kurbo::Vec2::new(center.x, center.y);
     kurbo::Affine::translate(c)
         * kurbo::Affine::rotate(degrees.rem_euclid(360.).to_radians())

@@ -563,6 +563,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "nest-in-shape",
+        "nest_in_shape",
+        "Pack objects and copies of them inside a closed shape",
+    ),
+    (
+        "object",
         "combine",
         "combine_targets",
         "Combine closed shapes: union, subtract, intersect, exclude or remove_overlap",

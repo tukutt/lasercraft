@@ -1565,6 +1565,14 @@ fn run_labelled_command(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::NestInShape(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let result = controller.nest_in_shape(&args.targets, &args.options())?;
+            let mut result = json!(result);
+            result["document"] = json!(controller.document());
+            result["vector_state"] = json!(controller.vector_state());
+            Ok(result)
+        }
         Command::NestTargets(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
             let result = controller.nest_targets(&args.targets, args.options())?;

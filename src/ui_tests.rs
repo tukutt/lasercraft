@@ -6825,6 +6825,83 @@ fn applications_smart_nesting_packs_the_selection_and_reports_what_did_not_fit(
 }
 
 #[gpui::test]
+fn smart_nesting_fills_a_selected_shape_with_copies_after_a_preview(cx: &mut TestAppContext) {
+    use lasercraft::composition::SelectionTarget as T;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let part = handle.add_rectangle(200., 200., 20., 10.).unwrap();
+    action(
+        &handle,
+        "add_ellipse",
+        json!({"x": 20, "y": 20, "width": 100, "height": 100}),
+    );
+    let targets = [T::Shape { id: part }, T::Shape { id: 2 }];
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets": targets, "change": "replace"}),
+    );
+    settle(cx, &view, "both selected", |studio| {
+        studio.selection.observed.targets.len() == 2
+    });
+    click(cx, "rail-9");
+    click(cx, "applications-nesting");
+    click(cx, "nesting-in-shape");
+    let note = |studio: &Studio| studio.sheet_preview_note().and_then(Result::ok);
+    settle(cx, &view, "one part previewed", |studio| {
+        note(studio).is_some_and(|n| n.starts_with("1 part, 3%"))
+    });
+    // The rectangle as the sheet has no room for the disk.
+    click(cx, "nesting-next-sheet");
+    settle(
+        cx,
+        &view,
+        "refusal shown",
+        |studio| matches!(studio.sheet_preview_note(), Some(Err(e)) if e.contains("None of the parts")),
+    );
+    click(cx, "nesting-next-sheet");
+    type_into(cx, &[("nesting-field-5", "100")]);
+    settle(cx, &view, "too many", |studio| {
+        note(studio).is_some_and(|n| n.contains("no room for"))
+    });
+    click(cx, "nesting-fill");
+    settle(cx, &view, "fill previewed", |studio| {
+        note(studio).is_some_and(|n| !n.contains("no room") && n.contains("% of the sheet used"))
+    });
+    let parts: usize = view
+        .read_with(cx, |studio, _| note(studio))
+        .and_then(|n| n.split(' ').next()?.parse().ok())
+        .unwrap();
+    assert!(parts >= 20, "{parts}");
+    let revision = view.read_with(cx, |studio, _| studio.metadata.revision);
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.document.shapes.len()),
+        2,
+        "the preview adds nothing"
+    );
+    click(cx, "nesting-start");
+    settle(cx, &view, "nested", |studio| studio.nesting.is_none());
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.document.shapes.len(), parts + 1);
+        assert_eq!(studio.metadata.revision, revision + 1);
+        assert!(
+            studio
+                .message
+                .text
+                .starts_with(&format!("Nested {parts} objects")),
+            "{}",
+            studio.message
+        );
+        for shape in studio.document.shapes.iter().filter(|s| s.id() != 2) {
+            let (x, y, w, h) = shape.bounds();
+            for (x, y) in [(x, y), (x + w, y), (x, y + h), (x + w, y + h)] {
+                assert!((x - 70.).hypot(y - 70.) <= 49.501, "{x} {y}");
+            }
+        }
+    });
+}
+
+#[gpui::test]
 fn smart_nesting_picks_its_area_on_the_canvas_and_packs_outlines_compactly(
     cx: &mut TestAppContext,
 ) {
