@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-192 tools (* marks a required argument), full list sha256 60d4bc299e99e31bc817e91195ac7d99d9676445f130bf6be087490b554e4907
+193 tools (* marks a required argument), full list sha256 8875a2d2b26c40221b55fa5292d1772ba2bea53afbca798fc5a1c89af9437ffb
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -567,6 +567,12 @@ Smart nesting: pack shapes and groups (each moved whole) into an area (default t
 arguments: targets*, area, spacing_mm, rotate, direction, mode, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: cbf8439e52194aef
+
+## nest_in_shape
+Nest targets inside a closed shape of any form, clear of its holes and of other artwork lying on it, by their outlines. Makes `copies` of each, or with `fill` as many as fit (at most 500 parts). A target there is no room for stays where it is; `missing` says how many of which. `utilisation_percent` is the share of the sheet covered. One undoable edit.
+arguments: targets*, sheet*, spacing_mm, rotate, direction, copies, fill, expected_selection_epoch
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 24bfec8c349f7d5c
 
 ## array_targets
 Array shapes or groups, as one block: a grid (columns right, rows down, spacing between edges or centres), copies round a circle, or copies along the line or outline of another shape by number or spacing (both optionally turned with their direction). Adds independent copies, keeps the source and selects all of them, in one undoable edit.

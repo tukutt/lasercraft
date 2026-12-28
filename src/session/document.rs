@@ -580,6 +580,7 @@ impl SessionHandle {
                 | Command::ArrayTargets(_)
                 | Command::MirrorTargets(_)
                 | Command::NestTargets(_)
+                | Command::NestInShape(_)
                 | Command::SetTargetsPosition(_)
                 | Command::TranslateTargets(_)
                 | Command::ResizeTargets(_)

@@ -90,6 +90,7 @@ mod recovery_ui;
 mod selection_toolbar_ui;
 mod selection_ui;
 mod shape_options_ui;
+mod sheet_nesting_ui;
 mod sheet_tabs_ui;
 mod shortcuts_ui;
 mod slots_ui;
@@ -1269,6 +1270,7 @@ impl SelectionCommand {
                 | cmd::Command::CreateDetailTest(_)
                 | cmd::Command::Generate(_)
                 | cmd::Command::NestTargets(_)
+                | cmd::Command::NestInShape(_)
         )
     }
 }
@@ -4194,6 +4196,7 @@ impl Render for Studio {
         self.ensure_offset_field(window, cx);
         self.ensure_outline_field(window, cx);
         self.ensure_slot_fields(window, cx);
+        self.ensure_sheet_preview(cx);
         if !FIRST_RENDER.swap(true, Ordering::Relaxed) {
             eprintln!("Lasercraft GPUI: first Studio::render");
         }
