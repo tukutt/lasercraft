@@ -435,6 +435,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "test-detail",
+        "create_detail_test",
+        "Add a test of fine text, holes and lines, or of every image mode, with labels",
+    ),
+    (
+        "object",
         "generate",
         "generate",
         "Add a finger-joint box, joint fit, kerf or slot test, jigsaw puzzle, tag or hinge",

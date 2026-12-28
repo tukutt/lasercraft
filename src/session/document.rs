@@ -533,6 +533,7 @@ impl SessionHandle {
                 | Command::ResizeTarget(_)
                 | Command::DuplicateTargets(_)
                 | Command::CreateMaterialTestGrid(_)
+                | Command::CreateDetailTest(_)
                 | Command::SetText(_)
                 | Command::ImportTextCsv(_)
                 | Command::AdvanceTextVariables(_)

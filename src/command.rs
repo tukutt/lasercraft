@@ -967,6 +967,11 @@ commands! {
     /// each cell's Z is the Distance plus its offset, and Process refuses a Z outside 0–33 mm. Without a position the grid is centred on the canvas; without a grid it
     /// is a Score test of power 10–100 % in 5 columns by speed 10–300 mm/s in 5 rows.
     CreateMaterialTestGrid(CreateMaterialTestGridArgs) = EDIT.guarded(),
+    /// Add a test of what a material can show, as one Undo step, and select it. `fine_detail`
+    /// engraves text, round holes and line pairs of decreasing size; `image_modes` engraves the
+    /// same gradient in every bitmap mode. All use the given power, speed and lines per cm; the
+    /// labels are scored at 50 % and 150 mm/s. Without a position the test is centred on the canvas.
+    CreateDetailTest(CreateDetailTestArgs) = EDIT.guarded(),
     /// Generate a finger-joint box (panels laid out flat; lid closed, open, sliding or hinged), a
     /// hexagon box, a joint fit test (finger-joint pairs at several kerfs, labels set to Score), a
     /// jigsaw puzzle (border and cut lines), a tag (rounded rectangle with a hole) or a living
@@ -2936,6 +2941,20 @@ pub struct EllipseArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 16))]
     pub layer: Option<u8>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateDetailTestArgs {
+    pub test: crate::detail_test::DetailTest,
+    /// Top-left of the whole test, labels included, in millimetres.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Point", transform = on_bed)]
+    pub position: Option<Point>,
+    pub expected_selection_epoch: u64,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
