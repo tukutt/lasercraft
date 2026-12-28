@@ -119,7 +119,7 @@ impl Studio {
                     };
                     let mut record = div().flex_shrink_0().flex().flex_col().gap_2()
                         .child(format!("Source #{} · Engrave · power {}% · speed {} mm/s · {} passes · {} lines per cm", entry.shape_id, settings.power_percent, settings.speed_mm_s, settings.passes, settings.density_lines_per_cm))
-                        .child(origin);
+                        .child(tr(origin));
                     if let ProfileOrigin::OfficialRecipe { provenance } = &entry.origin {
                         record = record
                             .child(format!(

@@ -5,7 +5,7 @@ use framing_ui::{FramePresentation, PrimaryAction};
 ::gpui::actions!(framing_panel_keys, [FramingNext, FramingPrevious]);
 const KEY_CONTEXT: &str = "Framing";
 /// Width of the footer's primary button, whatever its label.
-const PRIMARY_WIDTH: f32 = 150.;
+const PRIMARY_WIDTH: f32 = 176.;
 
 pub(super) fn key_bindings() -> [KeyBinding; 2] {
     [
@@ -401,7 +401,13 @@ impl Studio {
         {
             return FramePresentation {
                 title: "Framing",
-                guidance: "Getting the frame ready (laser off).",
+                guidance: if self.handle.device().connection.state
+                    == lasercraft::device::ConnectionState::Disconnected
+                {
+                    "The machine is not connected. Reconnect to get the frame ready."
+                } else {
+                    "Getting the frame ready (laser off)."
+                },
                 action: PrimaryAction::None,
                 action_enabled: false,
                 can_back: !self.frame_simulated_pending,
@@ -682,7 +688,7 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(view.guidance);
+            .child(tr(view.guidance));
         if view.button_guidance && !preview_regions.is_empty() {
             status = status.child(
                 div()
@@ -722,7 +728,7 @@ impl Studio {
             status = status.child(
                 div()
                     .text_color(rgb(palette().danger))
-                    .child(tr(error.clone())),
+                    .child(tr(processing_error_text(error))),
             );
         }
         let mut body = div()
@@ -988,7 +994,7 @@ impl Studio {
                             .flex()
                             .items_center()
                             .text_size(px(16.))
-                            .child(view.title),
+                            .child(tr(view.title)),
                     )
                     .child(body)
                     .child(footer),

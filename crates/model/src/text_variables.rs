@@ -157,10 +157,12 @@ impl TextVariables {
                 },
             ),
             "csv" => {
-                let csv = self
-                    .csv
-                    .as_ref()
-                    .ok_or_else(|| error(format!("{{{field}}} needs CSV data; import a CSV")))?;
+                let csv = self.csv.as_ref().ok_or_else(|| {
+                    error({
+                        let field = format!("{{{field}}}");
+                        format!("{field} needs CSV data; import a CSV")
+                    })
+                })?;
                 let column = csv
                     .columns
                     .iter()

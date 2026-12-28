@@ -800,7 +800,7 @@ impl Studio {
             .text_size(px(11.))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(palette().accent_soft)))
-            .child(tr(label))
+            .child(tr_in("button", label))
             .on_click(cx.listener(move |this, _, window, cx| {
                 run(this, window, cx);
                 cx.stop_propagation();
@@ -862,7 +862,7 @@ impl Studio {
                 .rounded(px(7.))
                 .px(px(24.))
                 .py(px(10.))
-                .child(tr(label))
+                .child(tr_in("button", label))
         };
         Some(
             panel

@@ -900,6 +900,15 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             "Cancelled" if outcome == Some(UploadAttemptOutcome::CancelledBeforeSend) => {
                 Some("Upload cancelled before sending. You can prepare the job again.")
             }
+            "Identity" | "Pair" => Some(
+                "The machine did not answer as expected before the upload. Check the connection, then prepare the job again.",
+            ),
+            "Transport" | "Deadline" => Some(
+                "The connection failed during the upload. Check the machine before sending the job again.",
+            ),
+            _ if error.starts_with("IdentityRead(") => Some(
+                "The machine did not answer as expected before the upload. Check the connection, then prepare the job again.",
+            ),
             _ => None,
         };
         return guidance
@@ -910,6 +919,17 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
         None => UPLOAD_PENDING.into(),
         Some(UploadAttemptOutcome::Configured) => String::new(),
         Some(outcome) => format!("Upload ended: {outcome:?}"),
+    }
+}
+
+/// Why the state of a running job is no longer known.
+fn processing_error_text(error: &str) -> String {
+    match error {
+        "Transport" | "Disconnected" | "disconnected" => {
+            "The connection to the machine was lost.".into()
+        }
+        "Deadline" | "Timeout" | "timeout" => "The machine did not answer in time.".into(),
+        code => format!("Reported error: {code}"),
     }
 }
 
@@ -1667,6 +1687,7 @@ struct Studio {
     /// Where the pointer was when the current hint appeared; its tooltip sits there.
     hover_hint_anchor: Option<(&'static str, Point<Pixels>)>,
     hover_hint_scene: Scene,
+    process_button_hovered: Option<process_page_ui::ProcessButton>,
     distance_hovered: bool,
     /// Jog step in millimetres, one of `JOG_STEPS`.
     jog_step_mm: f64,
@@ -2162,6 +2183,7 @@ impl Studio {
             hover_hint: None,
             hover_hint_anchor: None,
             hover_hint_scene: Scene::Editor,
+            process_button_hovered: None,
             distance_hovered: false,
             jog_step_mm: JOG_STEPS[1].0,
             jog_open: false,
@@ -4072,6 +4094,7 @@ impl Render for Studio {
                 Some(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
         }
         self.reconcile_hover_hint_scene();
+        self.refresh_process_button_hint();
         self.anchor_hover_hint(window.mouse_position());
         self.schedule_message_auto_clear(cx);
         self.advance_preview_playback(window);

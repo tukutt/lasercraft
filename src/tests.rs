@@ -1616,6 +1616,22 @@ fn upload_feedback_distinguishes_request_from_observed_outcome() {
     );
 }
 #[test]
+fn a_lost_connection_is_told_in_words() {
+    use lasercraft::upload_attempt::UploadAttemptOutcome::{Failed, RemoteOutcomeUnknown};
+    let upload = |outcome, error| super::upload_request_feedback(Some(outcome), Some(error));
+    for error in ["Identity", "Pair", "IdentityRead(RetainedError { .. })"] {
+        assert!(upload(Failed, error).contains("before the upload"));
+    }
+    for error in ["Transport", "Deadline"] {
+        let message = upload(RemoteOutcomeUnknown, error);
+        assert!(message.contains("Check the machine before sending"));
+    }
+    assert!(super::processing_error_text("Transport").contains("was lost"));
+    assert!(super::processing_error_text("Deadline").contains("in time"));
+    // Anything else keeps its code, so that it can be reported.
+    assert!(super::processing_error_text("odd_code").ends_with("odd_code"));
+}
+#[test]
 fn process_refusal_feedback_explains_recovery_without_claiming_completion() {
     use lasercraft::upload_attempt::UploadAttemptOutcome;
     for (reason, expected) in [

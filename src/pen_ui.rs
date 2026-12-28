@@ -754,7 +754,7 @@ impl Studio {
             .text_size(px(10.))
             .text_color(rgb(color))
             .child(icon(Icon::Path, color))
-            .child(tr("Edit"))
+            .child(tr_in("button", "Edit"))
             .on_hover(hint("Edit the nodes of the path", cx))
             .when(enabled, |el| {
                 el.cursor_pointer()

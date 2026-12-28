@@ -114,7 +114,12 @@ pub fn tr_text(text: &str) -> String {
             .or_else(|| {
                 // `Elapsed: 00:01:02`
                 let (label, value) = text.split_once(": ")?;
-                Some(format!("{} : {}", find(label)?, tr_text(value)))
+                Some(format!("{}\u{a0}: {}", find(label)?, tr_text(value)))
+            })
+            .or_else(|| {
+                // `X spacing (mm)`
+                let (label, unit) = text.strip_suffix(')')?.rsplit_once(" (")?;
+                Some(format!("{} ({unit})", find(label)?))
             })
             .unwrap_or_else(|| tr_name(text)),
     }
@@ -327,13 +332,49 @@ mod tests {
             tr_text(
                 "The Cut speed of operation 2 of Layer 3 is under 1 mm/s, the slowest allowed for the laser"
             ),
-            "La vitesse « Découper » de l'opération 2 de Calque 3 est inférieure à 1 mm/s, le minimum pour le laser"
+            "La vitesse «\u{a0}Découper\u{a0}» de l'opération 2 de Calque 3 est inférieure à 1 mm/s, le minimum pour le laser"
         );
         assert_eq!(tr("Cut"), "Découper");
         assert_eq!(tr_in("edit", "Cut"), "Couper");
         assert_eq!(tr_in("edit", "Undo"), "Annuler");
         set_locale(Locale::English);
         assert_eq!(tr_in("edit", "Cut"), "Cut");
+    }
+
+    #[test]
+    fn a_refusal_keeps_each_of_its_values() {
+        set_locale(Locale::French);
+        for (english, french) in [
+            (
+                "The resolution must be 72 to 1200 DPI",
+                "La résolution va de 72 à 1200 DPI",
+            ),
+            (
+                "Aligning needs at least 2 separate objects",
+                "Aligner demande au moins 2 objets séparés",
+            ),
+            (
+                "Shape #4 is not an image",
+                "La forme n°\u{a0}4 n'est pas une image",
+            ),
+            (
+                "{csv:Name} needs CSV data; import a CSV",
+                "{csv:Name} demande des données CSV\u{a0}; importez un fichier CSV",
+            ),
+        ] {
+            assert_eq!(tr_text(english), french);
+        }
+    }
+
+    #[test]
+    fn a_field_keeps_its_unit_and_a_button_says_which_undo() {
+        set_locale(Locale::French);
+        assert_eq!(tr_text("X spacing (mm)"), "Espacement X (mm)");
+        assert_eq!(tr_text("Adds 3 copies"), "Ajoute 3 copies");
+        assert_eq!(tr_in("size", "W"), "L");
+        assert_eq!(tr_in("size", "X"), "X");
+        // Beside a Cancel, which is "Annuler" too.
+        assert_ne!(tr_in("marking", "Undo"), tr_in("marking", "Cancel"));
     }
 
     #[test]
@@ -345,10 +386,10 @@ mod tests {
         assert_eq!(fill("{missing} {", &[]), "{missing} {");
         assert_eq!(t!("{name}: on", name = "Snap"), "Snap: on");
         set_locale(Locale::French);
-        assert_eq!(t!("{name}: on", name = "Snap"), "Aimant : oui");
+        assert_eq!(t!("{name}: on", name = "Snap"), "Magnétisme\u{a0}: oui");
         let message = message!("{name}: on", name = "Snap");
         assert_eq!(message.english, "Snap: on");
-        assert_eq!(message.shown, "Aimant : oui");
+        assert_eq!(message.shown, "Magnétisme\u{a0}: oui");
     }
 
     #[test]
@@ -374,21 +415,21 @@ mod tests {
         );
         assert_eq!(
             tr_text("Paste failed: disk full"),
-            "Échec du collage : disk full"
+            "Échec du collage\u{a0}: disk full"
         );
         assert_eq!(
             tr_text(
                 "Object #3 would move the laser head 2 mm past the edge of the bed. \
                  Move it at least 2 mm back onto the bed."
             ),
-            "L'objet n° 3 ferait dépasser la tête de 2 mm du plateau. \
+            "L'objet n°\u{a0}3 ferait dépasser la tête de 2 mm du plateau. \
              Ramenez-le d'au moins 2 mm sur le plateau."
         );
         for name in ["Porte 2", "12", "#3", "", "Layer two", "Layers2"] {
             assert_eq!(tr_text(name), name);
             assert_eq!(tr_name(name), name);
         }
-        assert_eq!(t!("{name}: on", name = "Layer 2"), "Calque 2 : oui");
+        assert_eq!(t!("{name}: on", name = "Layer 2"), "Calque 2\u{a0}: oui");
     }
 
     #[test]

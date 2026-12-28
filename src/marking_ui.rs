@@ -62,7 +62,7 @@ impl Shape {
             Self::Polygon => {
                 "Mark three points or more, and end the marking. The first and last points are connected to form a polygon."
             }
-            Self::Line => "Mark at least two points to form a circle.",
+            Self::Line => "Mark two points to form a line.",
         }
     }
 
@@ -2530,7 +2530,7 @@ mod tests {
         assert_eq!(circle.arrows[2].1, circle.dots[0]);
         let line = guide_diagram(Shape::Line);
         assert!(line.dots[0].x < line.dots[1].x && line.dots[0].y < line.dots[1].y);
-        assert!(Shape::Line.guide().contains("circle")); // Retained locale wording, not geometry.
+        assert!(Shape::Line.guide().contains("line"));
     }
 
     #[test]
