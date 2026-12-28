@@ -1,10 +1,14 @@
 //! Applications menu (left rail) and the box, hexagon box, joint fit test,
-//! puzzle and tag dialogs. Each dialog edits a `Generator` and adds it with
-//! the shared `generate` command; checks and geometry live in the engine.
+//! puzzle, tag and living hinge dialogs. Each dialog edits a `Generator`,
+//! draws it as it is typed and adds it with the shared `generate` command;
+//! checks and geometry live in the engine.
 use super::*;
 use lasercraft::generators::{
-    BoxParams, FitTestParams, Generator, HexagonParams, Lid, PuzzleParams, TagParams,
+    BoxParams, FitTestParams, Generator, HexagonParams, HingeParams, Lid, Part, PuzzleParams,
+    TagParams,
 };
+use lasercraft::material_context::VectorOperation;
+use lasercraft::model::Point as Mm;
 use serde_json::Value;
 
 /// The lid choices: the lid, its switch's id and label.
@@ -24,7 +28,8 @@ fn lid_mut(generator: &mut Generator) -> Option<&mut Lid> {
     }
 }
 
-/// Typed fields per kind: the parameter's JSON name and its label.
+/// Typed fields per kind: the parameter's JSON name and its label. Lengths
+/// (names ending in `_mm`) are shown and typed in the display unit.
 fn fields(generator: &Generator) -> &'static [(&'static str, &'static str)] {
     match generator {
         Generator::Box(_) => &[
@@ -69,36 +74,61 @@ fn fields(generator: &Generator) -> &'static [(&'static str, &'static str)] {
             ("hole_x_mm", "Hole from left (mm)"),
             ("hole_y_mm", "Hole from top (mm)"),
         ],
+        Generator::Hinge(_) => &[
+            ("width_mm", "Width (mm)"),
+            ("height_mm", "Height (mm)"),
+            ("slit_mm", "Slit length (mm)"),
+            ("gap_mm", "Gap between slits (mm)"),
+            ("column_mm", "Column spacing (mm)"),
+        ],
     }
+}
+
+/// A field's label in the display unit.
+fn field_label(label: &str, units: DisplayUnits) -> String {
+    label.replace("(mm", &format!("({}", units.label()))
 }
 
 pub(super) struct GeneratorDialog {
     /// The values as last read; the box's switches change it directly.
     pub generator: Generator,
     inputs: Vec<Entity<InputState>>,
+    /// Each field's opening text and value: untouched, it keeps the exact value.
+    defaults: Vec<(String, Value)>,
+    /// The unit the lengths are in: the display unit when it opened.
+    units: DisplayUnits,
+    /// The middle of the rectangle a hinge fills.
+    center: Option<Mm>,
     focus: FocusHandle,
     pub error: Option<String>,
     /// Create was sent and its reply hasn't arrived yet.
     pub pending: bool,
     /// How many sheets the parts need, as last created.
     sheets: usize,
+    _redraw: Vec<Subscription>,
 }
 
 impl GeneratorDialog {
     /// The generator as typed, or which field isn't a number.
     fn read(&self, cx: &App) -> Result<Generator, String> {
         let mut value = serde_json::to_value(&self.generator).map_err(|e| e.to_string())?;
-        for ((key, label), input) in fields(&self.generator).iter().zip(&self.inputs) {
+        for (((key, label), input), (shown, default)) in fields(&self.generator)
+            .iter()
+            .zip(&self.inputs)
+            .zip(&self.defaults)
+        {
             let text = input.read(cx).value().trim().to_string();
-            value[*key] = if text.is_empty() && *key == "finger_mm" {
+            let missing = || format!("Enter a number for {}", field_label(label, self.units));
+            value[*key] = if text == *shown {
+                default.clone()
+            } else if text.is_empty() && *key == "finger_mm" {
                 Value::Null
+            } else if key.ends_with("_mm") {
+                json!(self.units.parse_length(&text).ok_or_else(missing)?)
             } else if let Ok(whole) = text.parse::<u64>() {
                 json!(whole)
             } else {
-                json!(
-                    text.parse::<f64>()
-                        .map_err(|_| format!("Enter a number for {label}"))?
-                )
+                json!(text.parse::<f64>().map_err(|_| missing())?)
             };
         }
         serde_json::from_value(value).map_err(|_| {
@@ -112,7 +142,7 @@ impl GeneratorDialog {
 impl Studio {
     pub(super) fn open_generator(
         &mut self,
-        generator: Generator,
+        mut generator: Generator,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -120,46 +150,85 @@ impl Studio {
             self.message = Notice::info(reason);
             return;
         }
+        let mut center = None;
+        if let Generator::Hinge(p) = &mut generator {
+            let selected = self.selected_upright_rectangle();
+            if let Some((x, y, w, h)) = selected.or_else(|| self.selected_marked_rectangle()) {
+                (p.width_mm, p.height_mm) = (w, h);
+                // Open on slits that fit a small area.
+                p.slit_mm = p.slit_mm.min(h / 2.);
+                center = selected.map(|_| Mm {
+                    x: x + w / 2.,
+                    y: y + h / 2.,
+                });
+            }
+        }
+        let units = self.display_units;
         let value = serde_json::to_value(&generator).unwrap_or_default();
-        let inputs = fields(&generator)
+        let defaults: Vec<_> = fields(&generator)
             .iter()
             .map(|(key, _)| {
                 let text = match &value[*key] {
                     Value::Null => String::new(),
-                    number => number.to_string(),
+                    number => match number.as_f64().filter(|_| key.ends_with("_mm")) {
+                        Some(mm) => units.format_length(mm),
+                        None => number.to_string(),
+                    },
                 };
+                (text, value[*key].clone())
+            })
+            .collect();
+        let inputs: Vec<_> = defaults
+            .iter()
+            .map(|(text, _)| {
                 cx.new(|cx| {
                     let mut state = InputState::new(window, cx);
-                    state.set_value(text, window, cx);
+                    state.set_value(text.clone(), window, cx);
                     state
                 })
             })
+            .collect();
+        // Redraw the preview as the fields change.
+        let redraw = inputs
+            .iter()
+            .map(|input| cx.observe(input, |_, _, cx| cx.notify()))
             .collect();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         self.generator = Some(GeneratorDialog {
             generator,
             inputs,
+            defaults,
+            units,
+            center,
             focus,
             error: None,
             pending: false,
             sheets: 1,
+            _redraw: redraw,
         });
     }
 
+    /// The generator as typed in the open dialog, its parts and how many
+    /// sheets they need, or why it can't be made.
+    fn generated(&self, cx: &App) -> Result<(Generator, Vec<Part>, usize), String> {
+        let dialog = self.generator.as_ref().ok_or("No generator is open")?;
+        let bed = (self.document.width_mm, self.document.height_mm);
+        let area = self.generator_area().map(|(_, _, w, h)| (w, h));
+        let generator = dialog.read(cx)?;
+        let (parts, sheets) = generator
+            .parts_within(bed, area)
+            .map_err(|e| e.to_string())?;
+        Ok((generator, parts, sheets))
+    }
+
     fn create_generated(&mut self, cx: &mut Context<Self>) {
-        let area = self.selected_marked_rectangle();
+        let area = self.generator_area();
+        let generated = self.generated(cx);
         let Some(dialog) = self.generator.as_mut().filter(|d| !d.pending) else {
             return;
         };
-        let bed = (self.document.width_mm, self.document.height_mm);
-        let generator = dialog.read(cx).and_then(|generator| {
-            generator
-                .parts_within(bed, area.map(|(_, _, w, h)| (w, h)))
-                .map(|(_, sheets)| (generator, sheets))
-                .map_err(|e| e.to_string())
-        });
-        let (generator, sheets) = match generator {
+        let (generator, _, sheets) = match generated {
             Ok(created) => created,
             Err(error) => {
                 dialog.error = Some(error);
@@ -174,11 +243,14 @@ impl Studio {
         dialog.sheets = sheets;
         dialog.error = None;
         dialog.pending = true;
+        let center = dialog.center;
         let mut arguments = serde_json::to_value(&generator).unwrap_or_default();
         arguments["expected_selection_epoch"] = json!(self.selection.observed.epoch);
         if let Some((x, y, w, h)) = area {
             arguments["center"] = json!({"x": x + w / 2., "y": y + h / 2.});
             arguments["area_mm"] = json!([w, h]);
+        } else if let Some(center) = center {
+            arguments["center"] = json!(center);
         }
         // The reply may arrive later; `finish_generator` closes the dialog.
         self.dispatch_selection("generate", arguments, Transition::Composed);
@@ -190,6 +262,34 @@ impl Studio {
             dialog.pending = false;
             dialog.error = Some(std::mem::take(&mut self.message).text);
         }
+    }
+
+    /// The marked area the open generator goes in: a hinge that fills a
+    /// selected rectangle goes there instead.
+    fn generator_area(&self) -> Option<(f64, f64, f64, f64)> {
+        let fills = |dialog: &GeneratorDialog| dialog.center.is_some();
+        self.selected_marked_rectangle()
+            .filter(|_| !self.generator.as_ref().is_some_and(fills))
+    }
+
+    /// The one selected Rectangle's left, top, width and height mm, unless
+    /// it is turned.
+    fn selected_upright_rectangle(&self) -> Option<(f64, f64, f64, f64)> {
+        let targets = &self.selection.observed.targets;
+        let [lasercraft::composition::SelectionTarget::Shape { id }] = targets[..] else {
+            return None;
+        };
+        let shape = self.document.shapes.iter().find(|s| s.id() == id)?;
+        let Shape::Rectangle { transform, .. } = shape else {
+            return None;
+        };
+        let bounds = lasercraft::controller::targets_bounds_in(&self.document, targets).ok()?;
+        (transform.skew_x.abs() < 1e-9 && transform.skew_y.abs() < 1e-9).then_some((
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            bounds.height,
+        ))
     }
 
     /// The selected rectangular marked area (left, top, width, height) mm:
@@ -282,6 +382,11 @@ impl Studio {
                 "Tag",
                 Some(Generator::Tag(TagParams::default())),
             ),
+            (
+                "applications-hinge",
+                "Living hinge",
+                Some(Generator::Hinge(HingeParams::default())),
+            ),
         ] {
             menu = menu.child(
                 div()
@@ -322,8 +427,73 @@ impl Studio {
             .child(menu)
     }
 
-    /// A switch on the box dialog, `generator-{key}`, and what a click does
-    /// to the generator.
+    /// The parts drawn to fit a strip of the dialog: cuts dark, labels light.
+    fn generator_preview(parts: Vec<Part>) -> impl IntoElement {
+        let lines: Vec<(bool, Vec<Vec<Mm>>)> = parts
+            .iter()
+            .filter_map(|part| {
+                let contours = part.outline.world_layout_contours(Default::default());
+                Some((part.operation == VectorOperation::Cut, contours.ok()?))
+            })
+            .collect();
+        let points = || {
+            lines
+                .iter()
+                .flat_map(|(_, contours)| contours.iter().flatten())
+        };
+        let (mut min, mut max) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+        for p in points() {
+            (min.0, min.1) = (min.0.min(p.x), min.1.min(p.y));
+            (max.0, max.1) = (max.0.max(p.x), max.1.max(p.y));
+        }
+        div()
+            .debug_selector(|| "generator-preview".into())
+            .h(px(150.))
+            .border_1()
+            .border_color(rgb(palette().border))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        let (width, height) = (max.0 - min.0, max.1 - min.1);
+                        let room = (
+                            f64::from(f32::from(bounds.size.width)) - 12.,
+                            f64::from(f32::from(bounds.size.height)) - 12.,
+                        );
+                        let scale = (room.0 / width.max(1e-6)).min(room.1 / height.max(1e-6));
+                        let centre = bounds.center();
+                        let at = |p: &Mm| {
+                            point(
+                                centre.x + px(((p.x - min.0 - width / 2.) * scale) as f32),
+                                centre.y + px(((p.y - min.1 - height / 2.) * scale) as f32),
+                            )
+                        };
+                        for (cut, contours) in &lines {
+                            let mut path = PathBuilder::stroke(px(1.));
+                            for contour in contours {
+                                for (i, p) in contour.iter().enumerate() {
+                                    match i {
+                                        0 => path.move_to(at(p)),
+                                        _ => path.line_to(at(p)),
+                                    }
+                                }
+                            }
+                            let colour = match cut {
+                                true => palette().text,
+                                false => palette().text_muted,
+                            };
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, rgb(colour));
+                            }
+                        }
+                    },
+                )
+                .size_full(),
+            )
+    }
+
+    /// A switch on the box or hinge dialog, `generator-{key}`, and what a
+    /// click does to the generator.
     fn generator_switch(
         &self,
         key: &'static str,
@@ -374,6 +544,10 @@ impl Studio {
                 .cursor_pointer()
                 .child(label)
         };
+        let (preview, refusal) = match self.generated(cx) {
+            Ok((_, parts, _)) => (Some(Self::generator_preview(parts)), None),
+            Err(refusal) => (None, Some(refusal)),
+        };
         let mut grid = div().flex().flex_wrap().gap(px(8.));
         for (index, ((_, label), input)) in fields(&dialog.generator)
             .iter()
@@ -386,7 +560,11 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().text_color(rgb(palette().text_muted)).child(*label))
+                    .child(
+                        div()
+                            .text_color(rgb(palette().text_muted))
+                            .child(field_label(label, dialog.units)),
+                    )
                     .child(
                         div()
                             .debug_selector(move || format!("generator-field-{index}"))
@@ -452,7 +630,48 @@ impl Studio {
                     panel.child(row)
                 },
             )
-            .when_some(self.selected_marked_rectangle(), |panel, (_, _, w, h)| {
+            .when_some(
+                match &dialog.generator {
+                    Generator::Hinge(p) => Some(p.sideways),
+                    _ => None,
+                },
+                |panel, current| {
+                    let mut row = div().flex().gap(px(6.));
+                    for (sideways, key, label) in [
+                        (false, "hinge-upright", "Slits up and down"),
+                        (true, "hinge-sideways", "Slits side to side"),
+                    ] {
+                        let choose = move |g: &mut Generator| {
+                            if let Generator::Hinge(p) = g {
+                                p.sideways = sideways;
+                            }
+                        };
+                        let on = current == sideways;
+                        row = row.child(self.generator_switch(key, label, on, choose, cx));
+                    }
+                    panel.child(row).child(
+                        div()
+                            .whitespace_normal()
+                            .text_color(rgb(palette().text_muted))
+                            .child(
+                                "The sheet bends around a line along the slits. Longer slits, \
+                                 smaller gaps and closer columns bend more easily. If they \
+                                 reach the edge of a part you also cut, put the hinge on its own \
+                                 layer above the part's, so it is cut before the part comes loose.",
+                            ),
+                    )
+                },
+            )
+            .children(preview)
+            .when(dialog.center.is_some(), |panel| {
+                panel.child(
+                    div()
+                        .debug_selector(|| "generator-rectangle".into())
+                        .text_color(rgb(palette().text_muted))
+                        .child("Centred on the selected rectangle"),
+                )
+            })
+            .when_some(self.generator_area(), |panel, (_, _, w, h)| {
                 panel.child(
                     div()
                         .debug_selector(|| "generator-marked-area".into())
@@ -462,7 +681,7 @@ impl Studio {
                         )),
                 )
             })
-            .when_some(dialog.error.clone(), |panel, error| {
+            .when_some(refusal.or_else(|| dialog.error.clone()), |panel, error| {
                 panel.child(div().text_color(rgb(palette().danger)).child(error))
             })
             .child(

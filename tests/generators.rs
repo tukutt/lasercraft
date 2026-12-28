@@ -240,3 +240,58 @@ fn generated_puzzles_and_tags_plan_as_cuts() {
         "the generated outlines are planned"
     );
 }
+
+/// Cutting a panel `x` mm from both sides of the canvas with a hinge 60 mm
+/// wide in its middle: how many cuts the job Process sends makes before the
+/// panel's outline, and how many in all.
+fn cuts_before_outline(x: f64, hinge: serde_json::Value, own_layer: bool) -> (usize, usize) {
+    use lasercraft::material_context::VectorOperation;
+    let mut c = lasercraft::Controller::new();
+    let epoch = c.vector_state().selection_epoch;
+    let panel = c
+        .create_rectangle(x, 100., 300. - 2. * x, 100., Default::default(), epoch)
+        .unwrap();
+    let epoch = c.vector_state().selection_epoch;
+    c.set_vector_operation(panel, VectorOperation::Cut, epoch)
+        .unwrap();
+    let (ids, _) = c
+        .generate(&serde_json::from_value(hinge).unwrap(), None, None)
+        .unwrap();
+    assert_eq!(
+        c.document().vector_operation(ids[0]),
+        Some(VectorOperation::Cut)
+    );
+    if own_layer {
+        c.set_targets_layer(&[SelectionTarget::Shape { id: ids[0] }], 5)
+            .unwrap();
+        c.move_layer(5, 0).unwrap();
+    }
+    let context = PlanarJobContext {
+        profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
+        material_category: MaterialCategory::Wood,
+        translation: PlanarTranslation::explicit_offline(29., 0.),
+        manual_distance_mm: Some(10.),
+    };
+    let job = lasercraft::job::prepare_ordinary_planar_job(c.document(), context).unwrap();
+    let plan = job.processing.vector_execution_plan.unwrap();
+    let outline = plan
+        .runs
+        .iter()
+        .position(|run| plan.records[run.record_index].source_id == panel);
+    (outline.unwrap(), plan.runs.len())
+}
+
+#[test]
+fn a_hinge_is_cut_before_the_panel_around_it() {
+    let inside = json!({"kind":"hinge","width_mm":60,"height_mm":90,"slit_mm":15});
+    assert_eq!(cuts_before_outline(50., inside, false), (165, 166));
+    // Nearly as many slits as a hinge may have are still ordered.
+    let most = json!({"kind":"hinge","width_mm":150,"height_mm":90,"slit_mm":15,"column_mm":0.95});
+    let (before, all) = cuts_before_outline(50., most, false);
+    assert!(before == all - 1 && all > 800, "{before} of {all}");
+    // Slits that run out through the panel's edges touch its outline, so
+    // inside first can't tell them apart and may cut the outline partway.
+    // On its own layer, moved to the top, the hinge goes first.
+    let across = json!({"kind":"hinge","width_mm":60,"height_mm":100,"slit_mm":15});
+    assert_eq!(cuts_before_outline(120., across, true), (195, 196));
+}

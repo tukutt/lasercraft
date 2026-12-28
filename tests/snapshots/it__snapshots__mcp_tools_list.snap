@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-173 tools (* marks a required argument), full list sha256 cdeae7c356bfb6d1664864da1cd89e6fcd76a9eb2843c74d64e5cfc2ed137812
+173 tools (* marks a required argument), full list sha256 97bc66ccfd617f98a48ed007be81c69bbd389d35e99e69045b8a3fdf5e1e310b
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -755,10 +755,10 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: 7c5bebd39677c3e5
 
 ## generate
-Generate a finger-joint box (panels laid out flat; lid closed, open, sliding or hinged), a hexagon box, a joint fit test (finger-joint pairs at several kerfs, labels set to Score), a jigsaw puzzle (border and cut lines) or a tag (rounded rectangle with a hole) as compound paths, centred on `center` or the canvas, grouped and selected. One undoable edit; returns the new ids. Omitted parameters take their defaults; unusable ones are refused with what to change.
+Generate a finger-joint box (panels laid out flat; lid closed, open, sliding or hinged), a hexagon box, a joint fit test (finger-joint pairs at several kerfs, labels set to Score), a jigsaw puzzle (border and cut lines), a tag (rounded rectangle with a hole) or a living hinge (staggered slits that let a sheet bend) as compound paths, centred on `center` or the canvas, grouped and selected. One undoable edit; returns the new ids. Omitted parameters take their defaults; unusable ones are refused with what to change.
 arguments: center, area_mm, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 6e190b96fef3fdac
+schema sha256: 5b8a66baf5602575
 
 ## create_line
 Create and select one directed open Line from a start point and signed endpoint delta in one Undo step. A required selection epoch refuses changed selection; attached use also requires current document identity and revision.

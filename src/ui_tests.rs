@@ -5974,6 +5974,76 @@ fn applications_menu_generates_a_selected_box(cx: &mut TestAppContext) {
     );
 }
 
+/// The hinge takes the selected rectangle's size and place, shows the slits
+/// as it is typed, and refuses a gap that leaves no material.
+#[gpui::test]
+fn living_hinge_fills_the_selected_rectangle(cx: &mut TestAppContext) {
+    use lasercraft::composition::{SelectionTarget, targets_bounds};
+    use lasercraft::generators::Generator;
+    use lasercraft::material_context::VectorOperation;
+    let (view, cx) = open(cx, Studio::new());
+    draw_rectangle(cx, &view);
+    let (panel, drawn) = view.read_with(cx, |studio, _| {
+        let id = studio.document.shapes[0].id();
+        let targets = [SelectionTarget::Shape { id }];
+        (id, targets_bounds(&studio.document, &targets).unwrap())
+    });
+    click(cx, "rail-9");
+    click(cx, "applications-hinge");
+    bounds(cx, "generator-rectangle");
+    bounds(cx, "generator-preview");
+    view.read_with(cx, |studio, _| {
+        let Some(Generator::Hinge(p)) = studio.generator.as_ref().map(|d| &d.generator) else {
+            panic!("the hinge dialog is open");
+        };
+        assert_eq!((p.width_mm, p.height_mm), (drawn.width, drawn.height));
+    });
+    let type_into = |cx: &mut VisualTestContext, field: usize, text: &str| {
+        click(cx, &format!("generator-field-{field}"));
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(text);
+        cx.run_until_parked();
+    };
+    // No material between slits: no preview, and nothing is added.
+    type_into(cx, 2, "10");
+    type_into(cx, 3, "0");
+    assert!(cx.debug_bounds("generator-preview").is_none());
+    click(cx, "generator-create");
+    view.read_with(cx, |studio, _| {
+        let dialog = studio.generator.as_ref().expect("dialog stays open");
+        let error = dialog.error.as_deref().unwrap_or_default();
+        assert!(
+            error.starts_with("The gap must be at least 0.5 mm"),
+            "{error}"
+        );
+        assert_eq!(studio.document.shapes.len(), 1);
+    });
+    type_into(cx, 3, "2");
+    click(cx, "generator-hinge-sideways");
+    bounds(cx, "generator-preview");
+    click(cx, "generator-create");
+    settle(cx, &view, "hinge added", |studio| {
+        studio.generator.is_none() && studio.document.shapes.len() == 2
+    });
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.message,
+            "Living hinge added, set to Cut; Undo removes it"
+        );
+        let mut ids = studio.document.shapes.iter().map(|shape| shape.id());
+        let id = ids.find(|id| *id != panel).unwrap();
+        assert_eq!(
+            studio.document.vector_operation(id),
+            Some(VectorOperation::Cut)
+        );
+        let b = targets_bounds(&studio.document, &[SelectionTarget::Shape { id }]).unwrap();
+        // Side to side, the slits reach both edges of the rectangle.
+        assert!((b.x - drawn.x).abs() < 0.01 && (b.width - drawn.width).abs() < 0.01);
+        let middle = |y: f64, height: f64| y + height / 2.;
+        assert!((middle(b.y, b.height) - middle(drawn.y, drawn.height)).abs() < 0.01);
+    });
+}
+
 /// With a narrow marked area selected, the joint fit test is placed inside
 /// it, laid out to fit at the default finger width; one too small for it
 /// keeps the dialog open with the reason.

@@ -6,7 +6,7 @@ use crate::job::MACHINE_BED_MM;
 use lasercraft_model::code::{CodeKind, CodeSpec};
 use lasercraft_model::curves::CurveTransform;
 use lasercraft_model::generators::{
-    BoxParams, FitTestParams, Generator, HexagonParams, Lid, PuzzleParams, TagParams,
+    BoxParams, FitTestParams, Generator, HexagonParams, HingeParams, Lid, PuzzleParams, TagParams,
 };
 use std::f64::consts::{PI, TAU};
 use std::fmt::Write;
@@ -1569,6 +1569,13 @@ pub const TEMPLATES: &[Template] = &[
         Boxes,
         "Six-sided box: the sides finger-joint into the bottom and lid and butt at the corners.",
         || Generator::Hexagon(HexagonParams::default()),
+    ),
+    generator(
+        "living-hinge",
+        "Living hinge",
+        Boxes,
+        "Columns of slits that let a sheet bend, sized to your numbers or the selected rectangle.",
+        || Generator::Hinge(HingeParams::default()),
     ),
     drawing(
         "glue-up-box",

@@ -2228,7 +2228,7 @@ impl Controller {
         Ok(ids)
     }
 
-    /// Add a generated box, fit test, puzzle or tag as named compound paths
+    /// Add a generated box, fit test, puzzle, tag or hinge as named compound paths
     /// set to Cut (labels to Score), centred on `center` (or the canvas),
     /// grouped when there are several, and select it; one undoable edit.
     /// Returns the new shape ids and how many sheets the parts need (a box
