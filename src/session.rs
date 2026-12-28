@@ -840,6 +840,7 @@ impl SessionState {
                 | Command::DeleteTargets(_)
                 | Command::TranslateTargets(_)
                 | Command::RotateTargets(_)
+                | Command::SkewTargets(_)
                 | Command::FlipTargets(_)
                 | Command::CombineTargets(_)
                 | Command::OffsetTargets(_)

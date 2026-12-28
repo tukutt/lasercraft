@@ -209,10 +209,17 @@ impl Studio {
                             // A drag's live readout is not a typed draft.
                             InputEvent::Change if this.canvas_gesture.is_some() => {}
                             InputEvent::Change => {
+                                // Enter reports a change after it applied the
+                                // field, with the text it already had.
+                                let text = input.read(cx).value().to_string();
+                                if this.transform_typed[field] == text {
+                                    return;
+                                }
+                                this.transform_typed[field].clone_from(&text);
                                 this.cancel_clipboard();
                                 if let Some(draft) = this.transform_draft.as_mut()
                                     && draft.origin == this.selection.observed
-                                    && draft.replace(field, &input.read(cx).value())
+                                    && draft.replace(field, &text)
                                 {
                                     this.transform_edit_generation =
                                         this.transform_edit_generation.wrapping_add(1);
@@ -253,6 +260,7 @@ impl Studio {
         for (field, input) in self.transform_inputs.as_ref().unwrap().iter().enumerate() {
             let value = self.inline_transform_value(field);
             if input.read(cx).value().as_ref() != value {
+                self.transform_typed[field].clone_from(&value);
                 input.update(cx, |state, cx| state.set_value(value, window, cx));
             }
             let placeholder = self.inline_transform_placeholder();
@@ -272,6 +280,7 @@ impl Studio {
             let b = drag.preview();
             let at = self.transform_reference.anchor.point(b);
             match (field, drag.angle()) {
+                (5.., _) => "0".into(),
                 (4, Some(angle)) => transform_ui::format_angle(angle),
                 (4, None) => self
                     .transform_draft
@@ -409,14 +418,33 @@ impl Studio {
                 ),
             )
             .child(
-                row()
-                    .child(self.anchor_picker(true, cx))
-                    .child(self.inline_transform_input(4, cx))
-                    .child(
-                        div()
-                            .text_color(rgb(palette().text_muted))
-                            .child("Rotation centre"),
-                    ),
+                row().child(self.anchor_picker(true, cx)).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            row().child(self.inline_transform_input(4, cx)).child(
+                                div()
+                                    .text_color(rgb(palette().text_muted))
+                                    .child("Rotation centre"),
+                            ),
+                        )
+                        .child(
+                            row()
+                                .child(self.inline_transform_input(5, cx))
+                                .child(
+                                    div()
+                                        .w(px(26.))
+                                        .flex_shrink_0()
+                                        .text_center()
+                                        .text_color(rgb(palette().text_muted))
+                                        .whitespace_nowrap()
+                                        .child("Skew"),
+                                )
+                                .child(self.inline_transform_input(6, cx)),
+                        ),
+                ),
             )
     }
     /// Nine dots for a point of the selection box: what rotation turns
@@ -561,7 +589,8 @@ impl Studio {
             1 => NumberStep::length(self.display_units, 0., height),
             2 => NumberStep::length(self.display_units, 0.1, width),
             3 => NumberStep::length(self.display_units, 0.1, height),
-            _ => NumberStep::number(-360., 360.),
+            4 => NumberStep::number(-360., 360.),
+            _ => NumberStep::number(-80., 80.),
         };
         let paste_input = input.clone();
         div()
@@ -588,7 +617,11 @@ impl Studio {
             })
             .cursor_text()
             .on_hover(Studio::hint(
-                "Geometry · Enter or leave field to apply · Escape to cancel",
+                match field {
+                    5 => "Leans the top to the right, below 0 to the left · Added to the shape as it is",
+                    6 => "Lowers the right side, below 0 raises it · Added to the shape as it is",
+                    _ => "Geometry · Enter or leave field to apply · Escape to cancel",
+                },
                 cx,
             ))
             .on_mouse_down(
@@ -638,7 +671,7 @@ impl Studio {
                 div()
                     .w(px(11.))
                     .text_color(rgb(palette().text_muted))
-                    .child(["X", "Y", "W", "H", "°"][field]),
+                    .child(["X", "Y", "W", "H", "°", "X", "Y"][field]),
             )
             .child(stepped_input(
                 format!("transform-step-{field}"),

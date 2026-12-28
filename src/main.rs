@@ -1488,7 +1488,9 @@ struct Studio {
     code_subscriptions: Vec<Subscription>,
     transform_draft: Option<TransformDraft>,
     transform_edit_generation: u64,
-    transform_inputs: Option<[Entity<InputState>; 5]>,
+    transform_inputs: Option<[Entity<InputState>; 7]>,
+    /// The text each of them last held, to tell edits from other changes.
+    transform_typed: [String; 7],
     transform_subscriptions: Vec<Subscription>,
     /// The selected rectangle's corner radius.
     corner_field: Option<length_field_ui::LengthField>,
@@ -1985,6 +1987,7 @@ impl Studio {
             transform_draft: None,
             transform_edit_generation: 0,
             transform_inputs: None,
+            transform_typed: Default::default(),
             transform_subscriptions: Vec::new(),
             corner_field: None,
             number_steps: Default::default(),

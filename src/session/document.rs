@@ -580,6 +580,7 @@ impl SessionHandle {
                 | Command::TranslateTargets(_)
                 | Command::ResizeTargets(_)
                 | Command::RotateTargets(_)
+                | Command::SkewTargets(_)
                 | Command::FlipTargets(_)
                 | Command::CombineTargets(_)
                 | Command::OffsetTargets(_)

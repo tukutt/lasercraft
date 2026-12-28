@@ -1447,6 +1447,18 @@ fn run_labelled_command(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::SkewTargets(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let changed = controller.skew_targets(
+                &args.targets,
+                args.horizontal_degrees,
+                args.vertical_degrees,
+                args.pivot,
+            )?;
+            Ok(
+                json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
+            )
+        }
         Command::TranslateTargets(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
             let result = controller.translate_targets(&args.targets, args.delta_x, args.delta_y)?;

@@ -605,6 +605,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "skew",
+        "skew_targets",
+        "Slant selected objects by horizontal and vertical degrees",
+    ),
+    (
+        "object",
         "resize",
         "resize_targets",
         "Resize document objects",

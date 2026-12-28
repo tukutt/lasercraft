@@ -464,7 +464,7 @@ fn design_text(
 - Text: pick a family from `list_fonts`, then `add_text` (size in points, placed by the middle of its baseline or by its top-left).
 - Ready-made parts: `generate` makes a box, joint fit test (to pick the kerf before cutting a box), jigsaw puzzle or tag; `add_code` adds a QR code, a Data Matrix code (smaller) or a barcode.
 - Shape building: `combine_targets` welds, subtracts, intersects or excludes closed shapes; `offset_targets` adds an outline around shapes or text.
-- Arranging: `targets_bounds` reads sizes; `set_targets_bounds`, `set_targets_position`, `align_targets`, `rotate_targets` and `delete_targets` change them.
+- Arranging: `targets_bounds` reads sizes; `set_targets_bounds`, `set_targets_position`, `align_targets`, `rotate_targets`, `skew_targets` and `delete_targets` change them.
 - Laser operations: select the parts with `select_targets` (change \"replace\"), then give those same targets to `set_targets_vector_operation` with \"cut\" (cuts through), \"score\" (a line on the surface) or \"fill\" (engraves the area inside closed outlines). Engraved text usually uses fill; the outline that frees the piece uses cut.
 - Check your work: `render_canvas` returns a picture (Cut red, Score blue, Fill black, 10 mm grid) and `preview` lists every shape's id, kind, bounds and operation. Look, then fix what is wrong.
 - Finish by grouping all the parts with `group_targets`, then say what you made and how big it is. Don't prepare or start a job: the owner does that in the app.",

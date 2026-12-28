@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-183 tools (* marks a required argument), full list sha256 f47cb2ebdc7166d823d50bd1212c36d93e089bedf0ae4baf3eaad5f4ed10f2f7
+184 tools (* marks a required argument), full list sha256 62c45bd24ced49c8c3fa8d6bd88a4a0a45f856c599c0550488eaf272073f5051
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -447,6 +447,12 @@ Rotate retained targets clockwise by degrees around a point of their union box (
 arguments: targets*, degrees*, pivot, expected_selection_epoch
 annotations: none
 schema sha256: a4446ab9e90c1383
+
+## skew_targets
+Slant retained targets together by horizontal and vertical degrees about a point of their union box (its center unless pivot names another) in one undoable edit. Angles add to the shape as it is now; the result must stay on the bed.
+arguments: targets*, horizontal_degrees, vertical_degrees, pivot, expected_selection_epoch
+annotations: none
+schema sha256: d67e851056b2f216
 
 ## flip_targets
 Reflect retained targets horizontally or vertically around their shared projected local-box center in one history step, preserving editable data and selection.

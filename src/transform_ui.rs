@@ -31,8 +31,8 @@ impl Default for Reference {
 #[derive(Clone, Debug)]
 pub struct TransformDraft {
     pub origin: Observed,
-    pub values: [String; 5],
-    original: [String; 5],
+    pub values: [String; 7],
+    original: [String; 7],
     /// Current rotation of the selection; the angle field edits it absolutely.
     angle: f64,
     pub units: DisplayUnits,
@@ -60,7 +60,8 @@ impl TransformDraft {
             [at.x, at.y, bounds.width, bounds.height].map(|v| units.format_length(v));
         let angle = lasercraft::controller::targets_rotation_in(document, &origin.targets)
             .map_err(|error| error.to_string())?;
-        let values = [x, y, w, h, format_angle(angle)];
+        // A skew is added to the shape as it is, so its two fields rest at 0.
+        let values = [x, y, w, h, format_angle(angle), "0".into(), "0".into()];
         Ok(Self {
             origin,
             angle,
@@ -103,6 +104,16 @@ impl TransformDraft {
                 json!({"targets":self.origin.targets,"expected_selection_epoch":self.origin.epoch,"degrees":degrees,"pivot":self.reference.pivot}),
             ));
         }
+        if field > 4 {
+            let degrees = DisplayUnits::Mm
+                .parse_length(&self.values[field])
+                .ok_or("Enter a skew angle in degrees")?;
+            let axis = ["horizontal_degrees", "vertical_degrees"][field - 5];
+            return Ok((
+                "skew_targets",
+                json!({"targets":self.origin.targets,"expected_selection_epoch":self.origin.epoch,axis:degrees,"pivot":self.reference.pivot}),
+            ));
+        }
         let value = self
             .units
             .parse_length(&self.values[field])
@@ -138,7 +149,7 @@ impl TransformDraft {
         field: usize,
     ) -> Result<Self, String> {
         let mut fresh = Self::with_units(document, origin, self.units, self.reference)?;
-        for i in 0..5 {
+        for i in 0..7 {
             if i != field && self.values[i] != self.original[i] {
                 fresh.values[i] = self.values[i].clone();
             }
@@ -234,7 +245,10 @@ mod tests {
             epoch: 3,
         };
         let mut d = TransformDraft::new(c.document(), origin.clone()).unwrap();
-        assert_eq!(d.values, ["20", "20", "90", "65", "0"].map(String::from));
+        assert_eq!(
+            d.values,
+            ["20", "20", "90", "65", "0", "0", "0"].map(String::from)
+        );
         assert!(d.replace(3, "130"));
         assert_eq!(
             d.request(3, true).unwrap(),
