@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub struct ScoreSettings {
     #[schemars(range(min = 0, max = 100))]
     pub power_percent: f64,
-    #[schemars(extend("exclusiveMinimum" = 0))]
+    #[schemars(range(min = 1))]
     pub speed_mm_s: f64,
 }
 

@@ -9824,6 +9824,15 @@ fn a_layer_runs_several_operations_from_the_layer_tab(cx: &mut TestAppContext) {
         let first = &studio.document.layers[0].settings;
         assert_ne!(first.cut.settings.power_percent, 64.);
     });
+    enter(cx, 1, "0.5");
+    let refusal = "The Cut speed of operation 3 of Layer 1 is under 1 mm/s, the slowest allowed for the laser";
+    settle(cx, &view, "too slow a cut refused", |studio| {
+        studio.message == *"The slowest laser speed is 1 mm/s" || studio.message == *refusal
+    });
+    view.read_with(cx, |studio, _| {
+        let cut = &studio.document.layers[0].more[1].settings.cut.settings;
+        assert!(cut.speed_mm_s >= 1.);
+    });
 
     // To the top: the tab then edits it in full.
     click(cx, "layer-operation-up-3");

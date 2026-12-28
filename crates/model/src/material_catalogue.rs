@@ -377,7 +377,9 @@ fn projection(row: &Value, key: &RecipeKey) -> SupportedProjection {
                     passes,
                     cut_options: Default::default(),
                 };
-                if settings.validate().is_ok() {
+                if let Err(slow) = crate::laser_speed::check(speed_mm_s) {
+                    (None, Some(slow.to_string()))
+                } else if settings.validate().is_ok() {
                     (Some(settings), None)
                 } else {
                     (

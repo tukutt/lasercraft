@@ -938,6 +938,23 @@ mod tests {
         import_xs(&sample_xs(), &FontRegistry::bundled()).unwrap()
     }
 
+    /// A project keeps the speed it was made with, however slow: only the job
+    /// refuses it.
+    #[test]
+    fn a_speed_under_1_mm_s_is_imported_as_it_is() {
+        let mut binding = VectorAssignment::defaults(1);
+        let values = serde_json::json!({"power": 80, "speed": 0.5, "repeat": 1});
+        let mut notes = ImportWarnings::default();
+        let values = values.as_object().unwrap();
+        vector_settings(&mut binding, "VECTOR_CUTTING", values, &mut notes);
+        assert_eq!(binding.cut.settings.speed_mm_s, 0.5);
+        assert_eq!(binding.active_operation, VectorOperation::Cut);
+        assert!(binding.check_laser_speed().is_err());
+        let mut engrave = EngraveSettings::default();
+        bitmap_settings(&mut engrave, values, &mut notes);
+        assert_eq!(engrave.speed_mm_s, 0.5);
+    }
+
     #[test]
     fn canvases_become_named_sheets_of_a_named_project() {
         let import = opened();

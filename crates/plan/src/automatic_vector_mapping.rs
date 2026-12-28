@@ -22,7 +22,7 @@ use crate::{
 use sha2::{Digest, Sha256};
 
 pub const MAPPING_REVISION: &str = "automatic_straight_renderer_grid_identity_v1";
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("Automatic vector preparation refused: {self:?}")]
 pub enum MappingError {
     UnsupportedSource,
@@ -34,10 +34,15 @@ pub enum MappingError {
     Planner(ordering::Refusal),
     Compile(PreparedProcessingError),
     Job(PlanarJobError),
+    #[error("{0}")]
+    SlowLaser(String),
 }
 impl crate::ErrorCode for MappingError {
     fn code(&self) -> &'static str {
-        "automatic_vector_preparation_refused"
+        match self {
+            Self::SlowLaser(_) => "laser_speed_too_slow",
+            _ => "automatic_vector_preparation_refused",
+        }
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +129,9 @@ pub fn prepare(
     let masked = document
         .for_output()
         .map_err(|_| MappingError::InvalidSource)?;
+    document
+        .check_job_laser_speeds(&masked)
+        .map_err(|error| MappingError::SlowLaser(error.to_string()))?;
     let document = &*masked;
     let shapes: Vec<_> = document
         .output_shapes(crate::output::OutputScope::PRIMARY)

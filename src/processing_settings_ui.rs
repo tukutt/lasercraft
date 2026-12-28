@@ -1,6 +1,7 @@
 //! Local inspector drafts. Accepted settings remain owned by the shared document.
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
 use lasercraft::app_preferences::decimal;
+use lasercraft::laser_speed::MIN_LASER_SPEED_MM_S;
 use lasercraft::{
     composition::SelectionTarget,
     controller::resolve_target_leaf_ids,
@@ -150,8 +151,8 @@ impl ProcessingDraft {
         decimal(self.values[1].trim())
             .parse::<f64>()
             .ok()
-            .filter(|value| value.is_finite() && *value > 0.0 && (*value * 60.0).is_finite())
-            .ok_or_else(|| "Enter a finite speed greater than 0 mm/s".into())
+            .filter(|value| *value >= MIN_LASER_SPEED_MM_S && (*value * 60.0).is_finite())
+            .ok_or_else(|| "Enter a speed of at least 1 mm/s".into())
     }
 
     fn passes(&self) -> Result<u8, String> {
@@ -239,6 +240,7 @@ mod tests {
             (0, "NaN"),
             (0, "100.01"),
             (1, "0"),
+            (1, "0.99"),
             (1, "-1"),
             (1, "inf"),
             (1, "1e308"),

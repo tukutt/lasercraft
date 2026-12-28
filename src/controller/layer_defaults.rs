@@ -174,6 +174,9 @@ impl Controller {
             .into_iter()
             .find(|row| row.layer == layer)
             .ok_or("No objects are on that layer")?;
+        for settings in std::iter::once(&row.settings).chain(row.more.iter().map(|o| &o.settings)) {
+            settings.check_laser_speed()?;
+        }
         let mut settings = row.settings;
         // A default serves every project, whatever its material.
         detach(&mut settings.score);

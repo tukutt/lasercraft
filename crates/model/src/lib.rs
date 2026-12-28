@@ -24,6 +24,7 @@ pub mod handles;
 pub mod history;
 pub mod index;
 pub mod io;
+pub mod laser_speed;
 pub mod layer_material;
 pub mod layer_operations;
 pub mod layer_ordering;

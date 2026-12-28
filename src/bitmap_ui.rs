@@ -1,6 +1,7 @@
 //! A local edit buffer only; shared raster controllers own committed settings.
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
 use lasercraft::app_preferences::decimal;
+use lasercraft::laser_speed::MIN_LASER_SPEED_MM_S;
 use lasercraft::raster::{BitmapMode, EngraveSettings, Halftone, ImageAdjustments};
 #[derive(Clone, Debug, PartialEq)]
 pub struct BitmapDraft {
@@ -147,8 +148,8 @@ impl BitmapDraft {
                 "Power must be 0–100%.",
             ),
             (1, Some(v)) => (
-                v.is_finite() && v > 0. && (v * 60.).is_finite(),
-                "Speed must be a positive finite value.",
+                v >= MIN_LASER_SPEED_MM_S && (v * 60.).is_finite(),
+                "Speed must be at least 1 mm/s.",
             ),
             (2, Some(v)) => (
                 (1. ..=10.).contains(&v),
@@ -159,7 +160,7 @@ impl BitmapDraft {
                 "Lines per cm must be a whole number, 1–300.",
             ),
             (0, _) => (false, "Power must be 0–100%."),
-            (1, _) => (false, "Speed must be a positive finite value."),
+            (1, _) => (false, "Speed must be at least 1 mm/s."),
             (2, _) => (false, "Pass must be a whole number, 1–10."),
             _ => (false, "Lines per cm must be a whole number, 1–300."),
         };
