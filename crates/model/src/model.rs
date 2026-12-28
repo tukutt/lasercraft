@@ -301,7 +301,7 @@ pub enum ProcessingMode {
 pub struct ProcessSettings {
     #[schemars(range(min = 0, max = 100))]
     pub power_percent: f64,
-    #[schemars(extend("exclusiveMinimum" = 0))]
+    #[schemars(range(min = 1))]
     pub speed_mm_s: f64,
     #[schemars(range(min = 1, max = 10))]
     pub passes: u8,
@@ -327,7 +327,7 @@ pub struct ProcessSettingsPatch {
         deserialize_with = "deserialize_present_patch_field",
         skip_serializing_if = "Option::is_none"
     )]
-    #[schemars(with = "f64", extend("exclusiveMinimum" = 0))]
+    #[schemars(with = "f64", range(min = 1))]
     pub speed_mm_s: Option<f64>,
     #[serde(
         default,
@@ -529,6 +529,7 @@ impl ProcessSettingsPatch {
             settings.power_percent = value;
         }
         if let Some(value) = self.speed_mm_s {
+            crate::laser_speed::check(value)?;
             settings.speed_mm_s = value;
         }
         if let Some(value) = self.passes {

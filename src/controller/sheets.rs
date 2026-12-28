@@ -334,6 +334,7 @@ impl Controller {
         document.keep_warps(&self.document);
         self.settle_arrays(document)?;
         self.document.check_locked_unchanged(document)?;
+        document.check_entered_laser_speeds(&self.document)?;
         // The other sheets were validated when they were made; check only the
         // candidate, then the aggregate it joins.
         document.validate()?;

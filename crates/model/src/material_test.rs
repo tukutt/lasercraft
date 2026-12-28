@@ -246,6 +246,9 @@ impl MaterialTestGrid {
         }
         self.columns.validate("Columns", self.operation)?;
         self.rows.validate("Rows", self.operation)?;
+        if ![self.columns.parameter, self.rows.parameter].contains(&TestParameter::Speed) {
+            crate::laser_speed::check(self.base.speed_mm_s)?;
+        }
         let density = crate::raster::MIN_DENSITY_LINES_CM..=crate::raster::MAX_DENSITY_LINES_CM;
         if !density.contains(&self.base_density_lines_per_cm) {
             return Err(format!(

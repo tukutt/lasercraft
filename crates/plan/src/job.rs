@@ -195,7 +195,7 @@ pub struct PreparedPlanarJob {
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PlanarJobError {
     #[error("Automatic ordering requires an explicit qualified routing start")]
     AutomaticRoutingStartRequired,
@@ -223,6 +223,9 @@ pub enum PlanarJobError {
         "The focus offset of object #{object_id} puts the laser outside its 0 to 33 mm range. Use a smaller focus offset or change the Distance."
     )]
     FocusOutOfRange { object_id: u64 },
+    /// A layer or object is slower than the laser may go; the text says which.
+    #[error("{0}")]
+    SlowLaser(String),
     /// A kerf offset collapses or turns a Cut outline inside out.
     #[error(
         "Kerf offset is too large for this shape (object #{object_id}). Use a smaller Kerf offset or turn it off."
@@ -529,6 +532,9 @@ fn prepare_planar_job_with_context(
     let expanded = document
         .for_output()
         .map_err(|_| PlanarJobError::Processing(ProcessingError::ClipMask))?;
+    document
+        .check_job_laser_speeds(&expanded)
+        .map_err(|error| PlanarJobError::SlowLaser(error.to_string()))?;
     prepare_expanded_job(&expanded, context, ordinary, automatic)
         .map_err(PlanarJobError::for_object)
 }
@@ -716,11 +722,14 @@ fn prepare_expanded_job(
                 item
             }
             JobStep::Run(run) => {
-                let invalid = PlanarJobError::Processing(ProcessingError::InvalidDocument);
-                let plan = processing.vector_execution_plan.as_ref().ok_or(invalid)?;
+                let invalid = || PlanarJobError::Processing(ProcessingError::InvalidDocument);
+                let plan = processing
+                    .vector_execution_plan
+                    .as_ref()
+                    .ok_or_else(invalid)?;
                 let record = &plan.records[run.record_index];
                 let Some(item) = processing.items[record.source_item_index].as_vector() else {
-                    return Err(invalid);
+                    return Err(invalid());
                 };
                 let paths = next_paths()?;
                 if paths.is_empty() {
@@ -894,6 +903,7 @@ impl ErrorCode for PlanarJobError {
             Self::Processing(e) => e.code(),
             Self::Prepared(e) => e.code(),
             Self::OutsideBed { .. } => "job_outside_bed",
+            Self::SlowLaser(_) => "laser_speed_too_slow",
             Self::KerfTooLarge { .. } => "job_kerf_too_large",
             Self::SharedEdgesTooDetailed { .. } => "job_shared_edges_too_detailed",
             Self::FocusOutOfRange { .. } => "job_focus_out_of_range",

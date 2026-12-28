@@ -5005,6 +5005,13 @@ fn fill_overscan_past_the_bed_is_refused_on_process_and_explained_in_the_editor(
     assert!(!studio.begin_upload_back());
     assert_eq!(studio.scene, Scene::Editor);
     assert_eq!(studio.message, shown);
+    // A speed too slow for the laser is corrected there too.
+    studio.scene = Scene::Process;
+    let slow = "The Cut speed of Layer 1 is under 1 mm/s, the slowest allowed for the laser";
+    let generation = studio.ordinary_process.begin_prepare();
+    let refusal = format!("laser_speed_too_slow: {slow}");
+    studio.refuse_ordinary_preparation(generation, &metadata.document_id, refusal);
+    assert_eq!(studio.message, slow);
 }
 
 #[test]

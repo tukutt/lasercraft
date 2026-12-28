@@ -144,7 +144,7 @@ Attached calls require `expected_document_id` and `expected_revision` despite be
 
 ### Retained processing profiles
 
-`processing_settings {id}` reads active mode and both effective profiles. `set_processing_mode {id,mode}` selects `score` or `cut` without changing either profile. `set_process_settings {id,mode,settings:{power_percent,speed_mm_s,passes}}` edits the named profile without activating it. Passes are integers 1–10. Each mutation is one guarded Undo transaction; effective no-ops create no history or revision. Score defaults to 1%/20 mm/s/one pass, Cut to 1%/16 mm/s/one pass.
+`processing_settings {id}` reads active mode and both effective profiles. `set_processing_mode {id,mode}` selects `score` or `cut` without changing either profile. `set_process_settings {id,mode,settings:{power_percent,speed_mm_s,passes}}` edits the named profile without activating it. Laser speeds start at 1 mm/s: a slower one is refused when sent, and a project that has one opens but is refused when a job is prepared (`laser_speed_too_slow`). Passes are integers 1–10. Each mutation is one guarded Undo transaction; effective no-ops create no history or revision. Score defaults to 1%/20 mm/s/one pass, Cut to 1%/16 mm/s/one pass.
 
 Each vector has one retained `processing_settings` binding with Score, Fill and Cut profiles and their origins. Deletion removes both retained profiles in the same transaction. GUI numeric edits commit with Enter and carry object, document, revision and mode guards. These are Lasercraft records, not Studio `.xs` compatibility or a shared-preset model.
 

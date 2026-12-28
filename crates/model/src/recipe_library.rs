@@ -165,6 +165,22 @@ fn validate_processes(
     Ok(())
 }
 
+/// Refuse laser speeds that are too slow in settings being saved; a library
+/// that already has some still opens.
+fn check_speeds<'a>(
+    processes: impl IntoIterator<Item = &'a RecipeSettings>,
+) -> Result<(), RecipeError> {
+    for settings in processes {
+        let speed = match settings {
+            RecipeSettings::Score(s) | RecipeSettings::Cut(s) => s.speed_mm_s,
+            RecipeSettings::Fill(s) => s.speed_mm_s,
+            RecipeSettings::Bitmap(s) => s.speed_mm_s,
+        };
+        crate::laser_speed::check(speed).map_err(|e| invalid(e.to_string()))?;
+    }
+    Ok(())
+}
+
 /// A starred recipe: one of the owner's, or one catalogue recipe variant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -284,6 +300,7 @@ impl RecipeLibrary {
     ) -> Result<u64, RecipeError> {
         let details = details.normalized()?;
         validate_processes(&process, &other_processes)?;
+        check_speeds(std::iter::once(&process).chain(&other_processes))?;
         if self.recipes.len() >= MAX_RECIPES {
             return Err(RecipeError::Limit(format!(
                 "Up to {MAX_RECIPES} recipes can be saved"
@@ -315,6 +332,7 @@ impl RecipeLibrary {
             .iter_mut()
             .find(|r| r.id == id)
             .ok_or(RecipeError::NotFound(id))?;
+        check_speeds(process.iter().chain(other_processes.iter().flatten()))?;
         let process = process.unwrap_or_else(|| recipe.process.clone());
         let other_processes = other_processes.unwrap_or_else(|| recipe.other_processes.clone());
         validate_processes(&process, &other_processes)?;
@@ -327,6 +345,7 @@ impl RecipeLibrary {
     /// same process type, or joins the others. Everything else is kept.
     pub fn add_process(&mut self, id: u64, process: RecipeSettings) -> Result<(), RecipeError> {
         process.validate()?;
+        check_speeds([&process])?;
         let recipe = self
             .recipes
             .iter_mut()

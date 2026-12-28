@@ -121,6 +121,9 @@ impl Controller {
         &mut self,
         next: &Document,
     ) -> Result<(), DocumentError> {
+        next.check_entered_laser_speeds(&self.document)?;
+        // New artwork never starts with a speed the job would refuse.
+        let fast = |speed_mm_s: f64| crate::laser_speed::check(speed_mm_s).is_ok();
         let mut defaults = self.editor_defaults.clone().unwrap_or_default();
         defaults.profile = self.active_processing_defaults().clone();
         let mut changed = false;
@@ -143,7 +146,7 @@ impl Controller {
                 defaults.profile.active_operation = binding.active_operation;
                 changed = true;
             }
-            if binding.score != old.score {
+            if binding.score != old.score && fast(binding.score.settings.speed_mm_s) {
                 defaults.profile.score = binding.score.clone();
                 changed = true;
             }
@@ -151,7 +154,7 @@ impl Controller {
                 defaults.profile.fill = binding.fill.clone();
                 changed = true;
             }
-            if binding.cut != old.cut {
+            if binding.cut != old.cut && fast(binding.cut.settings.speed_mm_s) {
                 defaults.profile.cut = binding.cut.clone();
                 changed = true;
             }

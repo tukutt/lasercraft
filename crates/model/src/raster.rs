@@ -29,6 +29,8 @@ pub enum RasterError {
         "Halftone dots must be at least two scan lines apart: raise the dot spacing or the lines per cm"
     )]
     HalftoneTooFine,
+    #[error("The slowest laser speed is 1 mm/s")]
+    TooSlow,
     #[error("Raster processing is not implemented")]
     RasterProcessingNotImplemented,
 }
@@ -41,6 +43,7 @@ impl crate::ErrorCode for RasterError {
             Self::MissingAsset => "raster_requires_project_file",
             Self::AssetMismatch => "raster_asset_mismatch",
             Self::HalftoneTooFine => "halftone_too_fine",
+            Self::TooSlow => "laser_speed_too_slow",
             Self::RasterProcessingNotImplemented => "raster_processing_not_implemented",
         }
     }
@@ -556,7 +559,7 @@ pub const MAX_DENSITY_LINES_CM: u16 = 300;
 pub struct EngraveSettings {
     #[schemars(range(min = 0, max = 100))]
     pub power_percent: f64,
-    #[schemars(extend("exclusiveMinimum" = 0))]
+    #[schemars(range(min = 1))]
     pub speed_mm_s: f64,
     #[schemars(range(min = 1, max = 10))]
     pub passes: u8,

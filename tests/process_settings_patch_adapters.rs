@@ -248,7 +248,7 @@ fn real_cli_generic_call_and_attached_mcp_share_patch_and_strict_schema() {
     );
     assert_eq!(
         schema["properties"]["patch"]["properties"]["speed_mm_s"],
-        json!({"type":"number","format":"double","exclusiveMinimum":0})
+        json!({"type":"number","format":"double","minimum":1})
     );
     assert_eq!(
         schema["properties"]["patch"]["properties"]["passes"],

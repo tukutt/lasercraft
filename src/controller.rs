@@ -7285,6 +7285,9 @@ impl Controller {
     ) -> Result<bool, crate::raster::RasterError> {
         use crate::raster::RasterError;
         settings.validate()?;
+        if settings.speed_mm_s < crate::laser_speed::MIN_LASER_SPEED_MM_S {
+            return Err(RasterError::TooSlow);
+        }
         self.common_engrave_settings(targets)?;
         if self.vector.is_some() {
             return Err(RasterError::Invalid);

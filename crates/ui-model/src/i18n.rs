@@ -323,6 +323,12 @@ mod tests {
     #[test]
     fn a_context_chooses_between_two_meanings() {
         set_locale(Locale::French);
+        assert_eq!(
+            tr_text(
+                "The Cut speed of operation 2 of Layer 3 is under 1 mm/s, the slowest allowed for the laser"
+            ),
+            "La vitesse « Découper » de l'opération 2 de Calque 3 est inférieure à 1 mm/s, le minimum pour le laser"
+        );
         assert_eq!(tr("Cut"), "Découper");
         assert_eq!(tr_in("edit", "Cut"), "Couper");
         assert_eq!(tr_in("edit", "Undo"), "Annuler");

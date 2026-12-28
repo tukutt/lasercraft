@@ -2004,7 +2004,8 @@ impl Studio {
         self.upload.message = message;
     }
     /// Process keeps the exact refusal for Details. A job that would leave the
-    /// bed is fixed in the editor, so it also explains the move there.
+    /// bed or is too slow for the laser is fixed in the editor, so it also
+    /// explains what to correct there.
     pub(super) fn refuse_ordinary_preparation(
         &mut self,
         generation: u64,
@@ -2012,7 +2013,11 @@ impl Studio {
         error: String,
     ) {
         self.upload.busy = false;
-        if self.metadata.document_id == document_id && error.starts_with("job_outside_bed: ") {
+        if self.metadata.document_id == document_id
+            && ["job_outside_bed: ", "laser_speed_too_slow: "]
+                .iter()
+                .any(|code| error.starts_with(code))
+        {
             self.message = Notice::error(plain_summary(&error));
         }
         self.publish_ordinary_feedback(generation, document_id, error);
