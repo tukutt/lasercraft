@@ -135,7 +135,7 @@ fn by_pattern(text: &str) -> Option<String> {
             if end == 0 {
                 return None;
             }
-            values.push((name, &rest[..end]));
+            values.push((name, rest[..end].trim_start()));
             rest = &rest[end + after.len()..];
         }
         let values: Vec<(&str, &dyn Display)> = values
@@ -370,7 +370,14 @@ mod tests {
             tr_text("Paste failed: disk full"),
             "Échec du collage : disk full"
         );
-        // A person's own names are left alone.
+        assert_eq!(
+            tr_text(
+                "Object #3 would move the laser head 2 mm past the edge of the bed. \
+                 Move it at least 2 mm back onto the bed."
+            ),
+            "L'objet n° 3 ferait dépasser la tête de 2 mm du plateau. \
+             Ramenez-le d'au moins 2 mm sur le plateau."
+        );
         for name in ["Porte 2", "12", "#3", "", "Layer two", "Layers2"] {
             assert_eq!(tr_text(name), name);
             assert_eq!(tr_name(name), name);

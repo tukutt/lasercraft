@@ -29,12 +29,27 @@ const NOT_SHOWN: [&str; 17] = [
 ];
 
 /// Engine files whose labels and refusals the window shows.
-const ENGINE: [&str; 5] = [
+const ENGINE: [&str; 20] = [
+    "crates/model/src/arc.rs",
+    "crates/model/src/clip_mask.rs",
+    "crates/model/src/construction.rs",
+    "crates/model/src/export.rs",
+    "crates/model/src/generators.rs",
+    "crates/model/src/hand_tabs.rs",
+    "crates/model/src/layer_material.rs",
+    "crates/model/src/layer_operations.rs",
+    "crates/model/src/layers.rs",
+    "crates/model/src/lbrn_import.rs",
+    "crates/model/src/print_and_cut.rs",
     "crates/model/src/raster.rs",
+    "crates/model/src/svg_import.rs",
     "crates/model/src/tool.rs",
+    "crates/model/src/trace.rs",
     "crates/model/src/warp.rs",
+    "crates/plan/src/processing.rs",
     "crates/plan/src/templates.rs",
     "src/controller/history.rs",
+    "src/geometry.rs",
 ];
 
 /// `{a} of {b:.1}` as `{} of {}`.
@@ -158,11 +173,14 @@ fn literals(path: &Path) -> Vec<Literal> {
 
 /// Whether a literal reads as words rather than an id, a key or a symbol.
 fn words(text: &str) -> bool {
-    // The outline of an SVG, and the answer to a browser.
+    // The outline of an SVG, the answer to a browser, and the path of a function.
     let mut start = text.chars();
     let outline = matches!(start.next(), Some('M' | 'L'))
         && start.next().is_some_and(|c| c == '{' || c.is_ascii_digit());
-    if (outline && text.contains(":.3}")) || text.starts_with("HTTP/") {
+    if (outline && text.contains(":.3}"))
+        || text.starts_with("HTTP/")
+        || (text.contains("::") && !text.contains(' '))
+    {
         return false;
     }
     let lower = |c: char| c.is_ascii_lowercase();
@@ -205,10 +223,12 @@ fn every_text_of_the_interface_has_its_french() {
             let exact = ["t!(", "message!("]
                 .iter()
                 .any(|m| literal.before.ends_with(m) && !literal.before.ends_with("format!("));
-            let engine = !exact && opened.contains(&open(literal.text.trim_start_matches(" · ")));
+            let engine =
+                !exact && opened.contains(&open(literal.text.trim_start_matches([' ', '·'])));
             if shown(&literal) && !engine && !known(&literal.text) {
                 missing.push(format!("{file}:{}: {:?}", literal.line, literal.text));
-            } else if words(&literal.text)
+            } else if !ENGINE.contains(&file.as_str())
+                && words(&literal.text)
                 && [".child(", ".placeholder("]
                     .iter()
                     .any(|call| literal.before.ends_with(call))
@@ -248,6 +268,16 @@ fn every_translation_is_used_and_keeps_its_values() {
             .collect()
     };
     let mut used: BTreeSet<String> = BTreeSet::new();
+    // A step of the history is named after its command.
+    for name in lasercraft::command::names(false) {
+        let words: Vec<_> = name
+            .split('_')
+            .filter(|word| !matches!(*word, "targets" | "target"))
+            .collect();
+        let mut step = words.join(" ");
+        step[..1].make_ascii_uppercase();
+        used.insert(step);
+    }
     let mut folders = vec![root().join("src"), root().join("crates")];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).unwrap() {
@@ -256,7 +286,7 @@ fn every_translation_is_used_and_keeps_its_values() {
                 folders.push(path);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 for literal in literals(&path) {
-                    used.insert(open(literal.text.trim_start_matches(" · ")));
+                    used.insert(open(literal.text.trim_start_matches([' ', '·'])));
                     used.insert(open(&literal.text));
                 }
             }
