@@ -1,4 +1,4 @@
-//! The owner's recipes: "Save recipe" from the processing panel, and the
+//! The owner's recipes: "Save as material" from the processing panel, and the
 //! "My materials" and "Favourites" lists of the Material library. The library
 //! itself, its checks and applying a recipe live in the engine.
 use super::*;
@@ -56,6 +56,12 @@ pub(super) struct RecipeForm {
     editing: Option<u64>,
     /// The settings the form edits; empty when it saves the selection's.
     rows: Vec<ProcessRow>,
+    /// The selection's settings, when the form saves those.
+    saving: Value,
+    /// The saved materials the selection's settings can join, and the one
+    /// chosen; `None` makes a new material.
+    pub materials: Vec<Value>,
+    pub into: Option<u64>,
     targets: Vec<SelectionTarget>,
     /// The document, revision and selection the targets were read from; a save
     /// is refused once any of them has changed.
@@ -69,7 +75,26 @@ pub(super) struct RecipeForm {
     pub pending: bool,
 }
 
-/// "Cut · 90 % · 6 mm/s · 2 passes" for a recipe's `process`.
+impl RecipeForm {
+    /// The saved material the selection's settings go in.
+    fn chosen(&self) -> Option<&Value> {
+        self.materials
+            .iter()
+            .find(|material| self.into.is_some() && material["id"].as_u64() == self.into)
+    }
+    /// What saving does to the chosen material.
+    pub fn effect(&self) -> Option<String> {
+        let old = processes(self.chosen()?)
+            .find(|process| process["operation"] == self.saving["operation"]);
+        Some(match old {
+            Some(old) => format!("Replaces {}. Its other processes stay.", process_label(old)),
+            None => "Adds this process; the material's other processes stay.".into(),
+        })
+    }
+}
+
+/// "Cut · 90 % · 6 mm/s · 2 passes" for a recipe's `process`, with its lines
+/// per cm and kerf offset when it has them.
 pub(super) fn process_label(process: &Value) -> String {
     let settings = &process["settings"];
     let operation = match process["operation"].as_str() {
@@ -79,12 +104,24 @@ pub(super) fn process_label(process: &Value) -> String {
         _ => "Image engrave",
     };
     let passes = settings["passes"].as_u64().unwrap_or(1);
-    format!(
+    let mut label = format!(
         "{operation} · {} % · {} mm/s · {passes} {}",
         settings["power_percent"].as_f64().unwrap_or_default(),
         settings["speed_mm_s"].as_f64().unwrap_or_default(),
         if passes == 1 { "pass" } else { "passes" }
-    )
+    );
+    if let Some(lines) = ["density_lines_per_cm", "density_lines_cm"]
+        .into_iter()
+        .find_map(|key| settings[key].as_u64())
+    {
+        label += &format!(" · {lines} lines per cm");
+    }
+    let options = &settings["cut_options"];
+    if options["kerf_enabled"] == true {
+        let kerf = options["kerf_distance_mm"].as_f64().unwrap_or_default();
+        label += &format!(" · kerf offset {kerf} mm");
+    }
+    label
 }
 
 pub(super) fn recipe_subtitle(recipe: &Value) -> String {
@@ -106,14 +143,25 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mut saving = Value::Null;
         if recipe.is_none() {
             if let Some(reason) = self.composition_blocker() {
                 self.message = Notice::info(reason);
                 return;
             }
             if self.selection.observed.targets.is_empty() {
-                self.message = Notice::info("Select artwork to save its settings as a recipe");
+                self.message = Notice::info("Select artwork to save its settings");
                 return;
+            }
+            match lasercraft::controller::shared_recipe_settings(
+                &self.document,
+                &self.selection.observed.targets,
+            ) {
+                Ok(settings) => saving = json!(settings),
+                Err(error) => {
+                    self.message = Notice::info(error.to_string());
+                    return;
+                }
             }
         }
         let canvas_material = self
@@ -174,6 +222,9 @@ impl Studio {
         self.recipe_form = Some(RecipeForm {
             editing: recipe.and_then(|r| r["id"].as_u64()),
             rows,
+            saving,
+            materials: Vec::new(),
+            into: None,
             targets: self.selection.observed.targets.clone(),
             document_id: self.metadata.document_id.clone(),
             revision: self.metadata.revision,
@@ -183,6 +234,107 @@ impl Studio {
             error: None,
             pending: false,
         });
+        if recipe.is_none() {
+            self.load_form_materials(cx);
+        }
+    }
+
+    /// List the saved materials in the open form.
+    fn load_form_materials(&mut self, cx: &mut Context<Self>) {
+        let handle = self.handle.clone();
+        cx.spawn(async move |view, cx| {
+            let reply = cx
+                .background_executor()
+                .spawn(async move {
+                    handle.request(cmd::Command::UserRecipes(cmd::UserRecipesArgs {
+                        favourites_only: false,
+                    }))
+                })
+                .await;
+            let _ = view.update(cx, |studio, cx| {
+                let Some(form) = studio.recipe_form.as_mut() else {
+                    return;
+                };
+                match reply.result.filter(|_| reply.ok) {
+                    Some(result) => {
+                        form.materials = result["recipes"].as_array().cloned().unwrap_or_default();
+                    }
+                    None => form.error = reply.error,
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Where the selection's settings go: a new material or a saved one, and
+    /// what that does to the saved one.
+    fn recipe_destination(&self, form: &RecipeForm, cx: &mut Context<Self>) -> Div {
+        let choice = |id: String, label: String, into: Option<u64>| {
+            let chosen = form.into == into;
+            div()
+                .id(SharedString::from(id.clone()))
+                .debug_selector(move || id.clone())
+                .flex_shrink_0()
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(4.))
+                .border_1()
+                .border_color(rgb(if chosen {
+                    palette().success
+                } else {
+                    palette().border
+                }))
+                .cursor_pointer()
+                .truncate()
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(form) = this.recipe_form.as_mut().filter(|f| !f.pending) {
+                        form.into = into;
+                        form.error = None;
+                    }
+                    cx.notify();
+                }))
+        };
+        let mut list = div()
+            .id("recipe-into-list")
+            .max_h(px(170.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(choice(
+                "recipe-into-new".into(),
+                "New material".into(),
+                None,
+            ));
+        for material in &form.materials {
+            let Some(id) = material["id"].as_u64() else {
+                continue;
+            };
+            let details = &material["details"];
+            let mut label = details["name"].as_str().unwrap_or_default().to_owned();
+            if let Some(thickness) = details["thickness_mm"].as_f64() {
+                label += &format!(" · {thickness} mm");
+            }
+            list = list.child(choice(format!("recipe-into-{id}"), label, Some(id)));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(process_label(&form.saving))
+            .child(div().text_color(rgb(palette().text_muted)).child("Save in"))
+            .child(list)
+            .when_some(form.effect(), |d, effect| {
+                d.child(
+                    div()
+                        .debug_selector(|| "recipe-into-effect".into())
+                        .whitespace_normal()
+                        .text_color(rgb(palette().text_muted))
+                        .child(effect),
+                )
+            })
     }
 
     /// Open an empty form for a material that xTool's library doesn't have.
@@ -244,6 +396,15 @@ impl Studio {
         let Some(form) = self.recipe_form.as_mut().filter(|f| !f.pending) else {
             return;
         };
+        if let Some(id) = form.into {
+            let arguments = json!({
+                "id": id,
+                "targets": form.targets,
+                "expected_selection_epoch": form.selection_epoch,
+            });
+            self.send_recipe_form("add_to_user_recipe", arguments, cx);
+            return;
+        }
         let text = |index: usize| form.inputs[index].read(cx).value().trim().to_string();
         let thickness = text(2);
         let thickness = if thickness.is_empty() {
@@ -311,12 +472,28 @@ impl Studio {
                 json!({"details":details,"targets":form.targets,"expected_selection_epoch":form.selection_epoch}),
             ),
         };
+        self.send_recipe_form(action, arguments, cx);
+    }
+
+    /// Send the form's command; its reply closes the form or shows why not.
+    fn send_recipe_form(&mut self, action: &str, arguments: Value, cx: &mut Context<Self>) {
+        let Some(form) = self.recipe_form.as_mut() else {
+            return;
+        };
         let command = match cmd::Command::parse(action, arguments) {
             Ok(command) => command,
             Err(error) => {
                 form.error = Some(error.message);
                 return;
             }
+        };
+        let done = match form.chosen() {
+            Some(material) => format!(
+                "Saved in {}",
+                material["details"]["name"].as_str().unwrap_or_default()
+            ),
+            None if form.editing.is_none() => "Recipe saved in My materials".into(),
+            None => "Recipe updated".into(),
         };
         let saved = form.editing.is_none();
         // Saving the artwork's settings reads them, so it is guarded like an edit.
@@ -342,7 +519,7 @@ impl Studio {
                 form.pending = false;
                 if reply.ok {
                     studio.recipe_form = None;
-                    studio.message = if saved { Notice::done("Recipe saved in My materials") } else { Notice::done("Recipe updated") };
+                    studio.message = Notice::done(done);
                     if saved && studio.material.open {
                         studio.material.user_recipe_id = reply
                             .result
@@ -649,12 +826,6 @@ impl Studio {
                     .child(about.join(" · ")),
             );
         for process in processes(recipe) {
-            let settings = &process["settings"];
-            let density = ["density_lines_per_cm", "density_lines_cm"]
-                .into_iter()
-                .find_map(|key| settings[key].as_u64())
-                .map(|lines| format!(" · {lines} lines per cm"))
-                .unwrap_or_default();
             panel = panel.child(
                 div()
                     .px(px(10.))
@@ -662,7 +833,7 @@ impl Studio {
                     .border_1()
                     .border_color(rgb(palette().divider))
                     .rounded(px(5.))
-                    .child(format!("{}{density}", process_label(process))),
+                    .child(process_label(process)),
             );
         }
         let editable = recipe.clone();
@@ -943,7 +1114,7 @@ impl Studio {
                     .child(if favourites_only {
                         "No favourites yet. Star a recipe to list it here."
                     } else {
-                        "No saved recipes yet. Choose Add Material, or select artwork and choose Save recipe in the settings panel."
+                        "No saved recipes yet. Choose Add Material, or select artwork and choose Save as material in the settings panel."
                     }),
             );
         }
@@ -953,7 +1124,9 @@ impl Studio {
     pub(super) fn recipe_form_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let form = self.recipe_form.as_ref().unwrap();
         let mut fields = div().flex().flex_col().gap(px(8.));
-        for (index, label) in FIELDS.into_iter().enumerate() {
+        // A saved material keeps its own name, thickness and notes.
+        let shown = if form.into.is_some() { 0 } else { FIELDS.len() };
+        for (index, label) in FIELDS.into_iter().enumerate().take(shown) {
             let label = if index == 1 && !form.rows.is_empty() {
                 "Material (optional)"
             } else {
@@ -1047,14 +1220,10 @@ impl Studio {
             } else if !form.rows.is_empty() {
                 "Add material"
             } else {
-                "Save as recipe"
+                "Save as material"
             }))
             .when(form.rows.is_empty(), |panel| {
-                panel.child(
-                    div()
-                        .text_color(rgb(palette().text_muted))
-                        .child("Saves the selected artwork's processing settings in My materials."),
-                )
+                panel.child(self.recipe_destination(form, cx))
             })
             .child(fields)
             .when_some(form.error.clone(), |panel, error| {

@@ -984,8 +984,8 @@ impl Studio {
                                 .flex_shrink_0()
                                 .text_color(rgb(palette().accent))
                                 .cursor_pointer()
-                                .child("Save recipe")
-                                .on_hover(Studio::hint("Save these settings as a recipe", cx))
+                                .child("Save as material")
+                                .on_hover(Studio::hint("Save these settings in My materials", cx))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_recipe_form(None, window, cx);
                                     cx.notify();

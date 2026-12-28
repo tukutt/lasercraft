@@ -35,6 +35,7 @@ use crate::score::ScoreSettings;
 use crate::text::{FontRef, FontRegistry, TextError, TextPlacement, TextSpec};
 pub use history::{HistoryJumpError, HistoryPositionArgs, HistoryStep, UndoHistory};
 pub use nesting::NestResult;
+pub use recipes::shared_recipe_settings;
 use serde::{Deserialize, Serialize};
 pub use sheets::{SheetChange, SheetError, SheetSummary};
 use std::collections::HashMap;

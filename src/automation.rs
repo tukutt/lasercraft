@@ -306,6 +306,26 @@ fn material_summary(record: &MaterialRecord) -> Value {
         "thickness":crate::material_catalogue::Thickness::from_source(&record.raw_detail["thickness"]).ok()})
 }
 
+/// The settings to put in the library: those the targets share, or explicit ones.
+fn settings_to_save(
+    controller: &Controller,
+    targets: Option<Vec<crate::composition::SelectionTarget>>,
+    settings: Option<crate::recipe_library::RecipeSettings>,
+    expected_selection_epoch: Option<u64>,
+) -> ActionResult<crate::recipe_library::RecipeSettings> {
+    match (targets, settings) {
+        (Some(targets), None) => {
+            composition_guard(controller, &targets, expected_selection_epoch)?;
+            Ok(controller.capture_recipe_settings(&targets)?)
+        }
+        (None, Some(settings)) => Ok(settings),
+        _ => Err(ActionError::new(
+            "invalid_arguments",
+            "Give either targets or settings to save",
+        )),
+    }
+}
+
 fn user_recipe(library: &RecipeLibrary, id: u64) -> ActionResult<Value> {
     let recipe = library.recipe(id)?;
     Ok(
@@ -1078,19 +1098,12 @@ fn run_labelled_command(
         }
         Command::UserRecipes(args) => user_recipes(controller, args.favourites_only),
         Command::SaveUserRecipe(args) => {
-            let process = match (args.targets, args.settings) {
-                (Some(targets), None) => {
-                    composition_guard(controller, &targets, args.expected_selection_epoch)?;
-                    controller.capture_recipe_settings(&targets)?
-                }
-                (None, Some(settings)) => settings,
-                _ => {
-                    return Err(ActionError::new(
-                        "invalid_arguments",
-                        "Give either targets or settings to save",
-                    ));
-                }
-            };
+            let process = settings_to_save(
+                controller,
+                args.targets,
+                args.settings,
+                args.expected_selection_epoch,
+            )?;
             let (id, library) = controller.edit_recipe_library(|library| {
                 library.add_material(
                     args.details,
@@ -1099,6 +1112,17 @@ fn run_labelled_command(
                 )
             })?;
             Ok(json!({"recipe": user_recipe(&library, id)?}))
+        }
+        Command::AddToUserRecipe(args) => {
+            let process = settings_to_save(
+                controller,
+                args.targets,
+                args.settings,
+                args.expected_selection_epoch,
+            )?;
+            let (_, library) =
+                controller.edit_recipe_library(|library| library.add_process(args.id, process))?;
+            Ok(json!({"recipe": user_recipe(&library, args.id)?}))
         }
         Command::UpdateUserRecipe(args) => {
             let (_, library) = controller.edit_recipe_library(|library| {

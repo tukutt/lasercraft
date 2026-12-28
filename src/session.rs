@@ -776,6 +776,7 @@ impl SessionState {
             && !matches!(
                 request.command,
                 Command::SaveUserRecipe(_)
+                    | Command::AddToUserRecipe(_)
                     | Command::UpdateUserRecipe(_)
                     | Command::DuplicateUserRecipe(_)
                     | Command::DeleteUserRecipe(_)
@@ -939,6 +940,9 @@ impl SessionState {
         ) || matches!(
             &request.command,
             Command::SaveUserRecipe(args) if args.targets.is_some()
+        ) || matches!(
+            &request.command,
+            Command::AddToUserRecipe(args) if args.targets.is_some()
         );
         if effect
             && (request.expected_document_id.as_deref() != Some(&self.document.document_id)
