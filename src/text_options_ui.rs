@@ -723,7 +723,7 @@ pub(super) fn text_button(
                 .bg(rgb(palette().accent_soft))
                 .border_color(rgb(palette().accent))
         })
-        .child(label.into())
+        .child(tr_text(&label.into()))
 }
 
 /// A button showing the current choice of a list.

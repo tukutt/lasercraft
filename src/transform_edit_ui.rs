@@ -429,7 +429,7 @@ impl Studio {
                             row().child(self.inline_transform_input(4, cx)).child(
                                 div()
                                     .text_color(rgb(palette().text_muted))
-                                    .child("Rotation centre"),
+                                    .child(tr("Rotation centre")),
                             ),
                         )
                         .child(
@@ -442,7 +442,7 @@ impl Studio {
                                         .text_center()
                                         .text_color(rgb(palette().text_muted))
                                         .whitespace_nowrap()
-                                        .child("Skew"),
+                                        .child(tr("Skew")),
                                 )
                                 .child(self.inline_transform_input(6, cx)),
                         ),
@@ -560,7 +560,7 @@ impl Studio {
                         .flex_shrink_0()
                         .cursor_pointer()
                         .text_color(rgb(palette().accent))
-                        .child("Cancel")
+                        .child(tr("Cancel"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.cancel_transform();
                             if let Some(focus) = this.drawing_focus.as_ref() {
@@ -713,8 +713,9 @@ impl Studio {
                 .iter()
                 .any(|shape| matches!(shape, Shape::Line { id, .. } if *id == self.selected))
         {
-            self.message = Notice::error(format!(
-                "Cannot expand a flat Line {axis}: edit its endpoints to choose a direction"
+            self.message = Notice::error(message!(
+                "Cannot expand a flat Line {axis}: edit its endpoints to choose a direction",
+                axis = axis
             ));
             return;
         }

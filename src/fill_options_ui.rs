@@ -60,7 +60,7 @@ impl Studio {
             .child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child("Fill type"),
+                    .child(tr("Fill type")),
             )
             .child(
                 div()
@@ -75,7 +75,7 @@ impl Studio {
                     .border_color(rgb(palette().border))
                     .rounded(px(4.))
                     .cursor_pointer()
-                    .child(current.map_or("Mixed", fill_type_label))
+                    .child(tr(current.map_or("Mixed", fill_type_label)))
                     .child(if self.fill_type_menu_open {
                         "▴"
                     } else {
@@ -110,7 +110,7 @@ impl Studio {
                         .when(current == Some(fill_type), |el| {
                             el.bg(rgb(palette().success_soft))
                         })
-                        .child(fill_type_label(fill_type))
+                        .child(tr(fill_type_label(fill_type)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.fill_type_menu_open = false;
                             if current != Some(fill_type) {
@@ -142,7 +142,7 @@ impl Studio {
                 .flex()
                 .flex_col()
                 .gap(px(4.))
-                .child(div().text_color(rgb(palette().text_muted)).child(label))
+                .child(div().text_color(rgb(palette().text_muted)).child(tr(label)))
                 .child(div().flex().gap(px(4.)).child(first).child(second))
         };
         if settings.fill_type == FillType::Offset {

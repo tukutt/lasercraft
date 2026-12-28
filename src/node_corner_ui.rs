@@ -143,10 +143,10 @@ impl Studio {
             None => "Click one or more corners · Shift adds".into(),
             Some(Ok(_)) => String::new(),
         };
-        row.child(match corner.style {
+        row.child(tr(match corner.style {
             CornerCut::Round => "Radius",
             CornerCut::Bevel => "Distance",
-        })
+        }))
         .child(
             div()
                 .id("node-corner-size")
@@ -168,6 +168,6 @@ impl Studio {
                 }))
             }),
         )
-        .child(div().text_color(rgb(palette().text_muted)).child(note))
+        .child(div().text_color(rgb(palette().text_muted)).child(tr(note)))
     }
 }

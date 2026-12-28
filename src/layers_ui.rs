@@ -95,8 +95,8 @@ impl Studio {
             .cursor_pointer()
             .when_some(current, |el, layer| el.child(swatch(layer)))
             .child(match current {
-                Some(layer) => format!("{} ▾", self.document.layer_title(layer)),
-                None => "Layer ▾".into(),
+                Some(layer) => format!("{} ▾", tr_name(&self.document.layer_title(layer))),
+                None => tr("Layer ▾").into(),
             })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.layer_menu_open = !this.layer_menu_open;
@@ -168,7 +168,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("Layers")
+                    .child(tr("Layers"))
                     .child(
                         div()
                             .id("layer-add")
@@ -186,7 +186,7 @@ impl Studio {
                                 el.cursor_pointer()
                                     .hover(|s| s.bg(rgb(palette().accent_soft)))
                             })
-                            .child("+ New layer")
+                            .child(tr("+ New layer"))
                             .on_hover(Studio::hint(
                                 if free.is_none() {
                                     "All 16 layer colours are in use"
@@ -224,7 +224,7 @@ impl Studio {
                         el.cursor_pointer()
                             .hover(|s| s.text_color(rgb(palette().text)))
                     })
-                    .child(label)
+                    .child(tr(label))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(position) = position {
                             this.layer_command(
@@ -261,7 +261,7 @@ impl Studio {
                             } else {
                                 palette().text_muted
                             }))
-                            .child(row.title)
+                            .child(tr_name(&row.title))
                     }))
                     .child(object_tree_ui::operation_badge(
                         self.document.tool,
@@ -274,7 +274,7 @@ impl Studio {
                             .truncate()
                             .text_size(px(10.))
                             .text_color(rgb(palette().text_muted))
-                            .child(summary),
+                            .child(tr(summary)),
                     )
                     // Run order arrows appear on the selected layer only.
                     .when(selected, |el| {
@@ -326,12 +326,12 @@ impl Studio {
                         .text_size(px(10.))
                         .text_color(rgb(palette().text_muted))
                         .when(!later.output, |el| el.opacity(0.5))
-                        .child("then")
+                        .child(tr("then"))
                         .child(object_tree_ui::operation_badge(
                             self.document.tool,
                             later.operation,
                         ))
-                        .child(div().min_w_0().truncate().child(later.summary)),
+                        .child(div().min_w_0().truncate().child(tr(later.summary))),
                 );
             }
         }

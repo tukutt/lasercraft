@@ -104,13 +104,13 @@ impl Studio {
                 Self::patch_blade,
                 cx,
             ))
-            .child(div().text_color(rgb(palette().text_muted)).child(
+            .child(div().text_color(rgb(palette().text_muted)).child(tr(
                 if self.document.electrostatic_mat {
                     "Fit the fine-point blade and lay the material flat on the electrostatic mat."
                 } else {
                     "Fit the fine-point blade and stick the material to a cutting mat."
                 },
-            ))
+            )))
     }
 
     /// Whether the sheet's material lies on the electrostatic mat.
@@ -126,7 +126,7 @@ impl Studio {
             .child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child("Electrostatic mat"),
+                    .child(tr("Electrostatic mat")),
             )
             .child(
                 div()
@@ -145,7 +145,7 @@ impl Studio {
                     }))
                     .when(on, |el| el.bg(rgb(palette().success_soft)))
                     .cursor_pointer()
-                    .child(if on { "On" } else { "Off" })
+                    .child(tr(if on { "On" } else { "Off" }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_sheet_tool(SheetTool::FineBlade, Some(!on));
                         cx.notify();

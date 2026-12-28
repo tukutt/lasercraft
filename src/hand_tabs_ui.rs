@@ -192,7 +192,7 @@ impl Studio {
                 "cut-option-tabs-place",
                 "cut-option-tabs-clear",
                 "Place tabs by hand",
-                format!("Remove placed ({count})"),
+                t!("Remove placed ({count})", count = count),
             ),
             Placing::Start => (
                 "cut-option-start-place",
@@ -214,7 +214,7 @@ impl Studio {
                 .border_color(rgb(palette().border))
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(palette().window)))
-                .child(label)
+                .child(tr(label))
         };
         div()
             .mt(px(6.))

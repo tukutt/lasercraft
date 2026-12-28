@@ -54,6 +54,13 @@ impl Notice {
     pub(super) fn error(text: impl Into<Message>) -> Self {
         Self::new(Kind::Error, text)
     }
+    /// Its text in both languages, to show again later.
+    pub(super) fn message(&self) -> Message {
+        Message {
+            english: self.text.clone(),
+            shown: self.shown.clone(),
+        }
+    }
     pub(super) fn as_str(&self) -> &str {
         &self.text
     }

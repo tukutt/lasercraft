@@ -45,10 +45,10 @@ impl PictureDetail {
 
 /// "28.3 per cm (72 dpi)"
 fn per_cm(value: f64) -> String {
-    format!(
-        "{} per cm ({:.0} dpi)",
-        (value * 10.).round() / 10.,
-        value * 2.54
+    t!(
+        "{a} per cm ({b} dpi)",
+        a = (value * 10.).round() / 10.,
+        b = format!("{:.0}", value * 2.54)
     )
 }
 
@@ -81,7 +81,7 @@ impl Studio {
                 .flex()
                 .justify_between()
                 .gap(px(8.))
-                .child(muted().child(label))
+                .child(muted().child(tr(label)))
                 .child(value)
         };
         let mut facts = div()
@@ -93,7 +93,7 @@ impl Studio {
             .gap(px(4.))
             .child(row(
                 "Picture",
-                format!("{} × {} pixels", detail.pixels.0, detail.pixels.1),
+                t!("{a} × {b} pixels", a = detail.pixels.0, b = detail.pixels.1),
             ))
             .child(row("Pixels at this size", per_cm(detail.pixels_per_cm)))
             .child(row("Engraved lines", per_cm(detail.lines_per_cm)));
@@ -103,11 +103,11 @@ impl Studio {
                     .debug_selector(|| "picture-too-coarse".into())
                     .whitespace_normal()
                     .text_color(rgb(palette().danger))
-                    .child(format!(
-                        "Too coarse for this size: each pixel covers {:.1} lines and will show as a \
-                         block. Use a more detailed picture, or make it at most {:.0}% of this size.",
-                        detail.lines_per_pixel(),
-                        (part * 100.).floor()
+                    .child(t!(
+                        "Too coarse for this size: each pixel covers {a} lines and will show as a \
+                         block. Use a more detailed picture, or make it at most {b}% of this size.",
+                        a = format!("{:.1}", detail.lines_per_pixel()),
+                        b = format!("{:.0}", (part * 100.).floor())
                     )),
             );
         }
@@ -150,7 +150,7 @@ impl Studio {
                             .px(px(18.))
                             .py(px(6.))
                             .text_color(rgb(notice_ui::colours(self.message.kind).2))
-                            .child(feedback.to_owned()),
+                            .child(tr_text(feedback)),
                     )
                 }),
         )

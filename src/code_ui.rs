@@ -111,7 +111,7 @@ impl Studio {
                 }))
                 .text_color(rgb(if on { palette().accent } else { palette().text }))
                 .hover(|style| style.bg(rgb(palette().accent_soft)))
-                .child(label)
+                .child(tr(label))
         };
         let mut bar = div()
             .id("code-controls")

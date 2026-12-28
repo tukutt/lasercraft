@@ -252,7 +252,7 @@ impl Studio {
                     let label = match status.checked {
                         Some(true) => t!("{name} (on)", name = tr(action.label())),
                         Some(false) => t!("{name} (off)", name = tr(action.label())),
-                        None => tr(action.label()).to_owned(),
+                        None => menubar_ui::shown_label(action.label()),
                     };
                     (
                         action.category().label(),

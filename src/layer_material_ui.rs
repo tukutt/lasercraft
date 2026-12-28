@@ -42,10 +42,13 @@ fn change_text(change: &MaterialChange, units: DisplayUnits) -> String {
     };
     let unit = if unit == "mm" { units.label() } else { unit };
     let space = if matches!(unit, "" | "°") { "" } else { " " };
-    format!(
-        "{name}: {} → {}{space}{unit}",
-        text(&change.material),
-        text(&change.now)
+    t!(
+        "{name}: {a} → {b}{space}{unit}",
+        name = name,
+        a = text(&change.material),
+        b = text(&change.now),
+        space = space,
+        unit = unit
     )
 }
 
@@ -109,16 +112,16 @@ impl Studio {
                             div()
                                 .flex_shrink_0()
                                 .text_color(rgb(palette().text_muted))
-                                .child("Material"),
+                                .child(tr("Material")),
                         )
-                        .child(line().min_w_0().child(title)),
+                        .child(line().min_w_0().child(tr(title))),
                 )
                 .when(changed, |row| {
                     row.child(
                         line()
                             .debug_selector(|| "layer-material-changed".into())
                             .text_color(rgb(palette().danger))
-                            .child("Changed since:")
+                            .child(tr("Changed since:"))
                             .children(
                                 (link.changed.iter())
                                     .map(|change| line().child(change_text(change, self.display_units))),
@@ -130,13 +133,13 @@ impl Studio {
                         line()
                             .debug_selector(|| "layer-material-same".into())
                             .text_color(rgb(palette().text_muted))
-                            .child("Settings as the material has them"),
+                            .child(tr("Settings as the material has them")),
                     )
                 })
                 .children(note.map(|note| {
                     line()
                         .debug_selector(|| "layer-material-note".into())
-                        .child(note)
+                        .child(tr(note))
                 }))
                 .child(
                     div()

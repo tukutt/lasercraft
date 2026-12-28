@@ -209,7 +209,7 @@ impl Studio {
                 .items_center()
                 .gap(px(8.))
                 .text_size(px(11.))
-                .child("Name")
+                .child(tr("Name"))
                 .child(self.layer_name_input("layer-name", field, cx)),
         )
     }
@@ -265,7 +265,10 @@ impl Studio {
                         div()
                             .debug_selector(|| "layer-default-saved".into())
                             .text_color(rgb(palette().text_muted))
-                            .child(format!("Default saved for the {module} W laser")),
+                            .child(t!(
+                                "Default saved for the {module} W laser",
+                                module = module
+                            )),
                     )
                 }),
         )
@@ -295,7 +298,7 @@ impl Studio {
                     .items_center()
                     .gap(px(6.))
                     .child(swatch(layer))
-                    .child(div().min_w_0().truncate().child(row.title))
+                    .child(div().min_w_0().truncate().child(tr_name(&row.title)))
                     .child(
                         div()
                             .flex_shrink_0()
