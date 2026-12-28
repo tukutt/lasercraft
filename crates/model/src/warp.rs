@@ -189,28 +189,17 @@ impl Warp {
     }
     /// A custom envelope's handles on an outline's ink box, in its space.
     pub fn handles(&self, outline: &CompoundOutline) -> Result<[Point; 8], CurveError> {
-        let (b, _) = InkBox::of(*self, outline)?;
-        Ok(std::array::from_fn(|i| {
-            let ((s, t), [ds, dt]) = (ENVELOPE_HANDLES[i], self.envelope[i]);
-            Point {
-                x: b.cx + (s + ds) * b.a,
-                y: b.cy + (t + dt) * b.c,
-            }
-        }))
+        Ok(InkBox::of(*self, outline)?.0.handles())
     }
     /// The custom warp with handle `index` moved to `at` on the outline's
     /// ink box, as far as the limit lets it.
     pub fn with_handle_at(
-        mut self,
+        self,
         outline: &CompoundOutline,
         index: usize,
         at: Point,
     ) -> Result<Self, CurveError> {
-        let (b, _) = InkBox::of(self, outline)?;
-        let (s, t) = ENVELOPE_HANDLES[index];
-        self.style = WarpStyle::Custom;
-        self.envelope[index] = [(at.x - b.cx) / b.a - s, (at.y - b.cy) / b.c - t];
-        Ok(self.clamped())
+        Ok(InkBox::of(self, outline)?.0.with_handle_at(index, at))
     }
     /// Where the custom envelope takes the normalised point (s, t): a Coons
     /// patch blending its four parabolic edges.
@@ -248,81 +237,121 @@ impl Warp {
             return Ok(outline.clone());
         }
         let (envelope, diagonal) = InkBox::of(*self, outline)?;
-        // A closed contour's closing edge bends too, so it becomes a segment.
-        let contours: Vec<OutlineContour> = outline
-            .contours
-            .iter()
-            .map(|c| {
-                let mut c = c.clone();
-                if c.closed && c.segments.last().is_some_and(|s| s.to() != c.start) {
-                    c.segments.push(CurveSegment::Line { to: c.start });
-                }
-                c
-            })
-            .collect();
-        let step = diagonal / PIECES_PER_DIAGONAL;
-        let mut pieces: Vec<Vec<usize>> = contours
-            .iter()
-            .map(|c| {
-                let mut from = c.start;
-                c.segments
-                    .iter()
-                    .map(|s| {
-                        let n = (length(from, s) / step).ceil() as usize;
-                        from = s.to();
-                        n.clamp(1, MAX_PIECES_PER_SEGMENT)
-                    })
-                    .collect()
-            })
-            .collect();
-        let count: usize = contours.iter().map(|c| c.segments.len()).sum();
-        let total: usize = pieces.iter().flatten().sum();
-        if count > MAX_OUTLINE_SEGMENTS {
-            return Err(CurveError::ResourceLimit);
-        }
-        if total > MAX_OUTLINE_SEGMENTS {
-            // Σ max(1, ⌊n·k⌋) ≤ count + (budget − count).
-            let k = (MAX_OUTLINE_SEGMENTS - count) as f64 / total as f64;
-            for n in pieces.iter_mut().flatten() {
-                *n = ((*n as f64 * k).floor() as usize).max(1);
-            }
-        }
-        let mut warped = Vec::with_capacity(contours.len());
-        for (contour, pieces) in contours.iter().zip(pieces) {
-            let mut segments = vec![];
-            let mut from = contour.start;
-            for (segment, n) in contour.segments.iter().zip(pieces) {
-                for i in 0..n {
-                    let (t0, t1) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
-                    let (p0, d0) = eval(from, segment, t0);
-                    let (p1, d1) = eval(from, segment, t1);
-                    let h = (t1 - t0) / 3.;
-                    let (q0, q1) = (envelope.map(p0), envelope.map(p1));
-                    let (e0, e1) = (envelope.along(p0, d0), envelope.along(p1, d1));
-                    segments.push(CurveSegment::Cubic {
-                        control1: Point {
-                            x: q0.x + h * e0.x,
-                            y: q0.y + h * e0.y,
-                        },
-                        control2: Point {
-                            x: q1.x - h * e1.x,
-                            y: q1.y - h * e1.y,
-                        },
-                        to: q1,
-                    });
-                }
-                from = segment.to();
-            }
-            warped.push(OutlineContour {
-                start: envelope.map(contour.start),
-                segments,
-                closed: contour.closed,
-            });
-        }
-        let warped = CompoundOutline { contours: warped };
-        warped.validate()?;
-        Ok(warped)
+        deform(outline, diagonal, envelope.scale(), false, |p| {
+            envelope.map(p)
+        })
     }
+}
+/// `outline` with every point moved by `map`, as lines and cubics within the
+/// segment budget. `diagonal` is the size of what is warped, `scale` the
+/// larger half of its box. Lines stay lines when the map keeps them
+/// `straight`.
+pub(crate) fn deform(
+    outline: &CompoundOutline,
+    diagonal: f64,
+    scale: f64,
+    straight: bool,
+    map: impl Fn(Point) -> Point,
+) -> Result<CompoundOutline, CurveError> {
+    // The derivative of the map along `d` at `p`.
+    let along = |p: Point, d: Point| {
+        let size = d.x.hypot(d.y);
+        if size == 0. {
+            return d;
+        }
+        let e = scale * 1e-6 / size;
+        let ahead = map(Point {
+            x: p.x + d.x * e,
+            y: p.y + d.y * e,
+        });
+        let behind = map(Point {
+            x: p.x - d.x * e,
+            y: p.y - d.y * e,
+        });
+        Point {
+            x: (ahead.x - behind.x) / (2. * e),
+            y: (ahead.y - behind.y) / (2. * e),
+        }
+    };
+    // A closed contour's closing edge bends too, so it becomes a segment.
+    let contours: Vec<OutlineContour> = outline
+        .contours
+        .iter()
+        .map(|c| {
+            let mut c = c.clone();
+            if c.closed && c.segments.last().is_some_and(|s| s.to() != c.start) {
+                c.segments.push(CurveSegment::Line { to: c.start });
+            }
+            c
+        })
+        .collect();
+    let step = diagonal / PIECES_PER_DIAGONAL;
+    let mut pieces: Vec<Vec<usize>> = contours
+        .iter()
+        .map(|c| {
+            let mut from = c.start;
+            c.segments
+                .iter()
+                .map(|s| {
+                    let n = (length(from, s) / step).ceil() as usize;
+                    from = s.to();
+                    n.clamp(1, MAX_PIECES_PER_SEGMENT)
+                })
+                .collect()
+        })
+        .collect();
+    let count: usize = contours.iter().map(|c| c.segments.len()).sum();
+    let total: usize = pieces.iter().flatten().sum();
+    if count > MAX_OUTLINE_SEGMENTS {
+        return Err(CurveError::ResourceLimit);
+    }
+    if total > MAX_OUTLINE_SEGMENTS {
+        // Σ max(1, ⌊n·k⌋) ≤ count + (budget − count).
+        let k = (MAX_OUTLINE_SEGMENTS - count) as f64 / total as f64;
+        for n in pieces.iter_mut().flatten() {
+            *n = ((*n as f64 * k).floor() as usize).max(1);
+        }
+    }
+    let mut warped = Vec::with_capacity(contours.len());
+    for (contour, pieces) in contours.iter().zip(pieces) {
+        let mut segments = vec![];
+        let mut from = contour.start;
+        for (segment, n) in contour.segments.iter().zip(pieces) {
+            if straight && let CurveSegment::Line { to } = segment {
+                segments.push(CurveSegment::Line { to: map(*to) });
+                from = *to;
+                continue;
+            }
+            for i in 0..n {
+                let (t0, t1) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
+                let (p0, d0) = eval(from, segment, t0);
+                let (p1, d1) = eval(from, segment, t1);
+                let h = (t1 - t0) / 3.;
+                let (q0, q1) = (map(p0), map(p1));
+                let (e0, e1) = (along(p0, d0), along(p1, d1));
+                segments.push(CurveSegment::Cubic {
+                    control1: Point {
+                        x: q0.x + h * e0.x,
+                        y: q0.y + h * e0.y,
+                    },
+                    control2: Point {
+                        x: q1.x - h * e1.x,
+                        y: q1.y - h * e1.y,
+                    },
+                    to: q1,
+                });
+            }
+            from = segment.to();
+        }
+        warped.push(OutlineContour {
+            start: map(contour.start),
+            segments,
+            closed: contour.closed,
+        });
+    }
+    let warped = CompoundOutline { contours: warped };
+    warped.validate()?;
+    Ok(warped)
 }
 fn distance(a: Point, b: Point) -> f64 {
     (b.x - a.x).hypot(b.y - a.y)
@@ -405,7 +434,7 @@ fn eval(from: Point, segment: &CurveSegment, t: f64) -> (Point, Point) {
     }
 }
 /// The ink box the warp maps: centre and half sizes in mm.
-struct InkBox {
+pub(crate) struct InkBox {
     warp: Warp,
     cx: f64,
     cy: f64,
@@ -413,6 +442,38 @@ struct InkBox {
     c: f64,
 }
 impl InkBox {
+    pub(crate) fn new(warp: Warp, center: Point, a: f64, c: f64) -> Self {
+        Self {
+            warp,
+            cx: center.x,
+            cy: center.y,
+            a,
+            c,
+        }
+    }
+    /// The larger half of the box.
+    pub(crate) fn scale(&self) -> f64 {
+        self.a.max(self.c)
+    }
+    /// The custom envelope's handles on the box.
+    pub(crate) fn handles(&self) -> [Point; 8] {
+        std::array::from_fn(|i| {
+            let ((s, t), [ds, dt]) = (ENVELOPE_HANDLES[i], self.warp.envelope[i]);
+            Point {
+                x: self.cx + (s + ds) * self.a,
+                y: self.cy + (t + dt) * self.c,
+            }
+        })
+    }
+    /// The custom warp with handle `index` moved to `at`, as far as the
+    /// limit lets it.
+    pub(crate) fn with_handle_at(&self, index: usize, at: Point) -> Warp {
+        let (s, t) = ENVELOPE_HANDLES[index];
+        let mut warp = self.warp;
+        warp.style = WarpStyle::Custom;
+        warp.envelope[index] = [(at.x - self.cx) / self.a - s, (at.y - self.cy) / self.c - t];
+        warp.clamped()
+    }
     /// The outline's ink box, and its diagonal.
     fn of(warp: Warp, outline: &CompoundOutline) -> Result<(Self, f64), CurveError> {
         let ink = outline.analytic_bounds(CurveTransform::default())?;
@@ -426,7 +487,7 @@ impl InkBox {
         };
         Ok((b, diagonal))
     }
-    fn map(&self, p: Point) -> Point {
+    pub(crate) fn map(&self, p: Point) -> Point {
         let (s, t) = ((p.x - self.cx) / self.a, (p.y - self.cy) / self.c);
         let b = self.warp.value / 100.;
         let (x, y) = match self.warp.direction {
@@ -443,26 +504,6 @@ impl InkBox {
         Point {
             x: self.cx + x * (1. + v * y) * self.a,
             y: self.cy + y * (1. + h * x) * self.c,
-        }
-    }
-    /// The derivative of the map along `d` at `p`.
-    fn along(&self, p: Point, d: Point) -> Point {
-        let size = d.x.hypot(d.y);
-        if size == 0. {
-            return d;
-        }
-        let e = self.a.max(self.c) * 1e-6 / size;
-        let ahead = self.map(Point {
-            x: p.x + d.x * e,
-            y: p.y + d.y * e,
-        });
-        let behind = self.map(Point {
-            x: p.x - d.x * e,
-            y: p.y - d.y * e,
-        });
-        Point {
-            x: (ahead.x - behind.x) / (2. * e),
-            y: (ahead.y - behind.y) / (2. * e),
         }
     }
 }

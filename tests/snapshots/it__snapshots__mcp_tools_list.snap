@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-195 tools (* marks a required argument), full list sha256 bb85ba8e769f4891ed2350b7f281456de76d69b2453c8de64b921f8c76820ff6
+197 tools (* marks a required argument), full list sha256 c74748dbbb87b48f9916e21b7bd4f7295120822219cb3f7747cac578bf0429ee
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -230,7 +230,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 0c76bb6b17d40e9e
+schema sha256: 0fcda7ce4a8b2096
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -483,6 +483,18 @@ Turn cut-out shapes and text into a stencil: leave a bridge of uncut material on
 arguments: targets*, width_mm*, angle_degrees, expected_selection_epoch
 annotations: none
 schema sha256: 13fb64dcf98d10b0
+
+## warp_targets
+Warp shapes and groups as one with a preset, a custom envelope or a four-corner perspective, or an image with the perspective. The originals are kept: warping again starts from them and release_warp brings them back. One undoable edit; returns the ids changed.
+arguments: targets*, warp*, expected_selection_epoch
+annotations: none
+schema sha256: 9d6d3d8d3f00e3c2
+
+## release_warp
+Give warped objects their original shape back, where and at the size they are now. One undoable edit; returns the ids released.
+arguments: targets*, expected_selection_epoch
+annotations: none
+schema sha256: 57e5efcfc59cd3be
 
 ## bolden_targets
 Make closed shapes and text bolder or thinner by moving their outlines out or in, each in place. Text becomes outlines. One undoable edit; returns the ids changed and how many texts and codes were `converted`.

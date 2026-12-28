@@ -118,6 +118,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         A::StencilBridges => "stencil-bridges",
         A::BoldenThin => "bolden-thin",
         A::ResizeSlots => "resize-slots",
+        A::WarpObjects => "warp",
         A::ToggleLocked => "toggle-locked",
         A::ToggleHidden => "toggle-hidden",
         A::BringToFront => "front",

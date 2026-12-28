@@ -641,6 +641,18 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "warp",
+        "warp_targets",
+        "Bend shapes or put shapes and images in perspective",
+    ),
+    (
+        "object",
+        "release-warp",
+        "release_warp",
+        "Give warped objects their original shape back",
+    ),
+    (
+        "object",
         "find-slots",
         "find_slots",
         "Find slots, tabs and finger joints of a material width",
