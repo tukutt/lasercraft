@@ -134,6 +134,8 @@ insta = { version = "=1.49.0", default-features = false }
 regex = { workspace = true }
 # QR tests decode the drawn code as a phone camera would.
 rqrr = "=0.11.0"
+# An independent reader for the other kinds.
+rxing = { version = "=0.9.4", default-features = false, features = ["datamatrix", "oned", "decoders", "encoding_rs"] }
 # Property tests only: no fork/timeout runner, so no extra process machinery.
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # Controller tests count font-provider lookups.
