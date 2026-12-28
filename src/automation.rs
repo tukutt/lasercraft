@@ -1385,7 +1385,7 @@ fn run_labelled_command(
         }
         Command::MakeClippingMask(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
-            let id = controller.make_clip_mask(args.mask, &args.targets)?;
+            let id = controller.make_clip_mask(args.mask, args.outside, &args.targets)?;
             Ok(json!({"id":id,"vector_state":controller.vector_state()}))
         }
         Command::ReleaseClippingMask(args) => {

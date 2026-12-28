@@ -77,6 +77,7 @@ fn items(menu: EditorMenu) -> Option<&'static [Item]> {
             A(X::CircularArray),
             Sep,
             A(X::MakeClippingMask),
+            A(X::MakeOutsideMask),
             A(X::ReleaseClippingMask),
             Sep,
             A(X::TraceImage),
@@ -191,6 +192,7 @@ fn context_items(selected: bool) -> &'static [Item] {
         Opt(X::TraceImage),
         Opt(X::CropImage),
         Opt(X::MakeClippingMask),
+        Opt(X::MakeOutsideMask),
         Opt(X::ReleaseClippingMask),
     ]
 }

@@ -535,7 +535,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "object",
         "make-clipping-mask",
         "make_clipping_mask",
-        "Clip images and closed shapes to a closed shape; they burn only inside it",
+        "Clip images and closed shapes to a closed shape; they burn only inside it, or outside",
     ),
     (
         "object",

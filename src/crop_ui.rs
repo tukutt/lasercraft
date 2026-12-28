@@ -161,35 +161,77 @@ impl Studio {
     pub(super) fn release_clip_mask_enabled(&self) -> bool {
         self.clip_selection().is_some_and(|(_, masked)| masked)
     }
-    /// Make (the front-most selected shape clips the rest) or release a mask.
-    pub(super) fn clip_mask_action(&mut self, make: bool) {
-        let enabled = if make {
-            self.make_clip_mask_enabled()
+    /// Let the front-most selected shape clip the rest to its inside or
+    /// `outside`.
+    pub(super) fn make_clip_mask(&mut self, outside: bool) {
+        if self.make_clip_mask_enabled() {
+            self.dispatch_clip_mask("make_clipping_mask", json!({"outside": outside}));
         } else {
-            self.release_clip_mask_enabled()
-        };
-        if !enabled {
-            self.message = if make {
-                Notice::info(
-                    "Select a closed shape in front of the images or shapes it should clip",
-                )
-            } else {
-                Notice::info("Select a clipping mask or an object it clips")
-            };
-            return;
+            self.message = Notice::info(
+                "Select a closed shape in front of the images or shapes it should clip",
+            );
         }
-        self.dispatch_selection(
-            if make {
-                "make_clipping_mask"
-            } else {
-                "release_clipping_mask"
-            },
-            json!({
-                "targets": self.selection.observed.targets,
-                "expected_selection_epoch": self.selection.observed.epoch,
-            }),
-            Transition::Composed,
-        );
+    }
+
+    pub(super) fn release_clip_mask(&mut self) {
+        if self.release_clip_mask_enabled() {
+            self.dispatch_clip_mask("release_clipping_mask", json!({}));
+        } else {
+            self.message = Notice::info("Select a clipping mask or an object it clips");
+        }
+    }
+
+    fn dispatch_clip_mask(&mut self, action: &str, mut arguments: serde_json::Value) {
+        arguments["targets"] = json!(self.selection.observed.targets);
+        arguments["expected_selection_epoch"] = json!(self.selection.observed.epoch);
+        self.dispatch_selection(action, arguments, Transition::Composed);
+    }
+
+    /// The Object tab's row for a selected clipping mask or what it clips:
+    /// the side it keeps, and Release.
+    pub(super) fn clip_mask_controls(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (ids, _) = self.clip_selection()?;
+        let clip = self.document.clip_mask_of(*ids.first()?)?;
+        let one = ids
+            .iter()
+            .all(|id| *id == clip.mask || clip.members.contains(id));
+        if !one {
+            return None;
+        }
+        let mask = clip.mask;
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .child("Mask keeps");
+        for (outside, id, label) in [
+            (false, "mask-keep-inside", "Inside"),
+            (true, "mask-keep-outside", "Outside"),
+        ] {
+            let on = clip.outside == outside;
+            row = row.child(
+                shape_options_ui::option_button(id, label)
+                    .when(on, |button| button.bg(rgb(palette().accent_soft)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !on {
+                            this.dispatch_clip_mask(
+                                "make_clipping_mask",
+                                json!({"mask": mask, "outside": outside}),
+                            );
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        Some(row.child(
+            shape_options_ui::option_button("mask-release", "Release").on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.release_clip_mask();
+                    cx.notify();
+                },
+            )),
+        ))
     }
 
     pub(super) fn crop_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {

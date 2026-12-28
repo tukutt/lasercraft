@@ -699,6 +699,7 @@ impl Studio {
             .gap(px(6.))
             .children(self.corner_controls(cx))
             .children(self.shape_options(cx))
+            .children(self.clip_mask_controls(cx))
             .children(self.code_controls(cx))
             .children(self.text_attach_control(cx))
             .children(self.text_options(cx))

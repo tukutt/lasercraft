@@ -147,6 +147,7 @@ actions! {
     GridArray "object.grid_array" [] "Grid array…" Object Editor [],
     CircularArray "object.circular_array" [] "Circular array…" Object Editor [],
     MakeClippingMask "object.make_clipping_mask" [] "Make clipping mask" Object Editor [],
+    MakeOutsideMask "object.make_outside_mask" [] "Mask the inside" Object Editor [],
     ReleaseClippingMask "object.release_clipping_mask" [] "Release clipping mask" Object Editor [],
     TraceImage "object.trace_image" [] "Trace image…" Object Editor [],
     CropImage "object.crop_image" [] "Crop image…" Object Editor [],

@@ -117,13 +117,17 @@ fn a_clipping_mask_limits_what_burns_and_release_gives_everything_back() {
     let square = c.add_rectangle(b.x - 5., b.y - 5., 10., 10.).unwrap();
     let before = c.document().clone();
     assert!(
-        c.make_clip_mask(None, &[target(1), target(circle)])
+        c.make_clip_mask(None, false, &[target(1), target(circle)])
             .is_ok_and(|mask| mask == circle)
     );
     assert!(c.undo());
     // The front-most vector would be the square; name the circle.
     let mask = c
-        .make_clip_mask(Some(circle), &[target(1), target(circle), target(square)])
+        .make_clip_mask(
+            Some(circle),
+            false,
+            &[target(1), target(circle), target(square)],
+        )
         .unwrap();
     assert_eq!(mask, circle);
     assert!(c.document().clip_mask_of(square).is_some());
@@ -165,6 +169,65 @@ fn a_clipping_mask_limits_what_burns_and_release_gives_everything_back() {
     // Deleting the mask's shape releases the mask.
     c.delete_targets(&[target(circle)]).unwrap();
     assert!(c.document().clip_masks.is_empty());
+}
+
+/// The other side: the image and the square burn only outside the circle, and
+/// one undo step switches a mask from one side to the other.
+#[test]
+fn a_mask_that_keeps_the_outside_burns_nothing_inside() {
+    let mut c = Controller::new();
+    c.import_bitmap(
+        &black_png(20, 20),
+        BitmapImportOptions {
+            width_mm: Some(20.),
+        },
+    )
+    .unwrap();
+    let b = c.targets_bounds(&[target(1)]).unwrap();
+    let square = c.add_rectangle(b.x - 5., b.y - 5., 15., 15.).unwrap();
+    let before = c.document().clone();
+    let circle = c.add_ellipse(b.x, b.y, 20., 20.).unwrap();
+    let all = [target(1), target(square), target(circle)];
+    c.make_clip_mask(None, true, &all).unwrap();
+    let outside = c.document().clone();
+
+    let masked = outside.masked().unwrap();
+    let Shape::Bitmap {
+        asset,
+        transform,
+        engrave,
+        ..
+    } = &masked.shapes[0]
+    else {
+        panic!("an image")
+    };
+    let processed =
+        lasercraft::raster_preprocess::preprocess_affine(asset, *transform, *engrave).unwrap();
+    let (w, h) = processed.dimensions();
+    let pixel = |x: u32, y: u32| processed.pixels()[(y * w + x) as usize];
+    for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+        assert_eq!(pixel(x, y), 0, "corner {x},{y} is kept");
+    }
+    assert_eq!(pixel(w / 2, h / 2), 255);
+    let centre = (b.x + 10., b.y + 10.);
+    let from_centre = |p: &Point| (p.x - centre.0).hypot(p.y - centre.1);
+    let burnt = vector_points(&prepared(&c), square);
+    assert!(burnt.iter().all(|p| from_centre(p) >= 10. - 0.05));
+
+    // Naming only the mask changes the side for everything it clips.
+    c.make_clip_mask(Some(circle), false, &[target(circle)])
+        .unwrap();
+    let burnt = vector_points(&prepared(&c), square);
+    assert!(burnt.iter().all(|p| from_centre(p) <= 10. + 1e-3));
+    // Asking for the side it already keeps adds no history.
+    assert!(c.make_clip_mask(Some(circle), false, &all).is_err());
+    assert!(c.undo());
+    assert_eq!(c.document(), &outside);
+
+    // Release gives everything back.
+    c.release_clip_mask(&[target(square)]).unwrap();
+    assert!(c.document().clip_masks.is_empty());
+    assert_eq!(c.document().shapes[..2], before.shapes[..]);
 }
 
 #[test]
@@ -236,7 +299,7 @@ fn a_shape_outside_its_mask_and_an_empty_crop_leave_the_design_valid() {
     let b = c.targets_bounds(&[target(1)]).unwrap();
     let mask = c.add_ellipse(b.x, b.y, 20., 20.).unwrap();
     let away = c.add_rectangle(b.x + 100., b.y + 100., 10., 10.).unwrap();
-    c.make_clip_mask(Some(mask), &[target(1), target(mask), target(away)])
+    c.make_clip_mask(Some(mask), false, &[target(1), target(mask), target(away)])
         .unwrap();
     // The square the mask misses keeps its shape and simply doesn't burn.
     let items = prepared(&c);
@@ -268,11 +331,16 @@ fn duplicating_or_pasting_a_masked_set_keeps_its_mask_on_the_copies() {
     let mut c = Controller::new();
     let mask = c.add_ellipse(0., 0., 20., 20.).unwrap();
     let square = c.add_rectangle(5., 5., 30., 30.).unwrap();
-    c.make_clip_mask(Some(mask), &[target(mask), target(square)])
+    c.make_clip_mask(Some(mask), true, &[target(mask), target(square)])
         .unwrap();
+    // The side it keeps is saved with the design.
+    let json = c.document().to_json().unwrap();
+    let reopened = lasercraft::model::Document::from_json(&json).unwrap();
+    assert_eq!(&reopened, c.document());
     let copied = |c: &Controller, ids: &[u64]| {
         let clip = c.document().clip_mask_of(ids[0]).unwrap().clone();
         assert_eq!((clip.mask, clip.members), (ids[0], vec![ids[1]]));
+        assert!(clip.outside);
     };
     let duplicate = c
         .duplicate_targets(&[target(mask), target(square)])

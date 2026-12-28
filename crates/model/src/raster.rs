@@ -294,15 +294,17 @@ impl RasterAssetRef {
         let asset = decode_png(&encode_png(rect.width, rect.height, &rgba)?)?;
         Ok((Self::new(asset), Self::moved_to(transform, rect)?))
     }
-    /// The image made transparent outside `clip`, a closed path in world
-    /// millimetres (filled nonzero), and cut to the pixels the clip reaches;
-    /// `None` when it reaches none. Processing composites transparency onto
-    /// white, so nothing outside the clip burns. The result is an in-memory
+    /// The image made transparent outside `clip`, or inside it when
+    /// `keep_outside`. `clip` is a closed path in world millimetres, filled
+    /// nonzero; keeping its inside also cuts the image to the pixels it
+    /// reaches. `None` when nothing is left. Processing composites transparency onto
+    /// white, so what is cut away never burns. The result is an in-memory
     /// image for display and processing only: it has no PNG and is never saved.
     pub fn clipped(
         &self,
         transform: CurveTransform,
         clip: &kurbo::BezPath,
+        keep_outside: bool,
     ) -> Result<Option<(Self, CurveTransform)>, RasterError> {
         let local = checked_sampling_inverse(transform)? * clip.clone();
         let bounds = kurbo::Shape::bounding_box(&local);
@@ -314,8 +316,16 @@ impl RasterAssetRef {
         {
             return Err(RasterError::Invalid);
         }
-        let (x0, y0) = (clamp(bounds.x0.floor(), w), clamp(bounds.y0.floor(), h));
-        let (x1, y1) = (clamp(bounds.x1.ceil(), w), clamp(bounds.y1.ceil(), h));
+        let (x0, y0, x1, y1) = if keep_outside {
+            (0, 0, w, h)
+        } else {
+            (
+                clamp(bounds.x0.floor(), w),
+                clamp(bounds.y0.floor(), h),
+                clamp(bounds.x1.ceil(), w),
+                clamp(bounds.y1.ceil(), h),
+            )
+        };
         if x1 <= x0 || y1 <= y0 {
             return Ok(None);
         }
@@ -377,7 +387,7 @@ impl RasterAssetRef {
                     winding += crossings[next].1;
                     next += 1;
                 }
-                if winding == 0 {
+                if (winding == 0) != keep_outside {
                     rgba[(row * width + col) * 4 + 3] = 0;
                 }
             }

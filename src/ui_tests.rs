@@ -6777,6 +6777,26 @@ fn crop_image_and_clipping_masks_from_the_edit_menu(cx: &mut TestAppContext) {
             && studio.release_clip_mask_enabled()
             && !studio.make_clip_mask_enabled()
     });
+    // The Object tab changes the side it keeps, in one undo step each, and
+    // releases it.
+    let outside = |studio: &Studio| studio.document.clip_masks.first().map(|clip| clip.outside);
+    assert_eq!(view.read_with(cx, |studio, _| outside(studio)), Some(false));
+    click(cx, "mask-keep-outside");
+    settle(cx, &view, "outside kept", |studio| {
+        outside(studio) == Some(true)
+    });
+    click(cx, "mask-keep-inside");
+    settle(cx, &view, "inside kept", |studio| {
+        outside(studio) == Some(false)
+    });
+    click(cx, "mask-release");
+    settle(cx, &view, "released from the tab", |studio| {
+        studio.document.clip_masks.is_empty() && studio.make_clip_mask_enabled()
+    });
+    menu(cx, "make-outside-mask");
+    settle(cx, &view, "inside masked", |studio| {
+        outside(studio) == Some(true)
+    });
     menu(cx, "release-clipping-mask");
     settle(cx, &view, "mask released", |studio| {
         studio.document.clip_masks.is_empty()

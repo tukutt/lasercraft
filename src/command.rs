@@ -771,9 +771,10 @@ commands! {
     /// undoable edit. The pieces are selected.
     ReleaseCompound(TargetsArgs<1>) = NONE.guarded(),
     /// Studio's Mask: a closed vector shape (`mask`, default the front-most targeted vector)
-    /// clips the other targeted images and closed shapes, which then show and burn only inside
-    /// it. They keep their own geometry until the mask is released; the mask shape itself is
-    /// not processed. One undoable edit; returns the mask's id.
+    /// clips the other targeted images and closed shapes, which then show and burn only inside it,
+    /// or only `outside`. They keep their own geometry until the mask is released; the mask shape
+    /// itself is not processed. An existing mask with objects it clips changes side for all of
+    /// them. One undoable edit; returns the mask's id.
     MakeClippingMask(ClippingMaskArgs) = NONE.guarded(),
     /// Release the clipping masks the targets are in (as mask or clipped object), giving the
     /// objects back whole. One undoable edit; returns the released shapes' ids.
@@ -2969,6 +2970,9 @@ pub struct ClippingMaskArgs {
     #[serde(default)]
     #[schemars(range(min = 1))]
     pub mask: Option<u64>,
+    /// Keep what is outside the mask instead of inside.
+    #[serde(default)]
+    pub outside: bool,
     /// The mask and the images and closed shapes it clips.
     #[schemars(length(min = 2, max = MAX_TARGETS))]
     pub targets: Vec<SelectionTarget>,
