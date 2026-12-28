@@ -26,7 +26,7 @@ Selected actions and arguments (use CLI `api actions` and MCP `tools/list` for t
 | `json` | `{}` | `json` formatted string |
 | `svg` | `{}` | `svg` string |
 | `load_json` | `{"document": DOCUMENT}` | `document` object; clears history |
-| `open_file` | `{"path":"/local/document.json"}` | `document` object; clears history on success. An xTool Studio `.xs` file opens unsaved (no path) and adds `warnings` |
+| `open_file` | `{"path":"/local/document.json"}` | `document` object; clears history on success. An xTool Studio `.xs` file or a LightBurn `.lbrn2` or `.lbrn` file opens unsaved (no path) and adds `warnings`. See [LightBurn projects](../design/lightburn-import.md) |
 | `save_file` | `{"path":"/local/document.json"}` | `path` and `bytes` written |
 | `export_file` | `{"path":"/local/document.pdf","selection_only":true,"registration_marks":true}` (only `path` is required; its extension, `.svg`, `.pdf`, `.dxf` or `.png`, chooses the format; `dpi`, 10 to 2400 and 300 by default, is for PNG only) | `path` and `bytes` written, `page` (the part of the sheet shown), `registration_marks` (their centres on the sheet, clockwise from the top left) and `warnings`. See [Export](../design/export.md) |
 | `import_svg` | `{"svg":"<svg ...>...</svg>"}` | legacy single-Rectangle import `id` |

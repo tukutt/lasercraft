@@ -25,6 +25,7 @@ pub mod index;
 pub mod io;
 pub mod layer_ordering;
 pub mod layers;
+pub mod lbrn_import;
 pub mod material_catalogue;
 pub mod material_context;
 pub mod material_test;

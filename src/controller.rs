@@ -6965,6 +6965,17 @@ impl Controller {
         self.install_design(import.design);
         Ok(import.notes)
     }
+    /// Open a LightBurn project as this project; returns notes on what was skipped.
+    pub fn open_lbrn_project(
+        &mut self,
+        bytes: &[u8],
+        name: Option<&str>,
+    ) -> Result<Vec<String>, crate::project::ProjectError> {
+        let import = crate::lbrn_import::import_lbrn(bytes, name).map_err(sheets::project_error)?;
+        import.design.validate().map_err(sheets::project_error)?;
+        self.install_design(import.design);
+        Ok(import.notes)
+    }
     /// Replace the project with `design`, which the caller has validated.
     fn install_design(&mut self, design: crate::design::Design) {
         self.clipboard.edited();

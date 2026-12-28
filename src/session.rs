@@ -1010,11 +1010,10 @@ impl SessionState {
             .metadata_for_comparison()
             .map_err(internal_error)?;
         let before_vector = self.document.controller.vector_state();
-        // A Studio project opens as a new, unsaved project, as open_project does.
-        let open_xs =
-            matches!(&request.command, Command::OpenFile(args) if automation::is_xs(&args.path));
+        // Another program's project opens as a new, unsaved one, as open_project does.
+        let open_foreign = matches!(&request.command, Command::OpenFile(args) if automation::is_foreign_project(&args.path));
         let path = match &request.command {
-            _ if open_xs => None,
+            _ if open_foreign => None,
             Command::OpenFile(args) | Command::SaveFile(args) => Some(args.path.clone()),
             _ => None,
         };
@@ -1061,7 +1060,7 @@ impl SessionState {
         let after_vector = self.document.controller.vector_state();
         if replacement {
             self.document.document_id = next_document_id.expect("replacement id prepared");
-            self.document.saved_json = if open_xs { Vec::new() } else { after_json };
+            self.document.saved_json = if open_foreign { Vec::new() } else { after_json };
             self.document.path = if open_file { path } else { None };
             self.document.revision += 1;
             if let Some(cancel) = self.job.marking_cancel.take() {

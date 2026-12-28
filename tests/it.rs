@@ -139,6 +139,8 @@ mod layer_ordering;
 mod layer_ordering_adapters;
 #[path = "layers.rs"]
 mod layers;
+#[path = "lbrn_projects.rs"]
+mod lbrn_projects;
 #[path = "line_authoring.rs"]
 mod line_authoring;
 #[path = "line_path_frames.rs"]
