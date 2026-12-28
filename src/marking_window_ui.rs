@@ -207,7 +207,7 @@ impl Studio {
                         },
                     ))
                 })
-                .child(tr(label))
+                .child(tr_in("marking", label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if enabled {
                         this.marking_control(action, cx);
@@ -351,7 +351,7 @@ impl Studio {
                     }
                 }
                 if let Ok(path) = outline.build() {
-                    window.paint_path(path, rgb(0x222222));
+                    window.paint_path(path, rgb(palette().text));
                 }
                 for (start, end) in &diagram.arrows {
                     let dx = end.x - start.x;

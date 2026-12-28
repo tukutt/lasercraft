@@ -1533,7 +1533,7 @@ impl FontRegistry {
                     }
                     if pen.current.is_some() || (pen.contours.len() == before && !blank) {
                         return Err(TextError::Unsupported(format!(
-                            "\u{201C}{c}\u{201D} has no visible shape in {}",
+                            "“{c}” has no visible shape in {}",
                             self.faces[p.face].font.family
                         )));
                     }
@@ -1761,7 +1761,7 @@ impl FontRegistry {
                     let character = line[at..].chars().next().unwrap_or(' ');
                     if glyph_id == 0 {
                         return Err(TextError::Unsupported(format!(
-                            "{} has no \u{201C}{character}\u{201D}; choose a font that has it",
+                            "{} has no “{character}”; choose a font that has it",
                             self.faces[fonts.order[0]].font.family
                         )));
                     }

@@ -803,8 +803,13 @@ impl Studio {
                                     .child(tr("reset the Polygon or Star draft"))
                             })
                             .when(!primitive_stale_feedback, |row| {
-                                row.items_center()
-                                    .child(div().flex_1().min_w_0().truncate().child(feedback_text))
+                                row.items_center().child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .child(tr_text(&feedback_text)),
+                                )
                             }),
                     ),
             )

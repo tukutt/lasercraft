@@ -635,7 +635,7 @@ impl Studio {
                 .items_center()
                 .justify_between()
                 .gap(px(4.))
-                .child(div().min_w_0().child(step))
+                .child(div().min_w_0().child(tr(step)))
                 .child(
                     button("array-rotate", "Rotate copies".into(), dialog.rotate).on_click(
                         cx.listener(|this, _, _, cx| {

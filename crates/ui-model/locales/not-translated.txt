@@ -31,6 +31,9 @@ Alt+T
 NumberField > Input
 # Names of refusals, starting the app, and the simulator's setup.
 Timeout
+Identity
+Pair
+Deadline
 Noto Sans
 PreflightRefused("interlock_not_ready")
 PreflightRefused("device_not_idle")
@@ -139,3 +142,193 @@ Sheet 1
 # Read by the CLI and MCP only.
 Layer must be a colour number from 1 to 16
 Layers must be listed once each
+# The engine's own checks and limits, damaged files, and data.
+Code 128
+Code 39
+Data Matrix
+AutoCAD Binary DXFr\nx1a0
+Shape is not a Rectangle
+Rectangle local box is invalid
+Rectangle world edge collapsed
+Shape is not a Path
+Path local topology is invalid
+Path local extent is not representable
+Path world edge collapsed
+Ellipse extents must be positive
+Extents must remain positive
+Ink resize must remain positive
+Artwork world coordinate is nonfinite
+Artwork world point is nonfinite
+Artwork world extent collapsed
+Line coordinates must be finite
+Line must have a finite nonzero endpoint
+Persisted project name must be trimmed
+Unsupported document version {}
+Shape IDs must be unique and nonzero
+Rectangle has invalid size
+Ellipse layout budget overflow
+Document curve layout point limit reached
+Curve layout budget overflow
+Text layout budget overflow
+Document layout point limit reached
+Outline layout budget overflow
+Too many processing assignments
+Processing assignments must be unique and in shape id order
+Processing assignment IDs must be unique and nonzero
+Processing assignment must refer to an existing shape
+Bitmap cannot have vector processing assignments
+Every vector requires retained processing bindings
+Too many object names
+Object names require unique existing targets
+Object names must be trimmed
+Too many planning assignments
+Planning assignments require unique existing leaf IDs
+Group IDs must be unique/nonzero and groups require at least one member
+Membership overflow
+Too many group memberships
+Group members must have one parent
+Group member does not exist
+Missing group
+Group children must follow document order
+Vector processing binding is missing
+Invalid JSON: {e}
+Document version must be an integer
+Invalid document JSON: {e}
+Document shape/group resource limit reached
+Group membership sum overflow
+Group membership limit reached
+Document layout limit reached before text resolution
+Derived layout budget overflow
+No shape IDs remain available
+No group IDs remain available
+<svg xmlns="http://www.w3.org/2000/svg" width="{}mm" height="{}mm" viewBox="{} {} {} {}" fill="none" stroke="#000" stroke-width="{}">\n
+  <title>LaserCraft vector layout</title>\n
+    <image width="{}" height="{}" transform="matrix({a} {b} {c} {d} {e} {f})" preserveAspectRatio="none" href="data:image/png;base64,{}"/>\n
+    <path d="{} Z"{paint}/>\n
+    <rect x="{x}" y="{y}" width="{width}" height="{height}"{paint}/>\n
+    <path d="{data} Z"{paint}/>\n
+    <line x1="{}" y1="{}" x2="{}" y2="{}"/>\n
+    <polygon points="{data}"{paint}/>\n
+    <ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}"{paint}/>\n
+    <path d="{data}"{paint}/>\n
+    <path d="{data}"{paint}{rule}/>\n
+    <path d="{}"/>\n
+Processing settings patch is empty
+100,000 object limit reached
+50,000 group limit reached
+Corner resizing currently requires finite nonnegative deltas
+Corner resizing requires a rectangle
+Shape is not a rectangle
+Shape is not a Line
+Line local endpoint is invalid
+Line world endpoint collapsed
+Node {} of contour {} does not exist
+Contour {} does not exist
+Contour {contour} does not exist
+Segment {segment} of contour {contour} does not exist
+Node coordinates must be finite
+Insert a node between 0 and 1 along the segment
+Form
+q 1 0 0 1 72 0 cm 0 0 72 36 re S Q 0 0 m 72 0 l 72 72 36 72 0 72 c h f BT /F1 12 Tf (Hi) Tj ET 0 0 m 10 10 l W n /Fm1 Do
+three edges
+q 0 0 0 0 0 0 cm 0 0 72 72 re f q 1 0 0 1 5 5 cm 0 0 72 72 re S Q 0 0 m 72 0 l S /Fm1 Do Q 0 0 36 36 re S
+/Fm1 Do 0 0 36 36 re S
+q 0 0 0 0 0 0 cm 0 0 72 72 re f Q
+%PDF-1.4 garbage
+Give each process type once
+Unsupported saved recipe format
+Saved recipes exceed their limits
+Saved recipe IDs are invalid
+Favourite recipes are invalid
+Recipe IDs are exhausted
+Catalogue recipe IDs are not negative
+A warped object doesn't match the original kept with it
+A warped object's box is invalid
+Text ink axis collapsed under transform
+{}-Regular
+Invalid outline font face
+Only non-variable monochrome outline faces are supported
+Invalid or unbounded font metadata
+Invalid single-line font
+Hershey Sans\n
+Font face count exceeds2048
+Font byte sum overflow
+Font byte budget exceeded
+Glyph has no supported outline
+Outline extraction failed
+Text cluster overflow
+Text advance overflow
+Font cannot be parsed
+Nonfinite font outline
+Text outline segment budget reached
+Outline command before move
+Text contour budget or invalid closure
+Outline close before move
+A font needs a family name; its hash, when given, is lowercase SHA-256
+A path anchor is a share of its length, 0 to 1
+Text layout is unresolved or does not match editable source
+Invalid text layout metrics
+Text layout is unresolved
+Unknown field {{{field}}}; use {{serial}}, {{date}} or {{csv:Column}}
+Sheet {id}
+Lato
+Coaster set
+region gap must be finite and between 0 and 300 mm
+frame region count exceeds 64
+document validation failed
+document identity must be nonempty and at most 128 bytes
+selection must contain unique, nonzero shape IDs
+selected shape {id} does not exist
+selected shape {id} has unsupported framing type {kind}
+selected geometry has invalid or degenerate bounds
+frame speed must be explicitly between 80 and 180 mm/s
+return XY must be finite
+position observation metadata is invalid
+whole-design frame or return XY exceeds the 300 x 300 mm bed
+Missing shape
+Shape not found
+Selection epoch exhausted
+Shape#{id} is not a text
+Shape#{id} does not exist
+Text edit requires a Text object
+Shape #{id} is not a QR code or barcode
+Shape IDs exhausted
+Import view must have finite ordered bounds
+SVG geometry exceeds finite bounds
+SVG placement exceeds finite bounds
+Invalid SVG hierarchy reference
+Rectangle position and size must be finite and positive
+The area must have a positive width and height
+Primitive nominal origin and size must be finite and positive
+Selected primitive changed
+Selected primitive no longer exists
+Polygon count required
+Selected shape has another primitive type
+Target bounds are invalid
+Target size is not representable
+Target transform is not representable
+Vector history group limit reached
+Target transform has a nonfinite coordinate
+preparing a frame plan
+compiling processing
+Prepared viewer requires manual Distance
+Finish or discard the current Vector before preparing
+No prepared viewer is active
+Target rectangle corner is not representable
+Target curve extent collapsed under transform
+Target Line/Path extent collapsed under transform
+Target translation must be finite
+Saved recipes: {error}
+Colour defaults: {error}
+500shape limit reached
+Text placement must be finite
+Missing text
+changing sheets
+Selection epoch
+Prepared view revision
+Unknown sheet ID
+renaming a sheet
+Destination sheet index is out of range
+moving a sheet
+Sheet {}
+deleting a sheet

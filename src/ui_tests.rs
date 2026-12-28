@@ -1216,6 +1216,31 @@ fn processes_a_design_to_the_simulator(cx: &mut TestAppContext) {
         "{generations:?}"
     );
     assert!(cx.debug_bounds("process-layers-1").is_some());
+    // Start says what holds now, also when that changes under a still pointer.
+    let start = center(cx, "process-start");
+    cx.simulate_mouse_move(start, None, Modifiers::none());
+    cx.run_until_parked();
+    let hint = view.read_with(cx, |studio, _| studio.hover_hint);
+    assert!(hint.is_some_and(|hint| hint.starts_with("Send the reviewed job")));
+    let pending = |on| {
+        move |studio: &mut Studio, cx: &mut gpui::Context<Studio>| {
+            studio.upload.begin_pending = on;
+            studio.offline_process_preview = None;
+            studio.upload_admission_readiness = if on {
+                lasercraft::device::UploadAdmissionReadiness::Busy
+            } else {
+                lasercraft::device::UploadAdmissionReadiness::Ready
+            };
+            studio.refresh_process_button_hint();
+            cx.notify();
+        }
+    };
+    let held = view.update(cx, |studio, cx| {
+        pending(true)(studio, cx);
+        studio.hover_hint
+    });
+    assert!(held.is_some() && held != hint, "{held:?}");
+    view.update(cx, pending(false));
     click(cx, "process-start");
     settle(cx, &view, "job sent to the simulator", |studio| {
         studio

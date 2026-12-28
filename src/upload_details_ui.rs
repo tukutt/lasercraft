@@ -697,7 +697,7 @@ impl Studio {
         );
         let accessory_text = match self.upload.ordinary_accessory_policy {
             lasercraft::accessory_policy::ProcessAccessoryPolicy::SourceRecommended => {
-                "Material accessory defaults (offline)".to_string()
+                tr("Material accessory defaults (offline)").to_string()
             }
             _ => self
                 .upload
@@ -926,10 +926,10 @@ impl Studio {
                 b = connection.epoch
             )
         } else {
-            "Connection: no profile configured. Load and Configure a reviewed setup.".into()
+            tr("Connection: no profile configured. Load and Configure a reviewed setup.").into()
         };
         let candidate_text = self.upload.candidate.as_ref().map_or_else(
-            || "No reviewed candidate".into(),
+            || tr("No reviewed candidate").into(),
             |candidate| format!("Candidate {} · document {} rev {}\n{} · {:?} · {:?} · Distance {:?} mm · preparation {:?}\nArchive {} bytes SHA-256 {}\nG-code {} bytes SHA-256 {}",
                 candidate.candidate_id, candidate.document_id, candidate.revision,
                 candidate.context.profile.review_label(), candidate.context.material_category, candidate.context.translation,

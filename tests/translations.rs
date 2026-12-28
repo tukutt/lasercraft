@@ -29,10 +29,14 @@ const NOT_SHOWN: [&str; 17] = [
 ];
 
 /// Engine files whose labels and refusals the window shows.
-const ENGINE: [&str; 21] = [
+const ENGINE: [&str; 51] = [
+    "crates/model/src/alignment.rs",
     "crates/model/src/arc.rs",
+    "crates/model/src/arrays.rs",
     "crates/model/src/clip_mask.rs",
+    "crates/model/src/code.rs",
     "crates/model/src/construction.rs",
+    "crates/model/src/dxf_import.rs",
     "crates/model/src/export.rs",
     "crates/model/src/generators.rs",
     "crates/model/src/hand_tabs.rs",
@@ -41,15 +45,41 @@ const ENGINE: [&str; 21] = [
     "crates/model/src/layer_operations.rs",
     "crates/model/src/layers.rs",
     "crates/model/src/lbrn_import.rs",
+    "crates/model/src/model.rs",
+    "crates/model/src/nesting.rs",
+    "crates/model/src/node_edit.rs",
+    "crates/model/src/node_edit/corners.rs",
+    "crates/model/src/pdf_import.rs",
     "crates/model/src/print_and_cut.rs",
     "crates/model/src/raster.rs",
+    "crates/model/src/recipe_library.rs",
+    "crates/model/src/shape_nesting.rs",
+    "crates/model/src/shape_warp.rs",
+    "crates/model/src/slots.rs",
     "crates/model/src/svg_import.rs",
+    "crates/model/src/text.rs",
+    "crates/model/src/text_variables.rs",
     "crates/model/src/tool.rs",
     "crates/model/src/trace.rs",
     "crates/model/src/warp.rs",
+    "crates/model/src/xs_import.rs",
+    "crates/plan/src/framing.rs",
     "crates/plan/src/processing.rs",
     "crates/plan/src/templates.rs",
+    "src/controller.rs",
+    "src/controller/arrays.rs",
+    "src/controller/clip_mask.rs",
+    "src/controller/hand_tabs.rs",
     "src/controller/history.rs",
+    "src/controller/layers.rs",
+    "src/controller/mirror.rs",
+    "src/controller/object_state.rs",
+    "src/controller/outline_edit.rs",
+    "src/controller/path_edit.rs",
+    "src/controller/path_ops.rs",
+    "src/controller/recipes.rs",
+    "src/controller/shape_warp.rs",
+    "src/controller/sheets.rs",
     "src/geometry.rs",
 ];
 
@@ -111,6 +141,7 @@ struct Literal {
     /// The source just before it.
     before: String,
     line: usize,
+    at: usize,
 }
 
 /// The string literals of a source file, without its comments and tests.
@@ -163,6 +194,7 @@ fn literals(path: &Path) -> Vec<Literal> {
                 text,
                 before: source[start..at].trim_end().to_owned(),
                 line: source[..at].matches('\n').count() + 1,
+                at,
             });
             at += end;
         } else {
@@ -258,6 +290,88 @@ fn every_text_of_the_interface_has_its_french() {
          not-translated.txt if it is data:\n{}",
         missing.join("\n")
     );
+}
+
+/// `.child(guidance)`, with `guidance` chosen among English texts above it.
+#[test]
+fn text_drawn_through_a_variable_is_translated() {
+    let name = |c: char| c.is_alphanumeric() || c == '_';
+    let mut missing = Vec::new();
+    for file in interface_files() {
+        if ENGINE.contains(&file.as_str()) {
+            continue;
+        }
+        let path = root().join(&file);
+        let source = std::fs::read_to_string(&path).unwrap();
+        let literals = literals(&path);
+        for (at, call) in source.match_indices(".child(") {
+            let drawn = &source[at + call.len()..];
+            let drawn = drawn[..drawn.find(')').unwrap()].trim();
+            let line = source[..at].matches('\n').count() + 1;
+            // The heading and the instructions of a window.
+            if drawn.chars().all(|c| name(c) || c == '.')
+                && [".title", ".guidance"]
+                    .iter()
+                    .any(|end| drawn.ends_with(end))
+            {
+                missing.push(format!("{file}:{line}: {drawn}"));
+            }
+            if drawn.is_empty() || !drawn.chars().all(name) {
+                continue;
+            }
+            // Its closest `let`, up to the end of that statement.
+            let binding = source[..at].match_indices("let ").filter_map(|(start, _)| {
+                let (names, _) = source[start + 4..at].split_once('=')?;
+                (names.len() < 80 && names.split(|c| !name(c)).any(|n| n == drawn)).then_some(start)
+            });
+            let Some(start) = binding.last() else {
+                continue;
+            };
+            let mut depth = 0;
+            let end = source[start..at]
+                .find(|c| {
+                    depth += i32::from("([{".contains(c)) - i32::from(")]}".contains(c));
+                    c == ';' && depth == 0
+                })
+                .map_or(at, |end| start + end);
+            let statement = &source[start..end];
+            // An element, or a button that translates its own label, is not text.
+            if ![
+                "tr(", "tr_text(", "tr_name(", "t!(", "div()", "button(", "self.",
+            ]
+            .iter()
+            .any(|call| statement.contains(call))
+                && literals
+                    .iter()
+                    .any(|literal| (start..end).contains(&literal.at) && shown(literal))
+            {
+                missing.push(format!("{file}:{line}: {drawn}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "needs tr():\n{}", missing.join("\n"));
+}
+
+/// A line must not start with the `;` or `»` of the line before.
+#[test]
+fn french_marks_keep_their_space_from_breaking() {
+    let mut wrong = Vec::new();
+    for (english, french) in french() {
+        let marks = [" ;", " :", " ?", " !", " »", "« "];
+        if marks.iter().any(|mark| french.contains(mark)) {
+            wrong.push(format!("{english:?}: {french:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "use U+00A0:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn every_value_of_a_translation_has_its_own_name() {
+    for english in french().keys() {
+        let unnamed = english.matches("{}").count() + english.matches("{:").count();
+        // All would show the first one.
+        assert!(unnamed < 2, "name the values of {english:?}");
+    }
 }
 
 #[test]

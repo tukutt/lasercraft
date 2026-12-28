@@ -536,10 +536,12 @@ impl Studio {
         if !draft.pending() && draft.error.is_none() {
             return None;
         }
-        let notice = draft
-            .error
-            .clone()
-            .unwrap_or_else(|| "Enter to apply · Escape to cancel".into());
+        let notice = tr_text(
+            draft
+                .error
+                .as_deref()
+                .unwrap_or("Enter to apply · Escape to cancel"),
+        );
         Some(
             div()
                 .flex()
@@ -674,7 +676,7 @@ impl Studio {
                 div()
                     .w(px(11.))
                     .text_color(rgb(palette().text_muted))
-                    .child(["X", "Y", "W", "H", "°", "X", "Y"][field]),
+                    .child(tr_in("size", ["X", "Y", "W", "H", "°", "X", "Y"][field])),
             )
             .child(stepped_input(
                 format!("transform-step-{field}"),

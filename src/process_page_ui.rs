@@ -3,6 +3,13 @@ use super::*;
 use crate::number_step_ui::{NumberStep, stepped_input};
 use lasercraft::primitives::{MAX_COUNT, POLYGON_MIN_COUNT, STAR_MIN_COUNT};
 
+/// A button of the Process page whose hint follows the job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ProcessButton {
+    Framing,
+    Start,
+}
+
 impl Studio {
     pub(super) fn overlay(&self, window_size: Size<Pixels>, cx: &mut Context<Self>) -> Div {
         if self.scene == Scene::Upload {
@@ -1107,11 +1114,14 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(rgb(if pending {
-                        palette().text_muted
-                    } else {
-                        palette().text
-                    }))
+                    // Once the job is no longer followed, nothing can be sent.
+                    .text_color(rgb(
+                        if pending || !process_command_available("stop", phase) {
+                            palette().text_muted
+                        } else {
+                            palette().text
+                        },
+                    ))
                     .child(tr("Cancel"))
                     .when(
                         !pending && process_command_available("stop", phase),
@@ -1201,7 +1211,14 @@ impl Studio {
                                     .child(device_connection_ui::machine_illustration(4.))
                                     .child(div().absolute().right(px(0.)).bottom(px(0.)).w(px(64.)).h(px(64.)).rounded(px(32.)).border_2().border_color(rgb(palette().success)).bg(rgb(palette().raised)).flex().items_center().justify_center().text_size(px(28.)).text_color(rgb(palette().text_muted)).child("▷"))
                             } else {
-                                div().w(px(100.)).h(px(100.)).rounded(px(50.)).bg(rgb(palette().success_soft)).text_color(rgb(palette().success)).text_size(px(48.)).flex().items_center().justify_center().child(symbol)
+                                // An unknown state must not look like a success.
+                                let known = matches!(phase, "working" | "paused" | "finished" | "stopped");
+                                let (ground, mark) = if known {
+                                    (palette().success_soft, palette().success)
+                                } else {
+                                    (palette().warning_soft, palette().warning)
+                                };
+                                div().w(px(100.)).h(px(100.)).rounded(px(50.)).bg(rgb(ground)).text_color(rgb(mark)).text_size(px(48.)).flex().items_center().justify_center().child(tr(symbol))
                             })
                             .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(tr(heading)))
                             .when_some(self.running_job_progress().filter(|_| phase != "prepared"), |panel, progress| panel.child(
@@ -1209,15 +1226,15 @@ impl Studio {
                                     .child(div().h(px(8.)).w_full().rounded(px(4.)).bg(rgb(palette().raised)).overflow_hidden()
                                         .child(div().h_full().rounded(px(4.)).bg(rgb(PROCESSED)).w(relative(progress.fraction as f32))))
                                     .child(div().text_center().text_color(rgb(palette().text_muted)).child(tr(ordinary_process_ui::processing_progress_label(progress.fraction))))))
-                            .when_some(ordinary_process_ui::processing_remaining_label(status), |panel, elapsed| panel.child(div().id("processing-elapsed").text_center().child(elapsed))
+                            .when_some(ordinary_process_ui::processing_remaining_label(status), |panel, elapsed| panel.child(div().id("processing-elapsed").text_center().child(tr_text(&elapsed)))
                             .when(finished && self.processing_repeat == Some((status.attempt_id, status.connection_epoch)), |panel| {
                                 panel.child(div().id("process-repeat-feedback").text_center().text_color(rgb(palette().text_muted)).child(tr(self.upload.message.clone())))
                             }))
-                            .when(!guidance.is_empty(), |panel| panel.child(div().text_center().child(guidance)))
+                            .when(!guidance.is_empty(), |panel| panel.child(div().text_center().child(tr(guidance))))
                             .when(pending, |panel| panel.child(tr("Waiting for machine state…")))
                             .when_some(self.processing_feedback.as_ref().filter(|(attempt, epoch, _)| *attempt == status.attempt_id && *epoch == status.connection_epoch),
                                 |panel, (_, _, message)| panel.child(div().text_color(rgb(palette().danger)).child(tr(*message))))
-                            .when_some(status.error.as_ref(), |panel, error| panel.child(div().text_color(rgb(palette().danger)).child(tr(error.clone()))))))
+                            .when_some(status.error.as_ref(), |panel, error| panel.child(div().text_color(rgb(palette().danger)).child(tr(processing_error_text(error)))))))
                     .child(actions)))
             .when(processing_camera_hint(self.hover_hint).is_some(), |page| page.children(self.hover_hint_tooltip(size)))
             .when(self.processing_cancel == Some((status.attempt_id, status.connection_epoch)), |page| page.child(
@@ -1320,6 +1337,37 @@ impl Studio {
         };
         (can_start, start_hint)
     }
+    fn process_button_hover(
+        button: ProcessButton,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, on: &bool, _, cx| {
+            this.process_button_hovered = on.then_some(button);
+            this.hover_hint = None;
+            cx.notify();
+        })
+    }
+    /// What the hovered Start or Framing says now. The job may become ready,
+    /// or stop being so, while the pointer rests on it.
+    pub(super) fn refresh_process_button_hint(&mut self) {
+        if self.scene != Scene::Process || self.current_processing_status().is_some() {
+            self.process_button_hovered = None;
+        }
+        self.hover_hint = match self.process_button_hovered {
+            None => return,
+            Some(ProcessButton::Start) => Some(self.process_start_readiness(None).1),
+            Some(ProcessButton::Framing) => Some(process_framing_hint(
+                self.offline_process_preview.is_some(),
+                self.handle.device().connection.state
+                    == lasercraft::device::ConnectionState::Connected,
+                self.processing_status
+                    .as_ref()
+                    .map(|status| status.state.as_str()),
+                self.processing_command_pending.is_some(),
+                self.upload.busy || self.upload.begin_pending,
+            )),
+        };
+    }
     pub(super) fn process_page(&self, window_size: Size<Pixels>, cx: &mut Context<Self>) -> Div {
         let recovery = self.process_connection_recovery();
         let side = (f32::from(window_size.width) - 288. - 190.)
@@ -1340,17 +1388,8 @@ impl Studio {
         let can_pause = phase == Some("working") && !command_pending;
         let can_stop = matches!(phase, Some("working" | "paused" | "prepared")) && !command_pending;
         let can_frame = !preview_only && self.process_framing_available();
-        let framing_hint = process_framing_hint(
-            preview_only,
-            self.handle.device().connection.state == lasercraft::device::ConnectionState::Connected,
-            self.processing_status
-                .as_ref()
-                .map(|status| status.state.as_str()),
-            command_pending,
-            self.upload.busy || self.upload.begin_pending,
-        );
         let admission = self.upload_admission_readiness;
-        let (can_start, start_hint) = self.process_start_readiness(phase);
+        let (can_start, _) = self.process_start_readiness(phase);
         let status = if let Some(snapshot) = processing {
             format!(
                 "Machine state: {a}{b}",
@@ -1600,7 +1639,7 @@ impl Studio {
                                             .border_color(rgb(palette().border))
                                             .rounded(px(5.))
                                             .text_color(rgb(if can_frame { palette().text } else { palette().text_muted }))
-                                            .on_hover(Studio::hint(framing_hint, cx))
+                                            .on_hover(Studio::process_button_hover(ProcessButton::Framing, cx))
                                             .child(tr("Framing"))
                                             .when(can_frame, |el| el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                                                 if !this.process_framing_available() { return; }
@@ -1620,7 +1659,7 @@ impl Studio {
                                             .rounded(px(5.))
                                             .bg(rgb(if can_start { palette().primary } else { palette().track }))
                                             .text_color(rgb(if can_start { palette().on_accent } else { palette().text_muted }))
-                                            .on_hover(Studio::hint(start_hint, cx))
+                                            .on_hover(Studio::process_button_hover(ProcessButton::Start, cx))
                                             .when(can_start, |el| {
                                                 el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                                                     this.begin_upload(cx);
@@ -3023,7 +3062,7 @@ impl Studio {
             }))
     }
     pub(super) fn discard_overlay(&self, cx: &mut Context<Self>) -> Div {
-        div().absolute().inset_0().flex().items_center().justify_center().bg(rgba(0x11182799))
+        div().absolute().inset_0().occlude().flex().items_center().justify_center().bg(rgba(0x11182799))
             .child(div().w(px(430.)).p(px(25.)).flex().flex_col().gap(px(18.)).bg(rgb(palette().panel)).rounded(px(10.))
                 .child(tr("Discard unsaved changes?"))
                 .child(tr("The current document has unsaved changes. Continue with the selected file action?"))
@@ -3033,7 +3072,7 @@ impl Studio {
             )
     }
     pub(super) fn process_tip_overlay(&self, cx: &mut Context<Self>) -> Div {
-        div().absolute().inset_0().flex().items_center().justify_center().bg(rgba(0x11182766))
+        div().absolute().inset_0().occlude().flex().items_center().justify_center().bg(rgba(0x11182766))
             .child(div().id("process-tip").w(px(560.)).p(px(24.)).flex().flex_col().gap(px(18.))
                 .bg(rgb(palette().panel)).rounded(px(11.))
                 .child(div().flex().items_center().justify_between()

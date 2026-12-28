@@ -737,7 +737,7 @@ impl Studio {
                 div()
                     .mt(px(6.))
                     .text_color(rgb(palette().danger))
-                    .child(self.message.text.clone()),
+                    .child(self.message.shown.clone()),
             )
         });
         div().absolute().inset_0().child(

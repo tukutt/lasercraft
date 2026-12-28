@@ -305,9 +305,9 @@ impl Studio {
         }
         let finding = panel.capturing == Some(Capture::Find);
         let find_label = match (&panel.key_filter, finding) {
-            (_, true) => "Press keys…".to_owned(),
+            (_, true) => tr("Press keys…").to_owned(),
             (Some(chord), _) => format!("{} ✕", chord.label()),
-            (None, _) => "Find by key".to_owned(),
+            (None, _) => tr("Find by key").to_owned(),
         };
         let search_row = div()
             .flex()

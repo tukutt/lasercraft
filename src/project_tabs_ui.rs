@@ -472,8 +472,13 @@ impl Studio {
                         let id = tab.document_id.clone();
                         let key_id = id.clone();
                         let context_id = id.clone();
-                        let caption =
-                            topbar_ui::tab_caption(tab.name.as_deref(), tab.path.as_deref());
+                        // A project without a name or file; a name stays as typed.
+                        let caption = match (&tab.name, &tab.path) {
+                            (None, None) => tr("Untitled").to_owned(),
+                            (name, path) => {
+                                topbar_ui::tab_caption(name.as_deref(), path.as_deref())
+                            }
+                        };
                         div()
                             .id(SharedString::from(format!("project-tab-{id}")))
                             .h_full()
