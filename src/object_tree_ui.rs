@@ -609,6 +609,19 @@ impl Studio {
                     cx.notify();
                 })),
         );
+        if let Some(power) = row.power {
+            line = line.child(
+                div()
+                    .id(SharedString::from(format!("object-power-{target:?}")))
+                    .debug_selector(move || format!("object-power-{target:?}"))
+                    .flex_shrink_0()
+                    .px(px(4.))
+                    .text_size(px(10.))
+                    .text_color(rgb(palette().text_muted))
+                    .on_hover(Studio::hint("Power scale; change it in the Object tab", cx))
+                    .child(power),
+            );
+        }
         if let Some(op) = row.operation {
             line = line.child(operation_badge(self.document.tool, op));
         }

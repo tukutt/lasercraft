@@ -1655,6 +1655,9 @@ pub struct Document {
     /// Shapes that canvas clicks cannot pick and edits cannot change.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locked_shape_ids: Vec<u64>,
+    /// Objects whose laser power is not the 100% of their settings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub power_scales: Vec<crate::power_scale::PowerScale>,
     /// Closed shapes that clip images and other shapes (Studio's Mask).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clip_masks: Vec<crate::clip_mask::ClipMask>,
@@ -1718,6 +1721,7 @@ impl Default for Document {
             object_names: Vec::new(),
             hidden_shape_ids: Vec::new(),
             locked_shape_ids: Vec::new(),
+            power_scales: Vec::new(),
             clip_masks: Vec::new(),
             layers: Vec::new(),
             bed_photo: None,
@@ -1753,6 +1757,7 @@ impl Document {
         }
         self.validate_output()?;
         self.validate_object_state()?;
+        self.validate_power_scales()?;
         self.validate_clip_masks()?;
         self.validate_layers()?;
         if let Some(photo) = &self.bed_photo {
@@ -2627,6 +2632,7 @@ mod tests {
             object_names: Vec::new(),
             hidden_shape_ids: Vec::new(),
             locked_shape_ids: Vec::new(),
+            power_scales: Vec::new(),
             clip_masks: Vec::new(),
             layers: Vec::new(),
             bed_photo: None,

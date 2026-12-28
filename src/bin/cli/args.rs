@@ -125,6 +125,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "set-power-scale",
+        "set_power_scale",
+        "Scale the laser power of objects to a percentage of their settings",
+    ),
+    (
+        "object",
         "select-same",
         "select_same",
         "Select shapes with the same kind, operation or settings",

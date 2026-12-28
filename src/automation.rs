@@ -1066,6 +1066,13 @@ fn run_labelled_command(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::SetPowerScale(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let changed = controller.set_power_scale(&args.targets, args.percent)?;
+            Ok(
+                json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
+            )
+        }
         Command::PatchTargetsFillSettings(args) => Ok(
             json!({"changed":controller.patch_targets_fill_settings(&args.targets, args.patch, args.expected_selection_epoch)?,"state":controller.canvas_material_state()}),
         ),

@@ -133,6 +133,7 @@ fn load_document_schema(s: &Schemas) -> Value {
         "object_names":{"type":"array","maxItems":750,"items":{"type":"object","properties":{"target":s.target.clone(),"name":{"type":"string","minLength":1,"maxLength":128}},"required":["target","name"],"additionalProperties":false}},
         "hidden_shape_ids":ids.clone(),
         "locked_shape_ids":ids.clone(),
+        "power_scales":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"shape_id":{"type":"integer","minimum":1},"percent":{"type":"number","minimum":1,"maximum":200}},"required":["shape_id","percent"],"additionalProperties":false},"description":"Objects whose laser power is scaled, in percent of their settings' power, sorted by id; objects at 100% are left out."},
         "clip_masks":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"mask":{"type":"integer","minimum":1},"outside":{"type":"boolean"},"members":{"type":"array","minItems":1,"maxItems":crate::model::MAX_SHAPES,"uniqueItems":true,"items":{"type":"integer","minimum":1}}},"required":["mask","members"],"additionalProperties":false},"description":"Clipping masks: a closed vector shape that clips images and closed shapes. A shape is in at most one; validated by the controller."},
         "tool":{"enum":["laser","pen","hot_foil_pen","fine_blade"],"description":"The tool the sheet is made with; laser when omitted."},
         "electrostatic_mat":{"type":"boolean","description":"The material lies on the electrostatic mat; used by the blade."},

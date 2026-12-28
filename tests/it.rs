@@ -199,6 +199,8 @@ mod planar_calibration;
 mod planar_job;
 #[path = "playback.rs"]
 mod playback;
+#[path = "power_scale.rs"]
+mod power_scale;
 #[path = "prepared_archive.rs"]
 mod prepared_archive;
 #[path = "prepared_view.rs"]

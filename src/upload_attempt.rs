@@ -224,6 +224,8 @@ impl PreparedUpload {
         document: &Document,
         processing: &PreparedDocument,
     ) -> Self {
+        // The settings shown are those burned, with each power scale applied.
+        let document = &*document.with_scaled_power();
         self.fill_attribution = processing
             .items
             .iter()

@@ -690,7 +690,8 @@ impl Studio {
         tab = tab
             .child(heading(title))
             .child(self.selection_layer_row(cx))
-            .child(self.transform_fields(cx));
+            .child(self.transform_fields(cx))
+            .children(self.power_scale_row(cx));
         let options = div()
             .px(px(16.))
             .py(px(6.))

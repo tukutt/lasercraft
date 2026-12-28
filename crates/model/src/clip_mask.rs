@@ -121,11 +121,12 @@ impl Document {
     /// The document as it is drawn and processed: each clipping mask's shape
     /// left out of Output, the vectors it clips cut to it (keeping their ids
     /// and settings) and the images it clips transparent where they are cut. An
-    /// object with nothing left is left out of Output. Borrowed when the
-    /// document has no clipping masks.
+    /// object with nothing left is left out of Output. Each object's power
+    /// scale is worked into its settings. Borrowed when the document has no
+    /// clipping masks and no power scales.
     pub fn masked(&self) -> Result<Cow<'_, Self>, DocumentError> {
         if self.clip_masks.is_empty() {
-            return Ok(Cow::Borrowed(self));
+            return Ok(self.with_scaled_power());
         }
         let shape = |id: u64| {
             self.shapes
@@ -135,6 +136,7 @@ impl Document {
         };
         let mut next = self.clone();
         next.clip_masks.clear();
+        next.apply_power_scales();
         for clip in &self.clip_masks {
             let path = world_path(&self.shapes[shape(clip.mask)?]).map_err(|_| {
                 format!(

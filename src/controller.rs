@@ -5013,6 +5013,7 @@ mod tests {
             object_names: Vec::new(),
             hidden_shape_ids: Vec::new(),
             locked_shape_ids: Vec::new(),
+            power_scales: Vec::new(),
             clip_masks: Vec::new(),
             layers: Vec::new(),
             bed_photo: None,
@@ -6711,7 +6712,8 @@ impl Controller {
     }
 }
 /// Put `shapes` in the place of shape `id`, each with its settings, planning
-/// keys, Output, Hide and Lock state and group place; returns their ids.
+/// keys, Output, Hide and Lock state, power scale and group place; returns
+/// their ids.
 fn replace_shape(next: &mut Document, id: u64, shapes: Vec<Shape>) -> Vec<u64> {
     let ids: Vec<u64> = shapes.iter().map(Shape::id).collect();
     let replaced = next.shapes.iter().position(|s| s.id() == id);
@@ -6752,6 +6754,8 @@ fn replace_shape(next: &mut Document, id: u64, shapes: Vec<Shape>) -> Vec<u64> {
     }
     let (hidden, locked) = (next.is_hidden(id), next.is_locked(id));
     next.set_object_state(&ids, hidden.then_some(true), locked.then_some(true));
+    let scale = next.power_scale(id);
+    next.set_power_scale(&ids, scale);
     next.remove_shape_state(&[id]);
     for group in &mut next.groups {
         if let Some(at) = group

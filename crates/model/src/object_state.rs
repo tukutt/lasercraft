@@ -100,8 +100,8 @@ impl Document {
             set_ids(&mut self.locked_shape_ids, ids, on);
         }
     }
-    /// Keep the Output, Hide, Lock and clipping mask state of only the shapes
-    /// `keep` accepts.
+    /// Keep the Output, Hide, Lock, power scale and clipping mask state of only
+    /// the shapes `keep` accepts.
     pub fn retain_shape_state(&mut self, keep: impl Fn(u64) -> bool) {
         for entry in &mut self.output_scopes {
             entry.disabled_shape_ids.retain(|id| keep(*id));
@@ -110,14 +110,15 @@ impl Document {
             .retain(|entry| !entry.disabled_shape_ids.is_empty());
         self.hidden_shape_ids.retain(|id| keep(*id));
         self.locked_shape_ids.retain(|id| keep(*id));
+        self.power_scales.retain(|entry| keep(entry.shape_id));
         for clip in &mut self.clip_masks {
             clip.members.retain(|id| keep(*id));
         }
         self.clip_masks
             .retain(|clip| keep(clip.mask) && !clip.members.is_empty());
     }
-    /// Give the shapes `to` the Output, Hide and Lock state that `from` has in
-    /// `source`, for copies and pieces of it.
+    /// Give the shapes `to` the Output, Hide and Lock state and the power scale
+    /// that `from` has in `source`, for copies and pieces of it.
     pub fn copy_shape_state(&mut self, source: &Self, from: u64, to: &[u64]) {
         if !source.output_enabled(crate::output::OutputScope::PRIMARY, from) {
             self.set_output_ids(crate::output::OutputScope::PRIMARY, to, false);
@@ -127,6 +128,7 @@ impl Document {
             source.is_hidden(from).then_some(true),
             source.is_locked(from).then_some(true),
         );
+        self.set_power_scale(to, source.power_scale(from));
     }
     pub fn remove_shape_state(&mut self, ids: &[u64]) {
         let ids: HashSet<u64> = ids.iter().copied().collect();
