@@ -39,6 +39,7 @@ use crate::model::{
 };
 use crate::score::ScoreSettings;
 use crate::text::{FontRef, FontRegistry, TextError, TextPlacement, TextSpec};
+pub use arrays::array_maps;
 pub use history::{HistoryJumpError, HistoryPositionArgs, HistoryStep, UndoHistory};
 pub use layer_defaults::LayerDefault;
 use layer_defaults::NewLayers;
@@ -1025,9 +1026,18 @@ impl Controller {
             let Some(variables) = &spec.variables else {
                 continue;
             };
+            // Copies in an array have numbers of their own: the next batch
+            // goes on after the last one.
+            let items = (next.arrays.iter())
+                .find(|array| array.source.contains(id))
+                .filter(|_| crate::text_variables::TextVariables::counts(&spec.text))
+                .map_or(1, |array| array.items() as i64);
             let index = match to {
                 Some(index) => Some(index),
-                None => u32::try_from(i64::from(variables.index) + by).ok(),
+                None => u32::try_from(
+                    i64::from(variables.index).saturating_add(by.saturating_mul(items)),
+                )
+                .ok(),
             }
             .ok_or_else(|| TextError::Variable("There is no copy before the first".into()))?;
             let mut spec = spec.clone();
@@ -1065,7 +1075,7 @@ impl Controller {
     fn retext(
         &self,
         id: u64,
-        mut spec: TextSpec,
+        spec: TextSpec,
         anchor: Option<(f64, f64)>,
     ) -> Result<Option<Shape>, TextError> {
         let old = self
@@ -1074,6 +1084,16 @@ impl Controller {
             .iter()
             .find(|s| s.id() == id)
             .ok_or_else(|| TextError::InvalidDocument(format!("Shape#{id} does not exist")))?;
+        self.retext_shape(old, spec, anchor)
+    }
+    /// The text `old` reshaped from `spec`, or None when nothing changes.
+    fn retext_shape(
+        &self,
+        old: &Shape,
+        mut spec: TextSpec,
+        anchor: Option<(f64, f64)>,
+    ) -> Result<Option<Shape>, TextError> {
+        let id = old.id();
         let Shape::Text {
             spec: old_spec,
             transform: old_transform,
@@ -5070,6 +5090,7 @@ mod tests {
             power_scales: Vec::new(),
             clip_masks: Vec::new(),
             warped_shapes: Vec::new(),
+            arrays: Vec::new(),
             layers: Vec::new(),
             bed_photo: None,
             construction: Default::default(),
@@ -5791,6 +5812,7 @@ pub fn duplicated_document(
     }
     next.copy_clip_masks(document, &shape_map);
     next.copy_warps(document, &shape_map);
+    next.copy_arrays(document, &shape_map);
     let selected_groups: Vec<_> = document
         .groups
         .iter()

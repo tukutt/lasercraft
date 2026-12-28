@@ -1598,6 +1598,17 @@ fn run_labelled_command(
             result["vector_state"] = json!(controller.vector_state());
             Ok(result)
         }
+        Command::EditArray(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let mut result = json!(controller.edit_array(&args.targets, &args.layout)?);
+            result["vector_state"] = json!(controller.vector_state());
+            Ok(result)
+        }
+        Command::ReleaseArray(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let released = controller.release_array(&args.targets)?;
+            Ok(json!({"released":released,"vector_state":controller.vector_state()}))
+        }
         Command::ArrayTargets(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
             let result = controller.array_targets(&args.targets, &args.layout)?;

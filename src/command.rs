@@ -870,8 +870,16 @@ commands! {
     /// Array shapes or groups, as one block: a grid (columns right, rows down, spacing between
     /// edges or centres), copies round a circle, or copies along the line or outline of another
     /// shape by number or spacing (both optionally turned with their direction). Adds
-    /// independent copies, keeps the source and selects all of them, in one undoable edit.
+    /// copies, keeps the source and selects all of them, in one undoable edit. The copies follow
+    /// later changes of the source, serial numbers counting on, until release_array.
     ArrayTargets(ArrayTargetsArgs) = EDIT.guarded(),
+    /// Change the number, spacing, angles or kind of the array the targets are in, as its source or
+    /// a copy. Takes the whole new layout; copies deleted or changed on their own come back. One
+    /// undoable edit; returns the ids added.
+    EditArray(ArrayTargetsArgs) = EDIT.guarded(),
+    /// Turn the copies of the arrays the targets are in into ordinary objects that no longer follow
+    /// their source. One undoable edit.
+    ReleaseArray(TargetsArgs<1>) = NONE.guarded(),
     /// Resize the aggregate box of explicit targets to a width and/or height in one undo step,
     /// keeping its anchor (a corner, side middle or center; default top_left) in place, as the
     /// canvas handles do (center for Alt). Optional aspect lock.

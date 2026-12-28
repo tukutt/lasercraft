@@ -673,7 +673,19 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "object",
         "array",
         "array_targets",
-        "Copy objects into a grid or round a circle",
+        "Copy objects into a grid, round a circle or along a path",
+    ),
+    (
+        "object",
+        "edit-array",
+        "edit_array",
+        "Change the number, spacing or angles of an array",
+    ),
+    (
+        "object",
+        "release-array",
+        "release_array",
+        "Turn the copies of an array into ordinary objects",
     ),
     (
         "object",

@@ -139,6 +139,8 @@ impl Command {
             | Self::ResizeRectangleCorner(_) => "Resize",
             Self::ArrayTargets(_) => "Array",
             Self::SetConstructionLines(_) => "Construction lines",
+            Self::EditArray(_) => "Edit array",
+            Self::ReleaseArray(_) => "Release array",
             Self::MirrorTargets(_) => "Mirror",
             Self::FlipTargets(_) => "Reflect",
             Self::Delete(_) | Self::DeleteTargets(_) => "Delete",

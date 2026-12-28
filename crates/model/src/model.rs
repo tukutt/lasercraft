@@ -1750,6 +1750,9 @@ pub struct Document {
     /// The originals of warped shapes and images, sorted by shape.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warped_shapes: Vec<crate::shape_warp::WarpedShape>,
+    /// Arrays whose copies follow their source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arrays: Vec<crate::live_arrays::LiveArray>,
     /// The tool the whole sheet is made with.
     #[serde(default, skip_serializing_if = "crate::tool::Tool::is_laser")]
     pub tool: crate::tool::Tool,
@@ -1823,6 +1826,7 @@ impl Default for Document {
             power_scales: Vec::new(),
             clip_masks: Vec::new(),
             warped_shapes: Vec::new(),
+            arrays: Vec::new(),
             layers: Vec::new(),
             several_operations: false,
             bed_photo: None,
@@ -1862,6 +1866,7 @@ impl Document {
         self.validate_power_scales()?;
         self.validate_clip_masks()?;
         self.validate_warps()?;
+        self.validate_arrays()?;
         self.validate_layers()?;
         if let Some(photo) = &self.bed_photo {
             photo.validate()?;
@@ -2749,6 +2754,7 @@ mod tests {
             power_scales: Vec::new(),
             clip_masks: Vec::new(),
             warped_shapes: Vec::new(),
+            arrays: Vec::new(),
             layers: Vec::new(),
             several_operations: false,
             bed_photo: None,

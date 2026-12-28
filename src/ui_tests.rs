@@ -8659,6 +8659,68 @@ fn shapes_and_images_warp_with_a_live_preview_and_release(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn an_array_is_edited_and_released_from_the_object_tab(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(900.)));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    handle.add_rectangle(150., 150., 10., 10.).unwrap();
+    let one = json!([{"kind":"shape","id":1}]);
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":one,"change":"replace"}),
+    );
+    settle(cx, &view, "selected", |studio| studio.selected == 1);
+    assert!(cx.debug_bounds("array-edit").is_none());
+    let layout = json!({"kind":"grid","columns":3,"rows":1,"x_spacing":5,"y_spacing":5});
+    action(
+        &handle,
+        "array_targets",
+        json!({"targets":one,"layout":layout}),
+    );
+    settle(cx, &view, "array", |studio| {
+        studio.document.shapes.len() == 3 && studio.selection.observed.targets.len() == 3
+    });
+    // The dialog opens on what the array has; its preview takes the place of
+    // the copies.
+    click(cx, "array-edit");
+    let preview = |cx: &mut VisualTestContext| {
+        view.update(cx, |studio, cx| {
+            let outlines = studio.geometry.outlines.clone();
+            (
+                studio.array_preview(&outlines, cx).len(),
+                studio.relaid_copies(),
+            )
+        })
+    };
+    assert_eq!(preview(cx), (2, vec![2, 3]));
+    type_into(cx, &[("array-columns", "4"), ("array-x-spacing", "2")]);
+    assert_eq!(preview(cx), (3, vec![2, 3]));
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.document.shapes.len()),
+        3
+    );
+    click(cx, "array-confirm");
+    settle(cx, &view, "edited", |studio| {
+        studio.document.shapes.len() == 4
+            && studio.array_dialog.is_none()
+            && studio.document.shapes[3].bounds() == (186., 150., 10., 10.)
+    });
+    // One copy is enough to find the array.
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":3}],"change":"replace"}),
+    );
+    settle(cx, &view, "copy selected", |studio| studio.selected == 3);
+    click(cx, "array-release");
+    settle(cx, &view, "released", |studio| {
+        studio.document.arrays.is_empty() && studio.document.shapes.len() == 4
+    });
+    assert!(cx.debug_bounds("array-edit").is_none());
+}
+
+#[gpui::test]
 fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(cx: &mut TestAppContext) {
     use lasercraft::corners::{CornerStyle, RectangleCorners};
     let (view, cx) = open(cx, Studio::new());

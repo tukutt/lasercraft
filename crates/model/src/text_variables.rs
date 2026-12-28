@@ -102,6 +102,11 @@ impl TextVariables {
     pub fn has_date(template: &str) -> bool {
         template.contains("{date}") || template.contains("{date:")
     }
+    /// Whether each copy of the template shows something else: it has a
+    /// `{serial}` or `{csv:…}` field.
+    pub fn counts(template: &str) -> bool {
+        template.contains("{serial}") || template.contains("{csv:")
+    }
     /// The serial number this copy shows.
     pub fn serial(&self) -> Result<String, TextError> {
         let value = i64::from(self.index)

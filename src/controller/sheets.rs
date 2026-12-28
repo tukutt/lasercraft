@@ -332,6 +332,7 @@ impl Controller {
         document.sync_layers(&self.document);
         document.keep_hand_tabs(&self.document);
         document.keep_warps(&self.document);
+        self.settle_arrays(document)?;
         self.document.check_locked_unchanged(document)?;
         // The other sheets were validated when they were made; check only the
         // candidate, then the aggregate it joins.

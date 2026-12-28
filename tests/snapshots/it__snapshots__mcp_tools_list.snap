@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-198 tools (* marks a required argument), full list sha256 d8bf4ae91574f894112fe3f6286ea6ec2cc66c06234bd813c484424a1454dede
+200 tools (* marks a required argument), full list sha256 2492069dc1dd1903094a4675a4a7c606658d5bc4c965451ef4970982bfda2852
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -230,7 +230,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 0fcda7ce4a8b2096
+schema sha256: d28317e195c1d344
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -587,10 +587,22 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: 24bfec8c349f7d5c
 
 ## array_targets
-Array shapes or groups, as one block: a grid (columns right, rows down, spacing between edges or centres), copies round a circle, or copies along the line or outline of another shape by number or spacing (both optionally turned with their direction). Adds independent copies, keeps the source and selects all of them, in one undoable edit.
+Array shapes or groups, as one block: a grid (columns right, rows down, spacing between edges or centres), copies round a circle, or copies along the line or outline of another shape by number or spacing (both optionally turned with their direction). Adds copies, keeps the source and selects all of them, in one undoable edit. The copies follow later changes of the source, serial numbers counting on, until release_array.
 arguments: targets*, layout*, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 1d9142db438a5325
+
+## edit_array
+Change the number, spacing, angles or kind of the array the targets are in, as its source or a copy. Takes the whole new layout; copies deleted or changed on their own come back. One undoable edit; returns the ids added.
+arguments: targets*, layout*, expected_selection_epoch
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 1d9142db438a5325
+
+## release_array
+Turn the copies of the arrays the targets are in into ordinary objects that no longer follow their source. One undoable edit.
+arguments: targets*, expected_selection_epoch
+annotations: none
+schema sha256: 57e5efcfc59cd3be
 
 ## resize_targets
 Resize the aggregate box of explicit targets to a width and/or height in one undo step, keeping its anchor (a corner, side middle or center; default top_left) in place, as the canvas handles do (center for Alt). Optional aspect lock.

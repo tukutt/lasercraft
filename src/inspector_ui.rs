@@ -716,6 +716,7 @@ impl Studio {
             .children(self.shape_options(cx))
             .children(self.edit_nodes_option(cx))
             .children(self.clip_mask_controls(cx))
+            .children(self.array_controls(cx))
             .children(self.code_controls(cx))
             .children(self.text_attach_control(cx))
             .children(self.text_options(cx))
