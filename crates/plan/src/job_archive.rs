@@ -13,16 +13,18 @@ pub enum TaskTool {
 }
 impl TaskTool {
     /// On the accessory side a job selects tool 7 for the hot foil pen and
-    /// tool 4 for the fine-point blade.
+    /// tool 4 for the fine-point blade. A job uses one tool, so the first
+    /// selection is enough; tasks can be very large.
     pub fn of(task: &[u8]) -> Self {
-        let selects = |tool: &[u8]| task.windows(tool.len()).any(|w| w == tool);
-        if selects(b"\nM4010 S7\n") {
-            Self::HotPen
-        } else if selects(b"\nM4010 S4\n") {
-            Self::FineBlade
-        } else {
-            Self::Laser
+        for line in task.split(|byte| *byte == b'\n') {
+            match line {
+                b"M4010 S7" => return Self::HotPen,
+                b"M4010 S4" => return Self::FineBlade,
+                _ if line.starts_with(b"M4010 ") => return Self::Laser,
+                _ => {}
+            }
         }
+        Self::Laser
     }
     pub fn tool_type(self) -> &'static str {
         match self {
