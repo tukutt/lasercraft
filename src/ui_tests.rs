@@ -9062,6 +9062,60 @@ fn a_colour_keeps_its_default_settings_for_the_next_project(cx: &mut TestAppCont
     view.read_with(cx, |studio, _| assert_eq!(power(studio).1, 64.));
 }
 
+/// The Layer tab names the linked material and what changed since; its
+/// buttons take the material's settings again or forget the link.
+#[gpui::test]
+fn the_layer_tab_shows_its_material_and_what_changed_since(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    draw_rectangle(cx, &view);
+    action(
+        &handle,
+        "save_user_recipe",
+        json!({"details": {"name": "Fine line", "material": "Birch plywood", "thickness_mm": 3},
+            "settings": {"operation": "score", "settings": {"power_percent": 33, "speed_mm_s": 80, "passes": 1}}}),
+    );
+    action(&handle, "apply_user_recipe", json!({"id": 1}));
+    let power = |studio: &Studio| {
+        (studio.document.layer(1)).map(|entry| entry.settings.score.settings.power_percent)
+    };
+    settle(cx, &view, "applied", |s| power(s) == Some(33.));
+    bounds(cx, "layer-material-same");
+    assert!(cx.debug_bounds("layer-material-update").is_none());
+
+    let edit = json!({"layer": 1, "score": {"power_percent": 60}});
+    action(&handle, "set_layer", edit);
+    settle(cx, &view, "changed", |s| power(s) == Some(60.));
+    let changed = bounds(cx, "layer-material-changed");
+    assert!(changed.right() <= bounds(cx, "properties-panel").right());
+    click(cx, "layer-material-update");
+    settle(cx, &view, "updated", |s| power(s) == Some(33.));
+
+    // Losing the recipe is told at once and changes nothing.
+    action(&handle, "delete_user_recipe", json!({"id": 1}));
+    assert!(
+        view.update(cx, |s, _| s.refresh()),
+        "the window is redrawn although the project is as it was"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cx.debug_bounds("layer-material-note").is_none() {
+        assert!(Instant::now() < deadline, "the panel never told");
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    assert!(cx.debug_bounds("layer-material-update").is_none());
+    view.read_with(cx, |s, _| assert_eq!(power(s), Some(33.)));
+    click(cx, "layer-material-unlink");
+    settle(cx, &view, "unlinked", |s| {
+        s.document
+            .layer(1)
+            .is_some_and(|entry| entry.material.is_none())
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("layer-material").is_none());
+    view.read_with(cx, |s, _| assert_eq!(power(s), Some(33.)));
+}
+
 /// A layer is named in the Layer tab or, after a double click, in the list;
 /// the name shows wherever the layer does, one undo step per change.
 #[gpui::test]

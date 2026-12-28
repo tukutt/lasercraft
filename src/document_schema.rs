@@ -139,7 +139,7 @@ fn load_document_schema(s: &Schemas) -> Value {
         "electrostatic_mat":{"type":"boolean","description":"The material lies on the electrostatic mat; used by the blade."},
         "processing_ordering":{"enum":["document_order","stable_layer_priority","auto_contained_nearby"]},
         "planning_assignments":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"shape_id":{"type":"integer","minimum":1},"layer_id":int32,"priority_id":int32},"required":["shape_id","layer_id","priority_id"],"additionalProperties":false}},
-        "layers":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":1,"maximum":16},"name":{"type":"string","minLength":1,"maxLength":64},"output":{"type":"boolean"},"settings":vector_assignment_schema(s)},"required":["layer","settings"],"additionalProperties":false},"description":"The cut list: layers in the order the job runs them; each colour once."},
+        "layers":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":1,"maximum":16},"name":{"type":"string","minLength":1,"maxLength":64},"output":{"type":"boolean"},"settings":vector_assignment_schema(s),"material":layer_material_schema(s)},"required":["layer","settings"],"additionalProperties":false},"description":"The cut list: layers in the order the job runs them; each colour once."},
         "output_scopes":{"type":"array","maxItems":1,"items":{"type":"object","properties":{"scope":s.output_scope.clone(),"disabled_shape_ids":ids},"required":["scope","disabled_shape_ids"],"additionalProperties":false}}
     },"required":["version","width_mm","height_mm","shapes","processing_settings","material_contexts","groups","processing_ordering","planning_assignments","output_scopes"],"additionalProperties":false})
 }
@@ -165,6 +165,20 @@ fn vector_assignment_schema(s: &Schemas) -> Value {
     schema["properties"]["hand_tabs"] = json!({"type":"array","maxItems":500,"items":object_schema(json!({"u":{"type":"number"},"v":{"type":"number"}}))});
     schema["properties"]["start_points"] = json!({"type":"array","maxItems":500,"items":object_schema(json!({"u":{"type":"number"},"v":{"type":"number"}}))});
     schema
+}
+fn layer_material_schema(s: &Schemas) -> Value {
+    let given = &vector_assignment_schema(s)["properties"];
+    let name = json!({"type":"string","minLength":1,"maxLength":256});
+    json!({"type":"object","properties":{
+        "source":{"oneOf":[
+            object_schema(json!({"kind":{"const":"recipe"},"id":{"type":"integer","minimum":1},"name":name})),
+            object_schema(json!({"kind":{"const":"catalogue"},"material_id":{"type":"integer","minimum":0}}))
+        ]},
+        "name":name,
+        "thickness_mm":{"type":"number","exclusiveMinimum":0,"maximum":10000},
+        "score":given["score"],"fill":given["fill"],"cut":given["cut"]
+    },"required":["source","name"],"additionalProperties":false,
+    "description":"The material the layer's settings came from, with the settings it gave."})
 }
 fn material_context_schema(s: &Schemas) -> Value {
     let hash = json!({"type":"string","pattern":"^[0-9a-f]{64}$"});

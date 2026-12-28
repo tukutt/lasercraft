@@ -850,6 +850,92 @@ mod tests {
         assert!(!changes.contains("Cut recipe of"), "{changes}");
     }
 
+    /// A link says which material a layer has, what was changed since and
+    /// whether the material changed; the layer only takes values when asked.
+    #[test]
+    fn a_layer_keeps_its_material_and_updates_only_on_request() {
+        use crate::layer_material::MaterialState::*;
+        let mut c = Controller::new();
+        birch_and_walnut(&mut c);
+        let id = c.add_rectangle(0., 0., 10., 10.).unwrap();
+        c.set_vector_operation(id, VectorOperation::Cut, c.selection_epoch)
+            .unwrap();
+        apply(&mut c, WALNUT, None);
+        let link = |c: &Controller| c.cut_list()[0].material.clone().unwrap();
+        let power = |c: &Controller| {
+            (c.document().vector_assignment(id).unwrap())
+                .cut
+                .settings
+                .power_percent
+        };
+        assert_eq!(link(&c).title, "Walnut");
+        assert_eq!(link(&c).thickness_mm, Some(3.));
+        assert_eq!((link(&c).changed.len(), link(&c).state), (0, Some(Same)));
+
+        // Changing the layer marks the setting; tabs are not the material's.
+        let edit =
+            serde_json::json!({"layer": 1, "cut": {"power_percent": 50, "tabs_enabled": true}});
+        c.set_layer(&serde_json::from_value(edit).unwrap()).unwrap();
+        let changed = link(&c).changed;
+        assert_eq!(changed.len(), 1, "{changed:?}");
+        assert_eq!(changed[0].setting, "power_percent");
+        assert_eq!(
+            (&changed[0].material, &changed[0].now),
+            (&80.0.into(), &50.0.into())
+        );
+        assert!(c.update_layer_material(1).unwrap());
+        assert_eq!(power(&c), 80.);
+        let cut = c.document().vector_assignment(id).unwrap().cut.clone();
+        assert!(cut.settings.cut_options.tabs_enabled);
+        assert_eq!(
+            cut.origin,
+            ProfileOrigin::Custom,
+            "tabs are not in the recipe"
+        );
+        c.undo();
+        assert_eq!(power(&c), 50.);
+        c.redo();
+
+        // The saved project keeps the link.
+        let saved = serde_json::to_string(c.document()).unwrap();
+        let read: crate::model::Document = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.layers, c.document().layers);
+
+        // A newer catalogue is only reported.
+        let (mut catalogue, _) = c.material_catalogue.take().unwrap();
+        for row in Arc::make_mut(&mut catalogue).materials[1].raw_detail["machineParas"]
+            .as_array_mut()
+            .unwrap()
+        {
+            if row["processingType"]["code"] == "VECTOR_CUTTING" {
+                row["power"] = 70.into();
+            }
+        }
+        let digest = catalogue.snapshot_sha256().unwrap();
+        c.material_catalogue = Some((catalogue, digest));
+        assert_eq!((power(&c), link(&c).state), (80., Some(Changed)));
+        c.update_layer_material(1).unwrap();
+        assert_eq!((power(&c), link(&c).state), (70., Some(Same)));
+
+        // Without the material here the settings stay and an update says why.
+        let catalogue = c.material_catalogue.take();
+        assert_eq!(link(&c).state, Some(Unavailable));
+        let refused = c.update_layer_material(1).unwrap_err().to_string();
+        assert!(refused.contains("Walnut"), "{refused}");
+        assert_eq!(power(&c), 70.);
+        c.material_catalogue = catalogue;
+
+        // Another colour keeps the link; unlinking keeps the settings.
+        c.set_targets_layer(&[SelectionTarget::Shape { id }], 4)
+            .unwrap();
+        assert_eq!(link(&c).title, "Walnut");
+        assert!(c.unlink_layer_material(4).unwrap());
+        assert!(c.cut_list()[0].material.is_none());
+        assert_eq!(power(&c), 70.);
+        assert!(c.unlink_layer_material(4).is_err());
+        assert!(c.update_layer_material(4).is_err());
+    }
+
     #[test]
     fn applying_the_same_material_keeps_the_recipe_the_user_picked() {
         let mut c = Controller::new();

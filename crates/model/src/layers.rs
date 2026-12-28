@@ -2,6 +2,7 @@
 //! colour in use is a layer with its own settings and Output switch. Objects
 //! follow their layer's settings unless they have their own (a per-object
 //! override). The order of `Document::layers` is the order the job runs in.
+use crate::layer_material::{LayerMaterial, LinkedMaterial};
 use crate::layer_operations::{LayerOperation, MAX_OPERATIONS, operation_index};
 use crate::material_context::{
     FillSettingsPatch, ProfileOrigin, VectorAssignment, VectorOperation,
@@ -124,6 +125,9 @@ pub struct Layer {
     /// The operations run after the first, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<LayerOperation>,
+    /// The material the first operation's settings came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<LayerMaterial>,
 }
 
 impl Layer {
@@ -154,6 +158,7 @@ impl Layer {
             settings,
             first_output: true,
             more: Vec::new(),
+            material: None,
         }
     }
 }
@@ -168,6 +173,9 @@ pub struct CutListRow {
     pub colour: String,
     pub output: bool,
     pub settings: VectorAssignment,
+    /// The material the settings came from and what changed since.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub material: Option<LinkedMaterial>,
     /// Whether the first operation goes out; only off beside others.
     #[serde(skip_serializing_if = "is_yes")]
     pub first_output: bool,
@@ -424,6 +432,7 @@ impl Document {
                             .layer(a.layer)
                             .map(|entry| entry.more.clone())
                             .unwrap_or_default(),
+                        material: (self.layer(a.layer)).and_then(Layer::linked_material),
                         objects: 0,
                         own_settings: 0,
                     });
@@ -450,6 +459,9 @@ impl Document {
             }
             entry.settings.validate()?;
             entry.validate_operations()?;
+            if let Some(material) = &entry.material {
+                material.validate()?;
+            }
         }
         self.validate_layer_operations()
     }

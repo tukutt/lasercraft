@@ -38,6 +38,7 @@ mod history_ui;
 mod inspector_ui;
 mod jog_ui;
 mod kerf_test_ui;
+mod layer_material_ui;
 mod layer_names_ui;
 mod layer_operations_ui;
 mod layers_ui;
@@ -1095,6 +1096,14 @@ fn device_connection_label(connection: &lasercraft::device::ConnectionSnapshot) 
     format!("{profile} · {state}")
 }
 
+/// Colours with a saved default, the laser module they are for, and the state of
+/// each linked layer's material.
+type LayerFacts = (
+    Vec<u8>,
+    lasercraft::material_context::LaserModule,
+    Vec<(u8, lasercraft::layer_material::MaterialState)>,
+);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scene {
     Editor,
@@ -1507,6 +1516,8 @@ struct Studio {
     line_fields: Option<shape_options_ui::LineFields>,
     power_scale_field: Option<length_field_ui::LengthField>,
     layer_names: layer_names_ui::LayerNames,
+    /// The saved colour defaults, laser module and materials last shown.
+    layer_facts: LayerFacts,
     layer_operations: layer_operations_ui::LayerOperations,
     arc: arc_ui::ArcDraft,
     arc_fields: Option<arc_ui::ArcFields>,
@@ -2004,6 +2015,7 @@ impl Studio {
             line_fields: None,
             power_scale_field: None,
             layer_names: Default::default(),
+            layer_facts: Default::default(),
             layer_operations: Default::default(),
             arc: Default::default(),
             arc_fields: None,
@@ -2373,6 +2385,16 @@ impl Studio {
             .provenance_source_changed(&self.metadata.document_id, self.metadata.revision);
         if self.processing_clipboard.status != snapshot.processing_clipboard {
             self.processing_clipboard.status = snapshot.processing_clipboard.clone();
+            changed = true;
+        }
+        // Kept beside the document, so they can change without a revision.
+        let facts = (
+            snapshot.layer_defaults.clone(),
+            snapshot.laser_module,
+            snapshot.layer_materials.clone(),
+        );
+        if self.layer_facts != facts {
+            self.layer_facts = facts;
             changed = true;
         }
         if let Some(accepted) = self.pending_text_completion.as_ref() {

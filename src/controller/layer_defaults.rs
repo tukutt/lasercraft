@@ -221,6 +221,7 @@ impl Controller {
             .find(|entry| entry.layer == layer)
             .ok_or(DocumentError::from("No objects are on that layer"))?;
         entry.settings.take_settings(&settings);
+        entry.material = None;
         (entry.first_output, entry.more) =
             default.map_or((true, Vec::new()), |entry| (entry.first_output, entry.more));
         for binding in &mut next.processing_settings {

@@ -40,6 +40,8 @@ pub struct EditorSnapshot {
     pub new_object_layer: u8,
     /// The colours with saved default settings for the machine's laser module.
     pub layer_defaults: Vec<u8>,
+    /// Whether each linked layer's material still has the settings it gave.
+    pub layer_materials: Vec<(u8, crate::layer_material::MaterialState)>,
     pub laser_module: crate::material_context::LaserModule,
 }
 
@@ -83,6 +85,7 @@ struct EditorKey {
     project_order: Vec<String>,
     new_object_layer: u8,
     layer_defaults: Vec<u8>,
+    layer_materials: Vec<(u8, crate::layer_material::MaterialState)>,
     laser_module: crate::material_context::LaserModule,
 }
 
@@ -109,6 +112,7 @@ impl EditorPublisher {
             catalogue_digest: None,
             new_object_layer: crate::layers::DEFAULT_LAYER,
             layer_defaults: Vec::new(),
+            layer_materials: Vec::new(),
             laser_module: Default::default(),
         };
         Self {
@@ -147,6 +151,7 @@ impl SessionState {
             project_order: document.project_order.clone(),
             new_object_layer: document.controller.new_object_layer(),
             layer_defaults: document.controller.layers_with_defaults(),
+            layer_materials: document.controller.layer_material_states(),
             laser_module: document.controller.laser_module(),
         };
         let shared = document.controller.shared_document();
@@ -177,6 +182,7 @@ impl SessionState {
             catalogue_digest,
             new_object_layer: key.new_object_layer,
             layer_defaults: key.layer_defaults.clone(),
+            layer_materials: key.layer_materials.clone(),
             laser_module: key.laser_module,
         };
         self.document.editor.key = Some(key);
@@ -531,6 +537,8 @@ impl SessionHandle {
                 | Command::RemoveLayerOperation(_)
                 | Command::MoveLayerOperation(_)
                 | Command::ResetLayer(_)
+                | Command::UpdateLayerMaterial(_)
+                | Command::UnlinkLayerMaterial(_)
                 | Command::SetBedPhoto(_)
                 | Command::ClearBedPhoto(_)
                 | Command::ResizeTarget(_)
