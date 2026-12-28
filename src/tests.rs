@@ -8795,6 +8795,7 @@ fn clean_formatted_geometry_never_rounds_the_document_and_typed_edits_remain_exa
                 &studio.document,
                 studio.selection.observed.clone(),
                 units,
+                Default::default(),
             )
             .unwrap(),
         );
@@ -8847,6 +8848,7 @@ fn inline_units_commit_once_and_cancelled_blur_cannot_retarget() {
             &studio.document,
             studio.selection.observed.clone(),
             DisplayUnits::In,
+            Default::default(),
         )
         .unwrap(),
     );

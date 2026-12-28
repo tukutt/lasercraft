@@ -5728,6 +5728,15 @@ impl Controller {
         targets: &[SelectionTarget],
         degrees: f64,
     ) -> Result<bool, CompositionError> {
+        self.rotate_targets_about(targets, degrees, crate::handles::ResizeAnchor::Center)
+    }
+    /// [`Self::rotate_targets`] around the `pivot` point of the union box.
+    pub fn rotate_targets_about(
+        &mut self,
+        targets: &[SelectionTarget],
+        degrees: f64,
+        pivot: crate::handles::ResizeAnchor,
+    ) -> Result<bool, CompositionError> {
         self.composition_edit()?;
         if !degrees.is_finite() {
             return Err(CompositionError::validation("Rotation must be finite"));
@@ -5736,8 +5745,8 @@ impl Controller {
         if degrees.rem_euclid(360.0) == 0.0 {
             return Ok(false);
         }
-        let center = crate::arrays::bounds_center(bounds);
-        let next = rotated_targets_document(self.document(), targets, center, degrees)?;
+        let next =
+            rotated_targets_document(self.document(), targets, pivot.point(bounds), degrees)?;
         self.commit_transformed_target(next).map_err(Into::into)
     }
     /// Reorder selected sibling nodes, then flatten the source-style group tree.
@@ -5877,6 +5886,7 @@ impl Controller {
         targets: &[SelectionTarget],
         axis: PositionAxis,
         value: f64,
+        anchor: crate::handles::ResizeAnchor,
     ) -> Result<bool, CompositionError> {
         self.composition_edit()?;
         if !value.is_finite() || value < 0.0 {
@@ -5884,8 +5894,12 @@ impl Controller {
                 "Position must be finite and nonnegative",
             ));
         }
-        let b = self.targets_bounds(targets)?;
-        let current = if axis == PositionAxis::X { b.x } else { b.y };
+        let point = anchor.point(self.targets_bounds(targets)?);
+        let current = if axis == PositionAxis::X {
+            point.x
+        } else {
+            point.y
+        };
         if value == current {
             return Ok(false);
         }

@@ -1279,71 +1279,6 @@ impl Studio {
         } else {
             None
         };
-        let aspect = div()
-            .id("transform-aspect")
-            .focusable()
-            .tab_stop(true)
-            .w(px(26.))
-            .h(px(26.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(4.))
-            .border_1()
-            .border_color(rgba(0x00000000))
-            .focus_visible(|style| style.border_color(rgb(palette().accent)))
-            .on_hover(Studio::hint(
-                if self.transform_aspect {
-                    "Unlock aspect ratio"
-                } else {
-                    "Lock aspect ratio"
-                },
-                cx,
-            ))
-            .bg(rgb(if self.transform_aspect {
-                palette().accent_soft
-            } else {
-                palette().panel
-            }))
-            .child(icon(
-                if self.transform_aspect {
-                    Icon::Lock
-                } else {
-                    Icon::Unlock
-                },
-                if self.text_creation.active {
-                    palette().text_muted
-                } else {
-                    palette().text
-                },
-            ))
-            .on_click(cx.listener(|this, _, _, cx| {
-                if !this.text_creation.active && this.pending_transform.is_none() {
-                    this.transform_aspect = !this.transform_aspect;
-                }
-                cx.notify();
-            }));
-        let units = self
-            .transform_draft
-            .as_ref()
-            .map_or(self.display_units, |draft| draft.units)
-            .label();
-        // Wraps only where the toolbar is narrower than one row of fields,
-        // as when it is docked down the left or right edge.
-        let geometry = div()
-            .flex_shrink_0()
-            .max_w_full()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(4.))
-            .child(self.inline_transform_input(0, cx))
-            .child(self.inline_transform_input(1, cx))
-            .child(self.inline_transform_input(2, cx))
-            .child(aspect)
-            .child(self.inline_transform_input(3, cx))
-            .child(div().text_color(rgb(palette().text_muted)).child(units))
-            .child(self.inline_transform_input(4, cx));
         let mut operations = div().flex().flex_shrink_0().gap(px(3.)).items_center();
         for (label, kind, menu) in [
             ("Arrange", Icon::Arrange, Some(EditorMenu::Arrange)),
@@ -1435,7 +1370,6 @@ impl Studio {
                 .items_center()
                 .gap_x(px(8.))
                 .gap_y(px(4.))
-                .child(geometry)
                 .child(operations)
                 .child(self.node_edit_button(cx))
                 .child(self.compound_button(cx))
