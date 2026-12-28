@@ -5,6 +5,7 @@
 //! the `org.freedesktop.portal.FileChooser` portal directly. macOS and Windows
 //! use GPUI's prompts, which open the system's own panels.
 
+#[cfg(target_os = "linux")]
 use ashpd::WindowIdentifier;
 #[cfg(target_os = "linux")]
 use ashpd::desktop::ResponseError;

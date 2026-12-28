@@ -32,7 +32,8 @@ scripts/isolated.sh cargo test --release --bin lasercraft ui_stress -- --ignored
   of the busy design in a GPUI test window: layout and paint, no GPU),
   failing when a benchmark is over 30% slower than earlier nights; coverage
   is `coverage.yml`, weekly and on manual dispatch. `.github/workflows/platforms.yml` runs Clippy
-  and the unit and in-process `it` suites on Windows and macOS for every PR.
+  and the unit and in-process `it` suites on Windows and macOS, on manual
+  dispatch only: nobody keeps them passing, and releases are Linux only.
   OS differences live in `src/platform.rs`; tests that need FIFOs, `/proc` or
   Unix permissions are `#[cfg(unix)]` or `#[cfg(target_os = "linux")]`.
 - `scripts/isolated.sh <command>` runs anything with a private HOME, XDG

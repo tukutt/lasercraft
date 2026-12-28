@@ -3,10 +3,11 @@ name: platforms
 # in-process `it` suites (UI tests use GPUI's test platform, devices the
 # in-memory simulator). The real-socket lane (scripts/netns-runner.sh), the
 # native journeys and the Studio tools stay Linux only, in nightly.yml.
+#
+# Run by hand only: this fork is developed and used on Linux, and nobody keeps
+# Windows and macOS passing. Run it from the Actions tab before offering either
+# again, and add them back to release.yml then.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
