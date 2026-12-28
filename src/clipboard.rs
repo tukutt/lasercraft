@@ -202,6 +202,7 @@ impl ClipboardFragment {
             .planning_assignments
             .retain(|p| ids.contains(&p.shape_id));
         artwork.retain_shape_state(|id| ids.contains(&id));
+        artwork.prune_arrays();
         artwork.layers.retain(|entry| {
             artwork
                 .processing_settings
@@ -446,6 +447,7 @@ pub(crate) fn candidate(
     }
     next.copy_clip_masks(&fragment.artwork, &shape_map);
     next.copy_warps(&fragment.artwork, &shape_map);
+    next.copy_arrays(&fragment.artwork, &shape_map);
     // Deduplicate equal immutable raster assets and enforce aggregate limits on the complete candidate.
     let assets = raster::assets(&next).map_err(|e| invalid(e.to_string()))?;
     for shape in &mut next.shapes {

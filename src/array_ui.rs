@@ -4,10 +4,11 @@
 use super::*;
 use crate::number_step_ui::{NumberStep, stepped_input};
 use lasercraft::arrays::{
-    ArrayLayout, CircularArray, GridArray, GridSpacing, PathArray, array_copies, circular_step,
+    ArrayLayout, CircularArray, GridArray, GridSpacing, PathArray, circular_step,
     default_circle_center, is_array_path,
 };
 use lasercraft::composition::SelectionTarget;
+use lasercraft::live_arrays::LiveArray;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum ArrayKind {
@@ -22,6 +23,8 @@ pub(super) struct ArrayDialog {
     path: u64,
     by_spacing: bool,
     kind: ArrayKind,
+    /// The array being laid out anew, rather than a new one made.
+    edits: Option<LiveArray>,
     /// The unit the spacing and centre fields are in: the display unit when it opened.
     units: DisplayUnits,
     spacing: GridSpacing,
@@ -60,6 +63,10 @@ impl Studio {
 
     /// The selected shapes the others can be arrayed along, front-most first.
     fn array_path_choices(&self) -> Vec<u64> {
+        if (self.array_dialog.as_ref()).is_some_and(|dialog| dialog.edits.is_some()) {
+            // An array being edited keeps its path.
+            return Vec::new();
+        }
         let targets = &self.selection.observed.targets;
         if targets.len() < 2 {
             return Vec::new();
@@ -86,8 +93,14 @@ impl Studio {
         }
     }
 
-    /// What the open dialog copies: the selection, without the path.
+    /// What the open dialog copies: the edited array's source, or the
+    /// selection without the path.
     fn array_sources(&self) -> Vec<SelectionTarget> {
+        if let Some(array) = (self.array_dialog.as_ref()).and_then(|dialog| dialog.edits.as_ref()) {
+            return (array.source.iter())
+                .map(|&id| SelectionTarget::Shape { id })
+                .collect();
+        }
         let path = (self.array_dialog.as_ref())
             .filter(|dialog| dialog.kind == ArrayKind::Path)
             .map(|dialog| SelectionTarget::Shape { id: dialog.path });
@@ -96,17 +109,34 @@ impl Studio {
             .collect()
     }
 
+    /// The array `layout` would make of what the open dialog copies: where
+    /// each copy goes, and the shapes copied.
+    fn array_plan(&self, layout: ArrayLayout) -> Result<(Vec<kurbo::Affine>, Vec<u64>), String> {
+        let edits = self.array_dialog.as_ref().and_then(|d| d.edits.as_ref());
+        let source =
+            lasercraft::controller::resolve_target_leaf_ids(&self.document, &self.array_sources())
+                .map_err(|error| error.to_string())?;
+        let array = LiveArray {
+            id: 1,
+            layout,
+            frame: edits.map(|array| array.frame).unwrap_or_default(),
+            source,
+            copies: Vec::new(),
+        };
+        lasercraft::controller::array_maps(&self.document, &array)
+            .map(|maps| (maps, array.source))
+            .map_err(|error| error.to_string())
+    }
+
     /// How many copies `layout` adds, or why it can't.
     fn array_note(&self, layout: &ArrayLayout) -> String {
-        lasercraft::controller::targets_bounds_in(&self.document, &self.array_sources())
-            .and_then(|bounds| array_copies(layout, bounds, &self.document))
-            .map_or_else(
-                |error| error.to_string(),
-                |copies| match copies.len() {
-                    1 => "Adds 1 copy".into(),
-                    n => format!("Adds {n} copies"),
-                },
-            )
+        self.array_plan(*layout).map_or_else(
+            |reason| reason,
+            |(copies, _)| match copies.len() {
+                1 => "Adds 1 copy".into(),
+                n => format!("Adds {n} copies"),
+            },
+        )
     }
 
     /// The path followed, and the choice between a number and a spacing.
@@ -164,6 +194,7 @@ impl Studio {
         cx: &mut Context<Self>,
     ) {
         self.slots_dialog = None;
+        self.array_dialog = None;
         let Ok(bounds) = lasercraft::controller::targets_bounds_in(
             &self.document,
             &self.selection.observed.targets,
@@ -182,28 +213,130 @@ impl Studio {
             self.message = Notice::info("Select what to copy together with the path to follow");
             return;
         }
-        let values: Vec<f64> = match kind {
-            ArrayKind::Circular => {
-                let circle = CircularArray::default();
-                let center = default_circle_center(bounds);
-                vec![
-                    center.x,
-                    center.y,
-                    circle.start_degrees,
-                    circle.end_degrees,
-                    f64::from(circle.copies),
-                ]
+        let layout = match kind {
+            ArrayKind::Circular => ArrayLayout::Circular(CircularArray {
+                center: Some(default_circle_center(bounds)),
+                ..Default::default()
+            }),
+            ArrayKind::Grid => ArrayLayout::Grid(GridArray::default()),
+            ArrayKind::Path => ArrayLayout::Path(PathArray {
+                path: path.unwrap_or_default(),
+                copies: Some(8),
+                spacing_mm: None,
+                rotate_copies: true,
+            }),
+        };
+        self.show_array_dialog(layout, None, window, cx);
+    }
+
+    /// The array the whole selection is in.
+    fn selected_array(&self) -> Option<&LiveArray> {
+        let targets = &self.selection.observed.targets;
+        let ids = lasercraft::controller::resolve_target_leaf_ids(&self.document, targets).ok()?;
+        let array = self.document.array_of(*ids.first()?)?;
+        let members = array.members();
+        ids.iter().all(|id| members.contains(id)).then_some(array)
+    }
+
+    /// Open the dialog on the layout the selected array has.
+    fn open_array_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(array) = self.selected_array().cloned() {
+            self.slots_dialog = None;
+            self.show_array_dialog(array.layout, Some(array), window, cx);
+        }
+    }
+
+    /// "Edit array" and "Release array" for the selected array.
+    pub(super) fn array_controls(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let items = self.selected_array()?.items();
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.))
+                .child(format!("Array of {items}"))
+                .child(
+                    shape_options_ui::option_button("array-edit", "Edit array…").on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.open_array_edit(window, cx);
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(
+                    shape_options_ui::option_button("array-release", "Release array").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.array_dialog = None;
+                            this.dispatch_selection(
+                                "release_array",
+                                json!({
+                                    "targets": this.selection.observed.targets,
+                                    "expected_selection_epoch": this.selection.observed.epoch,
+                                }),
+                                Transition::Composed,
+                            );
+                            cx.notify();
+                        }),
+                    ),
+                ),
+        )
+    }
+
+    /// The copies the open dialog lays out anew, which its preview replaces.
+    pub(super) fn relaid_copies(&self) -> Vec<u64> {
+        (self.array_dialog.as_ref())
+            .and_then(|dialog| dialog.edits.as_ref())
+            .map(|array| array.copy_ids().collect())
+            .unwrap_or_default()
+    }
+
+    fn show_array_dialog(
+        &mut self,
+        layout: ArrayLayout,
+        edits: Option<LiveArray>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (kind, values, rotate) = match layout {
+            ArrayLayout::Circular(circle) => {
+                // Shown where it is on the bed, also in a turned array.
+                let center = circle
+                    .center
+                    .unwrap_or(lasercraft::model::Point { x: 0., y: 0. });
+                let frame =
+                    (edits.as_ref()).map_or(kurbo::Affine::IDENTITY, |array| array.frame.affine());
+                let center = frame * kurbo::Point::new(center.x, center.y);
+                (
+                    ArrayKind::Circular,
+                    vec![
+                        center.x,
+                        center.y,
+                        circle.start_degrees,
+                        circle.end_degrees,
+                        f64::from(circle.copies),
+                    ],
+                    circle.rotate_copies,
+                )
             }
-            ArrayKind::Grid => {
-                let grid = GridArray::default();
+            ArrayLayout::Grid(grid) => (
+                ArrayKind::Grid,
                 vec![
                     f64::from(grid.columns),
                     grid.x_spacing,
                     f64::from(grid.rows),
                     grid.y_spacing,
-                ]
-            }
-            ArrayKind::Path => vec![8., 20.],
+                ],
+                true,
+            ),
+            ArrayLayout::Path(path) => (
+                ArrayKind::Path,
+                vec![
+                    f64::from(path.copies.unwrap_or(8)),
+                    path.spacing_mm.unwrap_or(20.),
+                ],
+                path.rotate_copies,
+            ),
         };
         let units = self.display_units;
         let defaults: Vec<_> = values
@@ -231,12 +364,19 @@ impl Studio {
             .collect();
         self.array_dialog = Some(ArrayDialog {
             kind,
-            path: path.unwrap_or_default(),
-            by_spacing: false,
+            path: match layout {
+                ArrayLayout::Path(path) => path.path,
+                _ => 0,
+            },
+            by_spacing: matches!(layout, ArrayLayout::Path(path) if path.spacing_mm.is_some()),
             units,
             defaults,
-            spacing: GridSpacing::BetweenEdges,
-            rotate: true,
+            spacing: match layout {
+                ArrayLayout::Grid(grid) => grid.spacing,
+                _ => GridSpacing::BetweenEdges,
+            },
+            rotate,
+            edits,
             fields,
             _redraw: redraw,
         });
@@ -289,10 +429,13 @@ impl Studio {
         }
         let values = values.into_iter().collect::<Option<Vec<_>>>()?;
         Some(if dialog.kind == ArrayKind::Circular {
+            let frame = (dialog.edits.as_ref())
+                .map_or(kurbo::Affine::IDENTITY, |array| array.frame.affine());
+            let center = frame.inverse() * kurbo::Point::new(values[0], values[1]);
             ArrayLayout::Circular(CircularArray {
                 center: Some(lasercraft::model::Point {
-                    x: values[0],
-                    y: values[1],
+                    x: center.x,
+                    y: center.y,
                 }),
                 start_degrees: values[2],
                 end_degrees: values[3],
@@ -316,32 +459,20 @@ impl Studio {
         outlines: &[geometry::Outline],
         cx: &App,
     ) -> Vec<geometry::Outline> {
-        let targets = self.array_sources();
-        let (Some(layout), Ok(bounds)) = (
-            self.array_layout(cx),
-            lasercraft::controller::targets_bounds_in(&self.document, &targets),
-        ) else {
+        let Some((copies, copied)) =
+            (self.array_layout(cx)).and_then(|layout| self.array_plan(layout).ok())
+        else {
             return Vec::new();
         };
-        let Ok(copies) = array_copies(&layout, bounds, &self.document) else {
-            return Vec::new();
-        };
-        let center = lasercraft::arrays::bounds_center(bounds);
-        let copied = lasercraft::controller::resolve_target_leaf_ids(&self.document, &targets)
-            .unwrap_or_default();
         let selected: Vec<_> = outlines
             .iter()
             .filter(|outline| copied.contains(&outline.id))
             .collect();
         let mut preview = Vec::new();
         for copy in copies {
-            let (sin, cos) = copy.degrees.to_radians().sin_cos();
             let map = |(x, y): (f64, f64)| {
-                let (rx, ry) = (x - center.x, y - center.y);
-                (
-                    center.x + rx * cos - ry * sin + copy.dx,
-                    center.y + rx * sin + ry * cos + copy.dy,
-                )
+                let p = copy * kurbo::Point::new(x, y);
+                (p.x, p.y)
             };
             for outline in &selected {
                 let mut placed = (*outline).clone();
@@ -379,7 +510,17 @@ impl Studio {
             self.message = Notice::info("Select artwork to array");
             return;
         }
-        self.array_dialog = None;
+        let edits = self.array_dialog.take().and_then(|dialog| dialog.edits);
+        if let Some(array) = edits {
+            // A copy names its array whatever is selected by now.
+            let copy = array.copy_ids().next();
+            self.dispatch_selection(
+                "edit_array",
+                json!({"targets": [{"kind": "shape", "id": copy}], "layout": layout}),
+                Transition::Duplicated,
+            );
+            return;
+        }
         self.dispatch_selection(
             "array_targets",
             json!({

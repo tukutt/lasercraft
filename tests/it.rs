@@ -151,6 +151,8 @@ mod line_authoring;
 mod line_path_frames;
 #[path = "live_adapters.rs"]
 mod live_adapters;
+#[path = "live_arrays.rs"]
+mod live_arrays;
 #[path = "mark_area_recovery_adapters.rs"]
 mod mark_area_recovery_adapters;
 #[path = "mark_area_store.rs"]

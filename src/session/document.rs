@@ -587,6 +587,8 @@ impl SessionHandle {
                 | Command::SetLine(_)
                 | Command::DistributeTargets(_)
                 | Command::ArrayTargets(_)
+                | Command::EditArray(_)
+                | Command::ReleaseArray(_)
                 | Command::MirrorTargets(_)
                 | Command::NestTargets(_)
                 | Command::NestInShape(_)

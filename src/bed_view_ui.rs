@@ -685,6 +685,8 @@ impl Studio {
             }
             outlines.push(preview.clone());
         }
+        let relaid = self.relaid_copies();
+        outlines.retain(|outline| !relaid.contains(&outline.id));
         // Previews after the document's outlines build their paths each paint.
         let accepted =
             outlines.len() - usize::from(self.text_creation.active && self.text_preview.is_some());
