@@ -7597,12 +7597,23 @@ fn a_material_is_added_edited_and_applied(cx: &mut TestAppContext) {
                 == 3.5
     });
 
+    // Clicking the card selects it and shows its settings; Apply uses them.
     let active = handle
         .document()
         .vector_assignment(id)
         .unwrap()
         .active_operation;
-    click(cx, "user-recipe-apply-1");
+    let revision = handle.metadata().revision;
+    click(cx, "user-recipe-1");
+    view.read_with(cx, |studio, _| {
+        let selected = studio.material.selected_user_recipe().unwrap();
+        assert_eq!(selected["details"]["name"], "Wood 4 mm");
+        assert!(studio.material.open);
+    });
+    assert_eq!(handle.metadata().revision, revision);
+    click(cx, "user-recipe-panel-edit");
+    click(cx, "recipe-form-cancel");
+    click(cx, "user-recipe-panel-apply");
     settle(cx, &view, "applied", |studio| !studio.material.open);
     let document = handle.document();
     let assignment = document.vector_assignment(id).unwrap();
@@ -7714,6 +7725,13 @@ fn material_window_states_the_laser_module_without_a_choice(cx: &mut TestAppCont
         page["recipes"],
         "the xTool settings stay as they were"
     );
+    // The new material is shown; back in the list, xTool's can be applied.
+    view.update(cx, |studio, cx| {
+        let selected = studio.material.selected_user_recipe().unwrap();
+        assert_eq!(selected["details"]["name"], "My birch");
+        studio.material.user_view = None;
+        cx.notify();
+    });
     click(cx, "material-apply");
     settle(cx, &view, "applied", |studio| !studio.material.open);
     let document = handle.document();

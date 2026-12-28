@@ -344,6 +344,10 @@ impl Studio {
                     studio.recipe_form = None;
                     studio.message = if saved { Notice::done("Recipe saved in My materials") } else { Notice::done("Recipe updated") };
                     if saved && studio.material.open {
+                        studio.material.user_recipe_id = reply
+                            .result
+                            .as_ref()
+                            .and_then(|result| result["recipe"]["id"].as_u64());
                         studio.show_user_recipes(false, cx);
                     } else {
                         studio.load_user_recipes(cx);
@@ -614,6 +618,119 @@ impl Studio {
             }))
     }
 
+    /// The selected recipe's settings, with Apply and Edit, in place of the
+    /// catalogue material's details.
+    pub(super) fn user_recipe_panel(
+        &self,
+        interactive: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let recipe = self.material.selected_user_recipe()?;
+        let id = recipe["id"].as_u64()?;
+        let details = &recipe["details"];
+        let text = |key: &str| details[key].as_str().unwrap_or_default().to_owned();
+        let mut about = vec![text("material")];
+        if let Some(thickness) = details["thickness_mm"].as_f64() {
+            about.push(format!("{thickness} mm"));
+        }
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(text("name")),
+            )
+            .child(
+                div()
+                    .text_color(rgb(palette().text_muted))
+                    .child(about.join(" · ")),
+            );
+        for process in processes(recipe) {
+            let settings = &process["settings"];
+            let density = ["density_lines_per_cm", "density_lines_cm"]
+                .into_iter()
+                .find_map(|key| settings[key].as_u64())
+                .map(|lines| format!(" · {lines} lines per cm"))
+                .unwrap_or_default();
+            panel = panel.child(
+                div()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .border_1()
+                    .border_color(rgb(palette().divider))
+                    .rounded(px(5.))
+                    .child(format!("{}{density}", process_label(process))),
+            );
+        }
+        let editable = recipe.clone();
+        let button = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .focusable()
+                .tab_stop(true)
+                .focus_visible(|s| s.border_color(rgb(palette().accent)))
+                .border_1()
+                .border_color(rgb(palette().border))
+                .rounded(px(7.))
+                .px(px(24.))
+                .py(px(10.))
+                .child(label)
+        };
+        Some(
+            panel
+                .when(!text("notes").is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_color(rgb(palette().text_muted))
+                            .whitespace_normal()
+                            .child(text("notes")),
+                    )
+                })
+                .when(!self.material.message.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_color(rgb(palette().danger))
+                            .whitespace_normal()
+                            .child(self.material.message.clone()),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        .child(
+                            button("user-recipe-panel-apply", "Apply")
+                                .bg(rgb(palette().primary))
+                                .text_color(rgb(palette().on_accent))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .when(!interactive, |d| d.opacity(0.5))
+                                .when(interactive, |d| {
+                                    d.cursor_pointer().on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.apply_saved_recipe(id, cx);
+                                            cx.notify();
+                                        },
+                                    ))
+                                }),
+                        )
+                        .child(
+                            button("user-recipe-panel-edit", "Edit").when(interactive, |d| {
+                                d.cursor_pointer().on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.open_recipe_form(Some(&editable), window, cx);
+                                        cx.notify();
+                                    },
+                                ))
+                            }),
+                        ),
+                ),
+        )
+    }
+
     /// The list column of "My materials" or "Favourites".
     pub(super) fn user_recipe_list(&self, interactive: bool, cx: &mut Context<Self>) -> Div {
         let favourites_only = self.material.user_view == Some(true);
@@ -624,14 +741,31 @@ impl Studio {
             };
             let starred = recipe["favourite"] == true;
             let editable = recipe.clone();
+            let selected = self.material.user_recipe_id == Some(id);
             let mut row = div()
                 .id(SharedString::from(format!("user-recipe-{id}")))
                 .debug_selector(move || format!("user-recipe-{id}"))
+                .focusable()
+                .tab_stop(true)
+                .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                .when(interactive, |d| {
+                    d.cursor_pointer()
+                        .hover(|s| s.bg(rgb(palette().window)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.material.user_recipe_id = Some(id);
+                            this.material.message.clear();
+                            cx.notify();
+                        }))
+                })
                 .px(px(10.))
                 .py(px(6.))
                 .rounded(px(5.))
                 .border_1()
-                .border_color(rgb(palette().divider))
+                .border_color(rgb(if selected {
+                    palette().success
+                } else {
+                    palette().divider
+                }))
                 .flex()
                 .flex_col()
                 .gap(px(3.))

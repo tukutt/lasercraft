@@ -307,6 +307,8 @@ pub struct MaterialUi {
     /// The owner's recipes are listed instead of materials; `true` lists favourites only.
     pub user_view: Option<bool>,
     pub user_recipes: Vec<Value>,
+    /// The owner's recipe whose settings are shown.
+    pub user_recipe_id: Option<u64>,
     pub catalogue_favourites: Vec<Value>,
 }
 
@@ -419,7 +421,16 @@ impl MaterialUi {
         self.generation = self.generation.wrapping_add(1);
         self.origin = None;
         self.restore_on_search = None;
+        self.user_recipe_id = None;
         self.clear_choices();
+    }
+    /// The selected recipe while the owner's recipes are listed.
+    pub fn selected_user_recipe(&self) -> Option<&Value> {
+        self.user_view?;
+        let id = self.user_recipe_id?;
+        self.user_recipes
+            .iter()
+            .find(|recipe| recipe["id"].as_u64() == Some(id))
     }
     pub fn clear_choices(&mut self) {
         self.starred_variant = None;

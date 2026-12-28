@@ -809,6 +809,7 @@ impl Studio {
             .update(cx, |state, cx| state.set_disabled(!interactive, cx));
         let current = self.material_origin_current();
         let can_apply = self.material.ready_to_apply(current);
+        let recipe_panel = self.user_recipe_panel(interactive, cx);
         let retained = self
             .document
             .material_contexts
@@ -1993,27 +1994,29 @@ impl Studio {
                             .flex()
                             .flex_col()
                             .gap(px(18.))
-                            .child(summary)
-                            .child(
-                                div()
-                                    .relative()
-                                    .flex_1()
-                                    .min_h(px(0.))
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .id("material-details")
-                                            .size_full()
-                                            .overflow_y_scroll()
-                                            .track_scroll(&navigation.scroll)
-                                            .pr(px(12.))
-                                            .child(details),
-                                    )
-                                    .child(
-                                        Scrollbar::vertical(&navigation.scroll)
-                                            .mode(ScrollbarMode::Always),
-                                    ),
-                            ),
+                            .map(|d| match recipe_panel {
+                                Some(panel) => d.child(panel),
+                                None => d.child(summary).child(
+                                    div()
+                                        .relative()
+                                        .flex_1()
+                                        .min_h(px(0.))
+                                        .overflow_hidden()
+                                        .child(
+                                            div()
+                                                .id("material-details")
+                                                .size_full()
+                                                .overflow_y_scroll()
+                                                .track_scroll(&navigation.scroll)
+                                                .pr(px(12.))
+                                                .child(details),
+                                        )
+                                        .child(
+                                            Scrollbar::vertical(&navigation.scroll)
+                                                .mode(ScrollbarMode::Always),
+                                        ),
+                                ),
+                            }),
                     ),
             );
         div()
