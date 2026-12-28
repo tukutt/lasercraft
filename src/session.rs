@@ -1679,9 +1679,11 @@ impl AutomaticDistanceSourceGuard {
     }
 
     /// Completes a verified Home or jog. Home also retires Distance.
+    /// `release` frees the device in the same step.
     pub(crate) fn commit_motion(
         &self,
         owner_current: impl FnOnce() -> bool,
+        release: impl FnOnce(),
     ) -> Result<(), crate::transport::RetainedError> {
         use crate::transport::{RuntimePhase, StageFailure};
         let stale = || {
@@ -1732,15 +1734,19 @@ impl AutomaticDistanceSourceGuard {
             attempt.phase = AutomaticDistancePhase::Complete;
             attempt.position_known = true;
         }
+        release();
         Ok(())
     }
 
+    /// Accepts the measured Distance; `release` frees the device in the same
+    /// step.
     pub(crate) fn commit_success(
         &self,
         raw: f64,
         candidate: f64,
         clock: PlacementClock,
         owner_current: impl FnOnce() -> bool,
+        release: impl FnOnce(),
     ) -> Result<(), crate::transport::RetainedError> {
         use crate::transport::{RuntimePhase, StageFailure};
         let stale = || {
@@ -1775,18 +1781,36 @@ impl AutomaticDistanceSourceGuard {
         state.job.upload_candidate = None;
         state.job.frame_candidate = None;
         state.document.controller.invalidate_prepared_preview();
+        release();
         Ok(())
     }
 
+    /// Publishes how the attempt ended; `release` frees the device in the
+    /// same step.
     pub(crate) fn record_terminal(
         &self,
         result: &Result<
             crate::transport::automatic_distance_session::DistanceRunOutcome,
             crate::transport::RetainedError,
         >,
+        release: impl FnOnce(),
     ) {
-        if let Some(state) = self.state.upgrade()
-            && let mut state = state.lock()
+        let state = self.state.upgrade();
+        let mut state = state.as_ref().map(|state| state.lock());
+        if let Some(state) = state.as_deref_mut() {
+            self.apply_terminal(state, result);
+        }
+        release();
+    }
+
+    fn apply_terminal(
+        &self,
+        state: &mut SessionState,
+        result: &Result<
+            crate::transport::automatic_distance_session::DistanceRunOutcome,
+            crate::transport::RetainedError,
+        >,
+    ) {
         {
             let fresh = state.job.preparation_distance.revision == self.preparation_revision;
             let Some(attempt) = state

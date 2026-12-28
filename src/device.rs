@@ -1343,14 +1343,14 @@ impl DeviceService {
         if state.closing || self.retained_work_closed() {
             return Err(Refused("device_shutting_down"));
         }
-        // Passive telemetry (the poll loop's runtime refresh or a hardware
-        // position getter) may own the device; the caller drains it.
+        // One of the app's own short reads may own the device; the caller
+        // waits for it.
         if state.preparation_read_priority
             || state.firmware_blocks()
             || state.retiring_owner.is_some()
             || state
                 .in_flight
-                .is_some_and(|flight| !flight.kind.is_passive_telemetry())
+                .is_some_and(|flight| !flight.kind.is_short_read())
         {
             return Err(DeviceError::Busy);
         }
@@ -1358,6 +1358,17 @@ impl DeviceService {
         Ok(PreparationReadPriority {
             state: self.state.clone(),
         })
+    }
+    /// Whether an admission refused as busy is worth trying again: only a
+    /// short read is in the way, or it has just ended.
+    pub(crate) fn busy_with_short_read(&self) -> bool {
+        let state = self.lock_state();
+        !state.closing
+            && !state.firmware_blocks()
+            && state.retiring_owner.is_none()
+            && state
+                .in_flight
+                .is_none_or(|flight| flight.kind.is_short_read())
     }
     fn retained_work(&self) -> Result<Arc<owner_work::OwnerWork>, DeviceError> {
         match &self.retained_runtime {
@@ -2839,6 +2850,30 @@ impl DeviceService {
                 _receiver: receiver,
             },
         )
+    }
+
+    /// Occupies the planted owner with `kind` until released.
+    #[cfg(test)]
+    pub(crate) fn hold_for_test(&self, kind: PendingOperation) {
+        let mut state = self.lock_state();
+        assert!(state.in_flight.is_none());
+        state.next_attempt += 1;
+        let (generation, attempt_id) = (state.generation, state.next_attempt);
+        let epoch = state.connection.epoch;
+        state.in_flight = Some(InFlight {
+            kind,
+            generation,
+            attempt_id,
+            owner_token: Some(1),
+            epoch,
+        });
+        state.connection.pending_operation = Some(kind);
+    }
+    #[cfg(test)]
+    pub(crate) fn release_hold_for_test(&self) {
+        let mut state = self.lock_state();
+        state.in_flight = None;
+        state.connection.pending_operation = None;
     }
 
     #[cfg(test)]
@@ -5068,6 +5103,22 @@ impl DeviceService {
         }
     }
 
+    /// The last exchange of a measurement, Home or jog succeeded: free the
+    /// device. Runs while the session publishes that it is complete, so
+    /// nobody sees one without the other. The worker's records follow.
+    fn automatic_distance_settled(&self, flight: InFlight, id: &str) {
+        let mut state = self.lock_state();
+        if state.in_flight != Some(flight) {
+            return;
+        }
+        state.in_flight = None;
+        state.connection.pending_operation = None;
+        if let Some(snapshot) = state.automatic_distance.as_mut().filter(|s| s.id == id) {
+            snapshot.phase = AutomaticDistancePhase::Complete;
+            snapshot.position_known = true;
+        }
+    }
+
     fn automatic_distance_finished(
         &self,
         flight: InFlight,
@@ -5204,9 +5255,18 @@ impl DeviceService {
                                     })?,
                                     self.time.now(),
                                 );
-                                automatic.source.commit_success(raw, candidate, clock, || {
-                                    self.current_connected_flight(command.flight, token)
-                                })
+                                automatic.source.commit_success(
+                                    raw,
+                                    candidate,
+                                    clock,
+                                    || self.current_connected_flight(command.flight, token),
+                                    || {
+                                        self.automatic_distance_settled(
+                                            command.flight,
+                                            &automatic.id,
+                                        )
+                                    },
+                                )
                             };
                             if let Some(step) = automatic.jog {
                                 active.run_vendor_jog(
@@ -5215,9 +5275,15 @@ impl DeviceService {
                                     send,
                                     stage,
                                     || {
-                                        automatic.source.commit_motion(|| {
-                                            self.current_connected_flight(command.flight, token)
-                                        })
+                                        automatic.source.commit_motion(
+                                            || self.current_connected_flight(command.flight, token),
+                                            || {
+                                                self.automatic_distance_settled(
+                                                    command.flight,
+                                                    &automatic.id,
+                                                )
+                                            },
+                                        )
                                     },
                                     &mut diagnostics,
                                 )
@@ -5227,9 +5293,15 @@ impl DeviceService {
                                     send,
                                     stage,
                                     || {
-                                        automatic.source.commit_motion(|| {
-                                            self.current_connected_flight(command.flight, token)
-                                        })
+                                        automatic.source.commit_motion(
+                                            || self.current_connected_flight(command.flight, token),
+                                            || {
+                                                self.automatic_distance_settled(
+                                                    command.flight,
+                                                    &automatic.id,
+                                                )
+                                            },
+                                        )
                                     },
                                     &mut diagnostics,
                                 )
@@ -5257,11 +5329,10 @@ impl DeviceService {
                         automatic.source.record_diagnostics(&diagnostics);
                         {
                             let mut state = self.lock_state();
-                            if state.in_flight == Some(command.flight)
-                                && let Some(snapshot) = state
-                                    .automatic_distance
-                                    .as_mut()
-                                    .filter(|s| s.id == automatic.id)
+                            if let Some(snapshot) = state
+                                .automatic_distance
+                                .as_mut()
+                                .filter(|s| s.id == automatic.id)
                             {
                                 if let Some((raw, candidate)) = last_candidate {
                                     snapshot.raw_value = Some(raw);
@@ -5271,9 +5342,14 @@ impl DeviceService {
                                 snapshot.return_position = diagnostics.return_position.clone();
                             }
                         }
-                        automatic.source.record_terminal(&result);
                         let failed = result.as_ref().map_or(true, |outcome| outcome.retire);
-                        self.automatic_distance_finished(command.flight, &automatic.id, result);
+                        automatic.source.record_terminal(&result, || {
+                            self.automatic_distance_finished(
+                                command.flight,
+                                &automatic.id,
+                                result.clone(),
+                            );
+                        });
                         if failed {
                             break;
                         }

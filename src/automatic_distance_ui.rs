@@ -4,7 +4,7 @@ use crate::notice_ui::Notice;
 use lasercraft::session::LiveReply;
 use serde_json::Value;
 
-/// Wait only for optional telemetry; other owners and changed connections go
+/// Wait only for a short read; other owners and changed connections go
 /// directly to normal admission guards. The retained getter has an 8s deadline.
 pub fn wait_for_passive_position(
     connection: &lasercraft::device::ConnectionSnapshot,
@@ -12,13 +12,13 @@ pub fn wait_for_passive_position(
     elapsed: std::time::Duration,
 ) -> bool {
     use lasercraft::device::ConnectionState;
-    // A passive position or runtime read finishes on its own; a click that
+    // The app's own short reads finish by themselves; a click that
     // lands during one waits for it instead of being refused as busy.
     connection.state == ConnectionState::Connected
         && connection.epoch == epoch
         && connection
             .pending_operation
-            .is_some_and(|operation| operation.is_passive_telemetry())
+            .is_some_and(|operation| operation.is_short_read())
         && elapsed < std::time::Duration::from_secs(9)
 }
 
