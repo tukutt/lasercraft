@@ -1,5 +1,5 @@
 //! Bounded bitmap processing: luminance, resize to the line pitch, image
-//! adjustments and the bitmap mode (grayscale or a black-and-white dither).
+//! adjustments and the bitmap mode. Pass-through skips all of that.
 //! Pure functions over grayscale buffers; source assets stay immutable.
 use crate::raster::{BitmapMode, EngraveSettings, ImageAdjustments, RasterAsset, sha256};
 use std::fmt;
@@ -7,8 +7,9 @@ use std::fmt;
 pub enum RasterPreprocessPolicy {
     Grayscale11BitDrop4VerticalFraction,
     AffineNearestLinePitch,
+    PassThrough,
 }
-#[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RasterPreprocessError {
     #[error("Invalid grayscale target dimensions")]
     InvalidDimensions,
@@ -16,6 +17,14 @@ pub enum RasterPreprocessError {
     Arithmetic,
     #[error("Grayscale preprocessing resource limit exceeded")]
     ResourceLimit,
+    #[error(
+        "Pass-through needs an upright picture: turn it to a multiple of 90° or choose another bitmap mode"
+    )]
+    PassThroughTurned,
+    #[error(
+        "Pass-through needs 1 to 300 pixels per cm at this size: resize the picture or choose another bitmap mode"
+    )]
+    PassThroughPitch,
 }
 pub struct ProcessedGrayscale {
     policy: RasterPreprocessPolicy,
@@ -192,6 +201,9 @@ pub fn preprocess_affine(
     transform: crate::curves::CurveTransform,
     settings: EngraveSettings,
 ) -> Result<ProcessedGrayscale, RasterPreprocessError> {
+    if settings.mode == BitmapMode::PassThrough {
+        return pass_through(asset, transform);
+    }
     let (mut processed, coverage) = resample_affine(asset, transform, settings.density_lines_cm)?;
     let width = processed.dimensions.0 as usize;
     if settings.adjust != ImageAdjustments::default() {
@@ -212,10 +224,80 @@ pub fn preprocess_affine(
             *v = 255 - ((ink + 127) / 255) as u8;
         }
     }
-    dither(&mut processed.pixels, width, settings.mode, &coverage);
+    dither(&mut processed.pixels, width, &settings, &coverage);
     processed.pixel_sha256 = sha256(&processed.pixels);
     Ok(processed)
 }
+
+/// Columns and rows, and the width and height of one pixel in mm.
+type PixelGrid = ((u32, u32), (f64, f64));
+
+/// The width of a processed pixel and the distance between two scan lines.
+pub fn scan_pitch_mm(
+    asset: &crate::raster::RasterAssetRef,
+    transform: crate::curves::CurveTransform,
+    settings: EngraveSettings,
+) -> Result<(f64, f64), RasterPreprocessError> {
+    if settings.mode == BitmapMode::PassThrough {
+        return Ok(pass_through_grid(asset, transform)?.1);
+    }
+    Ok((settings.pitch_mm(), settings.pitch_mm()))
+}
+
+/// The columns and rows an upright picture burns in Pass-through mode, and
+/// the size of each of its pixels in mm.
+fn pass_through_grid(
+    asset: &crate::raster::RasterAssetRef,
+    t: crate::curves::CurveTransform,
+) -> Result<PixelGrid, RasterPreprocessError> {
+    let (_, _, w, h) = asset
+        .bounds(t)
+        .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
+    let (columns, rows) = (asset.info.pixel_width, asset.info.pixel_height);
+    let (scale, skew) = (
+        t.scale_x.abs().max(t.scale_y.abs()),
+        t.skew_x.abs().max(t.skew_y.abs()),
+    );
+    // A quarter turn leaves rounding dust in the other two factors.
+    let (columns, rows) = if skew <= scale * 1e-9 {
+        (columns, rows)
+    } else if scale <= skew * 1e-9 {
+        (rows, columns)
+    } else {
+        return Err(RasterPreprocessError::PassThroughTurned);
+    };
+    let pitch = |mm: f64, pixels: u32| {
+        let (finest, coarsest) = (
+            10.0 / f64::from(crate::raster::MAX_DENSITY_LINES_CM),
+            10.0 / f64::from(crate::raster::MIN_DENSITY_LINES_CM),
+        );
+        let pitch = mm / f64::from(pixels);
+        (finest * (1.0 - 1e-9)..=coarsest * (1.0 + 1e-9))
+            .contains(&pitch)
+            .then(|| pitch.clamp(finest, coarsest))
+            .ok_or(RasterPreprocessError::PassThroughPitch)
+    };
+    Ok(((columns, rows), (pitch(w, columns)?, pitch(h, rows)?)))
+}
+
+/// The picture's own pixels, flipped or turned as it is placed.
+fn pass_through(
+    asset: &crate::raster::RasterAssetRef,
+    transform: crate::curves::CurveTransform,
+) -> Result<ProcessedGrayscale, RasterPreprocessError> {
+    let (dimensions, pitch_mm) = pass_through_grid(asset, transform)?;
+    let per_mm = (1.0 / pitch_mm.0, 1.0 / pitch_mm.1);
+    let (pixels, _) = nearest(asset, transform, dimensions, per_mm)?;
+    Ok(ProcessedGrayscale {
+        policy: RasterPreprocessPolicy::PassThrough,
+        dimensions,
+        pixel_sha256: sha256(&pixels),
+        pixels,
+        source_asset_sha256: asset.info.sha256.clone(),
+        source_rgba_sha256: asset.info.rgba_sha256.clone(),
+    })
+}
+
 /// The resampled luminance (composited onto white) and its coverage: the
 /// resampled alpha, 0 outside the transformed image.
 fn resample_affine(
@@ -226,7 +308,7 @@ fn resample_affine(
     let source = asset
         .asset()
         .map_err(|_| RasterPreprocessError::Arithmetic)?;
-    let (x, y, w, h) = asset
+    let (_, _, w, h) = asset
         .bounds(transform)
         .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
     let (width, height) = target_dimensions(w, h, density_lines_cm)?;
@@ -263,8 +345,34 @@ fn resample_affine(
         }
         return Ok((processed, coverage));
     }
-    let gray = luminance(source.rgba_bytes());
     let per_mm = f64::from(density_lines_cm) / 10.0;
+    let (pixels, coverage) = nearest(asset, transform, (width, height), (per_mm, per_mm))?;
+    let processed = ProcessedGrayscale {
+        policy: RasterPreprocessPolicy::AffineNearestLinePitch,
+        dimensions: (width, height),
+        pixel_sha256: sha256(&pixels),
+        pixels,
+        source_asset_sha256: asset.info.sha256.clone(),
+        source_rgba_sha256: asset.info.rgba_sha256.clone(),
+    };
+    Ok((processed, coverage))
+}
+
+/// The luminance and alpha of the source pixel under the centre of each pixel
+/// of a grid over the placed picture's box; white and 0 beside the picture.
+fn nearest(
+    asset: &crate::raster::RasterAssetRef,
+    transform: crate::curves::CurveTransform,
+    (width, height): (u32, u32),
+    per_mm: (f64, f64),
+) -> Result<(Vec<u8>, Vec<u8>), RasterPreprocessError> {
+    let source = asset
+        .asset()
+        .map_err(|_| RasterPreprocessError::Arithmetic)?;
+    let (x, y, ..) = asset
+        .bounds(transform)
+        .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
+    let gray = luminance(source.rgba_bytes());
     let inverse = crate::raster::checked_sampling_inverse(transform)
         .map_err(|_| RasterPreprocessError::Arithmetic)?;
     let mut pixels = vec![255; dimensions(width, height)?];
@@ -273,8 +381,8 @@ fn resample_affine(
         for col in 0..width {
             let local = inverse
                 * kurbo::Point::new(
-                    x + (f64::from(col) + 0.5) / per_mm,
-                    y + (f64::from(row) + 0.5) / per_mm,
+                    x + (f64::from(col) + 0.5) / per_mm.0,
+                    y + (f64::from(row) + 0.5) / per_mm.1,
                 );
             if !local.x.is_finite() || !local.y.is_finite() {
                 return Err(RasterPreprocessError::Arithmetic);
@@ -291,15 +399,7 @@ fn resample_affine(
             }
         }
     }
-    let processed = ProcessedGrayscale {
-        policy: RasterPreprocessPolicy::AffineNearestLinePitch,
-        dimensions: (width, height),
-        pixel_sha256: sha256(&pixels),
-        pixels,
-        source_asset_sha256: asset.info.sha256.clone(),
-        source_rgba_sha256: asset.info.rgba_sha256.clone(),
-    };
-    Ok((processed, coverage))
+    Ok((pixels, coverage))
 }
 
 /// Luminance of each RGBA pixel (Rec. 601; exact for gray pixels), with
@@ -425,12 +525,30 @@ const SIERRA: (i32, &[(isize, usize, i32)]) = (
 );
 
 /// Turn a grayscale buffer into pure black (0) and white (255) for every mode
-/// except Grayscale, which keeps its tones. Pixels with zero `coverage`
+/// except Grayscale and Pass-through, which keep its tones. Pixels with zero `coverage`
 /// (transparent or outside the image) end white and take no part in error
 /// diffusion.
-pub fn dither(pixels: &mut [u8], width: usize, mode: BitmapMode, coverage: &[u8]) {
-    match mode {
-        BitmapMode::Grayscale => {}
+pub fn dither(pixels: &mut [u8], width: usize, settings: &EngraveSettings, coverage: &[u8]) {
+    match settings.mode {
+        BitmapMode::Grayscale | BitmapMode::PassThrough => {}
+        BitmapMode::Threshold => {
+            for v in pixels.iter_mut() {
+                *v = if f64::from(*v) < settings.threshold {
+                    0
+                } else {
+                    255
+                };
+            }
+        }
+        BitmapMode::Halftone => {
+            let dots_per_pixel = settings.pitch_mm() / settings.halftone.spacing_mm;
+            halftone(
+                pixels,
+                width,
+                dots_per_pixel,
+                settings.halftone.angle_degrees,
+            );
+        }
         BitmapMode::Bayer => bayer(pixels, width),
         BitmapMode::Floyd => diffuse(pixels, width, FLOYD, coverage),
         BitmapMode::Jarvis => diffuse(pixels, width, JARVIS, coverage),
@@ -473,6 +591,36 @@ fn diffuse(
     }
 }
 
+/// Round dots on a turned square grid, each as large as its share of black.
+/// The grid starts at the buffer's corner; `scale` is dots per pixel.
+fn halftone(pixels: &mut [u8], width: usize, scale: f64, degrees: f64) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    for (i, v) in pixels.iter_mut().enumerate() {
+        let x = ((i % width) as f64 + 0.5) * scale;
+        let y = ((i / width) as f64 + 0.5) * scale;
+        let (across, down) = (x * cos + y * sin, y * cos - x * sin);
+        let from_dot = (across - across.round()).hypot(down - down.round());
+        let ink = 1.0 - f64::from(*v) / 255.0;
+        *v = if ink >= 1.0 || ink > disc_share(from_dot) {
+            0
+        } else {
+            255
+        };
+    }
+}
+
+/// The share of a unit square that a disc of this radius at its centre covers.
+fn disc_share(radius: f64) -> f64 {
+    let square = radius * radius;
+    let disc = std::f64::consts::PI * square;
+    if radius <= 0.5 {
+        return disc;
+    }
+    // Less the four parts of the disc beyond the square's sides.
+    let half_chord = (square - 0.25).sqrt();
+    (disc - 4.0 * (square * (0.5 / radius).acos() - 0.5 * half_chord)).min(1.0)
+}
+
 /// Ordered dither with the 8 × 8 Bayer matrix.
 fn bayer(pixels: &mut [u8], width: usize) {
     for (i, v) in pixels.iter_mut().enumerate() {
@@ -513,6 +661,12 @@ mod processing_tests {
     fn gradient() -> Vec<u8> {
         (0..16 * 64).map(|i| ((i % 64) * 255 / 63) as u8).collect()
     }
+    /// Every mode but Pass-through, which neither adjusts nor turns a picture.
+    fn resampled() -> impl Iterator<Item = BitmapMode> {
+        BitmapMode::ALL
+            .into_iter()
+            .filter(|mode| *mode != BitmapMode::PassThrough)
+    }
     fn mean(pixels: &[u8]) -> f64 {
         pixels.iter().map(|&v| f64::from(v)).sum::<f64>() / pixels.len() as f64
     }
@@ -521,11 +675,15 @@ mod processing_tests {
         let source = gradient();
         for mode in BitmapMode::ALL {
             let mut once = source.clone();
-            dither(&mut once, 64, mode, &[255; 16 * 64]);
+            let settings = EngraveSettings {
+                mode,
+                ..Default::default()
+            };
+            dither(&mut once, 64, &settings, &[255; 16 * 64]);
             let mut twice = source.clone();
-            dither(&mut twice, 64, mode, &[255; 16 * 64]);
+            dither(&mut twice, 64, &settings, &[255; 16 * 64]);
             assert_eq!(once, twice, "{mode:?}");
-            if mode == BitmapMode::Grayscale {
+            if matches!(mode, BitmapMode::Grayscale | BitmapMode::PassThrough) {
                 assert_eq!(once, source);
                 continue;
             }
@@ -547,7 +705,11 @@ mod processing_tests {
             assert!(column(2) > column(61), "{mode:?}");
         }
         let mut uniform = vec![128; 64];
-        dither(&mut uniform, 8, BitmapMode::Bayer, &[255; 64]);
+        let bayer = EngraveSettings {
+            mode: BitmapMode::Bayer,
+            ..Default::default()
+        };
+        dither(&mut uniform, 8, &bayer, &[255; 64]);
         assert_eq!(uniform.iter().filter(|&&v| v == 0).count(), 32);
     }
     #[test]
@@ -672,7 +834,7 @@ mod processing_tests {
             brightness: -100.0,
             ..ImageAdjustments::default()
         };
-        for mode in BitmapMode::ALL {
+        for mode in resampled() {
             // Inverted black artwork burns nothing, padding included.
             let inverted = prepare(&black, rotated(), mode, invert);
             assert!(inverted.pixels().iter().all(|&v| v == 255), "{mode:?}");
@@ -737,7 +899,7 @@ mod processing_tests {
             scale_y: 0.5,
             ..crate::curves::CurveTransform::default()
         };
-        for mode in BitmapMode::ALL {
+        for mode in resampled() {
             for transform in [upright, rotated()] {
                 let processed = prepare(&rgba, transform, mode, invert);
                 let burned = processed.pixels().iter().filter(|&&v| v < 255).count();
@@ -830,6 +992,168 @@ mod processing_tests {
                 let (_, _, h_flipped) = run(true, false);
                 assert_eq!(&h_flipped[..3], &[195, 190, 185]);
             }
+        }
+    }
+    #[test]
+    fn threshold_burns_what_is_darker_than_its_level() {
+        for (threshold, burned) in [(1.0, 1), (100.0, 1), (100.5, 2), (128.0, 2), (255.0, 4)] {
+            let settings = EngraveSettings {
+                mode: BitmapMode::Threshold,
+                threshold,
+                ..Default::default()
+            };
+            settings.validate().unwrap();
+            let mut pixels = [0, 100, 128, 200, 255];
+            dither(&mut pixels, 5, &settings, &[255; 5]);
+            let mut expected = [255; 5];
+            expected[..burned].fill(0);
+            assert_eq!(pixels, expected, "{threshold}");
+        }
+    }
+    #[test]
+    fn halftone_dots_have_the_spacing_the_angle_and_the_tone() {
+        // 100 lines per cm and dots 2 mm apart: 20 pixels.
+        let run = |gray: u8, angle_degrees: f64| {
+            let settings = EngraveSettings {
+                mode: BitmapMode::Halftone,
+                density_lines_cm: 100,
+                halftone: crate::raster::Halftone {
+                    spacing_mm: 2.0,
+                    angle_degrees,
+                },
+                ..Default::default()
+            };
+            let mut pixels = vec![gray; 400 * 400];
+            dither(&mut pixels, 400, &settings, &[255; 400 * 400]);
+            pixels
+        };
+        for angle in [0.0, 22.5, 45.0] {
+            for gray in [0, 26, 64, 128, 191, 230, 255] {
+                let ink = 1.0 - mean(&run(gray, angle)) / 255.0;
+                let wanted = 1.0 - f64::from(gray) / 255.0;
+                // A dot of 20 × 20 pixels grows by up to eight at a time.
+                assert!((ink - wanted).abs() < 0.025, "{gray} at {angle}°: {ink}");
+            }
+        }
+        // Light gray: a dot on every grid point, nothing between them.
+        let upright = run(230, 0.0);
+        let at = |pixels: &[u8], x: f64, y: f64| pixels[y as usize * 400 + x as usize];
+        for (x, y) in [(20.0, 20.0), (200.0, 40.0), (380.0, 380.0)] {
+            assert_eq!(at(&upright, x, y), 0);
+            assert_eq!(at(&upright, x + 10.0, y), 255);
+            assert_eq!(at(&upright, x + 10.0, y + 10.0), 255);
+        }
+        // Turned 45°, the neighbours are on the diagonals.
+        let turned = run(230, 45.0);
+        let step = 20.0 * std::f64::consts::FRAC_1_SQRT_2;
+        for n in 1..10 {
+            let along = f64::from(n) * step;
+            assert_eq!(at(&turned, along, along), 0, "{n}");
+        }
+        assert_eq!(at(&turned, 20.0, 0.0), 255);
+    }
+    #[test]
+    fn halftone_dots_need_two_scan_lines() {
+        let mut settings = EngraveSettings {
+            mode: BitmapMode::Halftone,
+            density_lines_cm: 100,
+            ..Default::default()
+        };
+        settings.halftone.spacing_mm = 0.2;
+        settings.validate().unwrap();
+        settings.halftone.spacing_mm = 0.1;
+        assert_eq!(
+            settings.validate(),
+            Err(crate::raster::RasterError::HalftoneTooFine)
+        );
+        // Another mode keeps the value for later without using it.
+        settings.mode = BitmapMode::Floyd;
+        settings.validate().unwrap();
+        for bad in [f64::NAN, 0.0, 11.0] {
+            settings.halftone.spacing_mm = bad;
+            assert!(settings.validate().is_err());
+        }
+        for threshold in [0.0, 256.0, f64::NAN] {
+            let settings = EngraveSettings {
+                threshold,
+                ..Default::default()
+            };
+            assert!(settings.validate().is_err());
+        }
+    }
+    #[test]
+    fn pass_through_keeps_every_pixel_however_the_picture_is_flipped_or_turned() {
+        use crate::curves::CurveTransform;
+        // 5 × 4 px of distinct tones, 0.25 × 0.5 mm each; the density, the
+        // adjustments and the threshold are of no concern.
+        let gray: Vec<u8> = (0..20).map(|i| i * 12).collect();
+        let rgba: Vec<u8> = gray.iter().flat_map(|&v| [v, v, v, 255]).collect();
+        let asset = rgba_asset(5, &rgba);
+        let settings = EngraveSettings {
+            mode: BitmapMode::PassThrough,
+            density_lines_cm: 7,
+            adjust: ImageAdjustments {
+                invert: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let run = |transform: CurveTransform| {
+            let processed = preprocess_affine(&asset, transform, settings).unwrap();
+            assert_eq!(processed.policy(), RasterPreprocessPolicy::PassThrough);
+            let pitch = scan_pitch_mm(&asset, transform, settings).unwrap();
+            (processed.dimensions(), pitch, processed.pixels().to_vec())
+        };
+        let upright = CurveTransform {
+            scale_x: 0.25,
+            scale_y: 0.5,
+            translate_x: 33.3,
+            translate_y: 47.1,
+            ..Default::default()
+        };
+        let near = |a: (f64, f64), b: (f64, f64)| {
+            assert!(
+                (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9,
+                "{a:?}"
+            );
+        };
+        let (dimensions, pitch, pixels) = run(upright);
+        assert_eq!((dimensions, &pixels), ((5, 4), &gray));
+        near(pitch, (0.25, 0.5));
+        let (_, _, flipped) = run(CurveTransform {
+            scale_x: -0.25,
+            translate_x: 40.0,
+            ..upright
+        });
+        let mirrored: Vec<u8> = gray
+            .chunks(5)
+            .flat_map(|r| r.iter().rev().copied())
+            .collect();
+        assert_eq!(flipped, mirrored);
+        // A quarter turn clockwise, with the rounding dust a rotation leaves:
+        // the first row of the result is the first column from the bottom up.
+        let (dimensions, pitch, turned) = run(CurveTransform {
+            scale_x: 1.5e-17,
+            scale_y: -3e-17,
+            skew_y: 0.25,
+            skew_x: -0.5,
+            translate_x: 40.0,
+            translate_y: 20.0,
+        });
+        assert_eq!(dimensions, (4, 5));
+        near(pitch, (0.5, 0.25));
+        assert_eq!(turned[..4], [15 * 12, 10 * 12, 5 * 12, 0]);
+        assert_eq!(turned[16..], [19 * 12, 14 * 12, 9 * 12, 4 * 12]);
+
+        let refusal = |t| preprocess_affine(&asset, t, settings).unwrap_err();
+        assert_eq!(refusal(rotated()), RasterPreprocessError::PassThroughTurned);
+        for scale in [0.03, 10.5] {
+            let resized = CurveTransform {
+                scale_x: scale,
+                scale_y: scale,
+                ..upright
+            };
+            assert_eq!(refusal(resized), RasterPreprocessError::PassThroughPitch);
         }
     }
     #[test]

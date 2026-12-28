@@ -4330,6 +4330,8 @@ impl Render for Studio {
                     if event.keystroke.key == "escape" {
                         this.crop_dialog = None;
                         cx.notify();
+                    } else if this.typing_crop_size(window, cx) {
+                        return;
                     }
                     cx.stop_propagation();
                     return;

@@ -1018,14 +1018,20 @@ impl Studio {
                         .child(self.value_row_with_note("Pass", 2, cx)),
                 )
                 .when(bitmap_active, |panel| {
+                    let resampled = self.bitmap_draft.as_ref().is_none_or(|draft| {
+                        draft.mode != lasercraft::raster::BitmapMode::PassThrough
+                    });
                     panel
                         .child(self.bitmap_mode_controls(cx))
-                        .child(div().px(px(18.)).child(self.processing_slider_row(
-                            "Lines per cm",
-                            3,
-                            cx,
-                        )))
-                        .child(self.bitmap_adjust_controls(cx))
+                        .when(resampled, |panel| {
+                            panel
+                                .child(div().px(px(18.)).child(self.processing_slider_row(
+                                    "Lines per cm",
+                                    3,
+                                    cx,
+                                )))
+                                .child(self.bitmap_adjust_controls(cx))
+                        })
                 })
                 .when(fill_active, |panel| {
                     panel

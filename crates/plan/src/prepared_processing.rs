@@ -104,6 +104,8 @@ pub enum RasterPreparationError {
     Empty,
     #[error("coordinate arithmetic failed")]
     Arithmetic,
+    #[error(transparent)]
+    PassThrough(RasterPreprocessError),
 }
 impl ErrorCode for PreparedProcessingError {
     fn code(&self) -> &'static str {
@@ -115,6 +117,7 @@ impl ErrorCode for PreparedProcessingError {
                 RasterPreparationError::ResourceLimit => "raster_resource_limit",
                 RasterPreparationError::Empty => "raster_empty",
                 RasterPreparationError::Arithmetic => "raster_arithmetic_error",
+                RasterPreparationError::PassThrough(_) => "raster_pass_through",
             },
         }
     }
@@ -180,7 +183,10 @@ impl From<RasterPreprocessError> for RasterPreparationError {
         match e {
             RasterPreprocessError::ResourceLimit => Self::ResourceLimit,
             RasterPreprocessError::Arithmetic => Self::Arithmetic,
-            _ => Self::InvalidGeometry,
+            RasterPreprocessError::PassThroughTurned | RasterPreprocessError::PassThroughPitch => {
+                Self::PassThrough(e)
+            }
+            RasterPreprocessError::InvalidDimensions => Self::InvalidGeometry,
         }
     }
 }
@@ -282,6 +288,8 @@ pub(crate) fn compile_prepared_sources(
                     .map_err(|_| RasterPreparationError::InvalidGeometry)?;
                 let processed = preprocess_affine(asset, *transform, *engrave)?;
                 let (w, h) = processed.dimensions();
+                let (column_mm, pitch_mm) =
+                    crate::raster_preprocess::scan_pitch_mm(asset, *transform, *engrave)?;
                 let origin_mm = crate::model::Point {
                     x: quantize(x).map_err(|_| RasterPreparationError::Arithmetic)?,
                     y: quantize(y).map_err(|_| RasterPreparationError::Arithmetic)?,
@@ -292,7 +300,7 @@ pub(crate) fn compile_prepared_sources(
                     &mut pixels,
                     w,
                     origin_mm,
-                    engrave.pitch_mm(),
+                    (column_mm, pitch_mm),
                     world_bed,
                 ) && pixels.iter().all(|&v| v >= 253)
                 {
@@ -305,7 +313,8 @@ pub(crate) fn compile_prepared_sources(
                     RasterScanParameters {
                         origin_mm,
                         translation,
-                        pitch_mm: engrave.pitch_mm(),
+                        column_mm,
+                        pitch_mm,
                         maximum_power_s: engrave.power_percent * 10.0,
                         feed_mm_min: engrave.speed_mm_s * 60.0,
                         passes: engrave.passes,

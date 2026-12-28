@@ -302,7 +302,7 @@ fn surviving_local_client_executes_all_processing_routes_after_owner_drop() {
     );
     assert!(f.h.document().hidden_shape_ids.is_empty());
     let raster = f.select(&[bitmap]);
-    let engrave = json!({"power_percent":12.,"speed_mm_s":85.,"passes":2,"density_lines_cm":60,"mode":"grayscale","adjust":{"brightness":0.,"contrast":0.,"gamma":1.,"invert":false,"sharpen":0.}});
+    let engrave = json!({"power_percent":12.,"speed_mm_s":85.,"passes":2,"density_lines_cm":60,"mode":"grayscale","adjust":{"brightness":0.,"contrast":0.,"gamma":1.,"invert":false,"sharpen":0.},"threshold":128.,"halftone":{"spacing_mm":1.,"angle_degrees":45.}});
     f.edit(
         "set_engrave_settings",
         json!({"targets":raster,"settings":engrave,"expected_selection_epoch":f.epoch()}),

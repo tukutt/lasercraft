@@ -113,6 +113,7 @@ pub(super) fn process_label(process: &Value) -> String {
     if let Some(lines) = ["density_lines_per_cm", "density_lines_cm"]
         .into_iter()
         .find_map(|key| settings[key].as_u64())
+        && settings["mode"] != "pass_through"
     {
         label += &format!(" · {lines} lines per cm");
     }

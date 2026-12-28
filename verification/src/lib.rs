@@ -43,6 +43,9 @@ mod fill_angle_tests;
 #[path = "engine_harness/foil_tests.rs"]
 mod foil_tests;
 #[cfg(test)]
+#[path = "engine_harness/image_mode_tests.rs"]
+mod image_mode_tests;
+#[cfg(test)]
 #[path = "engine_harness/layer_tests.rs"]
 mod layer_tests;
 #[cfg(test)]

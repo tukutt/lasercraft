@@ -7,6 +7,7 @@ fn params() -> RasterScanParameters {
     RasterScanParameters {
         origin_mm: Point { x: 0.0, y: 0.0 },
         translation: PlanarTranslation::document_coordinates(),
+        column_mm: 10.0 / 60.0,
         pitch_mm: 10.0 / 60.0,
         maximum_power_s: 37.0,
         feed_mm_min: 4800.0,
@@ -51,6 +52,7 @@ fn fixture(name: &str) -> (Vec<u8>, u32, u32, RasterScanParameters) {
                 y: e["y"].as_f64().unwrap(),
             },
             translation: PlanarTranslation::explicit_offline(offset("X"), offset("Y")),
+            column_mm: 10.0 / 60.0,
             pitch_mm: 10.0 / 60.0,
             maximum_power_s: e["power"].as_f64().unwrap(),
             feed_mm_min: e["speed"].as_f64().unwrap(),

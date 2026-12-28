@@ -56,8 +56,15 @@ impl Studio {
         });
     }
 
+    /// Whether keys go to one of the panel's fields rather than the canvas.
+    pub(super) fn typing_crop_size(&self, window: &Window, cx: &App) -> bool {
+        self.crop_dialog.as_ref().is_some_and(|dialog| {
+            (dialog.fields.iter()).any(|field| field.read(cx).focus_handle(cx).is_focused(window))
+        })
+    }
+
     /// The rectangle the open panel keeps, ratio applied, if every field reads.
-    fn crop_rect(&self, cx: &App) -> Option<PixelRect> {
+    pub(super) fn crop_rect(&self, cx: &App) -> Option<PixelRect> {
         let dialog = self.crop_dialog.as_ref()?;
         let [x, y, width, height] = <[u32; 4]>::try_from(
             dialog
