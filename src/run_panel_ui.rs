@@ -130,7 +130,7 @@ impl Studio {
             return section.child(tr("No job sent since the app started"));
         };
         section
-            .child(div().child(job_state(&status.state).to_owned()))
+            .child(div().child(tr_text(job_state(&status.state))))
             .when_some(self.running_job_progress(), |section, progress| {
                 section
                     .child(
@@ -149,7 +149,7 @@ impl Studio {
                                     .w(relative(progress.fraction as f32)),
                             ),
                     )
-                    .child(muted().child(processing_progress_label(progress.fraction)))
+                    .child(muted().child(tr(processing_progress_label(progress.fraction))))
             })
             .children(processing_remaining_label(status).map(|label| muted().child(tr(label))))
     }

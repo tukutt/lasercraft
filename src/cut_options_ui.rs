@@ -212,7 +212,7 @@ impl Studio {
             .items_center()
             .text_size(px(11.))
             .cursor_pointer()
-            .child(div().text_color(rgb(palette().text)).child(label))
+            .child(div().text_color(rgb(palette().text)).child(tr(label)))
             .child(
                 div()
                     .w(px(28.))
@@ -294,7 +294,7 @@ impl Studio {
                 div()
                     .flex_1()
                     .text_color(rgb(palette().text_muted))
-                    .child(label),
+                    .child(tr(label)),
             )
             .child(minus)
             .child(
@@ -302,7 +302,7 @@ impl Studio {
                     .debug_selector(move || id.into())
                     .w(px(44.))
                     .text_center()
-                    .child(text),
+                    .child(tr(text)),
             )
             .child(plus)
     }
@@ -341,7 +341,7 @@ impl Studio {
                 palette().text_muted
             }))
             .cursor_pointer()
-            .child(label)
+            .child(tr(label))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !selected {
                     choose(this);
@@ -408,7 +408,7 @@ impl Studio {
                 .pr(px(18.))
                 .text_size(px(11.))
                 .text_color(rgb(palette().text_muted))
-                .child(text)
+                .child(tr(text))
         };
         let kerf = div()
             .mt(px(6.))
@@ -511,7 +511,7 @@ impl Studio {
         let text = match objects {
             0 => return None,
             1 => "A lead of 1 object cuts into another object".to_owned(),
-            n => format!("Leads of {n} objects cut into another object"),
+            n => t!("Leads of {n} objects cut into another object", n = n),
         };
         Some(
             div()
@@ -519,8 +519,9 @@ impl Studio {
                 .p(px(8.))
                 .rounded(px(4.))
                 .bg(rgb(palette().danger_soft))
-                .child(format!(
-                    "{text}. Open Preview to see where, then pick another start point."
+                .child(t!(
+                    "{text}. Open Preview to see where, then pick another start point.",
+                    text = text
                 )),
         )
     }

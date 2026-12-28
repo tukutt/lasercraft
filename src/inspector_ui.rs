@@ -159,7 +159,7 @@ impl Studio {
                                 .bg(rgb(objects_ui::colour(self.document.tool, op))),
                         )
                     })
-                    .child(label)
+                    .child(tr(label))
                     .child(
                         div()
                             .text_size(px(10.))
@@ -221,7 +221,7 @@ impl Studio {
                         .px(px(3.))
                         .text_color(rgb(palette().accent))
                         .cursor_pointer()
-                        .child(label)
+                        .child(tr(label))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.select_objects(selection.clone());
                             cx.notify();
@@ -232,7 +232,7 @@ impl Studio {
         }
         let caption = match targets.as_slice() {
             _ if let Some(layer) = self.selected_layer() => {
-                let title = self.document.layer_title(layer);
+                let title = tr_name(&self.document.layer_title(layer));
                 let row = self
                     .document
                     .cut_list()
@@ -247,7 +247,12 @@ impl Studio {
                         match row.own_settings {
                             0 => format!("{title} · {objects}"),
                             own => {
-                                format!("{title} · {objects}; {own} keep their own settings")
+                                t!(
+                                    "{title} · {objects}; {own} keep their own settings",
+                                    title = title,
+                                    objects = objects,
+                                    own = own
+                                )
                             }
                         }
                     }
@@ -255,9 +260,9 @@ impl Studio {
                 }
             }
             [target] => objects_ui::title(&self.document, *target),
-            _ => format!(
-                "{} objects selected",
-                lasercraft::controller::resolve_target_leaf_ids(&self.document, targets)
+            _ => t!(
+                "{a} objects selected",
+                a = lasercraft::controller::resolve_target_leaf_ids(&self.document, targets)
                     .unwrap_or_default()
                     .len()
             ),
@@ -271,7 +276,13 @@ impl Studio {
                 .items_center()
                 .justify_between()
                 .gap(px(6.))
-                .child(path.child(div().text_color(rgb(palette().text_muted)).child(caption)))
+                .child(
+                    path.child(
+                        div()
+                            .text_color(rgb(palette().text_muted))
+                            .child(tr(caption)),
+                    ),
+                )
                 .when(!self.panels.is_visible(Panel::Objects), |row| {
                     row.child(
                         div()
@@ -283,7 +294,7 @@ impl Studio {
                             .py(px(5.))
                             .text_color(rgb(palette().accent))
                             .cursor_pointer()
-                            .child("Show objects")
+                            .child(tr("Show objects"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.set_panel_open(Panel::Objects, true, cx);
                                 this.canvas_gesture = None;
@@ -316,7 +327,7 @@ impl Studio {
             .child(div().p(px(6.)).child(self.object_subset_buttons(cx)))
             .child(rows)
             .when(!self.selection.observed.targets.is_empty(), |panel| {
-                let mut actions = div().p(px(6.)).flex().gap(px(4.));
+                let mut actions = div().p(px(6.)).flex().flex_wrap().gap(px(4.));
                 for (hidden, locked, label, id) in [
                     (Some(true), None, "Hide", "objects-hide-selected"),
                     (Some(false), None, "Show", "objects-show-selected"),
@@ -337,8 +348,9 @@ impl Studio {
                             .border_color(rgb(palette().border))
                             .rounded(px(4.))
                             .text_size(px(10.))
+                            .whitespace_nowrap()
                             .cursor_pointer()
-                            .child(label)
+                            .child(tr(label))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_object_state(targets.clone(), hidden, locked);
                                 cx.notify();
@@ -357,7 +369,7 @@ impl Studio {
                 .p(px(16.))
                 .text_size(px(11.))
                 .text_color(rgb(palette().text_muted))
-                .child("The machine is in the Run panel.");
+                .child(tr("The machine is in the Run panel."));
         }
         self.machine_settings(cx)
     }
@@ -385,7 +397,7 @@ impl Studio {
                 .child(
                     div()
                         .text_color(rgb(palette().text_muted))
-                        .child("Material"),
+                        .child(tr("Material")),
                 )
                 .child(
                     div()
@@ -399,14 +411,13 @@ impl Studio {
                         .items_center()
                         .gap(px(6.))
                         .cursor_pointer()
-                        .child(
-                            self.document
-                                .material_contexts
-                                .first()
-                                .and_then(|c| c.material.as_ref())
-                                .map(|m| m.name.clone())
-                                .unwrap_or_else(|| "Unknown Material".into()),
-                        )
+                        .child(tr(self
+                            .document
+                            .material_contexts
+                            .first()
+                            .and_then(|c| c.material.as_ref())
+                            .map(|m| m.name.clone())
+                            .unwrap_or_else(|| "Unknown Material".into())))
                         .child(icon(Icon::Chevron, palette().text))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_materials(cx);
@@ -421,13 +432,13 @@ impl Studio {
                     .py(px(5.))
                     .text_size(px(11.))
                     .text_color(rgb(palette().danger))
-                    .child("Process selection changed in this session")
+                    .child(tr("Process selection changed in this session"))
                     .child(
                         div()
                             .id("use-shared-process-selection")
                             .cursor_pointer()
                             .text_color(rgb(palette().accent))
-                            .child("Use shared selection")
+                            .child(tr("Use shared selection"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let status = this.handle.ordinary_process_context_status();
                                 if this.ordinary_process.use_shared(
@@ -475,7 +486,7 @@ impl Studio {
                             div()
                                 .mt(px(4.))
                                 .text_color(rgb(palette().text_muted))
-                                .child("Measuring Distance…"),
+                                .child(tr("Measuring Distance…")),
                         )
                     },
                 )
@@ -486,7 +497,7 @@ impl Studio {
                             div()
                                 .mt(px(4.))
                                 .text_color(rgb(palette().text_muted))
-                                .child(message.to_owned()),
+                                .child(tr_text(message)),
                         )
                     },
                 )
@@ -530,7 +541,7 @@ impl Studio {
                         ]
                     };
                     if self.marking.clear_confirmation {
-                        menu = menu.child(div().p(px(6.)).child("Delete all marked areas?"));
+                        menu = menu.child(div().p(px(6.)).child(tr("Delete all marked areas?")));
                     }
                     for &(id, label) in actions {
                         menu = menu.child(
@@ -543,7 +554,7 @@ impl Studio {
                                 .py(px(8.))
                                 .cursor_pointer()
                                 .hover(|style| style.bg(rgb(palette().window)))
-                                .child(label)
+                                .child(tr(label))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     match id {
                                         "mark" => this.open_mark_area(cx),
@@ -593,7 +604,7 @@ impl Studio {
                                 .bg(rgb(0x1d2129))
                                 .text_color(rgb(palette().on_accent))
                                 .rounded(px(4.))
-                                .child("Mark area"),
+                                .child(tr("Mark area")),
                         )
                         .with_priority(2),
                     )
@@ -666,7 +677,7 @@ impl Studio {
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .truncate()
-                .child(title)
+                .child(tr(title))
         };
         if self.text_creating() {
             return tab
@@ -694,7 +705,7 @@ impl Studio {
                     .debug_selector(|| "object-tab-empty".into())
                     .p(px(16.))
                     .text_color(rgb(palette().text_muted))
-                    .child("Select an object to see its options."),
+                    .child(tr("Select an object to see its options.")),
             );
         }
         let title = match targets.as_slice() {
@@ -788,8 +799,8 @@ impl Studio {
                             .when(primitive_stale_feedback, |row| {
                                 row.flex_col()
                                     .justify_center()
-                                    .child("Selection or document changed;")
-                                    .child("reset the Polygon or Star draft")
+                                    .child(tr("Selection or document changed;"))
+                                    .child(tr("reset the Polygon or Star draft"))
                             })
                             .when(!primitive_stale_feedback, |row| {
                                 row.items_center()
@@ -822,15 +833,10 @@ impl Studio {
             .filter(|id| self.document.is_hidden(**id))
             .count();
         if hidden_count > 0 {
-            p = p.child(
-                div()
-                    .px(px(16.))
-                    .py(px(6.))
-                    .text_size(px(11.))
-                    .child(format!(
-                        "{hidden_count} selected objects hidden: not drawn or output."
-                    )),
-            );
+            p = p.child(div().px(px(16.)).py(px(6.)).text_size(px(11.)).child(t!(
+                "{hidden_count} selected objects hidden: not drawn or output.",
+                hidden_count = hidden_count
+            )));
         }
         p = p.children(self.object_selection_navigation(cx));
         let mixed = self.active_fill().is_none()
@@ -861,11 +867,11 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Info"))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("Info")))
                     .child(
                         div()
                             .text_color(rgb(palette().text_muted))
-                            .child("Notes for you: shown and saved, never sent to the laser. Not framed, timed or processed."),
+                            .child(tr("Notes for you: shown and saved, never sent to the laser. Not framed, timed or processed.")),
                     ),
             );
         } else if mixed {
@@ -879,12 +885,14 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(if selection_ids.is_empty() {
+                    .child(tr(if selection_ids.is_empty() {
                         "Select objects to edit".to_string()
                     } else {
                         objects_ui::summary(&self.document, &self.selection.observed.targets)
-                    })
-                    .child("Choose an operation above, or select an object in the tree."),
+                    }))
+                    .child(tr(
+                        "Choose an operation above, or select an object in the tree.",
+                    )),
             );
         } else {
             let segments = self.vector_operation_controls(cx);
@@ -918,7 +926,7 @@ impl Studio {
                     }
                 });
             let (mut material_title, mut material_context) = attribution.map_or_else(
-                || ("User-defined".to_string(), String::new()),
+                || (tr("User-defined").to_string(), String::new()),
                 |entry| {
                     let name = self
                         .document
@@ -938,7 +946,7 @@ impl Studio {
                         });
                     (
                         name.map(str::to_owned).unwrap_or_else(|| {
-                            format!("Material {}", entry.recipe_key.material_id)
+                            t!("Material {a}", a = entry.recipe_key.material_id)
                         }),
                         "Material settings".into(),
                     )
@@ -967,7 +975,7 @@ impl Studio {
                                     selection.mode.is_none()
                                         || selection.values.iter().any(String::is_empty)
                                 }),
-                                |row| row.child("Edit a value to apply it to the selection."),
+                                |row| row.child(tr("Edit a value to apply it to the selection.")),
                             ),
                     )
                 })
@@ -1007,7 +1015,7 @@ impl Studio {
                                 .flex_shrink_0()
                                 .text_color(rgb(palette().accent))
                                 .cursor_pointer()
-                                .child("Save as material")
+                                .child(tr("Save as material"))
                                 .on_hover(Studio::hint("Save these settings in My materials", cx))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_recipe_form(None, window, cx);
@@ -1053,7 +1061,7 @@ impl Studio {
                                 .mt(px(10.))
                                 .text_size(px(11.))
                                 .text_color(rgb(palette().text_muted))
-                                .child("Mode and adjustments are in the Object tab."),
+                                .child(tr("Mode and adjustments are in the Object tab.")),
                         )
                 })
                 .when(fill_active, |panel| {
@@ -1074,7 +1082,7 @@ impl Studio {
                             .text_size(px(11.))
                             .min_w(px(0.))
                             .text_color(rgb(notice_ui::colours(self.message.kind).2))
-                            .child(feedback.to_owned()),
+                            .child(tr_text(feedback)),
                     )
                 })
                 .child(
@@ -1095,7 +1103,7 @@ impl Studio {
                             }))
                         })
                         .when(self.processing_settings_pending(), |el| {
-                            el.child(self.processing_scope_label())
+                            el.child(tr(self.processing_scope_label()))
                         }),
                 )
                 .child(
@@ -1106,11 +1114,11 @@ impl Studio {
                         .text_size(px(11.))
                         .text_color(rgb(palette().text_muted))
                         .cursor_pointer()
-                        .child(if self.planning_details_open {
+                        .child(tr(if self.planning_details_open {
                             "Layer and priority ▴"
                         } else {
                             "Layer and priority ▾"
-                        })
+                        }))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.planning_details_open = !this.planning_details_open;
                             cx.notify();
@@ -1123,7 +1131,7 @@ impl Studio {
                                 .mx(px(18.))
                                 .mt(px(14.))
                                 .text_size(px(11.))
-                                .child("Selected outline planning keys"),
+                                .child(tr("Selected outline planning keys")),
                         )
                         .child(
                             div()
@@ -1132,7 +1140,7 @@ impl Studio {
                                 .flex()
                                 .justify_between()
                                 .items_center()
-                                .child("Layer")
+                                .child(tr("Layer"))
                                 .child(self.planning_input(0, cx)),
                         )
                         .child(
@@ -1142,7 +1150,7 @@ impl Studio {
                                 .flex()
                                 .justify_between()
                                 .items_center()
-                                .child("Priority")
+                                .child(tr("Priority"))
                                 .child(self.planning_input(1, cx)),
                         )
                         .child(
@@ -1151,7 +1159,7 @@ impl Studio {
                                 .mt(px(4.))
                                 .text_size(px(10.))
                                 .text_color(rgb(palette().text_muted))
-                                .child("Blank = Unassigned · signed whole numbers"),
+                                .child(tr("Blank = Unassigned · signed whole numbers")),
                         )
                         .child(
                             div()
@@ -1160,7 +1168,7 @@ impl Studio {
                                 .text_size(px(11.))
                                 .id("planning-apply")
                                 .cursor_pointer()
-                                .child("Apply keys to selected outline")
+                                .child(tr("Apply keys to selected outline"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.commit_planning_keys();
                                     cx.notify();
@@ -1173,7 +1181,7 @@ impl Studio {
                                 .text_size(px(11.))
                                 .id("planning-reset")
                                 .cursor_pointer()
-                                .child("Reset key draft")
+                                .child(tr("Reset key draft"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.planning_draft = None;
                                     this.message = Notice::done(
@@ -1252,7 +1260,7 @@ impl Studio {
                             .rounded(px(5.))
                             .text_size(px(11.))
                             .cursor_pointer()
-                            .child("Preview")
+                            .child(tr("Preview"))
                             .id("click-13")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.start_preview(cx);
@@ -1270,7 +1278,7 @@ impl Studio {
                             .rounded(px(5.))
                             .text_size(px(11.))
                             .cursor_pointer()
-                            .child("Framing")
+                            .child(tr("Framing"))
                             .id("open-framing")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.open_framing();
@@ -1297,11 +1305,11 @@ impl Studio {
                         palette().on_accent
                     }))
                     .text_size(px(11.))
-                    .child(if self.automatic_distance.status_uncertain {
+                    .child(tr(if self.automatic_distance.status_uncertain {
                         "Checking Distance…"
                     } else {
                         "Process"
-                    })
+                    }))
                     .id("click-15")
                     .debug_selector(|| "process".into())
                     .when(!self.automatic_distance.status_uncertain, |button| {

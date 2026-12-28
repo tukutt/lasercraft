@@ -271,7 +271,7 @@ impl Studio {
         self.message = if held || text.trim().is_empty() {
             Notice::info(self.arc_step())
         } else {
-            Notice::error(format!("Enter a {what}"))
+            Notice::error(message!("Enter a {what}", what = what))
         };
     }
 
@@ -289,7 +289,7 @@ impl Studio {
                     div()
                         .debug_selector(|| "arc-step".into())
                         .text_color(rgb(palette().text_muted))
-                        .child(self.arc_step()),
+                        .child(tr(self.arc_step())),
                 )
                 .child(
                     div()
@@ -297,7 +297,7 @@ impl Studio {
                         .flex_wrap()
                         .items_center()
                         .gap(px(6.))
-                        .child("Radius")
+                        .child(tr("Radius"))
                         .child(shape_options_ui::line_input(
                             "arc-radius",
                             "Type a radius to hold it · Enter draws the arc once its points are placed",
@@ -306,7 +306,7 @@ impl Studio {
                             cx,
                         ))
                         .child(tr(self.display_units.label()))
-                        .child("Angle")
+                        .child(tr("Angle"))
                         .child(shape_options_ui::line_input(
                             "arc-angle",
                             "Type an angle to hold it; from a centre, below 0 runs anticlockwise · Enter draws the arc",

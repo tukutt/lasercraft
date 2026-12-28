@@ -109,7 +109,7 @@ impl Studio {
                         palette().text_muted
                     }))
                     .when(enabled && !selected, |el| el.cursor_pointer())
-                    .child(label)
+                    .child(tr(label))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if enabled && !selected {
                             send(this, patch(value));
@@ -148,7 +148,7 @@ impl Studio {
                 .border_color(rgb(palette().border))
                 .when(!enabled, |el| el.opacity(0.4))
                 .when(enabled, |el| el.cursor_pointer())
-                .child(text)
+                .child(tr(text))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(patch) = patch {
                         send(this, patch);
@@ -161,7 +161,7 @@ impl Studio {
             .flex()
             .items_center()
             .gap(px(6.))
-            .child(div().flex_1().child(label))
+            .child(div().flex_1().child(tr(label)))
             .child(button("down", "−", down))
             .child(
                 div()
@@ -255,7 +255,7 @@ impl Studio {
                 Self::patch_foil,
                 cx,
             ))
-            .child(div().text_color(rgb(palette().text_muted)).child("Pen tip"))
+            .child(div().text_color(rgb(palette().text_muted)).child(tr("Pen tip")))
             .child(self.tool_choices(
                 "foil-tip",
                 foil.tip,
@@ -313,7 +313,7 @@ impl Studio {
                 div()
                     .text_color(rgb(palette().text_muted))
                     .child(
-                        "Fit the hot foil pen and lay the foil shiny side up. Press the pen's heat button and wait about a minute before you start.",
+                        tr("Fit the hot foil pen and lay the foil shiny side up. Press the pen's heat button and wait about a minute before you start."),
                     ),
             )
     }

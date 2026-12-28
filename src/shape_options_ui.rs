@@ -65,9 +65,9 @@ impl Studio {
             Some(length) if length > 0. => self.apply_line(id, json!({ "length_mm": length })),
             _ if text.trim().is_empty() => self.forget_line_fields(),
             _ => {
-                self.message = Notice::error(format!(
-                    "Enter a line length above 0 {}",
-                    self.display_units.label()
+                self.message = Notice::error(message!(
+                    "Enter a line length above 0 {a}",
+                    a = self.display_units.label()
                 ));
             }
         }
@@ -111,7 +111,7 @@ impl Studio {
     /// Options of the selected line, path or group.
     pub(super) fn shape_options(&self, cx: &mut Context<Self>) -> Option<Div> {
         let row = || div().flex().flex_wrap().items_center().gap(px(6.));
-        let muted = |text: String| div().text_color(rgb(palette().text_muted)).child(text);
+        let muted = |text: String| div().text_color(rgb(palette().text_muted)).child(tr(text));
         if let [SelectionTarget::Group { .. }] = self.selection.observed.targets.as_slice() {
             let count = lasercraft::controller::resolve_target_leaf_ids(
                 &self.document,
@@ -119,7 +119,7 @@ impl Studio {
             )
             .ok()?
             .len();
-            let objects = format!("{count} object{}", if count == 1 { "" } else { "s" });
+            let objects = format!("{count} {}", if count == 1 { "object" } else { "objects" });
             return Some(row().child(muted(objects).debug_selector(|| "group-count".into())));
         }
         let shape = self.selected_leaf()?;
@@ -128,7 +128,7 @@ impl Studio {
                 let fields = self.line_fields.as_ref()?;
                 Some(
                     row()
-                        .child("Length")
+                        .child(tr("Length"))
                         .child(line_input(
                             "line-length",
                             "Length of the line; its start stays put · Enter to apply",
@@ -137,7 +137,7 @@ impl Studio {
                             cx,
                         ))
                         .child(tr(self.display_units.label()))
-                        .child("Direction")
+                        .child(tr("Direction"))
                         .child(line_input(
                             "line-angle",
                             "Degrees clockwise from pointing right · Enter to apply",
@@ -177,10 +177,15 @@ fn path_facts(contours: &[node_edit::NodeContour]) -> String {
     } else {
         "Open and closed"
     };
-    let nodes = format!("{nodes} node{}", if nodes == 1 { "" } else { "s" });
+    let nodes = format!("{nodes} {}", if nodes == 1 { "node" } else { "nodes" });
     match contours.len() {
         0 | 1 => format!("{nodes} · {state}"),
-        paths => format!("{nodes} in {paths} paths · {state}"),
+        paths => t!(
+            "{nodes} in {paths} paths · {state}",
+            nodes = nodes,
+            paths = paths,
+            state = state
+        ),
     }
 }
 
@@ -200,7 +205,7 @@ pub(super) fn option_button(id: &'static str, label: &'static str) -> Stateful<D
         .focus_visible(|style| style.border_color(rgb(palette().accent)))
         .hover(|style| style.bg(rgb(palette().window)))
         .cursor_pointer()
-        .child(label)
+        .child(tr(label))
 }
 
 pub(super) fn line_input(

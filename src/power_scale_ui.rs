@@ -81,7 +81,7 @@ impl Studio {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child("Power scale")
+                .child(tr("Power scale"))
                 .child(line_input(
                     "power-scale",
                     "Percent of the power set for this object, 1 to 200; the result never goes above 100% power · Enter to apply",
@@ -91,7 +91,7 @@ impl Studio {
                 ))
                 .child("%")
                 .when(self.selected_power_scale().is_none(), |row| {
-                    row.child(div().text_color(rgb(palette().text_muted)).child("Mixed"))
+                    row.child(div().text_color(rgb(palette().text_muted)).child(tr("Mixed")))
                 }),
         )
     }

@@ -116,7 +116,7 @@ impl Studio {
             (Ok(value), _) if whole => json!(value),
             (_, Ok(value)) if !whole && value.is_finite() => json!(value),
             _ => {
-                self.message = Notice::error(format!("Enter a number for {}", FIELDS[field]));
+                self.message = Notice::error(message!("Enter a number for {a}", a = FIELDS[field]));
                 return;
             }
         };
@@ -188,7 +188,7 @@ impl Studio {
             .gap(px(4.))
             .text_size(px(11.));
         if several {
-            section = section.child("Operations, in the order they run");
+            section = section.child(tr("Operations, in the order they run"));
             let count = rows.len();
             for row in rows {
                 let number = row.number;
@@ -203,7 +203,7 @@ impl Studio {
             section = section.child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child("The settings below are those of operation 1. Move another one to the top for its other options. Objects with their own settings run only those."),
+                    .child(tr("The settings below are those of operation 1. Move another one to the top for its other options. Objects with their own settings run only those.")),
             );
         }
         let count = if several {
@@ -217,7 +217,7 @@ impl Studio {
                 .flex_wrap()
                 .items_center()
                 .gap(px(6.))
-                .child(if several { "Add" } else { "Then also" });
+                .child(tr(if several { "Add" } else { "Then also" }));
             for (label, value) in [("Score", "score"), ("Engrave", "fill"), ("Cut", "cut")] {
                 add = add.child(
                     text_options_ui::text_button(
@@ -263,7 +263,7 @@ impl Studio {
                 .text_color(rgb(palette().text_muted))
                 .when(!shown, |el| el.opacity(0.))
                 .when(shown, |el| el.cursor_pointer())
-                .child(label)
+                .child(tr(label))
         };
         let shift = |to: usize| json!({"layer": layer, "number": number, "to": to});
         let (up, down) = (number > 1, number < count);
@@ -290,8 +290,8 @@ impl Studio {
                     .when(!output, |el| el.text_color(rgb(palette().text_muted)))
                     .child(format!(
                         "{} · {}",
-                        self.document.tool.operation_label(row.operation),
-                        row.summary
+                        tr(self.document.tool.operation_label(row.operation)),
+                        tr_text(&row.summary)
                     )),
             )
             .child(
@@ -367,7 +367,7 @@ impl Studio {
                             .truncate()
                             .text_size(px(10.))
                             .text_color(rgb(palette().text_muted))
-                            .child(label),
+                            .child(tr(label)),
                     )
                     .child(
                         div()

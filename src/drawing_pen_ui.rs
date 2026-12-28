@@ -139,7 +139,7 @@ impl Studio {
             .child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child("Fit the pen without its cap. Use one sheet per colour."),
+                    .child(tr("Fit the pen without its cap. Use one sheet per colour.")),
             )
     }
 }

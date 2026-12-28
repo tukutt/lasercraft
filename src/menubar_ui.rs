@@ -253,6 +253,9 @@ pub(super) fn shown_label(label: &str) -> String {
         t!("{name}: on", name = tr_text(name))
     } else if let Some(name) = label.strip_suffix(": off") {
         t!("{name}: off", name = tr_text(name))
+    } else if label == Action::Cut.label() {
+        // Not the operation of the same name.
+        tr_in("edit", "Cut").to_owned()
     } else {
         tr_text(label)
     }

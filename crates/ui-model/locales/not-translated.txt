@@ -14,3 +14,6 @@ Autosave: off
 An earlier send_to_laser is still under way
 A job is already on the laser or being prepared; let it finish or Stop it first
 Shift+
+M1 Ultra
+Alt+T
+NumberField > Input

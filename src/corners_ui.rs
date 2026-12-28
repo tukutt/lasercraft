@@ -71,9 +71,9 @@ impl Studio {
     fn commit_corner_radius(&mut self, radius: Option<f64>, text: &str) {
         let Some(radius) = radius else {
             if !text.trim().is_empty() {
-                self.message = Notice::info(format!(
-                    "Enter a corner radius in {}",
-                    self.display_units.label()
+                self.message = Notice::info(message!(
+                    "Enter a corner radius in {a}",
+                    a = self.display_units.label()
                 ));
             }
             return;
@@ -98,10 +98,10 @@ impl Studio {
                 // Shown once the edit applies.
                 self.dropped_draft_notice = Some((
                     self.selection.observed.clone(),
-                    format!(
-                        "That corner radius is too large: limited to {} {}, half the shorter side",
-                        self.display_units.format_length(limit),
-                        self.display_units.label()
+                    message!(
+                        "That corner radius is too large: limited to {a} {b}, half the shorter side",
+                        a = self.display_units.format_length(limit),
+                        b = self.display_units.label()
                     ),
                 ));
             }
@@ -220,7 +220,7 @@ impl Studio {
             .max_w_full()
             .items_center()
             .gap(px(3.))
-            .child("Corner radius")
+            .child(tr("Corner radius"))
             .child(
                 div()
                     .id("corner-radius")
@@ -267,7 +267,7 @@ impl Studio {
                     }))
                     .cursor_pointer()
                     .hover(|el| el.bg(rgb(palette().window)))
-                    .child(label)
+                    .child(tr(label))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.choose_corner_style(style);
                         cx.notify();

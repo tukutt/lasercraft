@@ -68,7 +68,10 @@ impl Text for &'static str {
 }
 impl Text for String {
     fn translated(self) -> Self {
-        find(&self).map_or(self, str::to_owned)
+        match locale() {
+            Locale::English => self,
+            _ => tr_text(&self),
+        }
     }
 }
 
@@ -86,9 +89,55 @@ pub fn tr_in(context: &str, text: &'static str) -> &'static str {
     }
 }
 
-/// [`tr`] for text only known at run time, such as a refusal from the engine.
+/// [`tr`] for text only known at run time: a refusal from the engine, a
+/// numbered name such as `Rectangle #2` or `3 Score`, or parts joined by ` · `.
 pub fn tr_text(text: &str) -> String {
-    find(text).unwrap_or(text).to_owned()
+    if locale() == Locale::English {
+        return text.to_owned();
+    }
+    if let Some(found) = find(text) {
+        return found.to_owned();
+    }
+    if text.contains(" · ") {
+        return text
+            .split(" · ")
+            .map(tr_text)
+            .collect::<Vec<_>>()
+            .join(" · ");
+    }
+    let word = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    match find(word.trim_start()) {
+        Some(found) if word.len() < text.len() && word.starts_with(' ') => {
+            format!("{} {found}", &text[..text.len() - word.len()])
+        }
+        _ => tr_name(text),
+    }
+}
+
+/// The name of an object, layer or sheet: only the app's own numbered ones
+/// (`Rectangle #2`, `Layer 1`) are translated, never what a person typed.
+pub fn tr_name(text: &str) -> String {
+    let name = text.trim_end_matches(|c: char| c.is_ascii_digit());
+    let word = name.trim_end_matches([' ', '#']);
+    match find(word) {
+        Some(found) if name.len() < text.len() && word.len() < name.len() => {
+            format!("{found}{}", &text[word.len()..])
+        }
+        _ => text.to_owned(),
+    }
+}
+
+/// `text`, already translated, with its `values` translated and put in.
+pub fn fill_shown(text: &str, values: &[(&str, &dyn Display)]) -> String {
+    let words: Vec<_> = values
+        .iter()
+        .map(|(name, value)| (*name, tr_text(&value.to_string())))
+        .collect();
+    let values: Vec<_> = words
+        .iter()
+        .map(|(name, value)| (*name, value as &dyn Display))
+        .collect();
+    fill(text, &values)
 }
 
 /// Puts `values` in the `{name}` places of `text`.
@@ -122,7 +171,7 @@ pub fn fill(text: &str, values: &[(&str, &dyn Display)]) -> String {
 #[macro_export]
 macro_rules! t {
     ($text:literal $(, $name:ident = $value:expr)* $(,)?) => {
-        $crate::i18n::fill(
+        $crate::i18n::fill_shown(
             $crate::i18n::tr($text),
             &[$((stringify!($name), &$value as &dyn ::std::fmt::Display)),*],
         )
@@ -167,7 +216,7 @@ macro_rules! message {
             &[$((stringify!($name), &$value as &dyn ::std::fmt::Display)),*];
         $crate::i18n::Message {
             english: $crate::i18n::fill($text, values),
-            shown: $crate::i18n::fill($crate::i18n::tr($text), values),
+            shown: $crate::i18n::fill_shown($crate::i18n::tr($text), values),
         }
     }};
 }
@@ -191,11 +240,11 @@ mod tests {
     #[test]
     fn a_context_chooses_between_two_meanings() {
         set_locale(Locale::French);
-        assert_eq!(tr("Cut"), "Couper");
-        assert_eq!(tr_in("operation", "Cut"), "Découper");
-        assert_eq!(tr_in("operation", "Undo"), "Annuler");
+        assert_eq!(tr("Cut"), "Découper");
+        assert_eq!(tr_in("edit", "Cut"), "Couper");
+        assert_eq!(tr_in("edit", "Undo"), "Annuler");
         set_locale(Locale::English);
-        assert_eq!(tr_in("operation", "Cut"), "Cut");
+        assert_eq!(tr_in("edit", "Cut"), "Cut");
     }
 
     #[test]
@@ -211,6 +260,30 @@ mod tests {
         let message = message!("{name}: on", name = "Snap");
         assert_eq!(message.english, "Snap: on");
         assert_eq!(message.shown, "Snap : oui");
+    }
+
+    #[test]
+    fn numbered_names_and_joined_parts_are_translated_word_by_word() {
+        let all = ["Layer 2", "Rectangle #12", "3 Layer", "Undo · 5% · Layer 1"];
+        assert_eq!(all.map(tr_text), all);
+        set_locale(Locale::French);
+        assert_eq!(
+            all.map(tr_text),
+            [
+                "Calque 2",
+                "Rectangle #12",
+                "3 Calque",
+                "Annuler · 5% · Calque 1"
+            ]
+        );
+        assert_eq!(tr_name("Layer 2"), "Calque 2");
+        assert_eq!(tr_name("Undo"), "Undo");
+        // A person's own names are left alone.
+        for name in ["Porte 2", "12", "#3", "", "Layer two", "Layers2"] {
+            assert_eq!(tr_text(name), name);
+            assert_eq!(tr_name(name), name);
+        }
+        assert_eq!(t!("{name}: on", name = "Layer 2"), "Calque 2 : oui");
     }
 
     #[test]

@@ -41,7 +41,7 @@ mod inspector_ui;
 mod jog_ui;
 mod kerf_test_ui;
 mod language_ui;
-use lasercraft_ui_model::i18n::{Message, tr, tr_text};
+use lasercraft_ui_model::i18n::{Message, tr, tr_in, tr_name, tr_text};
 use lasercraft_ui_model::{message, t};
 mod layer_material_ui;
 mod layer_names_ui;
@@ -1494,7 +1494,7 @@ struct Studio {
     processing_draft: Option<ProcessingDraft>,
     /// Why a settings draft was dropped when the user chose other objects,
     /// kept until that selection is accepted.
-    dropped_draft_notice: Option<(Observed, String)>,
+    dropped_draft_notice: Option<(Observed, Message)>,
     fill_draft: Option<FillDraft>,
     bitmap_draft: Option<BitmapDraft>,
     bitmap_mode_menu_open: bool,

@@ -214,7 +214,7 @@ impl Studio {
         let focus = self.processing_slider_focus.as_ref().unwrap()[field].clone();
         let key_focus = focus.clone();
         div().mt(px(10.)).text_size(px(11.))
-            .child(div().text_color(rgb(palette().text_muted)).child(label))
+            .child(div().text_color(rgb(palette().text_muted)).child(tr(label)))
             .child(div().h(px(32.)).flex().items_center().gap(px(14.))
                 .child(div().id(SharedString::from(format!("processing-slider-{field}")))
                     .w(px(165.)).h(px(28.)).track_focus(&focus).tab_stop(true)
@@ -279,7 +279,7 @@ impl Studio {
                     .flex_1()
                     .text_size(px(11.))
                     .text_color(rgb(palette().text_muted))
-                    .child(label),
+                    .child(tr(label)),
             )
             .child(
                 div()
@@ -455,7 +455,7 @@ impl Studio {
                     .focusable()
                     .tab_stop(enabled)
                     .focus_visible(|el| el.bg(rgb(palette().accent_soft)))
-                    .child(label)
+                    .child(tr(label))
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                         if enabled && matches!(event.keystroke.key.as_str(), "enter" | "space") {
                             this.set_vector_mode(operation, key_origin.clone(), generation);
@@ -528,7 +528,7 @@ impl Studio {
                     } else {
                         palette().text_muted
                     }))
-                    .child(label)
+                    .child(tr(label))
                     .focusable()
                     .tab_stop(enabled)
                     .focus_visible(|el| el.bg(rgb(palette().accent_soft)))
@@ -566,20 +566,20 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child("Engrave area")
+            .child(tr("Engrave area"))
             .child(choices)
             .when(selected.is_none(), |el| {
                 el.child(
                     div()
                         .text_color(rgb(palette().text_muted))
-                        .child("Mixed engraving styles"),
+                        .child(tr("Mixed engraving styles")),
                 )
             })
             .when(!fill_allowed, |el| {
                 el.child(
                     div()
                         .text_color(rgb(palette().text_muted))
-                        .child("Open paths use Outline"),
+                        .child(tr("Open paths use Outline")),
                 )
             })
             .when(selected != Some(EngravingStyle::Fill), |el| {
@@ -588,7 +588,7 @@ impl Studio {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child("Outline width (mm)")
+                        .child(tr("Outline width (mm)"))
                         .child(self.processing_input(4, cx)),
                 )
             })
@@ -617,7 +617,7 @@ impl Studio {
             .child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child("Bitmap mode"),
+                    .child(tr("Bitmap mode")),
             )
             .child(
                 div()
@@ -632,7 +632,7 @@ impl Studio {
                     .border_color(rgb(palette().border))
                     .rounded(px(4.))
                     .cursor_pointer()
-                    .child(current.map_or("Mixed", BitmapMode::label))
+                    .child(tr(current.map_or("Mixed", BitmapMode::label)))
                     .child(if self.bitmap_mode_menu_open {
                         "▴"
                     } else {
@@ -685,9 +685,9 @@ impl Studio {
         if current == Some(BitmapMode::PassThrough) {
             let (text, colour) = match self.pass_through_lines() {
                 Ok(lines) => (
-                    format!(
-                        "Burns the picture's own pixels: {} lines per cm at this size. Lines per cm and Adjust image don't apply.",
-                        (lines * 10.).round() / 10.
+                    t!(
+                        "Burns the picture's own pixels: {a} lines per cm at this size. Lines per cm and Adjust image don't apply.",
+                        a = (lines * 10.).round() / 10.
                     ),
                     palette().text_muted,
                 ),
@@ -699,7 +699,7 @@ impl Studio {
                     .debug_selector(|| "bitmap-pass-through".into())
                     .whitespace_normal()
                     .text_color(rgb(colour))
-                    .child(text),
+                    .child(tr(text)),
             );
         }
         panel
@@ -766,7 +766,7 @@ impl Studio {
                 div()
                     .flex_1()
                     .text_color(rgb(palette().text_muted))
-                    .child(label),
+                    .child(tr(label)),
             )
             .child(step_button(
                 format!("bitmap-adjust-minus-{control}"),
@@ -799,20 +799,24 @@ impl Studio {
             .flex_col()
             .gap(px(2.))
             .child(
-                div().flex().justify_between().child("Adjust image").child(
-                    div()
-                        .id("bitmap-adjust-reset")
-                        .debug_selector(|| "bitmap-adjust-reset".into())
-                        .text_color(rgb(palette().text_muted))
-                        .cursor_pointer()
-                        .child("Reset")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.edit_bitmap_image(|draft| {
-                                draft.adjust = Default::default();
-                            });
-                            cx.notify();
-                        })),
-                ),
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(tr("Adjust image"))
+                    .child(
+                        div()
+                            .id("bitmap-adjust-reset")
+                            .debug_selector(|| "bitmap-adjust-reset".into())
+                            .text_color(rgb(palette().text_muted))
+                            .cursor_pointer()
+                            .child(tr("Reset"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.edit_bitmap_image(|draft| {
+                                    draft.adjust = Default::default();
+                                });
+                                cx.notify();
+                            })),
+                    ),
             );
         for control in bitmap_ui::ADJUST_CONTROLS {
             panel = panel.child(self.image_control(control, cx));
@@ -823,7 +827,11 @@ impl Studio {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(div().text_color(rgb(palette().text_muted)).child("Invert"))
+                .child(
+                    div()
+                        .text_color(rgb(palette().text_muted))
+                        .child(tr("Invert")),
+                )
                 .child(
                     div()
                         .id("bitmap-invert")
@@ -837,7 +845,7 @@ impl Studio {
                             palette().border
                         }))
                         .cursor_pointer()
-                        .child(if draft.adjust.invert { "On" } else { "Off" })
+                        .child(tr(if draft.adjust.invert { "On" } else { "Off" }))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.edit_bitmap_image(|draft| {
                                 draft.adjust.invert = !draft.adjust.invert;
@@ -1502,7 +1510,7 @@ impl Studio {
                         cx.notify();
                     }))
             })
-            .child("Output")
+            .child(tr("Output"))
             .child(
                 div()
                     .w(px(if mixed { 24. } else { 28. }))
@@ -1626,9 +1634,10 @@ impl Studio {
                 self.fill_draft = None;
                 self.processing_draft = None;
                 self.processing_focus_binding = None;
-                self.message = Notice::error(format!("Setting not changed. {error}"));
+                self.message =
+                    Notice::error(message!("Setting not changed. {error}", error = error));
                 self.dropped_draft_notice =
-                    Some((self.selection.observed.clone(), self.message.text.clone()));
+                    Some((self.selection.observed.clone(), self.message.message()));
             }
             None => self.commit_processing_settings(),
         }
@@ -1654,8 +1663,15 @@ impl Studio {
         }
         let fill = self.active_fill()?;
         // Said only when it matters: a fill set to more passes than it runs.
-        (field == 2 && fill.passes != 1)
-            .then(|| (format!("{ENGRAVE_PASS_LIMIT} Set Pass to 1."), true))
+        (field == 2 && fill.passes != 1).then(|| {
+            (
+                t!(
+                    "{engrave_pass_limit} Set Pass to 1.",
+                    engrave_pass_limit = ENGRAVE_PASS_LIMIT
+                ),
+                true,
+            )
+        })
     }
     pub(super) fn processing_field_note(&self, field: usize) -> Option<Stateful<Div>> {
         let (text, error) = self.processing_field_feedback(field)?;
@@ -1669,7 +1685,7 @@ impl Studio {
                 } else {
                     palette().text_muted
                 }))
-                .child(text),
+                .child(tr(text)),
         )
     }
     pub(super) fn processing_settings_pending(&self) -> bool {

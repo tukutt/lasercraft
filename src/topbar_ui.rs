@@ -1517,7 +1517,7 @@ impl Studio {
                             div()
                                 .mt(px(8.))
                                 .text_color(rgb(palette().danger))
-                                .child(error),
+                                .child(tr(error)),
                         )
                     })
                     .when(draft.queued.is_some(), |el| {

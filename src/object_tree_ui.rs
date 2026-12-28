@@ -588,7 +588,7 @@ impl Studio {
                         .when(output == lasercraft::output::OutputState::Off, |name| {
                             name.text_color(rgb(palette().text_muted))
                         })
-                        .child(row.title),
+                        .child(tr_name(&row.title)),
                 )
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if this.object_tree.input.is_some() {
@@ -709,7 +709,7 @@ impl Studio {
             .shadow_lg()
             .text_size(px(12.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().mb(px(6.)).child("Rename object"))
+            .child(div().mb(px(6.)).child(tr("Rename object")))
             .child(
                 div()
                     .h(px(32.))
@@ -730,7 +730,7 @@ impl Studio {
                     .mt(px(6.))
                     .text_size(px(10.))
                     .text_color(rgb(palette().text_muted))
-                    .child("Enter to apply · Escape to cancel"),
+                    .child(tr("Enter to apply · Escape to cancel")),
             );
         let panel = panel.when(!self.message.is_empty(), |panel| {
             panel.child(
@@ -815,7 +815,7 @@ impl Studio {
                     .when(index == menu.index, |s| s.bg(rgb(palette().accent_soft)))
                     .justify_between()
                     .gap(px(8.))
-                    .child(div().truncate().child(label))
+                    .child(div().truncate().child(tr(label)))
                     .child(
                         div()
                             .text_color(rgb(palette().text_muted))
@@ -907,7 +907,7 @@ pub(super) fn operation_badge(tool: SheetTool, operation: VectorOperation) -> Di
         .bg(rgb(objects_ui::colour(tool, operation)))
         .text_size(px(9.))
         .text_color(rgb(palette().on_accent))
-        .child(&tool.operation_label(operation)[..1])
+        .child(tr_in("badge", &tool.operation_label(operation)[..1]))
 }
 
 /// The small Output switch on Objects and Layers rows.

@@ -754,7 +754,7 @@ impl Studio {
             .text_size(px(10.))
             .text_color(rgb(color))
             .child(icon(Icon::Path, color))
-            .child("Edit")
+            .child(tr("Edit"))
             .on_hover(hint("Edit the nodes of the path", cx))
             .when(enabled, |el| {
                 el.cursor_pointer()
@@ -800,7 +800,7 @@ impl Studio {
                 .when(enabled, |el| {
                     el.cursor_pointer().hover(|el| el.bg(rgb(palette().window)))
                 })
-                .child(label)
+                .child(tr_text(&label))
         };
         let some = !edit.selected.is_empty();
         let mut bar = div()
@@ -822,10 +822,10 @@ impl Studio {
                     .w(px(120.))
                     .flex_shrink_0()
                     .child(match first {
-                        Some(n) => format!(
-                            "X {}  Y {}",
-                            self.display_units.format_length(n.point.x),
-                            self.display_units.format_length(n.point.y)
+                        Some(n) => t!(
+                            "X {a}  Y {b}",
+                            a = self.display_units.format_length(n.point.x),
+                            b = self.display_units.format_length(n.point.y)
                         ),
                         None => "X —  Y —".into(),
                     }),

@@ -203,7 +203,7 @@ pub(super) fn stepped_input(
             .text_size(px(11.))
             .line_height(px(12.))
             .text_color(rgb(palette().text_muted))
-            .child(label)
+            .child(tr(label))
             .when(!disabled, |el| {
                 el.cursor_pointer()
                     .hover(|style| style.bg(rgb(palette().accent_soft)))

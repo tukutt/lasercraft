@@ -52,11 +52,23 @@ fn interface_files() -> Vec<String> {
             let name = entry.unwrap().file_name().into_string().unwrap();
             let view = dir != "src"
                 || (name.ends_with("_ui.rs") && name != "ui_tests.rs")
-                || ["main.rs", "theme.rs", "editor_chrome.rs"].contains(&name.as_str());
+                || [
+                    "main.rs",
+                    "theme.rs",
+                    "editor_chrome.rs",
+                    "framing_panel.rs",
+                    "camera_photo.rs",
+                    "phone_photo.rs",
+                ]
+                .contains(&name.as_str());
             if view && name.ends_with(".rs") && name != "i18n.rs" {
                 files.push(format!("{dir}/{name}"));
             }
         }
+    }
+    // Labels the window takes from the engine.
+    for file in ["src/controller/history.rs", "crates/model/src/tool.rs"] {
+        files.push(file.to_owned());
     }
     files.sort();
     files
@@ -225,6 +237,9 @@ fn every_translation_is_used_and_keeps_its_values() {
             "{english:?} has an empty translation"
         );
         assert_eq!(names(&english), names(&french), "values of {english:?}");
+        if english.starts_with("badge|") {
+            continue; // the first letter of an operation
+        }
         let text = english.rsplit_once('|').map_or(&*english, |(_, text)| text);
         assert!(
             used.contains(text),

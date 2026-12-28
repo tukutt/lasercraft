@@ -62,7 +62,7 @@ impl Studio {
                                 cx.notify();
                             }))
                     })
-                    .child(label.to_owned()),
+                    .child(tr_text(label)),
             );
         }
         div().size_full().child(list)
