@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-179 tools (* marks a required argument), full list sha256 2b03f75e69cefd5da1eb9591f88d0aa5548d82d3312dcdb450f0baf596ec42b7
+180 tools (* marks a required argument), full list sha256 628eaeb04cb30a0a2a562e6688e3ef6bbfe2587f0262a28dd364a011a2771cf6
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -777,6 +777,12 @@ Add a material test grid as one Undo step and select it: one cell per column and
 arguments: grid, position, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 85f1e74e00243f16
+
+## create_detail_test
+Add a test of what a material can show, as one Undo step, and select it. `fine_detail` engraves text, round holes and line pairs of decreasing size; `image_modes` engraves the same gradient in every bitmap mode. All use the given power, speed and lines per cm; the labels are scored at 50 % and 150 mm/s. Without a position the test is centred on the canvas.
+arguments: test*, position, expected_selection_epoch*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 0bcb2c2989d36a14
 
 ## generate
 Generate a finger-joint box (panels laid out flat; lid closed, open, sliding or hinged), a hexagon box, a joint fit test (finger-joint pairs at several kerfs, labels set to Score), a jigsaw puzzle (border and cut lines), a tag (rounded rectangle with a hole) or a living hinge (staggered slits that let a sheet bend) as compound paths, centred on `center` or the canvas, grouped and selected. One undoable edit; returns the new ids. Omitted parameters take their defaults; unusable ones are refused with what to change.

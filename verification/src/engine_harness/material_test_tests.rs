@@ -110,3 +110,28 @@ fn bitmap_grid_uploads_one_engraved_square_per_cell_to_the_simulator() {
     assert_eq!(state["state"]["status"], "WORK_PREPARED", "{state}");
     finish(harness, &owner);
 }
+
+#[test]
+fn detail_tests_upload_engraved_samples_and_scored_labels_to_the_simulator() {
+    for kind in ["fine_detail", "image_modes"] {
+        let (harness, handle, output, owner) = fixture("score");
+        let epoch = handle.editor_snapshot().1.selection_epoch;
+        action(
+            &handle,
+            "create_detail_test",
+            json!({"test":{"kind":kind,"power_percent":30,"speed_mm_s":200,"density_lines_per_cm":60},
+                "expected_selection_epoch":epoch}),
+        );
+        let prepared = prepare(&handle);
+        let preview = upload_preview(&handle, &output, &prepared);
+        let burned = |power: f64| {
+            (preview.segments.iter())
+                .any(|segment| segment.laser && (segment.power - power).abs() < 1e-6)
+        };
+        assert!(burned(0.3), "{kind}: samples at 30 %");
+        assert!(burned(0.5), "{kind}: labels at 50 %");
+        let state = harness.operator(json!({"action":"query"})).unwrap();
+        assert_eq!(state["state"]["status"], "WORK_PREPARED", "{state}");
+        finish(harness, &owner);
+    }
+}

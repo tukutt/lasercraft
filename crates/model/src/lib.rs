@@ -11,6 +11,7 @@ pub mod compound;
 pub mod corners;
 pub mod curves;
 pub mod design;
+pub mod detail_test;
 pub mod dxf_import;
 pub mod engraving_geometry;
 pub mod export;

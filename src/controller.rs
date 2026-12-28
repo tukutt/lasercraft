@@ -2166,7 +2166,46 @@ impl Controller {
         position: Option<Point>,
         expected_selection_epoch: u64,
     ) -> Result<Vec<u64>, CompositionError> {
-        use crate::material_test::MaterialTestGrid;
+        use crate::material_test::{MaterialTestGrid, TestPiece};
+        self.add_material_test(position, expected_selection_epoch, |font| {
+            let layout = grid.layout(font)?;
+            let cells = layout.cells.into_iter().map(|cell| {
+                let binding = grid.cell_assignment(0, cell.settings, cell.density_lines_per_cm);
+                (TestPiece::Shape(cell.shape), binding)
+            });
+            let labels = layout.labels.into_iter().map(|(spec, placement)| {
+                let binding = MaterialTestGrid::label_assignment(0);
+                (TestPiece::Text(spec, placement), Some(binding))
+            });
+            Ok(cells.chain(labels).collect())
+        })
+    }
+
+    /// Add a fine detail or image mode test the same way.
+    pub fn create_detail_test(
+        &mut self,
+        test: &crate::detail_test::DetailTest,
+        position: Option<Point>,
+        expected_selection_epoch: u64,
+    ) -> Result<Vec<u64>, CompositionError> {
+        self.add_material_test(position, expected_selection_epoch, |font| test.layout(font))
+    }
+
+    fn add_material_test(
+        &mut self,
+        position: Option<Point>,
+        expected_selection_epoch: u64,
+        layout: impl FnOnce(
+            &FontRef,
+        ) -> Result<
+            Vec<(
+                crate::material_test::TestPiece,
+                Option<crate::material_context::VectorAssignment>,
+            )>,
+            DocumentError,
+        >,
+    ) -> Result<Vec<u64>, CompositionError> {
+        use crate::material_test::TestPiece;
         self.composition_edit()?;
         if self.selection_epoch != expected_selection_epoch {
             return Err(CompositionError::SelectionChanged("Selection changed"));
@@ -2179,11 +2218,11 @@ impl Controller {
             face_index: 0,
         };
         self.document().require_laser()?;
-        let layout = grid.layout(&font)?;
-        let added = layout.cells.len() + layout.labels.len();
+        let pieces = layout(&font)?;
+        let added = pieces.len();
         if self.document.shapes.len() + added > MAX_SHAPES {
             return Err(CompositionError::validation(format!(
-                "The test grid adds {added} objects and the canvas holds at most {MAX_SHAPES}"
+                "The test adds {added} objects and the canvas holds at most {MAX_SHAPES}"
             )));
         }
         let mut next = self.document.as_ref().clone();
@@ -2191,24 +2230,23 @@ impl Controller {
         let last = first
             .checked_add((added as u64).saturating_sub(1))
             .ok_or_else(|| CompositionError::validation("Shape IDs exhausted"))?;
-        let mut ids = first..=last;
         let mut shapes = Vec::with_capacity(added);
-        for (mut cell, id) in layout.cells.into_iter().zip(&mut ids) {
-            cell.shape.set_id(id);
-            next.processing_settings.extend(grid.cell_assignment(
-                id,
-                cell.settings,
-                cell.density_lines_per_cm,
-            ));
-            shapes.push(cell.shape);
-        }
-        for ((spec, placement), id) in layout.labels.into_iter().zip(&mut ids) {
-            shapes.push(
-                self.text_shape(id, spec, placement)
+        for ((piece, binding), id) in pieces.into_iter().zip(first..=last) {
+            shapes.push(match piece {
+                TestPiece::Shape(mut shape) => {
+                    shape.set_id(id);
+                    shape
+                }
+                TestPiece::Text(spec, placement) => self
+                    .text_shape(id, spec, placement)
                     .map_err(|error| CompositionError::Text(Box::new(error)))?,
-            );
-            next.processing_settings
-                .push(MaterialTestGrid::label_assignment(id));
+            });
+            next.processing_settings.extend(binding.map(|binding| {
+                crate::material_context::VectorAssignment {
+                    shape_id: id,
+                    ..binding
+                }
+            }));
         }
         let (left, top, right, bottom) = shapes.iter().map(Shape::bounds).fold(
             (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
@@ -2218,7 +2256,7 @@ impl Controller {
         let (canvas_width, canvas_height) = (next.width_mm, next.height_mm);
         if width > canvas_width || height > canvas_height {
             return Err(CompositionError::validation(format!(
-                "The test grid is {width:.0} × {height:.0} mm and doesn't fit on the \
+                "The test is {width:.0} × {height:.0} mm and doesn't fit on the \
                  {canvas_width:.0} × {canvas_height:.0} mm canvas; use fewer or closer cells"
             )));
         }
@@ -2232,7 +2270,7 @@ impl Controller {
             && target.y + height <= canvas_height)
         {
             return Err(CompositionError::validation(
-                "The test grid doesn't fit on the canvas at that position",
+                "The test doesn't fit on the canvas at that position",
             ));
         }
         let (dx, dy) = (target.x - left, target.y - top);

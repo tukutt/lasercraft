@@ -95,7 +95,7 @@ fn grid_refuses_a_position_or_size_off_the_canvas() {
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "The test grid doesn't fit on the canvas at that position"
+        "The test doesn't fit on the canvas at that position"
     );
     let mut large = MaterialTestGrid::default();
     large.columns.count = 20;
@@ -389,4 +389,162 @@ fn bitmap_test_through_mcp_engraves_black_squares_at_each_setting() {
     let gcode = c.prepare_job(context()).unwrap().gcode;
     assert_eq!(gcode.matches("# M1 LITE BITMAP START").count(), 4);
     assert!(gcode.contains("S500F9000"), "labels at 50 % and 150 mm/s");
+}
+
+/// Job coordinates that are the canvas's own.
+fn unmoved() -> PlanarJobContext {
+    PlanarJobContext {
+        translation: PlanarTranslation::explicit_offline(0., 0.),
+        ..context()
+    }
+}
+
+/// The fine detail test is one undo step; its G-code burns five lines and
+/// four gaps of each width, leaves the holes bare and scores the labels.
+#[test]
+fn fine_detail_burns_lines_and_holes_of_the_labelled_sizes() {
+    use lasercraft::detail_test::DetailTest;
+    let mut c = Controller::new();
+    let test = DetailTest {
+        power_percent: 30.,
+        speed_mm_s: 200.,
+        ..Default::default()
+    };
+    let epoch = c.vector_state().selection_epoch;
+    let error = c.create_detail_test(&test, Some(Point { x: 250., y: 10. }), epoch);
+    assert!(error.unwrap_err().to_string().contains("doesn't fit"));
+    assert!(c.document().shapes.is_empty());
+    let ids = c.create_detail_test(&test, None, epoch).unwrap();
+    assert_eq!(ids.len(), 4 * (1 + 2 * 7));
+    let state = c.vector_state();
+    assert_eq!(state.selection_targets.len(), ids.len());
+    let document = c.document();
+    let bounds: Vec<_> = document.shapes.iter().map(Shape::bounds).collect();
+    // No label or sample touches another.
+    for (i, a) in bounds.iter().enumerate() {
+        for b in &bounds[i + 1..] {
+            let apart = a.0 + a.2 < b.0 || b.0 + b.2 < a.0 || a.1 + a.3 < b.1 || b.1 + b.3 < a.1;
+            assert!(apart, "{a:?} {b:?}");
+        }
+    }
+
+    let gcode = c.prepare_job(unmoved()).unwrap().gcode;
+    assert!(gcode.contains("S500F9000"), "labels at 50 % and 150 mm/s");
+    let runs = crate::raster_job::gcode_runs(&gcode);
+    // Burned stretches at 30 % through the middle of the object `index`.
+    let through = |index: usize| -> Vec<f64> {
+        let (x, y, width, height) = bounds[index];
+        let middle = y + height / 2.;
+        let near = (runs.iter())
+            .filter(|run| run.3 == 300 && run.1 > x - 1. && run.2 < x + width + 1.)
+            .map(|run| run.0)
+            .min_by(|a, b| (a - middle).abs().total_cmp(&(b - middle).abs()))
+            .unwrap();
+        assert!((near - middle).abs() <= 0.1, "a scan line crosses it");
+        let mut row: Vec<_> = (runs.iter())
+            .filter(|run| run.3 == 300 && run.0 == near)
+            .filter(|run| run.1 > x - 1. && run.2 < x + width + 1.)
+            .collect();
+        row.sort_by(|a, b| a.1.total_cmp(&b.1));
+        row.windows(2)
+            .flat_map(|pair| [pair[0].2 - pair[0].1, pair[1].1 - pair[0].2])
+            .chain(row.last().map(|run| run.2 - run.1))
+            .collect()
+    };
+    // Each row: its name, then a label and a sample per size.
+    let sample = |row: usize, column: usize| row * 15 + 1 + column * 2 + 1;
+    for (column, diameter) in [3., 2., 1.5, 1., 0.7, 0.5, 0.3].into_iter().enumerate() {
+        let widths = through(sample(1, column));
+        assert_eq!(widths.len(), 3, "{diameter}: {widths:?}");
+        // To within one of the 0.1 mm scan steps.
+        assert!(
+            (widths[1] - diameter).abs() < 0.101,
+            "{diameter}: {widths:?}"
+        );
+    }
+    for (column, width) in [1., 0.7, 0.5, 0.4, 0.3, 0.2, 0.1].into_iter().enumerate() {
+        let widths = through(sample(2, column));
+        assert_eq!(widths.len(), 9, "{width}: {widths:?}");
+        assert!(
+            widths.iter().all(|w| (w - width).abs() < 0.0021),
+            "{widths:?}"
+        );
+    }
+
+    assert!(c.undo());
+    assert!(c.document().shapes.is_empty());
+}
+
+#[test]
+fn image_mode_test_burns_one_gradient_per_mode_through_the_cli() {
+    use lasercraft::raster::BitmapMode;
+    let owner = lasercraft::session::SessionOwner::new().unwrap();
+    let handle = owner.client();
+    let server = SessionServer::start(handle.clone(), None).unwrap();
+    let (_, state, metadata) = handle.editor_snapshot();
+    let request = |test: serde_json::Value| {
+        let call = json!({
+            "action":"create_detail_test",
+            "arguments":{"test":test,"expected_selection_epoch":state.selection_epoch},
+            "expected_document_id":metadata.document_id,
+            "expected_revision":metadata.revision,
+        });
+        let socket = server.socket_path().to_str().unwrap();
+        invoke(
+            env!("CARGO_BIN_EXE_lasercraft-cli"),
+            &["--socket", socket, "api", "stream"],
+            &[call],
+        )
+        .remove(0)
+    };
+    let test = |power: f64| json!({"kind":"image_modes","power_percent":power,"speed_mm_s":100,"density_lines_per_cm":50});
+    let refused = request(test(101.));
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(handle.document().shapes.is_empty());
+    let added = request(test(40.));
+    assert_eq!(added["ok"], true, "{added}");
+    let document = handle.document();
+    let modes: Vec<_> = (document.shapes.iter())
+        .filter_map(|shape| match shape {
+            Shape::Bitmap { engrave, .. } => Some(engrave.mode),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(modes, BitmapMode::ALL);
+
+    let mut c = Controller::new();
+    let epoch = c.vector_state().selection_epoch;
+    let settings = serde_json::from_value(test(40.)).unwrap();
+    c.create_detail_test(&settings, None, epoch).unwrap();
+    let runs = crate::raster_job::gcode_runs(&c.prepare_job(unmoved()).unwrap().gcode);
+    for shape in &c.document().shapes {
+        let Shape::Bitmap { engrave, .. } = shape else {
+            continue;
+        };
+        let (x, y, width, height) = shape.bounds();
+        let inside: Vec<_> = (runs.iter())
+            .filter(|run| run.0 >= y - 1e-6 && run.0 < y + height)
+            .filter(|run| run.1 >= x - 1e-3 && run.2 <= x + width + 1e-3)
+            .collect();
+        let powers: std::collections::BTreeSet<_> = inside.iter().map(|run| run.3).collect();
+        let grayscale = matches!(
+            engrave.mode,
+            BitmapMode::Grayscale | BitmapMode::PassThrough
+        );
+        assert_eq!(powers.last(), Some(&400), "{:?}", engrave.mode);
+        assert_eq!(
+            powers.len() > 1,
+            grayscale,
+            "{:?}: {powers:?}",
+            engrave.mode
+        );
+        // The dark end is on the left, whatever the mode.
+        let ink = |from: f64, to: f64| -> f64 {
+            let (from, to) = (x + from, x + to);
+            (inside.iter())
+                .map(|run| (run.2.min(to) - run.1.max(from)).max(0.) * f64::from(run.3))
+                .sum()
+        };
+        assert!(ink(0., 15.) > 2. * ink(35., 50.), "{:?}", engrave.mode);
+    }
 }

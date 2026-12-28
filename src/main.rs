@@ -1259,6 +1259,7 @@ impl SelectionCommand {
         matches!(
             self.request.command,
             cmd::Command::CreateMaterialTestGrid(_)
+                | cmd::Command::CreateDetailTest(_)
                 | cmd::Command::Generate(_)
                 | cmd::Command::NestTargets(_)
         )

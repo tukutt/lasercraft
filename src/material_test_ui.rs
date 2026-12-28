@@ -1,7 +1,8 @@
-//! Material test dialog: edits a `MaterialTestGrid` and adds it with the
-//! shared `create_material_test_grid` command. Layout and checks live in the
-//! engine.
+//! Material test dialog: edits a `MaterialTestGrid` or a `DetailTest` and adds
+//! it with the shared `create_material_test_grid` or `create_detail_test`
+//! command. Layout and checks live in the engine.
 use super::*;
+use lasercraft::detail_test::{DetailTest, DetailTestKind};
 use lasercraft::material_test::{MaterialTestGrid, TestAxis, TestOperation, TestParameter};
 use lasercraft::model::ProcessSettings;
 
@@ -18,11 +19,22 @@ const PARAMETERS: [(TestParameter, &str); 5] = [
     (TestParameter::Focus, "Focus"),
     (TestParameter::Density, "Lines per cm"),
 ];
+const KINDS: [(Option<DetailTestKind>, &str); 3] = [
+    (None, "Settings grid"),
+    (Some(DetailTestKind::FineDetail), "Fine detail"),
+    (Some(DetailTestKind::ImageModes), "Image modes"),
+];
+/// The power, speed and lines per cm inputs of a detail test.
+const DETAIL_FIELDS: [(usize, &str); 3] =
+    [(9, "Power (%)"), (10, "Speed (mm/s)"), (11, "Lines per cm")];
 const AXIS_FIELDS: [&str; 4] = ["Min.", "Max.", "Count", "Spacing (mm)"];
 
 pub(super) struct MaterialTestDialog {
     pub grid: MaterialTestGrid,
-    /// Title, then min, max, count and spacing for columns and for rows.
+    /// The detail test to add instead of the grid.
+    pub detail: Option<DetailTestKind>,
+    /// Title, then min, max, count and spacing for columns and for rows, then
+    /// the `DETAIL_FIELDS`.
     inputs: Vec<Entity<InputState>>,
     focus: FocusHandle,
     pub error: Option<String>,
@@ -78,6 +90,39 @@ impl MaterialTestDialog {
             ..self.grid.clone()
         })
     }
+    /// The detail test as typed, or which field isn't a number.
+    fn read_detail(&self, kind: DetailTestKind, cx: &App) -> Result<DetailTest, String> {
+        let text = |field: usize| self.inputs[DETAIL_FIELDS[field].0].read(cx).value();
+        let number = |field: usize| {
+            (text(field).trim().parse::<f64>())
+                .map_err(|_| format!("Enter a number for {}", DETAIL_FIELDS[field].1))
+        };
+        let test = DetailTest {
+            kind,
+            power_percent: number(0)?,
+            speed_mm_s: number(1)?,
+            density_lines_per_cm: (text(2).trim().parse())
+                .map_err(|_| "Lines per cm must be a whole number".to_string())?,
+        };
+        test.validate().map_err(|error| error.to_string())?;
+        Ok(test)
+    }
+    /// The command that adds the test, and its arguments.
+    fn request(&self, epoch: u64, cx: &App) -> Result<(&'static str, serde_json::Value), String> {
+        if let Some(kind) = self.detail {
+            let test = self.read_detail(kind, cx)?;
+            return Ok((
+                "create_detail_test",
+                json!({"test": test, "expected_selection_epoch": epoch}),
+            ));
+        }
+        let grid = self.read(cx)?;
+        grid.validate().map_err(|error| error.to_string())?;
+        Ok((
+            "create_material_test_grid",
+            json!({"grid": grid, "expected_selection_epoch": epoch}),
+        ))
+    }
 }
 
 impl Studio {
@@ -118,9 +163,23 @@ impl Studio {
             }
             grid.title = title(grid.operation);
         }
+        let mut detail = DetailTest::default();
+        if from_selection
+            && let Some(binding) = selected
+            && binding.active_operation == VectorOperation::Fill
+        {
+            detail.power_percent = binding.fill.settings.power_percent;
+            detail.speed_mm_s = binding.fill.settings.speed_mm_s;
+            detail.density_lines_per_cm = binding.fill.settings.density_lines_per_cm;
+        }
         let values = std::iter::once(grid.title.clone())
             .chain(axis_values(&grid.columns))
-            .chain(axis_values(&grid.rows));
+            .chain(axis_values(&grid.rows))
+            .chain([
+                detail.power_percent.to_string(),
+                detail.speed_mm_s.to_string(),
+                detail.density_lines_per_cm.to_string(),
+            ]);
         let inputs = values
             .map(|value| {
                 cx.new(|cx| {
@@ -134,6 +193,7 @@ impl Studio {
         focus.focus(window, cx);
         self.material_test = Some(MaterialTestDialog {
             grid,
+            detail: None,
             inputs,
             focus,
             error: None,
@@ -145,11 +205,8 @@ impl Studio {
         let Some(dialog) = self.material_test.as_mut().filter(|d| !d.pending) else {
             return;
         };
-        let grid = dialog
-            .read(cx)
-            .and_then(|grid| grid.validate().map(|_| grid).map_err(|e| e.to_string()));
-        let grid = match grid {
-            Ok(grid) => grid,
+        let (command, arguments) = match dialog.request(self.selection.observed.epoch, cx) {
+            Ok(request) => request,
             Err(error) => {
                 dialog.error = Some(error);
                 return;
@@ -162,11 +219,7 @@ impl Studio {
         dialog.error = None;
         dialog.pending = true;
         // The reply may arrive later; `finish_material_test` closes the dialog.
-        self.dispatch_selection(
-            "create_material_test_grid",
-            json!({"grid": grid, "expected_selection_epoch": self.selection.observed.epoch}),
-            Transition::Composed,
-        );
+        self.dispatch_selection(command, arguments, Transition::Composed);
         let queued = self
             .queued_selection
             .as_ref()
@@ -185,10 +238,12 @@ impl Studio {
         dialog.pending = false;
         match ok {
             Some(true) => {
+                self.message = Notice::done(if dialog.detail.is_some() {
+                    "Material test added. Its labels are scored; Undo removes it"
+                } else {
+                    "Material test added. Once it is burned, select the best square and choose Save as material"
+                });
                 self.material_test = None;
-                self.message = Notice::done(
-                    "Material test added. Once it is burned, select the best square and choose Save as material",
-                );
             }
             Some(false) => dialog.error = Some(std::mem::take(&mut self.message).text),
             None => {}
@@ -201,7 +256,7 @@ impl Studio {
         label: &'static str,
         chosen: bool,
         cx: &mut Context<Self>,
-        choose: impl Fn(&mut MaterialTestGrid) + 'static,
+        choose: impl Fn(&mut MaterialTestDialog) + 'static,
     ) -> impl IntoElement {
         div()
             .id(SharedString::from(id.clone()))
@@ -219,7 +274,7 @@ impl Studio {
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(dialog) = this.material_test.as_mut() {
-                    choose(&mut dialog.grid);
+                    choose(dialog);
                     dialog.error = None;
                 }
                 cx.notify();
@@ -263,11 +318,11 @@ impl Studio {
                 label,
                 axis.parameter == parameter,
                 cx,
-                move |grid| {
+                move |dialog| {
                     let axis = if rows {
-                        &mut grid.rows
+                        &mut dialog.grid.rows
                     } else {
-                        &mut grid.columns
+                        &mut dialog.grid.columns
                     };
                     axis.parameter = parameter;
                 },
@@ -296,9 +351,49 @@ impl Studio {
                 label,
                 dialog.grid.operation == operation,
                 cx,
-                move |grid| grid.operation = operation,
+                move |dialog| dialog.grid.operation = operation,
             ));
         }
+        let mut kinds = div().flex().gap(px(6.));
+        for (kind, label) in KINDS {
+            kinds = kinds.child(self.material_test_choice(
+                format!("material-test-kind-{label}"),
+                label,
+                dialog.detail == kind,
+                cx,
+                move |dialog| dialog.detail = kind,
+            ));
+        }
+        let muted = |text: &'static str| div().text_color(rgb(palette().text_muted)).child(text);
+        let options = match dialog.detail {
+            None => vec![
+                muted(
+                    "Adds a grid of cells, each with its own settings, and labels scored at 50 % and 150 mm/s. Undo removes it.",
+                ),
+                muted("Processing type"),
+                operations,
+                div().child(self.material_test_input(0, "Title")),
+                self.material_test_axis(false, cx),
+                self.material_test_axis(true, cx),
+            ],
+            Some(kind) => {
+                let mut fields = div().flex().gap(px(6.));
+                for (index, label) in DETAIL_FIELDS {
+                    fields = fields.child(self.material_test_input(index, label));
+                }
+                vec![
+                    muted(match kind {
+                        DetailTestKind::FineDetail => {
+                            "Engraves text, round holes and line pairs of decreasing size, to find the smallest this material can show. The labels are scored at 50 % and 150 mm/s. Undo removes it."
+                        }
+                        DetailTestKind::ImageModes => {
+                            "Engraves the same gradient in every bitmap mode, to compare them on this material. The labels are scored at 50 % and 150 mm/s. Undo removes it."
+                        }
+                    }),
+                    fields,
+                ]
+            }
+        };
         let button = |id: &'static str, label: &'static str| {
             div()
                 .id(id)
@@ -324,16 +419,8 @@ impl Studio {
             .track_focus(&dialog.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().text_size(px(14.)).child("Material test"))
-            .child(
-                div()
-                    .text_color(rgb(palette().text_muted))
-                    .child("Adds a grid of cells, each with its own settings, and labels scored at 50 % and 150 mm/s. Undo removes it."),
-            )
-            .child(div().text_color(rgb(palette().text_muted)).child("Processing type"))
-            .child(operations)
-            .child(self.material_test_input(0, "Title"))
-            .child(self.material_test_axis(false, cx))
-            .child(self.material_test_axis(true, cx))
+            .child(kinds)
+            .children(options)
             .when_some(dialog.error.clone(), |panel, error| {
                 panel.child(div().text_color(rgb(palette().danger)).child(error))
             })
@@ -342,12 +429,14 @@ impl Studio {
                     .flex()
                     .justify_end()
                     .gap(px(8.))
-                    .child(button("material-test-cancel", "Cancel").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.material_test = None;
-                            cx.notify();
-                        },
-                    )))
+                    .child(
+                        button("material-test-cancel", "Cancel").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.material_test = None;
+                                cx.notify();
+                            },
+                        )),
+                    )
                     .child(if dialog.pending {
                         button("material-test-create", "Creating…").opacity(0.5)
                     } else {

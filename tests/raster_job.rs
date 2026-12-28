@@ -348,10 +348,13 @@ fn burned_runs(d: &Document) -> Vec<(f64, f64, f64, u16)> {
         translation: PlanarTranslation::explicit_offline(0.0, 0.0),
         ..context(None)
     };
-    let job = prepare_planar_job(d, context).unwrap();
+    gcode_runs(&prepare_planar_job(d, context).unwrap().gcode)
+}
+
+pub(crate) fn gcode_runs(gcode: &str) -> Vec<(f64, f64, f64, u16)> {
     let (mut x, mut y, mut power) = (0.0, 0.0, 0);
     let mut runs = Vec::new();
-    for line in job.gcode.lines() {
+    for line in gcode.lines() {
         if !line.starts_with("G0X") && !line.starts_with("G1") {
             continue;
         }

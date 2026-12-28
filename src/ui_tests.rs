@@ -6179,6 +6179,65 @@ fn material_test_dialog_adds_a_labelled_grid_from_the_selected_settings(cx: &mut
 }
 
 #[gpui::test]
+fn material_test_dialog_adds_fine_detail_and_image_mode_tests(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    click(cx, "rail-9");
+    click(cx, "applications-material-test");
+    click(cx, "material-test-kind-Fine detail");
+    assert!(cx.debug_bounds("material-test-field-0").is_none());
+    let enter = |cx: &mut VisualTestContext, field: usize, value: &str| {
+        click(cx, &format!("material-test-field-{field}"));
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+    };
+    // A value out of range keeps the dialog open with the reason.
+    enter(cx, 9, "150");
+    click(cx, "material-test-create");
+    view.read_with(cx, |studio, _| {
+        let dialog = studio.material_test.as_ref().expect("dialog stays open");
+        assert_eq!(
+            dialog.error.as_deref(),
+            Some("Power (%) must be between 1 and 100")
+        );
+    });
+    enter(cx, 9, "30");
+    enter(cx, 11, "120");
+    click(cx, "material-test-create");
+    settle(cx, &view, "fine detail added", |studio| {
+        studio.material_test.is_none() && studio.document.shapes.len() == 60
+    });
+    let document = handle.document();
+    let engraved: Vec<_> = (document.processing_settings.iter())
+        .filter(|b| b.active_operation == lasercraft::material_context::VectorOperation::Fill)
+        .map(|b| {
+            (
+                b.fill.settings.power_percent,
+                b.fill.settings.density_lines_per_cm,
+            )
+        })
+        .collect();
+    assert_eq!(engraved, [(30., 120); 28]);
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.message,
+            "Material test added. Its labels are scored; Undo removes it"
+        );
+    });
+    action(&handle, "undo", json!({}));
+    assert!(handle.document().shapes.is_empty());
+
+    click(cx, "rail-9");
+    click(cx, "applications-material-test");
+    click(cx, "material-test-kind-Image modes");
+    click(cx, "material-test-create");
+    settle(cx, &view, "image modes added", |studio| {
+        studio.material_test.is_none()
+            && studio.document.shapes.len() == 2 * lasercraft::raster::BitmapMode::ALL.len()
+    });
+}
+
+#[gpui::test]
 fn material_test_dialog_adds_a_focus_row_and_a_bitmap_grid(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());
     let handle = view.read_with(cx, |studio, _| studio.handle.clone());

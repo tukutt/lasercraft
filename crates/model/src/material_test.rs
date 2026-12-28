@@ -225,6 +225,13 @@ pub struct TestCell {
     pub density_lines_per_cm: u16,
 }
 
+/// An object of a test, placed by the controller: its id is 0 until then.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TestPiece {
+    Shape(Shape),
+    Text(TextSpec, TextPlacement),
+}
+
 /// Cells with their top-left corner at (0, 0); labels lie above and left.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TestLayout {
