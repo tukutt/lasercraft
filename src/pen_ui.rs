@@ -575,6 +575,8 @@ impl Studio {
             return false;
         }
         match key.as_str() {
+            "enter" if self.node_corner.is_some() => self.apply_node_corner(),
+            "escape" if self.node_corner.is_some() => self.node_corner = None,
             "enter" | "escape" => self.finish_node_edit(),
             "delete" | "backspace" if !selected.is_empty() => {
                 self.node_command_clearing(PathEdit::DeleteNodes { nodes: selected });
@@ -643,6 +645,9 @@ impl Studio {
             return None;
         }
         let path = node_edit::to_path(&paths);
+        let preview = (self.node_corner_preview())
+            .and_then(Result::ok)
+            .map(|contours| node_edit::to_path(&contours));
         Some(
             canvas(
                 |_, _, _| {},
@@ -651,15 +656,30 @@ impl Studio {
                         let (x, y) = to_px(layout, p);
                         point(px(x), px(y))
                     };
-                    let mut stroke = PathBuilder::stroke(px(1.5));
-                    kurbo::flatten(&path, 0.05, |el| match el {
-                        kurbo::PathEl::MoveTo(p) => stroke.move_to(at(Point { x: p.x, y: p.y })),
-                        kurbo::PathEl::LineTo(p) => stroke.line_to(at(Point { x: p.x, y: p.y })),
-                        kurbo::PathEl::ClosePath => stroke.close(),
-                        _ => {}
-                    });
-                    if let Ok(stroke) = stroke.build() {
-                        window.paint_path(stroke, rgb(palette().accent));
+                    // While a corner is being cut, the path as it is fades
+                    // behind what it will be.
+                    let paint = |path: &kurbo::BezPath, width: f32, color, window: &mut Window| {
+                        let mut stroke = PathBuilder::stroke(px(width));
+                        kurbo::flatten(path, 0.05, |el| match el {
+                            kurbo::PathEl::MoveTo(p) => {
+                                stroke.move_to(at(Point { x: p.x, y: p.y }))
+                            }
+                            kurbo::PathEl::LineTo(p) => {
+                                stroke.line_to(at(Point { x: p.x, y: p.y }))
+                            }
+                            kurbo::PathEl::ClosePath => stroke.close(),
+                            _ => {}
+                        });
+                        if let Ok(stroke) = stroke.build() {
+                            window.paint_path(stroke, rgb(color));
+                        }
+                    };
+                    match &preview {
+                        Some(preview) => {
+                            paint(&path, 1., palette().text_muted, window);
+                            paint(preview, 2.5, palette().accent, window);
+                        }
+                        None => paint(&path, 1.5, palette().accent, window),
                     }
                     let mut lines = PathBuilder::stroke(px(1.));
                     for (node, handle) in &handles {
@@ -886,6 +906,8 @@ impl Studio {
                         }))
                     }),
             )
+            .child(separator())
+            .child(self.node_corner_tools(button, cx))
             .child(separator())
             .child(
                 button("node-done".into(), "Done".into(), false, true).on_click(cx.listener(

@@ -11,6 +11,9 @@ use crate::model::{DocumentError, Point, Shape};
 use kurbo::{BezPath, CubicBez, ParamCurve, ParamCurveNearest, PathEl, PathSeg};
 use serde::{Deserialize, Serialize};
 
+mod corners;
+pub use corners::CornerCut;
+
 /// Simplify keeps bends sharper than about 11 degrees (this tangent) as corners.
 const SMOOTH_TANGENT: f64 = 0.2;
 /// Two nodes closer than this (mm) are one point when contours are joined or closed.
@@ -184,6 +187,14 @@ pub enum PathEdit {
     /// Studio's Simplify: fit the path with fewer nodes, staying within
     /// `tolerance_mm` of it.
     Simplify { tolerance_mm: f64 },
+    /// Round or bevel the corners at nodes, whatever lines and curves meet
+    /// there. `size_mm` is the radius, or the distance cut off each side.
+    /// Refused when one of them does not fit.
+    CutCorners {
+        nodes: Vec<NodeRef>,
+        size_mm: f64,
+        style: CornerCut,
+    },
     /// Align nodes on the extreme or centre of their own bounds.
     AlignNodes {
         nodes: Vec<NodeRef>,
@@ -604,6 +615,11 @@ pub fn apply(contours: &mut Vec<NodeContour>, edit: &PathEdit) -> Result<(), Doc
                 );
             }
         }
+        PathEdit::CutCorners {
+            ref nodes,
+            size_mm,
+            style,
+        } => corners::cut_corners(contours, nodes, size_mm, style)?,
         PathEdit::DeleteSegment { contour, segment } => {
             check_segment(contours, contour, segment)?;
             let c = &mut contours[contour];

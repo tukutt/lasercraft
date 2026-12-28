@@ -1434,7 +1434,12 @@ fn run_labelled_command(
         }
         Command::SetCornerRadius(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
-            let changed = controller.set_corner_radius(&args.targets, args.radius, args.style)?;
+            let changed = controller.set_corner_radius(
+                &args.targets,
+                args.radius,
+                args.style,
+                args.corners.as_deref(),
+            )?;
             Ok(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )

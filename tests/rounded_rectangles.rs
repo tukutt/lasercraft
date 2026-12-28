@@ -46,7 +46,8 @@ fn set_corner_radius_clamps_keeps_style_and_undoes() {
         corners(&c, id),
         RectangleCorners {
             radius: 4.,
-            style: CornerStyle::Chamfer
+            style: CornerStyle::Chamfer,
+            ..Default::default()
         }
     );
     let target = json!([{"kind":"shape","id":id}]);
@@ -62,7 +63,8 @@ fn set_corner_radius_clamps_keeps_style_and_undoes() {
         corners(&c, id),
         RectangleCorners {
             radius: 15.,
-            style: CornerStyle::Chamfer
+            style: CornerStyle::Chamfer,
+            ..Default::default()
         }
     );
     run_action(
@@ -102,6 +104,75 @@ fn set_corner_radius_clamps_keeps_style_and_undoes() {
     );
     assert_eq!(c.document(), &before_ellipse);
     assert_ne!(c.document(), &before);
+}
+
+#[test]
+fn corners_are_rounded_one_by_one_and_saved() {
+    let mut c = Controller::new();
+    let id = create(&mut c, json!({"radius":5}));
+    let target = json!([{"kind":"shape","id":id}]);
+    let set = |c: &mut Controller, chosen: Value| {
+        run_action(
+            c,
+            "set_corner_radius",
+            json!({"targets":target,"radius":5,"corners":chosen}),
+        )
+    };
+    set(&mut c, json!(["top_left", "bottom_right"])).unwrap();
+    assert_eq!(corners(&c, id).keep_sharp, [false, true, false, true]);
+    let preview =
+        compile_processing_document(c.document(), PlanarTranslation::document_coordinates())
+            .unwrap();
+    let points = &preview.items[0].emitted_points;
+    let cut = (4.0 - std::f64::consts::PI) * 12.5;
+    assert!((area(points) - (1200.0 - cut)).abs() < 0.1);
+    // The sharp corners are burnt, the rounded ones not.
+    for (x, y, sharp) in [
+        (10., 20., false),
+        (50., 20., true),
+        (50., 50., false),
+        (10., 50., true),
+    ] {
+        assert_eq!(points.contains(&Point { x, y }), sharp, "{x} {y}");
+    }
+    let reopened = Document::from_json(&c.document().to_json().unwrap()).unwrap();
+    assert_eq!(&reopened, c.document());
+    let before = c.document().clone();
+    assert!(set(&mut c, json!([])).is_err());
+    assert_eq!(c.document(), &before);
+    set(
+        &mut c,
+        json!(["top_left", "top_right", "bottom_left", "bottom_right"]),
+    )
+    .unwrap();
+    assert_eq!(corners(&c, id).keep_sharp, [false; 4]);
+}
+
+#[test]
+fn path_corners_are_cut_through_edit_path_in_one_undo_step() {
+    let mut c = Controller::new();
+    let id = create(&mut c, json!({"radius":0}));
+    let before = c.document().clone();
+    let cut = |c: &mut Controller, size: f64| {
+        run_action(
+            c,
+            "edit_path",
+            json!({"id":id,"edit":{"edit":"cut_corners","style":"bevel","size_mm":size,
+                "nodes":[{"contour":0,"node":0},{"contour":0,"node":2}]}}),
+        )
+    };
+    let error = cut(&mut c, 31.).unwrap_err();
+    assert!(error.message.contains("doesn't fit"), "{}", error.message);
+    assert_eq!(c.document(), &before);
+    cut(&mut c, 6.).unwrap();
+    let preview =
+        compile_processing_document(c.document(), PlanarTranslation::document_coordinates())
+            .unwrap();
+    let contours = preview.items[0].contours.as_ref().unwrap();
+    let burnt: f64 = contours.iter().map(|c| area(&c.emitted_points)).sum();
+    assert!((burnt - (1200. - 36.)).abs() < 0.1, "{burnt}");
+    assert!(c.undo());
+    assert_eq!(c.document(), &before);
 }
 
 #[test]

@@ -7313,223 +7313,225 @@ fn offset_panel_adds_external_and_inner_paths(cx: &mut TestAppContext) {
         "{widths:?}"
     );
     assert!(view.read_with(cx, |studio, _| studio.offset_dialog.is_none()));
+}
 
-    #[gpui::test]
-    fn object_rows_lock_and_hide_and_menus_select_same_and_delete_duplicates(
-        cx: &mut TestAppContext,
-    ) {
-        let (view, cx) = open(cx, Studio::new());
-        let mut c = lasercraft::Controller::new();
-        for x in [40., 40.] {
-            c.add_ellipse(x, 40., 20., 20.).unwrap();
-        }
-        c.add_rectangle(100., 100., 30., 30.).unwrap();
-        let document = serde_json::to_value(c.document()).unwrap();
-        view.read_with(cx, |studio, _| {
-            action(&studio.handle, "load_json", json!({ "document": document }))
-        });
-        settle(cx, &view, "loaded", |studio| {
-            studio.document.shapes.len() == 3
-        });
-        // A locked rectangle stays in the list but a canvas click no longer picks it.
-        click(cx, "object-locked-Shape { id: 3 }");
-        settle(cx, &view, "locked", |studio| studio.document.is_locked(3));
-        let at = bed_point(cx, &view, (115., 115.));
-        cx.simulate_click(at, Modifiers::none());
-        cx.run_until_parked();
-        view.read_with(cx, |studio, _| {
-            assert!(studio.selection.observed.targets.is_empty())
-        });
-        let menu = |cx: &mut VisualTestContext, menu: super::EditorMenu, action: &'static str| {
-            cx.update(|window, cx| {
-                view.update(cx, |studio, cx| {
-                    studio.activate_editor_menu(menu, action, window, cx)
-                })
-            });
-        };
-        let at = bed_point(cx, &view, (50., 50.));
-        cx.simulate_click(at, Modifiers::none());
-        settle(cx, &view, "ellipse selected", |studio| {
-            studio.selection.observed.targets.len() == 1
-        });
-        menu(cx, super::EditorMenu::SelectSame, "same-kind");
-        settle(cx, &view, "both ellipses", |studio| {
-            studio.selection.observed.targets.len() == 2
-        });
-        menu(cx, super::EditorMenu::ArtworkContext, "delete-duplicates");
-        settle(cx, &view, "duplicate deleted", |studio| {
-            studio.document.shapes.len() == 2
-        });
-        click(cx, "object-visible-Shape { id: 1 }");
-        settle(cx, &view, "hidden", |studio| studio.document.is_hidden(1));
-        view.read_with(cx, |studio, _| {
-            assert_eq!(
-                studio
-                    .document
-                    .output_shapes(lasercraft::output::OutputScope::PRIMARY)
-                    .count(),
-                1
-            )
-        });
-        // Studio's Show / Hide shortcut toggles the selected ellipse back.
-        cx.simulate_keystrokes("secondary-alt-h");
-        settle(cx, &view, "shown", |studio| !studio.document.is_hidden(1));
+#[gpui::test]
+fn object_rows_lock_and_hide_and_menus_select_same_and_delete_duplicates(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let mut c = lasercraft::Controller::new();
+    for x in [40., 40.] {
+        c.add_ellipse(x, 40., 20., 20.).unwrap();
     }
-    #[gpui::test]
-    fn compound_button_joins_shapes_and_releases_the_compound(cx: &mut TestAppContext) {
-        let (view, cx) = open(cx, Studio::new());
-        cx.simulate_resize(size(px(1600.), px(900.)));
-        let handle = view.read_with(cx, |studio, _| studio.handle.clone());
-        handle.add_rectangle(40., 40., 60., 60.).unwrap();
-        handle.add_rectangle(60., 60., 20., 20.).unwrap();
-        settle(cx, &view, "two squares", |studio| {
-            studio.document.shapes.len() == 2
+    c.add_rectangle(100., 100., 30., 30.).unwrap();
+    let document = serde_json::to_value(c.document()).unwrap();
+    view.read_with(cx, |studio, _| {
+        action(&studio.handle, "load_json", json!({ "document": document }))
+    });
+    settle(cx, &view, "loaded", |studio| {
+        studio.document.shapes.len() == 3
+    });
+    // A locked rectangle stays in the list but a canvas click no longer picks it.
+    click(cx, "object-locked-Shape { id: 3 }");
+    settle(cx, &view, "locked", |studio| studio.document.is_locked(3));
+    let at = bed_point(cx, &view, (115., 115.));
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |studio, _| {
+        assert!(studio.selection.observed.targets.is_empty())
+    });
+    let menu = |cx: &mut VisualTestContext, menu: super::EditorMenu, action: &'static str| {
+        cx.update(|window, cx| {
+            view.update(cx, |studio, cx| {
+                studio.activate_editor_menu(menu, action, window, cx)
+            })
         });
-        cx.simulate_keystrokes("secondary-a");
-        settle(cx, &view, "both selected", |studio| {
-            studio.compound_action() == Some("make_compound")
-        });
-        click(cx, "object-Compound");
-        settle(cx, &view, "joined", |studio| {
-            matches!(
-                studio.document.shapes.as_slice(),
-                [Shape::Outline { outline, .. }] if outline.contours.len() == 2
-            ) && studio.compound_action() == Some("release_compound")
-        });
-        click(cx, "object-Compound");
-        settle(cx, &view, "released", |studio| {
-            studio.document.shapes.len() == 2 && studio.selection.observed.targets.len() == 2
-        });
+    };
+    let at = bed_point(cx, &view, (50., 50.));
+    cx.simulate_click(at, Modifiers::none());
+    settle(cx, &view, "ellipse selected", |studio| {
+        studio.selection.observed.targets.len() == 1
+    });
+    menu(cx, super::EditorMenu::SelectSame, "same-kind");
+    settle(cx, &view, "both ellipses", |studio| {
+        studio.selection.observed.targets.len() == 2
+    });
+    menu(cx, super::EditorMenu::ArtworkContext, "delete-duplicates");
+    settle(cx, &view, "duplicate deleted", |studio| {
+        studio.document.shapes.len() == 2
+    });
+    click(cx, "object-visible-Shape { id: 1 }");
+    settle(cx, &view, "hidden", |studio| studio.document.is_hidden(1));
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio
+                .document
+                .output_shapes(lasercraft::output::OutputScope::PRIMARY)
+                .count(),
+            1
+        )
+    });
+    // Studio's Show / Hide shortcut toggles the selected ellipse back.
+    cx.simulate_keystrokes("secondary-alt-h");
+    settle(cx, &view, "shown", |studio| !studio.document.is_hidden(1));
+}
+#[gpui::test]
+fn compound_button_joins_shapes_and_releases_the_compound(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(900.)));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    handle.add_rectangle(40., 40., 60., 60.).unwrap();
+    handle.add_rectangle(60., 60., 20., 20.).unwrap();
+    settle(cx, &view, "two squares", |studio| {
+        studio.document.shapes.len() == 2
+    });
+    cx.simulate_keystrokes("secondary-a");
+    settle(cx, &view, "both selected", |studio| {
+        studio.compound_action() == Some("make_compound")
+    });
+    click(cx, "object-Compound");
+    settle(cx, &view, "joined", |studio| {
+        matches!(
+            studio.document.shapes.as_slice(),
+            [Shape::Outline { outline, .. }] if outline.contours.len() == 2
+        ) && studio.compound_action() == Some("release_compound")
+    });
+    click(cx, "object-Compound");
+    settle(cx, &view, "released", |studio| {
+        studio.document.shapes.len() == 2 && studio.selection.observed.targets.len() == 2
+    });
+}
 
-        #[gpui::test]
-        fn arrange_menu_arrays_a_group_into_a_grid_and_round_a_circle_with_a_live_preview(
-            cx: &mut TestAppContext,
-        ) {
-            use lasercraft::composition::SelectionTarget as T;
-            let (view, cx) = open(cx, Studio::new());
-            let handle = view.read_with(cx, |studio, _| studio.handle.clone());
-            let a = handle.add_rectangle(100., 40., 20., 10.).unwrap();
-            let b = handle.add_rectangle(125., 40., 10., 10.).unwrap();
-            action(
-                &handle,
-                "group_targets",
-                json!({"targets": [{"kind": "shape", "id": a}, {"kind": "shape", "id": b}]}),
-            );
-            settle(cx, &view, "group shown", |studio| {
-                studio.document.groups.len() == 1 && studio.selection.observed.targets.len() == 1
-            });
-            let preview = |cx: &mut VisualTestContext| {
-                view.read_with(cx, |studio, cx| {
-                    studio.array_preview(&studio.geometry.outlines, cx).len()
-                })
-            };
+#[gpui::test]
+fn arrange_menu_arrays_a_group_into_a_grid_and_round_a_circle_with_a_live_preview(
+    cx: &mut TestAppContext,
+) {
+    use lasercraft::composition::SelectionTarget as T;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let a = handle.add_rectangle(100., 40., 20., 10.).unwrap();
+    let b = handle.add_rectangle(125., 40., 10., 10.).unwrap();
+    action(
+        &handle,
+        "group_targets",
+        json!({"targets": [{"kind": "shape", "id": a}, {"kind": "shape", "id": b}]}),
+    );
+    settle(cx, &view, "group shown", |studio| {
+        studio.document.groups.len() == 1 && studio.selection.observed.targets.len() == 1
+    });
+    let preview = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |studio, cx| {
+            studio.array_preview(&studio.geometry.outlines, cx).len()
+        })
+    };
 
-            // Grid array: Studio's 2 × 2 previews three copies of both members;
-            // a third column previews five. Cancel adds nothing.
-            click(cx, "object-Arrange");
-            click(cx, "editor-menu-grid-array");
-            assert_eq!(preview(cx), 6);
-            click(cx, "array-columns");
-            cx.simulate_keystrokes("secondary-a");
-            cx.simulate_input("3");
-            assert_eq!(preview(cx), 10);
-            click(cx, "array-cancel");
-            assert!(view.read_with(cx, |studio, _| studio.array_dialog.is_none()));
-            assert_eq!(preview(cx), 0);
+    // Grid array: Studio's 2 × 2 previews three copies of both members;
+    // a third column previews five. Cancel adds nothing.
+    click(cx, "object-Arrange");
+    click(cx, "editor-menu-grid-array");
+    assert_eq!(preview(cx), 6);
+    click(cx, "array-columns");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("3");
+    assert_eq!(preview(cx), 10);
+    click(cx, "array-cancel");
+    assert!(view.read_with(cx, |studio, _| studio.array_dialog.is_none()));
+    assert_eq!(preview(cx), 0);
 
-            // Centre-to-centre spacing of 40 mm, confirmed: one edit, whole array selected.
-            let revision = view.read_with(cx, |studio, _| studio.metadata.revision);
-            click(cx, "object-Arrange");
-            click(cx, "editor-menu-grid-array");
-            click(cx, "array-center-to-center");
-            click(cx, "array-x-spacing");
-            cx.simulate_keystrokes("secondary-a");
-            cx.simulate_input("40");
-            click(cx, "array-confirm");
-            settle(cx, &view, "grid array added", |studio| {
-                studio.document.groups.len() == 4 && studio.selection.observed.targets.len() == 4
-            });
-            assert_eq!(
-                view.read_with(cx, |studio, _| studio.metadata.revision),
-                revision + 1
-            );
-            let left = |cx: &mut VisualTestContext, group: u64| {
-                view.read_with(cx, |studio, _| {
-                    lasercraft::composition::targets_bounds(
-                        &studio.document,
-                        &[T::Group { id: group }],
-                    )
-                    .unwrap()
-                    .x
-                })
-            };
-            assert_eq!(left(cx, 2), 140.);
+    // Centre-to-centre spacing of 40 mm, confirmed: one edit, whole array selected.
+    let revision = view.read_with(cx, |studio, _| studio.metadata.revision);
+    click(cx, "object-Arrange");
+    click(cx, "editor-menu-grid-array");
+    click(cx, "array-center-to-center");
+    click(cx, "array-x-spacing");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("40");
+    click(cx, "array-confirm");
+    settle(cx, &view, "grid array added", |studio| {
+        studio.document.groups.len() == 4 && studio.selection.observed.targets.len() == 4
+    });
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.metadata.revision),
+        revision + 1
+    );
+    let left = |cx: &mut VisualTestContext, group: u64| {
+        view.read_with(cx, |studio, _| {
+            lasercraft::composition::targets_bounds(&studio.document, &[T::Group { id: group }])
+                .unwrap()
+                .x
+        })
+    };
+    assert_eq!(left(cx, 2), 140.);
 
-            // Circular array of the whole selection: seven turned copies of the block.
-            view.update(cx, |studio, _| studio.undo());
-            settle(cx, &view, "grid undone", |studio| {
-                studio.document.groups.len() == 1 && studio.queued_history.is_none()
-            });
-            click(cx, "object-Arrange");
-            click(cx, "editor-menu-circular-array");
-            assert_eq!(preview(cx), 14);
-            click(cx, "array-copies");
-            cx.simulate_keystrokes("secondary-a");
-            cx.simulate_input("4");
-            click(cx, "array-rotate");
-            assert_eq!(preview(cx), 6);
-            click(cx, "array-confirm");
-            settle(cx, &view, "circular array added", |studio| {
-                studio.document.shapes.len() == 8
-            });
-            assert!(view.read_with(cx, |studio, _| {
-                studio
-                    .document
-                    .shapes
-                    .iter()
-                    .all(|shape| shape.rotation_degrees() == 0.)
-            }));
+    // Circular array of the whole selection: seven turned copies of the block.
+    view.update(cx, |studio, _| studio.undo());
+    settle(cx, &view, "grid undone", |studio| {
+        studio.document.groups.len() == 1 && studio.queued_history.is_none()
+    });
+    click(cx, "object-Arrange");
+    click(cx, "editor-menu-circular-array");
+    assert_eq!(preview(cx), 14);
+    click(cx, "array-copies");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("4");
+    click(cx, "array-rotate");
+    assert_eq!(preview(cx), 6);
+    click(cx, "array-confirm");
+    settle(cx, &view, "circular array added", |studio| {
+        studio.document.shapes.len() == 8
+    });
+    assert!(view.read_with(cx, |studio, _| {
+        studio
+            .document
+            .shapes
+            .iter()
+            .all(|shape| shape.rotation_degrees() == 0.)
+    }));
+}
 
-            #[gpui::test]
-            fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(
-                cx: &mut TestAppContext,
-            ) {
-                use lasercraft::corners::{CornerStyle, RectangleCorners};
-                let (view, cx) = open(cx, Studio::new());
-                cx.simulate_resize(size(px(1600.), px(900.)));
-                draw_rectangle(cx, &view);
-                let corners =
-                    |studio: &Studio, index: usize| match studio.document.shapes.get(index) {
-                        Some(Shape::Rectangle { corners, .. }) => Some(*corners),
-                        _ => None,
-                    };
-                click(cx, "corner-radius");
-                cx.simulate_keystrokes("secondary-a");
-                cx.simulate_input("6");
-                cx.simulate_keystrokes("enter");
-                settle(cx, &view, "radius applied", |studio| {
-                    corners(studio, 0).is_some_and(|c| c.radius == 6.)
-                });
-                click(cx, "corner-style-chamfer");
-                let chamfer = RectangleCorners {
-                    radius: 6.,
-                    style: CornerStyle::Chamfer,
-                };
-                settle(cx, &view, "style applied", |studio| {
-                    corners(studio, 0) == Some(chamfer)
-                });
-                // The Rectangle tool draws the next rectangle with the same corners.
-                click(cx, "rail-6");
-                click(cx, "shape-menu-rectangle");
-                let from = bed_point(cx, &view, (120., 120.));
-                let to = bed_point(cx, &view, (170., 150.));
-                drag(cx, from, to);
-                settle(cx, &view, "second rectangle", |studio| {
-                    corners(studio, 1) == Some(chamfer)
-                });
-            }
-        }
-    }
+#[gpui::test]
+fn corner_radius_and_style_shape_the_selected_rectangle_and_the_next_one(cx: &mut TestAppContext) {
+    use lasercraft::corners::{CornerStyle, RectangleCorners};
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(900.)));
+    draw_rectangle(cx, &view);
+    let corners = |studio: &Studio, index: usize| match studio.document.shapes.get(index) {
+        Some(Shape::Rectangle { corners, .. }) => Some(*corners),
+        _ => None,
+    };
+    click(cx, "corner-radius");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("6");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "radius applied", |studio| {
+        corners(studio, 0).is_some_and(|c| c.radius == 6.)
+    });
+    click(cx, "corner-style-chamfer");
+    let chamfer = RectangleCorners {
+        radius: 6.,
+        style: CornerStyle::Chamfer,
+        ..Default::default()
+    };
+    settle(cx, &view, "style applied", |studio| {
+        corners(studio, 0) == Some(chamfer)
+    });
+    // One corner left sharp; the last one can't be.
+    click(cx, "corner-top-right");
+    let chamfer = RectangleCorners {
+        keep_sharp: [false, true, false, false],
+        ..chamfer
+    };
+    settle(cx, &view, "corner left sharp", |studio| {
+        corners(studio, 0) == Some(chamfer)
+    });
+    // The Rectangle tool draws the next rectangle with the same corners.
+    click(cx, "rail-6");
+    click(cx, "shape-menu-rectangle");
+    let from = bed_point(cx, &view, (120., 120.));
+    let to = bed_point(cx, &view, (170., 150.));
+    drag(cx, from, to);
+    settle(cx, &view, "second rectangle", |studio| {
+        corners(studio, 1) == Some(chamfer)
+    });
 }
 
 /// A Studio whose preferences are saved under the build directory, so the
@@ -7787,6 +7789,81 @@ fn node_editing_moves_inserts_and_deletes_nodes(cx: &mut TestAppContext) {
             == 5
     });
     click(cx, "node-done");
+    assert!(view.read_with(cx, |studio, _| studio.pen.edit.is_none()));
+}
+
+#[gpui::test]
+fn selected_corners_round_and_bevel_with_a_preview(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(900.)));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = handle.add_rectangle(20., 20., 40., 20.).unwrap();
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":id}],"change":"replace"}),
+    );
+    settle(cx, &view, "selected", |studio| {
+        studio.selection.observed.targets.len() == 1
+    });
+    click(cx, "object-Edit");
+    let revision = view.read_with(cx, |studio, _| studio.metadata.revision);
+    let preview = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |studio, _| {
+            studio
+                .node_corner_preview()
+                .map(|cut| cut.map(|contours| contours[0].nodes.len()))
+        })
+    };
+    // Round, then two corners: the preview shows at once, nothing changes yet.
+    click(cx, "node-round");
+    assert_eq!(preview(cx), None);
+    let corner = bed_point(cx, &view, (60., 20.));
+    cx.simulate_click(corner, Modifiers::none());
+    assert_eq!(preview(cx), Some(Ok(5)));
+    let corner = bed_point(cx, &view, (60., 40.));
+    cx.simulate_click(corner, Modifiers::shift());
+    assert_eq!(preview(cx), Some(Ok(6)));
+    // Two radii of 12 mm don't fit on the 20 mm side: refused, unchanged.
+    type_into(cx, &[("node-corner-size", "12")]);
+    let refused = preview(cx).unwrap().unwrap_err();
+    assert!(refused.contains("doesn't fit there"), "{refused}");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.metadata.revision),
+        revision
+    );
+    type_into(cx, &[("node-corner-size", "5")]);
+    click(cx, "node-corner-apply");
+    let nodes = first_nodes(cx, &view);
+    assert_eq!(nodes[0].nodes.len(), 6);
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.metadata.revision),
+        revision + 1
+    );
+    // The tool stays open for the next corner, bevelled this time.
+    click(cx, "node-bevel");
+    let corner = bed_point(cx, &view, (20., 20.));
+    cx.simulate_click(corner, Modifiers::none());
+    assert_eq!(preview(cx), Some(Ok(7)));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let nodes = first_nodes(cx, &view);
+    let has = |x: f64, y: f64| {
+        (nodes[0].nodes.iter())
+            .any(|n| (n.point.x - x).abs() < 1e-6 && (n.point.y - y).abs() < 1e-6)
+    };
+    assert!(
+        has(25., 20.) && has(20., 25.) && !has(20., 20.),
+        "{nodes:?}"
+    );
+    // Escape closes the tool, then the node editor.
+    cx.simulate_keystrokes("escape");
+    assert!(view.read_with(cx, |studio, _| {
+        studio.node_corner.is_none() && studio.pen.edit.is_some()
+    }));
+    cx.simulate_keystrokes("escape");
     assert!(view.read_with(cx, |studio, _| studio.pen.edit.is_none()));
 }
 

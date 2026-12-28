@@ -798,7 +798,11 @@ mod fill_tests {
             let document = Document {
                 shapes: vec![Shape::Rectangle {
                     reflection: Default::default(),
-                    corners: RectangleCorners { radius: 3., style },
+                    corners: RectangleCorners {
+                        radius: 3.,
+                        style,
+                        ..Default::default()
+                    },
                     transform: Default::default(),
                     id: 1,
                     x: 20.,

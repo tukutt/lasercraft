@@ -33,6 +33,47 @@ pub struct RectangleCorners {
     pub radius: f64,
     #[serde(default)]
     pub style: CornerStyle,
+    /// Corners the radius leaves sharp, not all four: top left, top right,
+    /// bottom right and bottom left of the rectangle before it is mirrored or
+    /// turned.
+    #[serde(default, skip_serializing_if = "none_sharp")]
+    pub keep_sharp: [bool; 4],
+}
+
+fn none_sharp(keep_sharp: &[bool; 4]) -> bool {
+    *keep_sharp == [false; 4]
+}
+
+/// A corner of a rectangle as it lies on the bed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BedCorner {
+    TopLeft,
+    TopRight,
+    BottomRight,
+    BottomLeft,
+}
+
+impl BedCorner {
+    /// Clockwise on the bed.
+    pub const ALL: [Self; 4] = [
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomRight,
+        Self::BottomLeft,
+    ];
+
+    /// Where this corner of `rectangle` is in [`RectangleCorners::keep_sharp`].
+    pub fn index_in(self, rectangle: &Shape) -> Option<usize> {
+        let world = rectangle.world_rectangle_corners().ok()?;
+        let reach = |i: &usize| world[*i].x + world[*i].y;
+        let top_left = (0..4).min_by(|a, b| reach(a).total_cmp(&reach(b)))?;
+        // Its own order runs the other way round when it is mirrored.
+        let (a, b, c) = (world[0], world[1], world[2]);
+        let clockwise = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) > 0.;
+        let steps = self as usize;
+        Some((top_left + if clockwise { steps } else { 4 - steps }) % 4)
+    }
 }
 
 impl RectangleCorners {
@@ -40,7 +81,9 @@ impl RectangleCorners {
         self.radius == 0.0
     }
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.radius.is_finite() && self.radius >= 0.0 {
+        if self.keep_sharp == [true; 4] {
+            Err("Choose at least one corner, or set the radius to 0")
+        } else if self.radius.is_finite() && self.radius >= 0.0 {
             Ok(())
         } else {
             Err("Corner radius must be finite and not negative")
@@ -53,36 +96,51 @@ impl RectangleCorners {
 }
 
 /// The document with the corners of every targeted rectangle set to `radius`
-/// (clamped to half its shorter side) and `style`, or each rectangle's own
-/// style when `style` is None. Refuses targets that hold no rectangle.
+/// (clamped to half its shorter side) and `style`, on the corners `only`
+/// names, the others left sharp. Each rectangle keeps its own style and
+/// choice of corners when these are None. Refuses targets that hold no
+/// rectangle.
 pub fn set_corners(
     document: &Document,
     targets: &[SelectionTarget],
     radius: f64,
     style: Option<CornerStyle>,
+    only: Option<&[BedCorner]>,
 ) -> Result<Document, CompositionError> {
     let probe = RectangleCorners {
         radius,
-        style: CornerStyle::Round,
+        keep_sharp: [only.is_some_and(<[_]>::is_empty); 4],
+        ..Default::default()
     };
     probe.validate().map_err(CompositionError::validation)?;
     let ids = resolve_targets(document, targets)?;
     let mut next = document.clone();
     let mut found = false;
-    for shape in &mut next.shapes {
+    for shape in next.shapes.iter_mut().filter(|s| ids.contains(&s.id())) {
+        let chosen = only.map(|only| {
+            let mut keep_sharp = [true; 4];
+            for index in only.iter().filter_map(|corner| corner.index_in(shape)) {
+                keep_sharp[index] = false;
+            }
+            keep_sharp
+        });
         if let Shape::Rectangle {
-            id,
             width,
             height,
             corners,
             ..
         } = shape
-            && ids.contains(id)
         {
             found = true;
             *corners = RectangleCorners {
                 radius: probe.effective_radius(*width, *height),
                 style: style.unwrap_or(corners.style),
+                // A sharp rectangle has no corners to choose from.
+                keep_sharp: if radius == 0. {
+                    [false; 4]
+                } else {
+                    chosen.unwrap_or(corners.keep_sharp)
+                },
             };
         }
     }
@@ -126,12 +184,15 @@ pub fn rectangle_geometry(
         return Err(CurveError::InvalidGeometry);
     }
     let c = reflection.corners(x, y, x + width, y + height);
-    let r = corners.effective_radius(width, height);
-    let start = add(c[0], direction(c[0], c[1]), r);
+    let radius = corners.effective_radius(width, height);
+    let radii = corners
+        .keep_sharp
+        .map(|sharp| if sharp { 0. } else { radius });
+    let start = add(c[0], direction(c[0], c[1]), radii[0]);
     let mut segments = Vec::with_capacity(8);
     let mut current = start;
     for i in 1..=4 {
-        let corner = c[i % 4];
+        let (corner, r) = (c[i % 4], radii[i % 4]);
         let u_in = direction(c[i - 1], corner);
         let u_out = direction(corner, c[(i + 1) % 4]);
         let edge_end = add(corner, u_in, -r);
@@ -185,7 +246,11 @@ mod tests {
             20.0,
             40.0,
             30.0,
-            RectangleCorners { radius, style },
+            RectangleCorners {
+                radius,
+                style,
+                ..Default::default()
+            },
         )
         .unwrap();
         let points = processing_polyline(&geometry, CurveTransform::default())
@@ -221,6 +286,69 @@ mod tests {
         assert_eq!(area(CornerStyle::Round, 0.0, Default::default()), box_area);
     }
 
+    /// The corner cut off is where it was asked for on the bed, whichever way
+    /// the rectangle is turned or mirrored.
+    #[test]
+    fn corners_are_chosen_one_by_one_as_they_lie_on_the_bed() {
+        use kurbo::{ParamCurveMoments, Shape as _};
+        for (turn, mirrored) in [
+            (0., false),
+            (0., true),
+            (90., false),
+            (90., true),
+            (-100., false),
+        ] {
+            let mut document = Document::default();
+            document.shapes.push(Shape::Rectangle {
+                id: 1,
+                reflection: RectangleReflection {
+                    x: mirrored,
+                    y: false,
+                },
+                corners: Default::default(),
+                x: -20.,
+                y: -15.,
+                width: 40.,
+                height: 30.,
+                transform: CurveTransform::from_affine(
+                    kurbo::Affine::rotate(f64::to_radians(turn))
+                        .then_translate((100., 100.).into()),
+                )
+                .unwrap(),
+            });
+            let targets = [SelectionTarget::Shape { id: 1 }];
+            for (corner, x, y) in [
+                (BedCorner::TopLeft, -1., -1.),
+                (BedCorner::TopRight, 1., -1.),
+                (BedCorner::BottomRight, 1., 1.),
+                (BedCorner::BottomLeft, -1., 1.),
+            ] {
+                let chamfer = Some(CornerStyle::Chamfer);
+                let next = set_corners(&document, &targets, 5., chamfer, Some(&[corner])).unwrap();
+                let path = crate::path_ops::world_path(&next.shapes[0]).unwrap();
+                assert!((path.area().abs() - (1200. - 12.5)).abs() < 1e-6);
+                // The outline's middle moved away from the corner cut off.
+                let moments = path.moments();
+                let (dx, dy) = (
+                    moments.moment_x / path.area() - 100.,
+                    moments.moment_y / path.area() - 100.,
+                );
+                assert!(dx * x < 0. && dy * y < 0., "{corner:?} {turn} {mirrored}");
+                // Another radius keeps the choice; 0 drops it.
+                let again = set_corners(&next, &targets, 4., None, None).unwrap();
+                let kept = |d: &Document| match &d.shapes[0] {
+                    Shape::Rectangle { corners, .. } => corners.keep_sharp,
+                    _ => unreachable!(),
+                };
+                assert_eq!(kept(&again), kept(&next));
+                let sharp = set_corners(&next, &targets, 0., None, None).unwrap();
+                assert_eq!(kept(&sharp), [false; 4]);
+            }
+            let none = set_corners(&document, &targets, 5., None, Some(&[])).unwrap_err();
+            assert!(none.to_string().contains("at least one corner"), "{none}");
+        }
+    }
+
     #[test]
     fn radius_is_clamped_to_half_the_shorter_side() {
         let full = area(CornerStyle::Round, 15.0, Default::default());
@@ -230,6 +358,7 @@ mod tests {
         let corners = RectangleCorners {
             radius: 90.0,
             style: CornerStyle::Round,
+            ..Default::default()
         };
         assert_eq!(corners.effective_radius(40.0, 30.0), 15.0);
         assert!(

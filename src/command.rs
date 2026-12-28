@@ -949,7 +949,7 @@ commands! {
     CreateRectangle(CreateRectangleArgs) = EDIT.guarded(),
     /// Set the corner radius (mm, clamped to half the shorter side; 0 is sharp) and optional
     /// style (round, inverted_round, chamfer; omitted keeps each rectangle's) of the rectangles
-    /// among explicit targets, in one undoable edit.
+    /// among explicit targets, on all corners or the ones named, in one undoable edit.
     SetCornerRadius(SetCornerRadiusArgs) = EDIT.guarded(),
     /// Set the length, the direction or both of one line in one undoable edit; its start stays
     /// put.
@@ -2811,6 +2811,11 @@ pub struct SetCornerRadiusArgs {
     pub radius: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<crate::corners::CornerStyle>,
+    /// The corners it applies to, as they lie on the bed; the others stay sharp. Omitted keeps
+    /// each rectangle's choice, at first all four.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 4))]
+    pub corners: Option<Vec<crate::corners::BedCorner>>,
     /// Optional selection guard: ordered normalized targets and epoch must match.
     #[serde(
         default,

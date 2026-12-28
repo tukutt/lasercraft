@@ -1217,6 +1217,7 @@ fn ordinary_planning_routes_a_rounded_rectangle_on_its_arcs() {
             corners: crate::corners::RectangleCorners {
                 radius: 2.,
                 style: crate::corners::CornerStyle::Round,
+                ..Default::default()
             },
             transform: Default::default(),
         },
