@@ -1,0 +1,6 @@
+# Rootless Podman: your own user is user 1000 inside, so that the data and
+# projects folders stay yours.
+# podman compose -f compose.yml -f compose.podman.yml up -d
+services:
+  lasercraft:
+    userns_mode: "keep-id:uid=1000,gid=1000"

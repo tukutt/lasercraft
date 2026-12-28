@@ -994,10 +994,16 @@ impl Studio {
 
 fn open_panel_window(studio: Entity<Studio>, f: lasercraft::panels::Floating, cx: &mut App) {
     let panel = f.panel;
+    let title = SharedString::from(format!("{} – Lasercraft", panel.title()));
     let options = WindowOptions {
         show: true,
         focus: true,
         app_id: Some("lasercraft".into()),
+        // Window managers place a window by the title it opens with.
+        titlebar: Some(TitlebarOptions {
+            title: Some(title),
+            ..Default::default()
+        }),
         window_min_size: Some(size(px(160.), px(120.))),
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -1008,7 +1014,6 @@ fn open_panel_window(studio: Entity<Studio>, f: lasercraft::panels::Floating, cx
     };
     let view = studio.clone();
     let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-        window.set_window_title(&format!("{} – Lasercraft", panel.title()));
         let weak = view.downgrade();
         // Closing the window docks the panel again.
         window.on_window_should_close(cx, move |_, cx| {

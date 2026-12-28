@@ -70,6 +70,9 @@ This installs `lasercraft`, `lasercraft-cli` and `lasercraft-mcp`.
 `cargo install lasercraft-simulator --locked` adds the simulator, for trying
 Lasercraft without a laser.
 
+To run it in a container and use it from a browser, see
+[docker/README.md](docker/README.md).
+
 ## Build and run
 
 You need [rustup](https://rustup.rs). The toolchain version is pinned in

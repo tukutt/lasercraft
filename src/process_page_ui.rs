@@ -2559,7 +2559,7 @@ impl Studio {
                 .child(div().absolute().left(px(86.)).top(px(25.))
                     .w(px(32.)).h(px(15.)).bg(rgb(0x757983)))
                 .child(div().absolute().left(px(78.)).top(px(42.))
-                    .text_color(rgb(palette().danger)).child("＋"))
+                    .text_color(rgb(palette().danger)).child("+"))
                 .child(div().absolute().right(px(54.)).top(px(32.))
                     .text_color(rgb(palette().success)).child("↕")))
             .child(div().mt(px(8.)).text_size(px(12.)).child("Auto-measure"))
@@ -3044,7 +3044,7 @@ impl Studio {
                             this.process_tip_open = None;
                             cx.notify();
                         }))))
-                .child(div().text_size(px(13.)).child("Power is set to 1% for one or more objects，which may affect the processing results. Want to continue?"))
+                .child(div().text_size(px(13.)).child("Power is set to 1% for one or more objects, which may affect the processing results. Want to continue?"))
                 .child(div().flex().justify_end().gap(px(16.))
                     .child(div().id("process-tip-continue").debug_selector(|| "process-tip-continue".into()).px(px(14.)).py(px(8.)).border_1()
                         .border_color(rgb(palette().border)).rounded(px(5.)).cursor_pointer().child("Continue")
