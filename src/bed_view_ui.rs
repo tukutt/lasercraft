@@ -1388,7 +1388,12 @@ impl Studio {
                 .gap_x(px(8.))
                 .gap_y(px(4.))
                 .child(operations)
-                .child(self.node_edit_button(cx))
+                .when(!self.panels.is_visible(Panel::Properties), |bar| {
+                    bar.when(self.panels.toolbars.geometry_fields, |bar| {
+                        bar.child(self.geometry_row(cx))
+                    })
+                    .child(self.node_edit_button(cx))
+                })
                 .child(self.compound_button(cx))
                 .child(self.offset_button(cx))
                 .when_some(primary_composition, |bar, (action, label)| {
@@ -1396,6 +1401,7 @@ impl Studio {
                     bar.child(
                         div()
                             .id("composition-primary")
+                            .debug_selector(|| "composition-primary".into())
                             .focusable()
                             .tab_stop(true)
                             .focus_visible(|style| style.bg(rgb(palette().accent_soft)))

@@ -700,6 +700,7 @@ impl Studio {
             .gap(px(6.))
             .children(self.corner_controls(cx))
             .children(self.shape_options(cx))
+            .children(self.edit_nodes_option(cx))
             .children(self.clip_mask_controls(cx))
             .children(self.code_controls(cx))
             .children(self.text_attach_control(cx))
@@ -929,7 +930,7 @@ impl Studio {
             if !singleton_vector && !bitmap_active {
                 material_title =
                     objects_ui::summary(&self.document, &self.selection.observed.targets);
-                material_context = "Only edited values change on each object".into();
+                material_context = "Only edited values change".into();
             }
             p = p
                 .child(segments)

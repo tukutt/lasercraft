@@ -293,9 +293,9 @@ impl Studio {
             ""
         }
     }
-    /// X, Y, W, H and angle of the selection, with the points they refer to.
-    pub(super) fn transform_fields(&self, cx: &mut Context<Self>) -> Div {
-        let aspect = div()
+    /// Keeps width and height in proportion while either is typed.
+    fn aspect_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
             .id("transform-aspect")
             .debug_selector(|| "transform-aspect".into())
             .flex_shrink_0()
@@ -340,12 +340,39 @@ impl Studio {
                     this.transform_aspect = !this.transform_aspect;
                 }
                 cx.notify();
-            }));
-        let units = self
-            .transform_draft
+            }))
+    }
+
+    fn transform_units(&self) -> &'static str {
+        self.transform_draft
             .as_ref()
             .map_or(self.display_units, |draft| draft.units)
-            .label();
+            .label()
+    }
+
+    /// X, Y, W and H on one row, for the toolbar while Properties is closed.
+    pub(super) fn geometry_row(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .debug_selector(|| "toolbar-geometry".into())
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.))
+            .child(self.inline_transform_input(0, cx))
+            .child(self.inline_transform_input(1, cx))
+            .child(self.inline_transform_input(2, cx))
+            .child(self.aspect_button(cx))
+            .child(self.inline_transform_input(3, cx))
+            .child(
+                div()
+                    .text_color(rgb(palette().text_muted))
+                    .child(self.transform_units()),
+            )
+    }
+
+    /// X, Y, W, H and angle of the selection, with the points they refer to.
+    pub(super) fn transform_fields(&self, cx: &mut Context<Self>) -> Div {
+        let units = self.transform_units();
         let row = || div().flex().items_center().gap(px(6.));
         div()
             .px(px(16.))
@@ -354,27 +381,31 @@ impl Studio {
             .flex_col()
             .gap(px(8.))
             .child(
-                row()
-                    .child(self.anchor_picker(false, cx))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .child(
-                                row()
-                                    .child(self.inline_transform_input(0, cx))
-                                    .child(div().w(px(26.)).flex_shrink_0())
-                                    .child(self.inline_transform_input(1, cx)),
-                            )
-                            .child(
-                                row()
-                                    .child(self.inline_transform_input(2, cx))
-                                    .child(aspect)
-                                    .child(self.inline_transform_input(3, cx)),
-                            ),
-                    )
-                    .child(div().text_color(rgb(palette().text_muted)).child(units)),
+                row().child(self.anchor_picker(false, cx)).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            row()
+                                .child(self.inline_transform_input(0, cx))
+                                .child(
+                                    div()
+                                        .w(px(26.))
+                                        .flex_shrink_0()
+                                        .text_center()
+                                        .text_color(rgb(palette().text_muted))
+                                        .child(units),
+                                )
+                                .child(self.inline_transform_input(1, cx)),
+                        )
+                        .child(
+                            row()
+                                .child(self.inline_transform_input(2, cx))
+                                .child(self.aspect_button(cx))
+                                .child(self.inline_transform_input(3, cx)),
+                        ),
+                ),
             )
             .child(
                 row()
@@ -383,7 +414,7 @@ impl Studio {
                     .child(
                         div()
                             .text_color(rgb(palette().text_muted))
-                            .child("Turns around this point"),
+                            .child("Rotation centre"),
                     ),
             )
     }

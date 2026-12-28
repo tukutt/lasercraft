@@ -119,6 +119,7 @@ fn items(menu: EditorMenu) -> Option<&'static [Item]> {
             A(X::HistoryPanel),
             A(X::DockSelectionToolbar),
             A(X::TabsBesideMenus),
+            A(X::GeometryInToolbar),
             A(X::SwapPanels),
             A(X::ResetLayout),
             A(X::CompactLayout),

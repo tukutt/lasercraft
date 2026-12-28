@@ -199,7 +199,7 @@ impl Studio {
         let corners = self.shown_rectangle_corners()?;
         let input = self.corner_field.as_ref()?.input.clone();
         let focus_input = input.clone();
-        let mut row = div()
+        let row = div()
             .flex()
             .flex_wrap()
             .max_w_full()
@@ -232,9 +232,10 @@ impl Studio {
                     ))
                     .child(Input::new(&input)),
             );
+        let mut styles = div().flex().gap(px(3.));
         for (style, key, label) in STYLES {
             let active = corners.style == style;
-            row = row.child(
+            styles = styles.child(
                 div()
                     .id(SharedString::from(format!("corner-style-{key}")))
                     .debug_selector(move || format!("corner-style-{key}"))
@@ -258,7 +259,7 @@ impl Studio {
                     })),
             );
         }
-        Some(row.when(!corners.is_sharp(), |row| {
+        Some(row.child(styles).when(!corners.is_sharp(), |row| {
             row.child(self.corner_toggles(cx))
         }))
     }

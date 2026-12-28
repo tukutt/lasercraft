@@ -291,6 +291,68 @@ fn toolbars_dock_at_the_top_float_and_move_by_their_grips(cx: &mut TestAppContex
     }
 }
 
+/// With Properties open the toolbar holds quick actions only; closed, it has
+/// node editing and, if asked for, the position and size fields.
+#[gpui::test]
+fn the_toolbar_keeps_quick_actions_and_stands_in_for_a_closed_panel(cx: &mut TestAppContext) {
+    use lasercraft::keymap::Action;
+    let (view, cx) = open(cx, Studio::new());
+    draw_rectangle(cx, &view);
+    let run = |cx: &mut VisualTestContext, action: Action| {
+        view.update_in(cx, |s, window, cx| {
+            s.perform_action(action, window, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    for id in [
+        "object-Arrange",
+        "object-Align",
+        "object-Reflect",
+        "object-Offset",
+    ] {
+        bounds(cx, id);
+    }
+    assert!(cx.debug_bounds("object-Edit").is_none());
+    bounds(cx, "path-edit-nodes");
+    // Nothing in the panel reaches past its edge.
+    let panel = bounds(cx, "properties-panel");
+    for id in [
+        "transform-input-1",
+        "corner-style-chamfer",
+        "rotation-pivot",
+    ] {
+        assert!(bounds(cx, id).right() <= panel.right() - px(16.), "{id}");
+    }
+
+    // Asked for, the fields still stay in the open panel only.
+    run(cx, Action::GeometryInToolbar);
+    assert!(cx.debug_bounds("toolbar-geometry").is_none());
+    run(cx, Action::PropertiesPanel);
+    assert!(cx.debug_bounds("transform-input-4").is_none());
+    let row = cx
+        .debug_bounds("toolbar-geometry")
+        .expect("fields in the toolbar");
+    let field = cx.debug_bounds("transform-input-0").unwrap();
+    assert!(row.contains(&field.center()));
+    let before = view.read_with(cx, |s, _| s.document.shapes[0].bounds());
+    cx.simulate_click(field.center(), Modifiers::none());
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("77");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "moved from the toolbar", |s| {
+        let now = s.document.shapes[0].bounds();
+        now.0 == 77. && now.2 == before.2
+    });
+    let edit = cx.debug_bounds("object-Edit").unwrap();
+    cx.simulate_click(edit.center(), Modifiers::none());
+    assert!(view.read_with(cx, |s, _| s.pen.edit.is_some()));
+    view.update(cx, |s, _| s.finish_node_edit());
+
+    run(cx, Action::GeometryInToolbar);
+    assert!(cx.debug_bounds("toolbar-geometry").is_none());
+}
+
 #[gpui::test]
 fn open_recent_entries_are_removed_by_their_button_delete_and_clear(cx: &mut TestAppContext) {
     let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -956,9 +1018,8 @@ fn the_object_tab_shows_line_path_and_group_options(cx: &mut TestAppContext) {
         )
     });
     bounds(cx, "group-count");
-    click(cx, "group-ungroup");
+    click(cx, "composition-primary");
     settle(cx, &view, "ungrouped", |s| s.document.groups.is_empty());
-    assert!(cx.debug_bounds("group-ungroup").is_none());
 }
 
 fn action(handle: &SessionHandle, name: &str, args: serde_json::Value) -> serde_json::Value {
@@ -7841,7 +7902,7 @@ fn node_editing_moves_inserts_and_deletes_nodes(cx: &mut TestAppContext) {
     settle(cx, &view, "selected", |studio| {
         studio.selection.observed.targets.len() == 1
     });
-    click(cx, "object-Edit");
+    click(cx, "path-edit-nodes");
     view.read_with(cx, |studio, _| {
         assert!(studio.pen.edit.is_some(), "{}", studio.message)
     });
@@ -7907,7 +7968,7 @@ fn selected_corners_round_and_bevel_with_a_preview(cx: &mut TestAppContext) {
     settle(cx, &view, "selected", |studio| {
         studio.selection.observed.targets.len() == 1
     });
-    click(cx, "object-Edit");
+    click(cx, "path-edit-nodes");
     let revision = view.read_with(cx, |studio, _| studio.metadata.revision);
     let preview = |cx: &mut VisualTestContext| {
         view.read_with(cx, |studio, _| {
@@ -8607,7 +8668,7 @@ fn node_editing_ends(cx: &mut TestAppContext, switch_tool: bool) {
     settle(cx, &view, "selected", |studio| {
         studio.selection.observed.targets.len() == 1
     });
-    click(cx, "object-Edit");
+    click(cx, "path-edit-nodes");
     assert!(view.read_with(cx, |studio, _| studio.pen.edit.is_some()));
     if switch_tool {
         view.update(cx, |studio, _| studio.change_draw_tool(Tool::Rectangle));
