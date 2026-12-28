@@ -73,11 +73,15 @@ pub(crate) fn fixture(
     } else {
         handle.add_rectangle(10., 10., 2., 2.).unwrap();
         let (document, vector, _) = handle.editor_snapshot();
-        action(
-            &handle,
-            "set_vector_operation",
-            json!({"shape_id":document.shapes[0].id(), "operation":kind, "expected_selection_epoch":vector.selection_epoch}),
-        );
+        if kind == "foil" {
+            action(&handle, "set_tool", json!({"tool":"hot_foil_pen"}));
+        } else {
+            action(
+                &handle,
+                "set_vector_operation",
+                json!({"shape_id":document.shapes[0].id(), "operation":kind, "expected_selection_epoch":vector.selection_epoch}),
+            );
+        }
     }
     action(
         &handle,

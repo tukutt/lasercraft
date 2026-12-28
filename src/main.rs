@@ -82,6 +82,7 @@ mod text_creation_ui;
 mod text_editing_ui;
 mod text_toolbar_ui;
 mod theme;
+mod tool_ui;
 mod toolbars_ui;
 mod topbar_ui;
 mod trace_ui;
@@ -131,6 +132,7 @@ use lasercraft::{
         CommandRequest, LiveReply, SessionHandle, SessionMetadata, SessionOwner, SessionServer,
     },
     svg_import::SvgUnitProfile,
+    tool::Tool as SheetTool,
     transport::upload_session::{CompletionPolicy, ProcessingSnapshot},
 };
 use lasercraft::{model::ProcessingDocumentOrdering, processing::ProcessingDocumentPreview};

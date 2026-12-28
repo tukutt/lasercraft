@@ -163,7 +163,9 @@ impl Studio {
                     format!(
                         "Layer {} · {} · {} objects",
                         row.layer,
-                        row.settings.active_operation.label(),
+                        self.document
+                            .tool
+                            .operation_label(row.settings.active_operation),
                         row.objects
                     ),
                 )

@@ -43,10 +43,12 @@ fn fixture(
                 transform: Default::default(),
             });
             document.initialize_vector_bindings();
+            if kind == "foil" {
+                document.tool = crate::tool::Tool::HotFoilPen;
+            }
             document.processing_settings[0].active_operation = match kind {
                 "cut" => crate::material_context::VectorOperation::Cut,
                 "score" => crate::material_context::VectorOperation::Score,
-                "foil" => crate::material_context::VectorOperation::Foil,
                 _ => crate::material_context::VectorOperation::Fill,
             };
             state

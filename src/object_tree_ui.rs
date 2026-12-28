@@ -610,7 +610,7 @@ impl Studio {
                 })),
         );
         if let Some(op) = row.operation {
-            line = line.child(operation_badge(op));
+            line = line.child(operation_badge(self.document.tool, op));
         }
         let id = format!("object-output-{target:?}");
         line = line.child(
@@ -883,7 +883,7 @@ impl Studio {
 }
 
 /// The coloured letter that marks an operation in the Objects panel.
-pub(super) fn operation_badge(operation: VectorOperation) -> Div {
+pub(super) fn operation_badge(tool: SheetTool, operation: VectorOperation) -> Div {
     div()
         .size(px(14.))
         .flex_shrink_0()
@@ -891,10 +891,10 @@ pub(super) fn operation_badge(operation: VectorOperation) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(3.))
-        .bg(rgb(objects_ui::colour(operation)))
+        .bg(rgb(objects_ui::colour(tool, operation)))
         .text_size(px(9.))
         .text_color(rgb(palette().on_accent))
-        .child(&operation.label()[..1])
+        .child(&tool.operation_label(operation)[..1])
 }
 
 /// The small Output switch on Objects and Layers rows.

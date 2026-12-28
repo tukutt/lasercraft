@@ -458,6 +458,7 @@ impl SessionHandle {
                 | Command::SetProcessingMode(_)
                 | Command::SetPlanningKeys(_)
                 | Command::SetProcessingOrdering(_)
+                | Command::SetTool(_)
                 | Command::SetTargetsLayer(_)
                 | Command::SetLayer(_)
                 | Command::MoveLayer(_)

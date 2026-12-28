@@ -14,8 +14,6 @@ pub enum VectorOperation {
     Score,
     Fill,
     Cut,
-    /// Hot foil pen on the accessory side; no laser output.
-    Foil,
     /// Notes for people: labels, arrows, glue-up marks. Shown on the canvas
     /// and saved, but never planned, framed, estimated or sent to the laser.
     Info,
@@ -27,7 +25,6 @@ impl VectorOperation {
             Self::Score => "Score",
             Self::Fill => "Engrave",
             Self::Cut => "Cut",
-            Self::Foil => "Foil",
             Self::Info => "Info",
         }
     }
@@ -40,7 +37,7 @@ impl VectorOperation {
         match self {
             Self::Score => Ok(ProcessingMode::Score),
             Self::Cut => Ok(ProcessingMode::Cut),
-            Self::Fill | Self::Foil => Err(DocumentError::ActiveFillUnsupported),
+            Self::Fill => Err(DocumentError::ActiveFillUnsupported),
             Self::Info => Err("Info objects are notes and are never processed".into()),
         }
     }
@@ -49,7 +46,6 @@ impl VectorOperation {
             Self::Score => "VECTOR_ENGRAVING",
             Self::Fill => "FILL_VECTOR_ENGRAVING",
             Self::Cut => "VECTOR_CUTTING",
-            Self::Foil => "HOT_PEN",
             Self::Info => "INFO",
         }
     }
@@ -582,7 +578,7 @@ pub struct VectorAssignment {
     pub score: RetainedProfile<ProcessSettings>,
     pub fill: RetainedProfile<FillSettings>,
     pub cut: RetainedProfile<ProcessSettings>,
-    /// Hot foil pen settings, kept while another operation is active.
+    /// Hot foil pen settings, kept while the sheet uses another tool.
     #[serde(
         default = "default_foil_profile",
         skip_serializing_if = "is_default_foil_profile"
@@ -616,7 +612,6 @@ impl VectorAssignment {
             VectorOperation::Score => &self.score.origin,
             VectorOperation::Fill => &self.fill.origin,
             VectorOperation::Cut => &self.cut.origin,
-            VectorOperation::Foil => &self.foil.origin,
             // Info has no settings of its own; it keeps the Score profile.
             VectorOperation::Info => &self.score.origin,
         }

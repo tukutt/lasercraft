@@ -222,11 +222,11 @@ pub enum PlanarJobError {
         "Kerf offset is too large for this shape (object #{object_id}). Use a smaller Kerf offset or turn it off."
     )]
     KerfTooLarge { object_id: u64 },
-    /// A job runs either the laser or the hot foil pen, not both.
+    /// The hot foil pen follows lines; images are laser work.
     #[error(
-        "This job mixes Foil with laser operations. Turn off output for the Foil layers or the laser layers and process them separately."
+        "The hot foil pen can't transfer images (object #{object_id}). Turn off its output, or choose the Laser tool."
     )]
-    MixedTools,
+    ImageNeedsLaser { object_id: u64 },
     /// One job uses one pen tip; changing tips needs hands on the machine.
     #[error(
         "This job uses more than one foil pen tip. Give every Foil layer the tip that is fitted, or process each tip separately."
@@ -780,7 +780,7 @@ impl ErrorCode for PlanarJobError {
             Self::OutsideBed { .. } => "job_outside_bed",
             Self::KerfTooLarge { .. } => "job_kerf_too_large",
             Self::FocusOutOfRange { .. } => "job_focus_out_of_range",
-            Self::MixedTools => "job_mixed_tools",
+            Self::ImageNeedsLaser { .. } => "job_image_needs_laser",
             Self::MixedFoilTips => "job_foil_mixed_tips",
             Self::Foil { .. } => "job_foil_invalid",
             _ => "validation_error",

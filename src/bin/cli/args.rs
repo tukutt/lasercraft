@@ -11,6 +11,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "process",
+        "set-tool",
+        "set_tool",
+        "Choose the tool the sheet is made with: laser or hot_foil_pen",
+    ),
+    (
+        "process",
         "set-ordering",
         "set_processing_ordering",
         "Choose Document order, manual layer/priority, or explicit Auto inner-first/nearby ordering",
@@ -838,6 +844,8 @@ pub fn cli() -> Command {
                 "Requires --socket and JSON with setting and integer value; expected_connection_epoch defaults to the current one.\nSettings: cut_level or engrave_level (0..4), purifier_timeout (1..600 seconds). No document guards or standalone fallback."
             } else if action == "set_processing_ordering" {
                 "JSON: {\"ordering\":\"auto_contained_nearby\"}. Also document_order or stable_layer_priority.\nAttached edits require --socket, --expected-document-id and --expected-revision.\nAuto requires a separate explicit routing start in process set-context; it never falls back to another order."
+            } else if action == "set_tool" {
+                "JSON: {\"tool\":\"hot_foil_pen\"} or {\"tool\":\"laser\"}.\nObjects keep their laser operation and settings.\nAttached edits require --socket, --expected-document-id and --expected-revision."
             } else if action == "set_ordinary_process_context" {
                 "Requires --socket, --expected-document-id and --expected-revision. JSON includes selection; expected_selection_revision defaults to the current one.\nFor Auto add selection.routing_start={\"kind\":\"offline_emitted\",\"x_um\":15000,\"y_um\":15000}.\nCoordinates are integer micrometres in emitted/output space, each -1000000000..1000000000. This is a routing heuristic, not an emitted move or live position authority. observed_head is unsupported.\nselection also requires accessory_policy, material and placement. Read process context for accepted revisions; process prepare never uploads or starts."
             } else if attached {
@@ -853,6 +861,7 @@ pub fn cli() -> Command {
                 action,
                 "set_device_setting"
                     | "set_processing_ordering"
+                    | "set_tool"
                     | "set_ordinary_process_context"
                     | "set_preparation_distance"
                     | "prepare_observed_regional_frame_candidate"

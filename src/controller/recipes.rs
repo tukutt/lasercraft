@@ -58,16 +58,12 @@ impl Controller {
         {
             return Ok(RecipeSettings::Bitmap(*engrave));
         }
+        self.document().require_laser()?;
         let binding = self.document().vector_assignment(id)?;
         Ok(match binding.active_operation {
             VectorOperation::Score => RecipeSettings::Score(binding.score.settings),
             VectorOperation::Fill => RecipeSettings::Fill(binding.fill.settings.clone()),
             VectorOperation::Cut => RecipeSettings::Cut(binding.cut.settings),
-            VectorOperation::Foil => {
-                return Err(CompositionError::validation(
-                    "Recipes are for laser settings; Foil has none",
-                ));
-            }
             VectorOperation::Info => {
                 return Err(CompositionError::validation(
                     "Recipes are for laser settings; Info has none",

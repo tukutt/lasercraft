@@ -909,11 +909,12 @@ fn processes_a_design_to_the_simulator(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(output);
 }
 
-/// Foil through the window: choose Foil and its settings in Properties, then
+/// Foil through the window: choose the pen and its settings in Properties, then
 /// Process sends a hot pen task to a simulator with the pen fitted.
 #[gpui::test]
 fn foil_settings_in_properties_reach_the_simulator_as_a_hot_pen_task(cx: &mut TestAppContext) {
     use lasercraft::material_context::{FoilStyle, FoilTip, VectorOperation};
+    use lasercraft::tool::Tool;
     let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
     simulator
         .operator(json!({"action":"head","value":{"driving":3,"drived":44,"drivingLock":1,"drivingError":0}}))
@@ -942,10 +943,15 @@ fn foil_settings_in_properties_reach_the_simulator_as_a_hot_pen_task(cx: &mut Te
             .document
             .vector_assignment(id)
             .ok()
-            .filter(|b| b.active_operation == VectorOperation::Foil)
+            .filter(|_| studio.document.tool == Tool::HotFoilPen)
             .map(|b| b.foil.settings)
     };
-    click(cx, "mode-3");
+    click(cx, "mode-2");
+    settle(cx, &view, "rectangle is Cut", |studio| {
+        let binding = studio.document.vector_assignment(id).unwrap();
+        binding.active_operation == VectorOperation::Cut
+    });
+    click(cx, "tool-1");
     settle(cx, &view, "rectangle is Foil", |studio| {
         foil(studio).is_some()
     });
@@ -976,6 +982,21 @@ fn foil_settings_in_properties_reach_the_simulator_as_a_hot_pen_task(cx: &mut Te
         description.contains(r#""tool_type":"Hot_Pen""#),
         "{description}"
     );
+    // The laser still cuts the rectangle: the pen changed nothing of it.
+    action(
+        &view.read_with(cx, |studio, _| studio.handle.clone()),
+        "set_tool",
+        json!({"tool":"laser"}),
+    );
+    settle(cx, &view, "laser again", |studio| {
+        studio.document.tool == Tool::Laser
+            && studio
+                .document
+                .vector_assignment(id)
+                .unwrap()
+                .active_operation
+                == VectorOperation::Cut
+    });
     drop(view);
     drop(simulator);
     let _ = std::fs::remove_dir_all(output);
@@ -6944,8 +6965,8 @@ fn a_layer_set_to_info_keeps_its_labels_off_the_laser(cx: &mut TestAppContext) {
     settle(cx, &view, "layer 2 selected", |studio| {
         studio.selected_layer() == Some(2)
     });
-    // Info is the last choice beside Score, Engrave, Cut and Foil.
-    click(cx, "mode-4");
+    // Info is the last choice beside Score, Engrave and Cut.
+    click(cx, "mode-3");
     settle(cx, &view, "layer 2 is Info", |studio| {
         studio
             .document

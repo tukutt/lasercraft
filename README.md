@@ -36,8 +36,8 @@ an AI assistant can work on the same project you see on screen.
   objects, and split a project across several sheets.
 - **Templates and generators.** Start from editable boxes, coasters, gift tags
   and place mats, or generate a box or a jigsaw puzzle to size.
-- **Set up the job.** Mark each object as Score, Engrave, Cut, Foil (the hot
-  foil pen) or Info (notes that never reach the laser), set power, speed and
+- **Set up the job.** Choose the tool (laser or hot foil pen), mark
+  each object as Score, Engrave, Cut or Info (notes that never reach the laser), set power, speed and
   passes per layer, pick a material, and burn a material test grid to find
   settings.
 - **Preview.** See the laser path, travel moves and an estimated time before

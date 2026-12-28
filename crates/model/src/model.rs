@@ -1486,6 +1486,9 @@ pub struct Document {
     /// Closed shapes that clip images and other shapes (Studio's Mask).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clip_masks: Vec<crate::clip_mask::ClipMask>,
+    /// The tool the whole sheet is made with.
+    #[serde(default, skip_serializing_if = "crate::tool::Tool::is_laser")]
+    pub tool: crate::tool::Tool,
     pub processing_ordering: ProcessingDocumentOrdering,
     pub planning_assignments: Vec<PlanningAssignment>,
     pub output_scopes: Vec<crate::output::OutputScopeState>,
@@ -1531,6 +1534,7 @@ impl Default for Document {
             shapes: Vec::new(),
             processing_settings: Vec::new(),
             material_contexts: Vec::new(),
+            tool: Default::default(),
             processing_ordering: ProcessingDocumentOrdering::DocumentOrder,
             planning_assignments: Vec::new(),
             groups: Vec::new(),
@@ -2415,6 +2419,7 @@ mod tests {
                 .into(),
             ],
             material_contexts: Vec::new(),
+            tool: Default::default(),
             processing_ordering: ProcessingDocumentOrdering::DocumentOrder,
             planning_assignments: Vec::new(),
             groups: vec![],

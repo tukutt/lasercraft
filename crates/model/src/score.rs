@@ -570,6 +570,7 @@ pub fn compile_score_document(
 ) -> Result<ScoreDocumentPreview, ScoreDocumentError> {
     document
         .validate_for_processing()
+        .and_then(|()| document.require_laser())
         .map_err(|_| ScoreDocumentError::InvalidDocument)?;
     if document
         .output_shapes(crate::output::OutputScope::PRIMARY)

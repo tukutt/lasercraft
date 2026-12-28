@@ -6,8 +6,8 @@ pub use lasercraft_model::{
     index, io, layer_ordering, layers, material_catalogue, material_context, material_test,
     measure, model, native_spaced, native_uniform, nesting, node_edit, object_state, output,
     path_edit, path_ops, pdf_import, picture, primitives, project, raster, raster_preprocess,
-    recipe_library, score, snapping, svg_import, text, text_variables, trace, trim, vector_fill,
-    warp, xs_import,
+    recipe_library, score, snapping, svg_import, text, text_variables, tool, trace, trim,
+    vector_fill, warp, xs_import,
 };
 pub use lasercraft_plan::{
     accessory_policy, automatic_vector_mapping, automatic_vector_ordering, foil, framing, job,

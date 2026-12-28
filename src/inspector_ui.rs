@@ -155,7 +155,7 @@ impl Studio {
                             div()
                                 .size(px(7.))
                                 .rounded_full()
-                                .bg(rgb(objects_ui::colour(op))),
+                                .bg(rgb(objects_ui::colour(self.document.tool, op))),
                         )
                     })
                     .child(label)
@@ -354,7 +354,8 @@ impl Studio {
             .flex()
             .flex_col()
             .text_color(rgb(palette().text))
-            .child(self.device_card(cx));
+            .child(self.device_card(cx))
+            .child(self.tool_row(cx));
         p = p.child(
             div()
                 .h(px(34.))

@@ -7,18 +7,24 @@ use lasercraft_model::{
     material_context::VectorOperation,
     model::{Document, GroupMember, Shape},
     output::{self, OutputScope, OutputState},
+    tool::Tool,
 };
 use std::collections::{HashMap, HashSet};
 
 pub fn operation(document: &Document, id: u64) -> VectorOperation {
     operations(document)(id)
 }
-/// Each shape's operation, looked up by id.
+/// Each shape's operation as the sheet's tool sees it, looked up by id.
 pub fn operations(document: &Document) -> impl Fn(u64) -> VectorOperation + '_ {
     let operations: HashMap<u64, VectorOperation> = document
         .processing_settings
         .iter()
-        .map(|binding| (binding.shape_id, binding.active_operation))
+        .map(|binding| {
+            (
+                binding.shape_id,
+                document.tool_operation(binding.active_operation),
+            )
+        })
         .collect();
     move |id| {
         operations
@@ -28,12 +34,12 @@ pub fn operations(document: &Document) -> impl Fn(u64) -> VectorOperation + '_ {
     }
 }
 /// Marker colour for an operation in the Objects panel.
-pub fn colour(operation: VectorOperation) -> u32 {
+pub fn colour(tool: Tool, operation: VectorOperation) -> u32 {
     match operation {
+        _ if tool == Tool::HotFoilPen && operation.is_output() => 0xca8a04,
         VectorOperation::Score => 0x2563eb,
         VectorOperation::Cut => 0xdc2626,
         VectorOperation::Fill => 0xd97706,
-        VectorOperation::Foil => 0xca8a04,
         // Neutral grey: a note, not a burn.
         VectorOperation::Info => 0x6b7280,
     }
@@ -158,7 +164,7 @@ pub fn summary(document: &Document, targets: &[SelectionTarget]) -> String {
     .into_iter()
     .filter_map(|op| {
         let count = ids.iter().filter(|id| operation(**id) == op).count();
-        (count > 0).then(|| format!("{count} {}", op.label()))
+        (count > 0).then(|| format!("{count} {}", document.tool.operation_label(op)))
     })
     .collect::<Vec<_>>()
     .join(" · ")
@@ -354,7 +360,7 @@ impl ObjectsPanel {
             let count = subset(document, op).len();
             (count > 0).then_some(Segment {
                 operation: op,
-                label: op.map_or("All", VectorOperation::label),
+                label: op.map_or("All", |op| document.tool.operation_label(op)),
                 count,
                 active: active == op,
             })

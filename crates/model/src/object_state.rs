@@ -2,6 +2,7 @@
 use crate::material_context::{FillSettings, VectorOperation};
 use crate::model::{Document, DocumentError, ProcessSettings, Shape};
 use crate::raster::EngraveSettings;
+use crate::tool::Tool;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -36,14 +37,18 @@ fn key<'a>(document: &'a Document, shape: &'a Shape, property: SameProperty) -> 
     match (property, shape, binding) {
         (SameProperty::Kind, ..) => Key::Kind(std::mem::discriminant(shape)),
         (SameProperty::Operation, _, binding) => {
-            Key::Operation(binding.map(|binding| binding.active_operation))
+            Key::Operation(binding.map(|binding| document.tool_operation(binding.active_operation)))
         }
         (SameProperty::Settings, Shape::Bitmap { engrave, .. }, _) => Key::Bitmap(engrave),
+        (SameProperty::Settings, _, Some(binding))
+            if document.tool == Tool::HotFoilPen && binding.active_operation.is_output() =>
+        {
+            Key::Foil(&binding.foil.settings)
+        }
         (SameProperty::Settings, _, Some(binding)) => match binding.active_operation {
             VectorOperation::Score => Key::Score(&binding.score.settings),
             VectorOperation::Fill => Key::Fill(&binding.fill.settings),
             VectorOperation::Cut => Key::Cut(&binding.cut.settings),
-            VectorOperation::Foil => Key::Foil(&binding.foil.settings),
             VectorOperation::Info => Key::Operation(Some(VectorOperation::Info)),
         },
         (SameProperty::Settings, _, None) => Key::Operation(None),

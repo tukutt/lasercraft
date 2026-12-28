@@ -4,10 +4,10 @@
 //! (Studio's Line and Fill transfer).
 use crate::engraving_geometry::{region_contours, shape_geometry};
 use crate::job::{MotionLineMetadata, PlanarJobContext, PlanarJobError, PreparedPlanarJob};
-use crate::material_context::VectorOperation;
 use crate::material_context::{FoilSettings, FoilStyle};
 use crate::model::{Document, Point, Shape};
 use crate::score::{PlanarTranslation, plain_decimal};
+use crate::tool::Tool;
 
 /// Hatch strokes and outline points over the whole job, kept well under the
 /// planar job's 256 MiB G-code budget.
@@ -325,28 +325,15 @@ fn round3(value: f64) -> f64 {
 
 /// Whether the document's output uses the hot foil pen.
 pub fn uses_foil(document: &Document) -> bool {
-    let foil = foil_bindings(document);
-    !foil.is_empty()
+    document.tool == Tool::HotFoilPen
         && document
             .output_shapes(crate::output::OutputScope::PRIMARY)
-            .any(|shape| foil.contains_key(&shape.id()))
+            .next()
+            .is_some()
 }
 
-/// The Foil bindings, by shape id.
-fn foil_bindings(
-    document: &Document,
-) -> std::collections::HashMap<u64, &crate::material_context::VectorAssignment> {
-    document
-        .processing_settings
-        .iter()
-        .filter(|binding| binding.active_operation == VectorOperation::Foil)
-        .map(|binding| (binding.shape_id, binding))
-        .collect()
-}
-
-/// A hot foil pen job for a document whose output is all Foil; `None` when
-/// nothing is Foil. Mixing Foil and laser output, or two pen tips, is
-/// refused: changing either needs hands on the machine.
+/// A hot foil pen job for a sheet that uses the pen; `None` for another tool
+/// or without output. Images and two pen tips are refused.
 pub(crate) fn prepare_foil_job(
     document: &Document,
     context: &PlanarJobContext,
@@ -354,17 +341,24 @@ pub(crate) fn prepare_foil_job(
     if !uses_foil(document) {
         return Ok(None);
     }
-    let foil = foil_bindings(document);
+    let foil: std::collections::HashMap<u64, _> = document
+        .processing_settings
+        .iter()
+        .map(|binding| (binding.shape_id, binding))
+        .collect();
     let mut shapes: Vec<&Shape> = document
         .output_shapes(crate::output::OutputScope::PRIMARY)
         .collect();
-    let Some(bindings) = shapes
+    let bindings = shapes
         .iter()
-        .map(|shape| foil.get(&shape.id()).copied())
-        .collect::<Option<Vec<_>>>()
-    else {
-        return Err(PlanarJobError::MixedTools);
-    };
+        .map(|shape| {
+            foil.get(&shape.id())
+                .copied()
+                .ok_or(PlanarJobError::ImageNeedsLaser {
+                    object_id: shape.id(),
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let tip = bindings[0].foil.settings.tip;
     if bindings.iter().any(|b| b.foil.settings.tip != tip) {
         return Err(PlanarJobError::MixedFoilTips);
@@ -497,6 +491,7 @@ fn overrun_um(bed: &crate::bed_clip::BedRect, p: Point) -> u32 {
 mod tests {
     use super::*;
     use crate::material_context::FoilTip;
+    use crate::material_context::VectorOperation;
 
     fn square(points: &[(f64, f64)]) -> Vec<Point> {
         points.iter().map(|&(x, y)| Point { x, y }).collect()
@@ -582,9 +577,11 @@ mod tests {
             r#"{"kind":"rectangle","id":1,"x":100.0,"y":100.0,"width":20.0,"height":20.0}"#,
         )
         .unwrap();
-        let mut document = Document::default();
+        let mut document = Document {
+            tool: Tool::HotFoilPen,
+            ..Document::default()
+        };
         let mut binding = crate::material_context::VectorAssignment::defaults(1);
-        binding.active_operation = VectorOperation::Foil;
         binding.foil.settings = settings;
         document.processing_settings.push(binding);
         document.shapes.push(shape);
@@ -691,29 +688,35 @@ mod tests {
     }
 
     #[test]
-    fn foil_and_laser_or_two_tips_in_one_job_refuse() {
+    fn a_pen_sheet_never_makes_laser_output_and_refuses_two_tips() {
         let mut document = foil_document(FoilSettings::default());
-        let mut laser: Shape = document.shapes[0].clone();
-        let mut two_tips = document.clone();
-        if let Shape::Rectangle { id, .. } = &mut laser {
+        let mut second: Shape = document.shapes[0].clone();
+        if let Shape::Rectangle { id, .. } = &mut second {
             *id = 2;
         }
-        document.shapes.push(laser.clone());
-        let mut score = crate::material_context::VectorAssignment::defaults(2);
-        score.active_operation = VectorOperation::Score;
-        document.processing_settings.push(score);
+        document.shapes.push(second);
+        // The laser operation an object keeps does not matter to the pen.
+        let mut cut = crate::material_context::VectorAssignment::defaults(2);
+        cut.active_operation = VectorOperation::Cut;
+        document.processing_settings.push(cut);
+        let job = crate::job::prepare_ordinary_planar_job(&document, context(None)).unwrap();
+        assert!(!job.gcode.contains("M4010 S1"), "{}", job.gcode);
+        let world = PlanarTranslation::document_coordinates();
+        assert_eq!(
+            crate::processing::compile_processing_document(&document, world).err(),
+            Some(crate::processing::ProcessingError::OtherTool(
+                "Hot foil pen"
+            ))
+        );
+        assert!(crate::score::compile_score_document(&document, world).is_err());
+        document.processing_settings[1].foil.settings.tip = FoilTip::Bold;
         assert_eq!(
             crate::job::prepare_ordinary_planar_job(&document, context(None)).err(),
-            Some(PlanarJobError::MixedTools)
-        );
-        two_tips.shapes.push(laser);
-        let mut bold = crate::material_context::VectorAssignment::defaults(2);
-        bold.active_operation = VectorOperation::Foil;
-        bold.foil.settings.tip = FoilTip::Bold;
-        two_tips.processing_settings.push(bold);
-        assert_eq!(
-            crate::job::prepare_ordinary_planar_job(&two_tips, context(None)).err(),
             Some(PlanarJobError::MixedFoilTips)
         );
+        // Back on the laser, the same objects are a laser job again.
+        document.tool = Tool::Laser;
+        let job = crate::job::prepare_ordinary_planar_job(&document, context(None)).unwrap();
+        assert!(job.gcode.contains("M4010 S1"), "{}", job.gcode);
     }
 }

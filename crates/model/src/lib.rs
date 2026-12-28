@@ -49,6 +49,7 @@ pub mod snapping;
 pub mod svg_import;
 pub mod text;
 pub mod text_variables;
+pub mod tool;
 pub mod trace;
 pub mod trim;
 pub mod vector_fill;

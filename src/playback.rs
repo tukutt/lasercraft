@@ -1551,8 +1551,7 @@ mod tests {
             height: 5.0,
         });
         document.initialize_vector_bindings();
-        document.processing_settings[0].active_operation =
-            crate::material_context::VectorOperation::Foil;
+        document.tool = crate::tool::Tool::HotFoilPen;
         let mut accessories = crate::job::PlanarAccessories::neutral();
         accessories.hot_pen = Some(crate::foil::HotPenCalibration::from_values(
             Some("X-0.3Y-0.2Z0"),

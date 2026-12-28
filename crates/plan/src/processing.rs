@@ -358,6 +358,8 @@ pub enum ProcessingError {
     UnsupportedGroupingShape,
     #[error("raster_processing_not_implemented")]
     RasterUnsupported,
+    #[error("This sheet uses the {0}, not the laser. Choose the Laser tool, or document order.")]
+    OtherTool(&'static str),
     #[error("Processing document is invalid")]
     InvalidDocument,
     #[error("A clipping mask's shape is open or clips something it can't; release the mask")]
@@ -384,6 +386,7 @@ impl ErrorCode for ProcessingError {
     fn code(&self) -> &'static str {
         match self {
             Self::AutomaticRoutingStartRequired => "automatic_routing_start_required",
+            Self::OtherTool(_) => "sheet_uses_other_tool",
             Self::ActiveFillUnsupported { .. } => "unsupported_active_fill_processing",
             Self::Fill { cause, .. } => cause.code(),
             Self::RasterUnsupported => "raster_processing_not_implemented",
@@ -531,6 +534,9 @@ fn compile_document(
     document
         .validate_for_processing()
         .map_err(|_| ProcessingError::InvalidDocument)?;
+    document
+        .require_laser()
+        .map_err(|_| ProcessingError::OtherTool(document.tool.label()))?;
     validate_processing_ordering(document)?;
     if !skip_raster
         && document

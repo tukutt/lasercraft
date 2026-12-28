@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-169 tools (* marks a required argument), full list sha256 40b2b96511e4294aee63d7b65379a7f9194c7b03d448606b3bcee37f327a5d60
+170 tools (* marks a required argument), full list sha256 bf19ac258e1effb96aeeed931ae1b3d75c6cdf3223c64d9a794c1a2a6e05a094
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -68,25 +68,25 @@ schema sha256: 838dccf746daad35
 Preview applying a canvas Material choice and explicit recipe variants without editing the document.
 arguments: scope*, material_choice*, explicit_variants*, laser_power_code, expected_catalogue_sha256*, expected_selection_epoch*, expected_context_fingerprint*
 annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 90457685971a1ee1
+schema sha256: d120102909001944
 
 ## apply_canvas_material
 Apply a canvas Material choice and explicit recipe variants against the previewed context fingerprint as one undoable edit.
 arguments: scope*, material_choice*, explicit_variants*, laser_power_code, expected_catalogue_sha256*, expected_selection_epoch*, expected_context_fingerprint*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 90457685971a1ee1
+schema sha256: d120102909001944
 
 ## set_vector_operation
-Set one shape's vector operation (Score, Fill, Cut or Foil) with a selection epoch guard.
+Set one shape's vector operation (Score, Fill, Cut or Info) with a selection epoch guard.
 arguments: shape_id*, operation*, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: dc58ca505f599f59
+schema sha256: 50b4cd39375f324c
 
 ## set_targets_vector_operation
-Set the vector operation (Score, Fill, Cut or Foil) of explicit targets with a selection epoch guard.
+Set the vector operation (Score, Fill, Cut or Info) of explicit targets with a selection epoch guard.
 arguments: targets*, operation*, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: 499324982698f4aa
+schema sha256: 4b648d79b9458dc1
 
 ## set_fill_settings
 Replace one shape's retained Fill settings with a selection epoch guard.
@@ -101,7 +101,7 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: 82f304464c101432
 
 ## patch_targets_foil_settings
-Change only the named hot foil pen settings of explicit Foil targets; unnamed fields keep each object's value.
+Change only the named hot foil pen settings of explicit targets on a sheet that uses the pen; unnamed fields keep each object's value.
 arguments: targets*, patch*, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 94a8a62a8051fdeb
@@ -194,7 +194,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 6dde3464961c03fa
+schema sha256: cf3ff68cc2578fe6
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project or xTool Studio `.xs` project (unsaved, with `warnings`); clears undo history on success.
@@ -584,7 +584,7 @@ schema sha256: 30579a51350afca0
 Change one layer: output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
 arguments: layer*, output, operation, score, cut, fill, foil
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: fd14b828ef12c2a7
+schema sha256: ac1e321ffb0d4190
 
 ## move_layer
 Move a layer to a position in the cut list (0 runs first). One undoable edit.
@@ -627,6 +627,12 @@ Choose document_order, stable_layer_priority manual override (explicit keys requ
 arguments: ordering*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
 schema sha256: 6aea00628ea738ef
+
+## set_tool
+Choose the tool the active sheet is made with: laser or hot_foil_pen. Objects keep their laser operation and every tool's settings. A pen job is refused when the pen is not fitted. One undoable edit.
+arguments: tool*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
+schema sha256: d209ccf26c3d2cdc
 
 ## marquee_targets
 Find artwork intersecting a document-space marquee; returns logical targets without changing selection.

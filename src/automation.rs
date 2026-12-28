@@ -1517,6 +1517,10 @@ fn run_labelled_command(
                 json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
             )
         }
+        Command::SetTool(args) => {
+            let changed = controller.set_tool(args.tool)?;
+            Ok(json!({"changed":changed,"document":controller.document()}))
+        }
         Command::SetProcessingOrdering(args) => {
             let changed = controller.set_processing_ordering(args.ordering)?;
             Ok(

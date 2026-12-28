@@ -787,7 +787,6 @@ impl Studio {
             .map(|(operation, recipe)| {
                 let group = match operation {
                     lasercraft::material_context::VectorOperation::Score
-                    | lasercraft::material_context::VectorOperation::Foil
                     | lasercraft::material_context::VectorOperation::Info => 0,
                     lasercraft::material_context::VectorOperation::Fill => 1,
                     lasercraft::material_context::VectorOperation::Cut => 2,

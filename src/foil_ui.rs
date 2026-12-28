@@ -9,8 +9,11 @@ use lasercraft::material_context::{
 };
 
 impl Studio {
-    /// The selection's Foil settings when every selected object is Foil.
+    /// The selection's Foil settings when the pen transfers every selected object.
     pub(super) fn active_foil(&self) -> Option<FoilSettings> {
+        if self.document.tool != SheetTool::HotFoilPen {
+            return None;
+        }
         let ids = lasercraft::controller::resolve_target_leaf_ids(
             &self.document,
             &self.selection.observed.targets,
@@ -22,7 +25,7 @@ impl Studio {
                 .document
                 .vector_assignment(id)
                 .ok()
-                .filter(|b| b.active_operation == VectorOperation::Foil)?;
+                .filter(|b| b.active_operation.is_output())?;
             first = first.or(Some(binding.foil.settings));
         }
         first

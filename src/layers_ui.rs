@@ -241,7 +241,10 @@ impl Studio {
                             }))
                             .child(format!("Layer {layer}")),
                     )
-                    .child(object_tree_ui::operation_badge(operation))
+                    .child(object_tree_ui::operation_badge(
+                        self.document.tool,
+                        operation,
+                    ))
                     .child(
                         div()
                             .flex_1()

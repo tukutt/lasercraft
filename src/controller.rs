@@ -2148,6 +2148,7 @@ impl Controller {
             sha256: String::new(),
             face_index: 0,
         };
+        self.document().require_laser()?;
         let layout = grid.layout(&font)?;
         let added = layout.cells.len() + layout.labels.len();
         if self.document.shapes.len() + added > MAX_SHAPES {
@@ -3478,6 +3479,7 @@ impl Controller {
         {
             return Err(DocumentError::OutputDisabled.into());
         }
+        self.document.require_laser()?;
         self.document
             .vector_assignment(id)?
             .active_operation
@@ -4776,6 +4778,7 @@ mod tests {
         let document = Document {
             version: crate::model::DOCUMENT_VERSION,
             name: None,
+            tool: Default::default(),
             output_scopes: Vec::new(),
             width_mm: 300.0,
             height_mm: 300.0,
@@ -6150,6 +6153,33 @@ impl Controller {
         next.processing_ordering = ordering;
         crate::processing::validate_processing_ordering(&next)
             .map_err(|e| CompositionError::validation(e.to_string()))?;
+        self.commit_setup_edit(next)
+    }
+    /// Choose the sheet's tool. Objects keep their laser operation and every
+    /// tool's settings; open paths can't be foil-filled, so they get Line.
+    pub fn set_tool(&mut self, tool: crate::tool::Tool) -> Result<bool, CompositionError> {
+        use crate::material_context::{FoilStyle, ProfileOrigin};
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        next.tool = tool;
+        if tool == crate::tool::Tool::HotFoilPen {
+            for binding in &mut next.processing_settings {
+                if binding.foil.settings.style == FoilStyle::Fill
+                    && next.shapes.iter().any(|shape| {
+                        shape.id() == binding.shape_id
+                            && crate::engraving_geometry::shape_geometry(shape)
+                                .is_ok_and(|geometry| !geometry.fill_eligible)
+                    })
+                {
+                    binding.foil.settings.style = FoilStyle::Line;
+                    binding.foil.origin = ProfileOrigin::Custom;
+                }
+            }
+        }
+        self.commit_setup_edit(next)
+    }
+    /// Commit a change to how the whole sheet is processed as one Undo.
+    fn commit_setup_edit(&mut self, mut next: Document) -> Result<bool, CompositionError> {
         if next == *self.document {
             return Ok(false);
         }
@@ -7118,7 +7148,6 @@ impl Controller {
                     VectorOperation::Score => before.score.settings == binding.score.settings,
                     VectorOperation::Fill => before.fill.settings == binding.fill.settings,
                     VectorOperation::Cut => before.cut.settings == binding.cut.settings,
-                    VectorOperation::Foil => before.foil.settings == binding.foil.settings,
                     VectorOperation::Info => true,
                 };
                 let (was, now) = (
@@ -7264,11 +7293,7 @@ impl Controller {
                 .iter()
                 .find(|shape| shape.id() == *id)
                 .ok_or_else(|| CompositionError::validation("Shape not found"))?;
-            let open = if matches!(
-                operation,
-                crate::material_context::VectorOperation::Fill
-                    | crate::material_context::VectorOperation::Foil
-            ) {
+            let open = if operation == crate::material_context::VectorOperation::Fill {
                 !crate::engraving_geometry::shape_geometry(shape)
                     .map_err(|e| CompositionError::validation(e.to_string()))?
                     .fill_eligible
@@ -7281,14 +7306,10 @@ impl Controller {
                 .find(|b| b.shape_id == *id)
                 .ok_or_else(|| CompositionError::validation("Select vector shapes"))?;
             binding.active_operation = operation;
-            if open && operation == crate::material_context::VectorOperation::Fill {
+            if open {
                 binding.fill.settings.engraving_style =
                     crate::material_context::EngravingStyle::Outline;
                 binding.fill.origin = crate::material_context::ProfileOrigin::Custom;
-            }
-            if open && binding.foil.settings.style == crate::material_context::FoilStyle::Fill {
-                binding.foil.settings.style = crate::material_context::FoilStyle::Line;
-                binding.foil.origin = crate::material_context::ProfileOrigin::Custom;
             }
         }
         if next == *self.document {
@@ -7363,7 +7384,7 @@ impl Controller {
         patch: crate::material_context::FoilSettingsPatch,
         expected_selection_epoch: u64,
     ) -> Result<bool, CompositionError> {
-        use crate::material_context::{FoilStyle, ProfileOrigin, VectorOperation};
+        use crate::material_context::{FoilStyle, ProfileOrigin};
         self.composition_edit()?;
         self.check_composition_selection(targets, expected_selection_epoch)?;
         let ids = composition::resolve_targets(self.document(), targets)?;
@@ -7371,6 +7392,7 @@ impl Controller {
             return Err(CompositionError::validation("Select Foil objects"));
         }
         let mut next = self.document().clone();
+        let pen = next.tool == crate::tool::Tool::HotFoilPen;
         for id in ids {
             let open = !crate::engraving_geometry::shape_geometry(
                 next.shapes
@@ -7384,7 +7406,7 @@ impl Controller {
                 .processing_settings
                 .iter_mut()
                 .find(|v| v.shape_id == id)
-                .filter(|v| v.active_operation == VectorOperation::Foil)
+                .filter(|v| pen && v.active_operation.is_output())
                 .ok_or_else(|| CompositionError::validation("Select only Foil objects"))?;
             let settings = patch.apply(binding.foil.settings)?;
             if settings.style == FoilStyle::Fill && open {
@@ -7636,6 +7658,7 @@ impl Controller {
                 "Select artwork to copy processing settings",
             ));
         }
+        self.document().require_laser()?;
         let context = crate::processing_clipboard::Compatibility::capture(self.document())?;
         let mut payload = None;
         for id in ids {
@@ -7644,7 +7667,7 @@ impl Controller {
             let (operation, profile) = match binding.active_operation {
                 VectorOperation::Score => (ProcessingMode::Score, binding.score.clone()),
                 VectorOperation::Cut => (ProcessingMode::Cut, binding.cut.clone()),
-                VectorOperation::Fill | VectorOperation::Foil | VectorOperation::Info => {
+                VectorOperation::Fill | VectorOperation::Info => {
                     return Err(CompositionError::validation(
                         "Copy supports active Score or Cut only",
                     ));

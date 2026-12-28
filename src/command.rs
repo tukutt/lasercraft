@@ -577,9 +577,9 @@ commands! {
     /// Apply a canvas Material choice and explicit recipe variants against the previewed context
     /// fingerprint as one undoable edit.
     ApplyCanvasMaterial(ApplyCanvasMaterial) = EDIT.guarded(),
-    /// Set one shape's vector operation (Score, Fill, Cut or Foil) with a selection epoch guard.
+    /// Set one shape's vector operation (Score, Fill, Cut or Info) with a selection epoch guard.
     SetVectorOperation(SetVectorOperationArgs) = EDIT.guarded(),
-    /// Set the vector operation (Score, Fill, Cut or Foil) of explicit targets with a selection epoch
+    /// Set the vector operation (Score, Fill, Cut or Info) of explicit targets with a selection epoch
     /// guard.
     SetTargetsVectorOperation(SetTargetsVectorOperationArgs) = EDIT.guarded(),
     /// Replace one shape's retained Fill settings with a selection epoch guard.
@@ -587,7 +587,8 @@ commands! {
     /// Change only the named Fill settings of explicit targets; unnamed fields keep each object's
     /// value.
     PatchTargetsFillSettings(PatchTargetsFillSettingsArgs) = EDIT.guarded(),
-    /// Change only the named hot foil pen settings of explicit Foil targets; unnamed fields keep
+    /// Change only the named hot foil pen settings of explicit targets on a sheet that
+    /// uses the pen; unnamed fields keep
     /// each object's value.
     PatchTargetsFoilSettings(PatchTargetsFoilSettingsArgs) = EDIT.guarded(),
     /// Hide or show, lock or unlock explicit targets in one undoable edit. Hidden objects are not
@@ -873,6 +874,10 @@ commands! {
     /// contours; unsupported geometry refuses without fallback. Does not prepare, upload or start a
     /// device.
     SetProcessingOrdering(ProcessingOrderingArgs) = SET.guarded(),
+    /// Choose the tool the active sheet is made with: laser or hot_foil_pen. Objects keep their
+    /// laser operation and every tool's settings. A pen job is refused when the pen is not
+    /// fitted. One undoable edit.
+    SetTool(SetToolArgs) = SET.guarded(),
     /// Find artwork intersecting a document-space marquee; returns logical targets without changing
     /// selection.
     MarqueeTargets(MarqueeArgs) = READ,
@@ -2471,6 +2476,11 @@ pub struct PlanningKeysArgs {
     )]
     #[schemars(with = "u64")]
     pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetToolArgs {
+    pub tool: crate::tool::Tool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -6,6 +6,7 @@ use lasercraft_model::{
     layers::{CutListRow, LAYER_COUNT},
     material_context::VectorOperation,
     model::Document,
+    tool::Tool,
 };
 use std::collections::HashSet;
 
@@ -34,18 +35,18 @@ pub struct LayersView {
     pub can_add: bool,
 }
 
-/// Power and speed of a layer's active operation; pressure and speed for Foil.
-pub fn summary(row: &CutListRow) -> String {
+/// Power and speed of a layer's active operation, or the pen's pressure and speed.
+pub fn summary(tool: Tool, row: &CutListRow) -> String {
     let s = &row.settings;
+    if tool == Tool::HotFoilPen && s.active_operation.is_output() {
+        let foil = &s.foil.settings;
+        return format!("{} g · {:.0} mm/s", foil.pressure_g, foil.speed_mm_s);
+    }
     let (power, speed) = match s.active_operation {
         VectorOperation::Score => (s.score.settings.power_percent, s.score.settings.speed_mm_s),
         VectorOperation::Cut => (s.cut.settings.power_percent, s.cut.settings.speed_mm_s),
         VectorOperation::Fill => (s.fill.settings.power_percent, s.fill.settings.speed_mm_s),
         VectorOperation::Info => return "Not sent to the laser".into(),
-        VectorOperation::Foil => {
-            let foil = &s.foil.settings;
-            return format!("{} g · {:.0} mm/s", foil.pressure_g, foil.speed_mm_s);
-        }
     };
     format!("{power:.0}% · {speed:.0} mm/s")
 }
@@ -111,8 +112,8 @@ pub fn view(document: &Document, targets: &[SelectionTarget]) -> LayersView {
         .enumerate()
         .map(|(index, row)| LayerRow {
             layer: row.layer,
-            operation: row.settings.active_operation,
-            summary: summary(row),
+            operation: document.tool_operation(row.settings.active_operation),
+            summary: summary(document.tool, row),
             output: row.output,
             selected: selected == Some(row.layer),
             up: index.checked_sub(1),
