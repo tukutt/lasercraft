@@ -2,7 +2,7 @@
 use crate::{
     automation::ActionError,
     keymap::{Action, Chord, Keymap, Overrides},
-    panels::PanelLayout,
+    panels::{PanelLayout, Workspace},
     svg_import::SvgUnitProfile,
 };
 use serde::{Deserialize, Serialize};
@@ -198,9 +198,14 @@ pub struct PreferenceSnapshot {
     /// The last marked bed photo corners.
     #[serde(default)]
     pub bed_photo_corners: Option<BedPhotoCorners>,
-    /// Which side panels are hidden and whether the sides are swapped.
+    /// The panels of the workspace shown.
     #[serde(default)]
     pub panel_layout: PanelLayout,
+    #[serde(default)]
+    pub workspace: Workspace,
+    /// The panels of the other workspace, once they were arranged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_layout: Option<PanelLayout>,
     /// The readable keymap file (`keymap.json` in the config folder): changed
     /// shortcuts are written there too, and edits to it apply at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,6 +237,14 @@ struct StoredPreferences {
     )]
     panel_layout: PanelLayout,
     #[serde(default, skip_serializing_if = "is_default")]
+    workspace: Workspace,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "some_layout"
+    )]
+    other_layout: Option<PanelLayout>,
+    #[serde(default, skip_serializing_if = "is_default")]
     appearance: Appearance,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bed_photo_corners: Option<BedPhotoCorners>,
@@ -243,6 +256,12 @@ fn layout_or_default<'de, D: serde::Deserializer<'de>>(
 ) -> Result<PanelLayout, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
+}
+fn some_layout<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<PanelLayout>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
@@ -280,6 +299,8 @@ fn decode(bytes: &[u8]) -> Result<StoredPreferences, String> {
                 snapping: Snapping::default(),
                 autosave: Autosave::default(),
                 panel_layout: PanelLayout::default(),
+                workspace: Workspace::default(),
+                other_layout: None,
                 appearance: Appearance::default(),
                 bed_photo_corners: None,
             })
@@ -451,6 +472,8 @@ impl Preferences {
                     preferences.snapshot.snapping = stored.snapping;
                     preferences.snapshot.autosave = stored.autosave;
                     preferences.snapshot.panel_layout = stored.panel_layout;
+                    preferences.snapshot.workspace = stored.workspace;
+                    preferences.snapshot.other_layout = stored.other_layout;
                     preferences.snapshot.appearance = stored.appearance;
                     preferences.snapshot.bed_photo_corners = stored.bed_photo_corners;
                     preferences.snapshot.diagnostic = None;
@@ -487,6 +510,8 @@ impl Preferences {
             appearance: Appearance::default(),
             bed_photo_corners: None,
             panel_layout: PanelLayout::default(),
+            workspace: Workspace::default(),
+            other_layout: None,
             keymap_file: None,
             persistence_available: path.is_some(),
             diagnostic: None,
@@ -505,6 +530,8 @@ impl Preferences {
                     snapshot.snapping = stored.snapping;
                     snapshot.autosave = stored.autosave;
                     snapshot.panel_layout = stored.panel_layout;
+                    snapshot.workspace = stored.workspace;
+                    snapshot.other_layout = stored.other_layout;
                     snapshot.appearance = stored.appearance;
                     snapshot.bed_photo_corners = stored.bed_photo_corners;
                 }
@@ -648,6 +675,19 @@ impl Preferences {
         next.panel_layout = layout;
         self.store(next)
     }
+    /// Show the other workspace with the panels it had when it was left. The
+    /// toolbars are the same in both.
+    pub(crate) fn set_workspace(
+        &mut self,
+        workspace: Workspace,
+    ) -> Result<PreferenceSnapshot, ActionError> {
+        let mut next = self.snapshot();
+        if next.workspace != workspace {
+            workspace.switch(&mut next.panel_layout, &mut next.other_layout);
+            next.workspace = workspace;
+        }
+        self.store(next)
+    }
     /// Changes the saved panel layout; a refused edit changes nothing.
     pub(crate) fn edit_panel_layout(
         &mut self,
@@ -690,6 +730,8 @@ impl Preferences {
             && self.snapshot.snapping == next.snapping
             && self.snapshot.autosave == next.autosave
             && self.snapshot.panel_layout == next.panel_layout
+            && self.snapshot.workspace == next.workspace
+            && self.snapshot.other_layout == next.other_layout
             && self.snapshot.appearance == next.appearance
             && self.snapshot.bed_photo_corners == next.bed_photo_corners
         {
@@ -749,6 +791,8 @@ impl From<&PreferenceSnapshot> for StoredPreferences {
             snapping: snapshot.snapping,
             autosave: snapshot.autosave,
             panel_layout: snapshot.panel_layout.clone(),
+            workspace: snapshot.workspace,
+            other_layout: snapshot.other_layout.clone(),
             appearance: snapshot.appearance,
             bed_photo_corners: snapshot.bed_photo_corners,
         }

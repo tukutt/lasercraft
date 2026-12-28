@@ -1263,14 +1263,19 @@ commands! {
     /// chords. A file with clashing or unknown entries is refused and the current shortcuts stay.
     /// The editor window does this by itself when the file changes. No document guards.
     ReloadKeymap(NoArgs) = SET.attached(),
-    /// Arrange the editor's panels ("objects", "history", "properties"): `left`, `right` and
+    /// Show the design or the run workspace. Each keeps its own panels: set_panel_layout, open_panel,
+    /// close_panel and move_panel act on the one shown, and the toolbars are the same in both. The
+    /// project and a running job do not change. Saved as an application preference. No document
+    /// guards.
+    SetWorkspace(WorkspaceArgs) = SET.attached(),
+    /// Arrange the editor's panels ("objects", "history", "properties", "run"): `left`, `right` and
     /// `bottom` docks each hold `groups` of tabbed panels split along the dock plus a `size` in
     /// pixels, `floating` panels sit over the canvas and `hidden` lists closed panels. Replaces the
     /// whole layout; parts left out take their defaults ({} is the default layout). Saved as an
     /// application preference; read it back as application_preferences' panel_layout. No
     /// document guards.
     SetPanelLayout(PanelLayoutArgs) = SET.attached(),
-    /// Show an editor panel ("objects", "history" or "properties") where it last sat, in front
+    /// Show an editor panel ("objects", "history", "properties" or "run") where it last sat, in front
     /// of its tab group, expanding its dock. Saved like set_panel_layout. No document guards.
     OpenPanel(PanelArgs) = SET.attached(),
     /// Close an editor panel; it keeps its place for when it opens again. No document guards.
@@ -1280,7 +1285,7 @@ commands! {
     /// puts it in a new group before group N, {"kind":"float","x":..,"y":..} floats it over the
     /// canvas at that many pixels from the canvas area's top left (optional width, height), and
     /// {"kind":"window"} opens it in a window of its own (optional width, height); closing that
-    /// window docks it again. Properties docks only left or right. No document guards.
+    /// window docks it again. Properties and Run dock only left or right. No document guards.
     MovePanel(MovePanelArgs) = SET.attached(),
     /// Put a toolbar ("tools" or "selection") in the top strip, down the left or right edge, or
     /// floating over the canvas ("top", "left", "right", "float"). No document guards.
@@ -3681,6 +3686,11 @@ pub struct ShortcutArgs {
 pub struct DisplayUnitsArgs {
     /// Canvas display only; canonical geometry and editable mm fields are unchanged.
     pub display_units: crate::app_preferences::DisplayUnits,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceArgs {
+    pub workspace: crate::panels::Workspace,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

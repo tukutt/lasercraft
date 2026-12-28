@@ -442,6 +442,7 @@ impl SessionState {
                 | Command::SetShortcut(_)
                 | Command::ResetShortcuts(_)
                 | Command::ReloadKeymap(_)
+                | Command::SetWorkspace(_)
                 | Command::SetPanelLayout(_)
                 | Command::OpenPanel(_)
                 | Command::ClosePanel(_)
@@ -511,6 +512,11 @@ impl SessionState {
                     .library
                     .preferences
                     .reset_shortcuts()
+                    .map(|value| json!(value)),
+                Command::SetWorkspace(args) => self
+                    .library
+                    .preferences
+                    .set_workspace(args.workspace)
                     .map(|value| json!(value)),
                 Command::SetPanelLayout(args) => self
                     .library

@@ -351,6 +351,20 @@ impl Studio {
 
     /// Device, tool, material and distance.
     fn machine_tab(&self, cx: &mut Context<Self>) -> Div {
+        if self.panels.is_visible(lasercraft::panels::Panel::Run) {
+            return div()
+                .debug_selector(|| "machine-in-run".into())
+                .p(px(16.))
+                .text_size(px(11.))
+                .text_color(rgb(palette().text_muted))
+                .child("The machine is in the Run panel.");
+        }
+        self.machine_settings(cx)
+    }
+
+    /// Device, tool, material and distance: in the Run panel, or in
+    /// Properties while that is closed.
+    pub(super) fn machine_settings(&self, cx: &mut Context<Self>) -> Div {
         let mut p = div()
             .w_full()
             .flex()
@@ -1209,91 +1223,94 @@ impl Studio {
                 self.transform_notice(cx)
                     .map(|notice| notice.flex_shrink_0().px(px(16.)).py(px(4.))),
             )
+            .child(self.run_buttons(cx))
+    }
+
+    /// Preview, Framing and Process.
+    pub(super) fn run_buttons(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .h(px(96.))
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(rgb(palette().divider))
+            .px(px(15.))
+            .py(px(9.))
             .child(
                 div()
-                    .h(px(96.))
-                    .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(rgb(palette().divider))
-                    .px(px(15.))
-                    .py(px(9.))
+                    .h(px(32.))
+                    .flex()
+                    .gap(px(7.))
                     .child(
                         div()
-                            .h(px(32.))
-                            .flex()
-                            .gap(px(7.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .border_1()
-                                    .border_color(rgb(palette().border))
-                                    .rounded(px(5.))
-                                    .text_size(px(11.))
-                                    .cursor_pointer()
-                                    .child("Preview")
-                                    .id("click-13")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.start_preview(cx);
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .border_1()
-                                    .border_color(rgb(palette().border))
-                                    .rounded(px(5.))
-                                    .text_size(px(11.))
-                                    .cursor_pointer()
-                                    .child("Framing")
-                                    .id("open-framing")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_framing();
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .mt(px(8.))
-                            .h(px(32.))
+                            .flex_1()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .bg(rgb(if self.automatic_distance.status_uncertain {
-                                palette().track
-                            } else {
-                                palette().primary
-                            }))
+                            .border_1()
+                            .border_color(rgb(palette().border))
                             .rounded(px(5.))
-                            .text_color(rgb(if self.automatic_distance.status_uncertain {
-                                palette().text_muted
-                            } else {
-                                palette().on_accent
-                            }))
                             .text_size(px(11.))
-                            .child(if self.automatic_distance.status_uncertain {
-                                "Checking Distance…"
-                            } else {
-                                "Process"
-                            })
-                            .id("click-15")
-                            .debug_selector(|| "process".into())
-                            .when(!self.automatic_distance.status_uncertain, |button| {
-                                button
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.start_process(cx);
-                                        cx.notify();
-                                    }))
-                            }),
+                            .cursor_pointer()
+                            .child("Preview")
+                            .id("click-13")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.start_preview(cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_1()
+                            .border_color(rgb(palette().border))
+                            .rounded(px(5.))
+                            .text_size(px(11.))
+                            .cursor_pointer()
+                            .child("Framing")
+                            .id("open-framing")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_framing();
+                                cx.notify();
+                            })),
                     ),
+            )
+            .child(
+                div()
+                    .mt(px(8.))
+                    .h(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(rgb(if self.automatic_distance.status_uncertain {
+                        palette().track
+                    } else {
+                        palette().primary
+                    }))
+                    .rounded(px(5.))
+                    .text_color(rgb(if self.automatic_distance.status_uncertain {
+                        palette().text_muted
+                    } else {
+                        palette().on_accent
+                    }))
+                    .text_size(px(11.))
+                    .child(if self.automatic_distance.status_uncertain {
+                        "Checking Distance…"
+                    } else {
+                        "Process"
+                    })
+                    .id("click-15")
+                    .debug_selector(|| "process".into())
+                    .when(!self.automatic_distance.status_uncertain, |button| {
+                        button
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.start_process(cx);
+                                cx.notify();
+                            }))
+                    }),
             )
     }
 }

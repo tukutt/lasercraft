@@ -119,6 +119,56 @@ fn panel_layout_commands_move_persist_and_refuse_unknown_panels() {
 }
 
 #[test]
+fn workspaces_keep_their_panels_across_a_restart_and_leave_the_project_alone() {
+    let path = std::env::temp_dir().join(format!(
+        "lc-workspaces-{}-{:?}.json",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    let owner = SessionOwner::new_with_preferences(path.clone()).unwrap();
+    let handle = owner.client();
+    handle.add_rectangle(10., 10., 20., 20.).unwrap();
+    let (document, session) = (handle.document(), handle.metadata());
+    let ok = |action: &str, arguments| {
+        let reply = handle.action(action, arguments, false);
+        assert!(reply.ok, "{action}: {reply:?}");
+        reply.result.unwrap()
+    };
+    ok("close_panel", json!({"panel": "history"}));
+    let run = ok("set_workspace", json!({"workspace": "run"}));
+    assert_eq!(run["workspace"], "run");
+    assert_eq!(
+        run["panel_layout"]["hidden"],
+        json!(["objects", "history", "properties"])
+    );
+    // The panel commands act on the workspace shown.
+    ok("open_panel", json!({"panel": "objects"}));
+    let design = ok("set_workspace", json!({"workspace": "design"}));
+    assert_eq!(design["panel_layout"]["hidden"], json!(["history", "run"]));
+    assert_eq!(ok("set_workspace", json!({"workspace": "design"})), design);
+    ok("set_workspace", json!({"workspace": "run"}));
+    assert_eq!(handle.document(), document);
+    assert_eq!(handle.metadata(), session);
+    let refused = handle.action("set_workspace", json!({"workspace": "cut"}), false);
+    assert_eq!(refused.code.as_deref(), Some("invalid_arguments"));
+
+    let restarted = SessionOwner::new_with_preferences(path.clone()).unwrap();
+    let read = restarted
+        .client()
+        .action("application_preferences", json!({}), false)
+        .result
+        .unwrap();
+    assert_eq!(read["workspace"], "run");
+    assert_eq!(
+        read["panel_layout"]["hidden"],
+        json!(["history", "properties"])
+    );
+    assert_eq!(read["other_layout"], design["panel_layout"]);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn panel_commands_open_close_move_and_refuse_a_dock_a_panel_cannot_use() {
     use lasercraft::panels::{Dock, Panel, PanelLayout, ToolbarPlace};
     let path = std::env::temp_dir().join(format!(

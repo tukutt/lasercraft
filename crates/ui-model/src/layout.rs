@@ -6,7 +6,7 @@
 //! every registered panel appears exactly once, only in a dock it allows, no
 //! group is empty and every size is in range. That makes the saved form
 //! canonical and lets the CLI, MCP and the GUI share one set of edits.
-use crate::panels::{Dock, Panel};
+use crate::panels::{Dock, Panel, REGISTRY};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -256,7 +256,12 @@ struct LayoutWire {
 impl TryFrom<LayoutWire> for PanelLayout {
     type Error = String;
     fn try_from(wire: LayoutWire) -> Result<Self, String> {
-        let default = PanelLayout::default();
+        let mut default = PanelLayout::default();
+        // A panel closed at first is placed, closed, unless the saved form
+        // has it.
+        for spec in REGISTRY.iter().filter(|spec| !spec.open_by_default) {
+            default.remove(spec.panel);
+        }
         let mut layout = PanelLayout {
             left: wire.left.unwrap_or(default.left),
             right: wire.right.unwrap_or(default.right),
@@ -272,6 +277,48 @@ impl TryFrom<LayoutWire> for PanelLayout {
         }
         layout.normalize();
         Ok(layout)
+    }
+}
+
+/// What the window is arranged for. Each workspace keeps its own panels;
+/// the project and a running job know nothing of it.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Workspace {
+    /// Objects, layers and properties.
+    #[default]
+    Design,
+    /// Machine, distance, framing, preview and progress.
+    Run,
+}
+
+impl Workspace {
+    pub const ALL: [Workspace; 2] = [Workspace::Design, Workspace::Run];
+    pub fn title(self) -> &'static str {
+        match self {
+            Workspace::Design => "Design",
+            Workspace::Run => "Run",
+        }
+    }
+    /// Its panels until they are arranged.
+    pub fn layout(self) -> PanelLayout {
+        let mut layout = PanelLayout::default();
+        if self == Workspace::Run {
+            for panel in Panel::all() {
+                layout.set_open(panel, panel == Panel::Run);
+            }
+            layout.right.size = Panel::Run.spec().default_size;
+        }
+        layout
+    }
+    /// Swaps in this workspace's panels, `other`, for those shown. Toolbars
+    /// belong to the window, not to a workspace.
+    pub fn switch(self, shown: &mut PanelLayout, other: &mut Option<PanelLayout>) {
+        let mut next = other.take().unwrap_or_else(|| self.layout());
+        next.toolbars = shown.toolbars;
+        *other = Some(std::mem::replace(shown, next));
     }
 }
 
@@ -668,8 +715,18 @@ impl PanelLayout {
             }
         }
         for panel in misplaced {
-            let dock = panel.spec().default_dock;
-            self.dock_mut(dock).groups.push(Group::new([panel]));
+            let spec = panel.spec();
+            let groups = &mut self.dock_mut(spec.default_dock).groups;
+            // One the layout has never heard of waits as a closed tab.
+            if !spec.open_by_default && !seen.contains(&panel) {
+                match groups.last_mut() {
+                    Some(group) => group.panels.push(panel),
+                    None => groups.push(Group::new([panel])),
+                }
+                self.hidden.insert(panel);
+            } else {
+                groups.push(Group::new([panel]));
+            }
         }
         for dock in Dock::ALL {
             let min = self
@@ -722,12 +779,64 @@ mod tests {
             panels(&layout, Dock::Left),
             [vec![Panel::Objects], vec![Panel::History]]
         );
-        assert_eq!(panels(&layout, Dock::Right), [vec![Panel::Properties]]);
+        assert_eq!(
+            panels(&layout, Dock::Right),
+            [vec![Panel::Properties, Panel::Run]]
+        );
         assert_eq!(layout.extent(Dock::Bottom), 0.);
         assert_eq!(layout.extent(Dock::Right), 283.);
         for panel in Panel::all() {
-            assert!(layout.is_visible(panel), "{panel:?}");
+            assert_eq!(layout.is_visible(panel), panel != Panel::Run, "{panel:?}");
         }
+    }
+
+    #[test]
+    fn each_workspace_keeps_its_panels_and_both_share_the_toolbars() {
+        let run = Workspace::Run.layout();
+        for panel in Panel::all() {
+            assert_eq!(run.is_visible(panel), panel == Panel::Run, "{panel:?}");
+        }
+        let (mut shown, mut other) = (PanelLayout::default(), None);
+        shown.set_open(Panel::History, false);
+        shown.toolbars.tools = ToolbarPlace::Top;
+        let design = shown.clone();
+        Workspace::Run.switch(&mut shown, &mut other);
+        assert_eq!(shown.right, run.right);
+        assert_eq!(shown.toolbars, design.toolbars);
+        shown
+            .move_panel(
+                Panel::Run,
+                Target::Float {
+                    x: 5.,
+                    y: 6.,
+                    width: None,
+                    height: None,
+                },
+            )
+            .unwrap();
+        let arranged = shown.clone();
+        Workspace::Design.switch(&mut shown, &mut other);
+        assert_eq!(shown, design);
+        Workspace::Run.switch(&mut shown, &mut other);
+        assert_eq!(shown, arranged);
+    }
+
+    /// Layouts saved before the Run panel existed get it as a closed tab.
+    #[test]
+    fn a_layout_without_the_run_panel_reads_as_it_was() {
+        let old = r#"{"left":{"groups":[{"panels":["objects","history"]}],"size":220.0},
+            "right":{"groups":[{"panels":["properties"]}],"size":300.0},
+            "bottom":{"groups":[],"size":200.0}}"#;
+        let layout: PanelLayout = serde_json::from_str(old).unwrap();
+        assert!(!layout.is_open(Panel::Run));
+        assert!(layout.is_visible(Panel::Properties));
+        assert_eq!(layout.dock_of(Panel::Run), Some(Dock::Right));
+        // One panel hidden and the rest left out still opens nothing new.
+        let partial: PanelLayout = serde_json::from_str(r#"{"hidden":["history"]}"#).unwrap();
+        assert!(!partial.is_open(Panel::Run));
+        let float = r#"{"floating":[{"panel":"run","x":1,"y":2,"width":300,"height":400}]}"#;
+        let float: PanelLayout = serde_json::from_str(float).unwrap();
+        assert!(float.is_visible(Panel::Run) && float.dock_of(Panel::Run).is_none());
     }
 
     #[test]
@@ -770,8 +879,12 @@ mod tests {
         );
         assert_eq!(layout.left.groups[0].active, 0);
         assert_eq!(layout.left.size, 180.);
-        // Properties can't sit at the bottom, so it goes home to the right.
-        assert_eq!(panels(&layout, Dock::Right), [vec![Panel::Properties]]);
+        // Properties can't sit at the bottom, so it goes home to the right,
+        // where Run waits as a closed tab.
+        assert_eq!(
+            panels(&layout, Dock::Right),
+            [vec![Panel::Properties, Panel::Run]]
+        );
         assert_eq!(layout.right.size, MAX_DOCK_SIZE);
         assert!(panels(&layout, Dock::Bottom).is_empty());
         let again = layout.clone();

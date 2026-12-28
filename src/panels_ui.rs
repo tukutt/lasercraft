@@ -66,6 +66,7 @@ fn panel_icon(icon: PanelIcon) -> Icon {
         PanelIcon::Layers => Icon::List,
         PanelIcon::History => Icon::Undo,
         PanelIcon::Settings => Icon::Settings,
+        PanelIcon::Run => Icon::Play,
     }
 }
 
@@ -89,6 +90,7 @@ impl Studio {
                 Panel::Objects => "Objects panel (Ctrl+B)",
                 Panel::History => "History panel",
                 Panel::Properties => "Properties panel (Ctrl+Alt+B)",
+                Panel::Run => "Run panel: machine, distance and progress",
             };
             bar = bar.child(
                 div()
@@ -162,6 +164,7 @@ impl Studio {
             Panel::Objects => self.objects_panel(cx),
             Panel::History => self.history_panel(cx),
             Panel::Properties => self.inspector(cx),
+            Panel::Run => div().size_full().child(self.run_panel(cx)),
         }
     }
 
@@ -500,6 +503,7 @@ impl Studio {
         let (window_hint, close_hint) = match panel {
             Panel::Objects => ("Open Objects in its own window", "Close Objects panel"),
             Panel::History => ("Open History in its own window", "Close History panel"),
+            Panel::Run => ("Open Run in its own window", "Close Run panel"),
             Panel::Properties => (
                 "Open Properties in its own window",
                 "Close Properties panel",
@@ -767,7 +771,7 @@ impl Studio {
         })
     }
 
-    fn drop_panel(&mut self, panel: Panel, target: Target, cx: &mut Context<Self>) {
+    pub(super) fn drop_panel(&mut self, panel: Panel, target: Target, cx: &mut Context<Self>) {
         self.drag_kind.set(toolbars_ui::DragKind::Other);
         let mut next = self.panels.clone();
         match next.move_panel(panel, target) {
@@ -789,31 +793,20 @@ impl Studio {
         if layout == self.panels {
             return;
         }
-        self.panels = layout;
+        self.panels = layout.clone();
+        self.panels_changed(cx);
+        self.queue_panel_save(run_panel_ui::PanelSave::Layout(layout), cx);
+    }
+
+    /// The canvas has another size and other panels are open. What the pointer
+    /// was on may be gone, and its hint with it.
+    pub(super) fn panels_changed(&mut self, cx: &mut Context<Self>) {
+        self.hover_hint = None;
         self.canvas_gesture = None;
         self.selection_drag = None;
         self.canvas_marquee = None;
         self.refresh_history_panel();
         self.sync_panel_windows(cx);
-        if self.panels_persist {
-            self.panels_pending = true;
-            self.flush_panel_layout(cx);
-        }
-    }
-
-    /// Saves the latest layout once no other preference save is running;
-    /// changes made meanwhile are coalesced into one save.
-    pub(super) fn flush_panel_layout(&mut self, cx: &mut Context<Self>) {
-        if !self.panels_pending || self.preference_busy {
-            return;
-        }
-        self.panels_pending = false;
-        self.save_preference(
-            "set_panel_layout",
-            json!({"layout": self.panels.clone()}),
-            "",
-            cx,
-        );
     }
 }
 

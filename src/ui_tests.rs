@@ -1926,6 +1926,39 @@ fn draws_job_progress_on_the_artwork_while_processing(cx: &mut TestAppContext) {
     assert_eq!(working["state"], "working", "{working}");
     assert!(working["done_path_length_mm"].as_f64().unwrap() > 0.);
     assert!(working["fraction"].as_f64().unwrap() < 1.);
+    // Back in the editor, switching workspace leaves the job running and the
+    // Run panel follows it.
+    let job = |studio: &Studio| {
+        let status = studio.processing_status.clone().unwrap();
+        (status.attempt_id, status.connection_epoch, status.state)
+    };
+    let before = view.read_with(cx, |studio, _| job(studio));
+    view.update(cx, |studio, cx| {
+        studio.scene = Scene::Editor;
+        studio.set_workspace(lasercraft::panels::Workspace::Run, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let bar = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("run-progress-bar")
+            .expect("progress in the Run panel")
+            .size
+            .width
+    };
+    let width = bar(cx);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while bar(cx) <= width {
+        assert!(Instant::now() < deadline, "the Run panel's bar never moved");
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    view.update(cx, |studio, cx| {
+        studio.set_workspace(lasercraft::panels::Workspace::Design, cx);
+        assert_eq!(job(studio), before);
+        studio.scene = Scene::Process;
+        cx.notify();
+    });
     // The simulator runs to its end; only its finished state completes progress.
     simulator
         .operator(json!({"action":"advance","ms":3_600_000}))
@@ -7865,7 +7898,7 @@ fn panels_toggle_tab_split_float_resize_and_come_back_after_a_restart(cx: &mut T
     cx.simulate_resize(size(px(1400.), px(860.)));
     cx.run_until_parked();
     settle(cx, &view, "layout saved", |s| {
-        !s.preference_busy && !s.panels_pending
+        !s.preference_busy && s.panel_saves.is_empty()
     });
 
     // A restart keeps the layout; Reset layout puts the default back.
@@ -7882,6 +7915,99 @@ fn panels_toggle_tab_split_float_resize_and_come_back_after_a_restart(cx: &mut T
         PanelLayout::default()
     );
     assert!(bounds(cx, "objects-panel").origin.x < bounds(cx, "properties-panel").origin.x);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Design and Run each keep their panels, whichever way they are switched,
+/// and a switch in the middle of a job changes neither it nor the project.
+#[gpui::test]
+fn the_design_and_run_workspaces_keep_their_own_panels(cx: &mut TestAppContext) {
+    use lasercraft::panels::{Panel, Workspace};
+    let path = std::env::temp_dir().join(format!(
+        "lc-ui-workspaces-{}-{:?}.json",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_file(&path);
+    let owner = lasercraft::session::SessionOwner::new_with_preferences(path.clone()).unwrap();
+    let (view, cx) = open(cx, Studio::new_with_handle(false, owner));
+    let handle = view.read_with(cx, |s, _| s.handle.clone());
+    handle.add_rectangle(20., 20., 30., 30.).unwrap();
+    settle(cx, &view, "drawn", |s| s.document.shapes.len() == 1);
+    let status = lasercraft::transport::upload_session::ProcessingSnapshot {
+        attempt_id: 7,
+        connection_epoch: 9,
+        state: "working".into(),
+        raw_mode: None,
+        raw_sub_mode: None,
+        command_acknowledged: None,
+        command: None,
+        error: None,
+        simulated: true,
+        elapsed: None,
+    };
+    let before = (handle.document(), handle.metadata());
+
+    // Run shows the machine, framing, preview and the job, and nothing to
+    // design with.
+    click(cx, "activity-history");
+    click(cx, "workspace-run");
+    let panel = bounds(cx, "run-panel");
+    for id in ["run-progress", "process"] {
+        assert!(panel.contains(&bounds(cx, id).center()), "{id}");
+    }
+    assert!(cx.debug_bounds("objects-panel").is_none());
+    assert!(cx.debug_bounds("properties-panel").is_none());
+    view.update(cx, |s, cx| {
+        s.processing_status = Some(status.clone());
+        cx.notify();
+    });
+
+    // The shortcuts switch too. Several switches at once are saved in order.
+    view.update(cx, |s, _| s.hover_hint = Some("left over"));
+    cx.simulate_keystrokes("secondary-alt-1");
+    assert!(view.read_with(cx, |s, _| s.hover_hint.is_none()));
+    cx.simulate_keystrokes("secondary-alt-2");
+    cx.simulate_keystrokes("secondary-alt-1");
+    settle(cx, &view, "design again", |s| {
+        s.workspace == Workspace::Design && s.panel_saves.is_empty() && !s.preference_busy
+    });
+    view.read_with(cx, |s, _| {
+        assert!(!s.panels.is_open(Panel::History), "closed as it was left");
+        assert!(s.panels.is_visible(Panel::Objects));
+        assert_eq!(s.processing_status, Some(status.clone()));
+        let saved = s.handle.editor().preferences.clone();
+        assert_eq!(
+            (saved.workspace, saved.panel_layout),
+            (s.workspace, s.panels.clone())
+        );
+        assert_eq!(saved.other_layout, s.other_panels);
+    });
+    assert_eq!((handle.document(), handle.metadata()), before);
+
+    // A switch from outside the window shows as well.
+    action(&handle, "set_workspace", json!({"workspace": "run"}));
+    settle(cx, &view, "run from the command", |s| {
+        s.workspace == Workspace::Run
+    });
+    cx.run_until_parked();
+    bounds(cx, "run-panel");
+    // Properties beside it does not show the machine's fields twice.
+    view.update(cx, |s, cx| {
+        s.set_panel_open(Panel::Properties, true, cx);
+        s.drop_panel(
+            Panel::Run,
+            lasercraft::panels::Target::Split {
+                dock: lasercraft::panels::Dock::Left,
+                index: 0,
+            },
+            cx,
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    bounds(cx, "run-panel");
+    bounds(cx, "machine-in-run");
     let _ = std::fs::remove_file(&path);
 }
 
