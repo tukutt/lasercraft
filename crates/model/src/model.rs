@@ -2314,21 +2314,40 @@ impl Document {
             .ok_or_else(|| "No group IDs remain available".into())
     }
 
+    /// The whole sheet as SVG, hidden objects included.
     pub fn svg(&self) -> Result<String, DocumentError> {
-        self.svg_of(|_| true)
+        self.validate()?;
+        self.svg_page(self.sheet_page(), |_| true, &kurbo::BezPath::new())
     }
 
-    /// SVG of the shapes `keep` accepts, in document order. Bitmaps are embedded
-    /// `<image>` elements with PNG data URIs.
-    pub fn svg_of(&self, keep: impl Fn(u64) -> bool) -> Result<String, DocumentError> {
+    /// SVG of `page` with the shapes `keep` accepts, in document order, then
+    /// `marks` as lines. Bitmaps are embedded `<image>` elements with PNG data
+    /// URIs.
+    pub(crate) fn svg_page(
+        &self,
+        page: crate::composition::TargetBounds,
+        keep: impl Fn(u64) -> bool,
+        marks: &kurbo::BezPath,
+    ) -> Result<String, DocumentError> {
         use base64::Engine as _;
-        self.validate()?;
         let mut out = format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\" fill=\"none\" stroke=\"#000\" stroke-width=\"0.2\">\n",
-            self.width_mm, self.height_mm, self.width_mm, self.height_mm
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"{} {} {} {}\" fill=\"none\" stroke=\"#000\" stroke-width=\"{}\">\n",
+            page.width,
+            page.height,
+            page.x,
+            page.y,
+            page.width,
+            page.height,
+            crate::export::LINE_MM
         );
         out.push_str("  <title>LaserCraft vector layout</title>\n");
+        let filled = self.filled_shapes();
         for shape in self.shapes.iter().filter(|shape| keep(shape.id())) {
+            let paint = if filled.contains(&shape.id()) {
+                " fill=\"#000\" stroke=\"none\""
+            } else {
+                ""
+            };
             match shape {
                 Shape::Bitmap {
                     asset, transform, ..
@@ -2347,7 +2366,7 @@ impl Document {
                         .expect("curve outline")
                         .map_err(|e| e.to_string())?;
                     out.push_str(&format!(
-                        "    <path d=\"{} Z\"/>\n",
+                        "    <path d=\"{} Z\"{paint}/>\n",
                         curve_svg_data(&geometry, transform)?
                     ));
                 }
@@ -2361,7 +2380,7 @@ impl Document {
                     ..
                 } => {
                     if reflection.is_identity() && transform.is_identity() {
-                        out.push_str(&format!("    <rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\"/>\n"));
+                        out.push_str(&format!("    <rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\"{paint}/>\n"));
                     } else {
                         let points = shape.world_rectangle_corners()?;
                         let data = points
@@ -2372,7 +2391,7 @@ impl Document {
                             })
                             .collect::<Vec<_>>()
                             .join(" ");
-                        out.push_str(&format!("    <path d=\"{data} Z\"/>\n"));
+                        out.push_str(&format!("    <path d=\"{data} Z\"{paint}/>\n"));
                     }
                 }
                 Shape::Line { .. } => {
@@ -2402,7 +2421,7 @@ impl Document {
                         .map(|point| format!("{},{}", point.x, point.y))
                         .collect::<Vec<_>>()
                         .join(" ");
-                    out.push_str(&format!("    <polygon points=\"{data}\"/>\n"));
+                    out.push_str(&format!("    <polygon points=\"{data}\"{paint}/>\n"));
                 }
                 Shape::Star {
                     nominal_width,
@@ -2425,7 +2444,7 @@ impl Document {
                         .map(|point| format!("{},{}", point.x, point.y))
                         .collect::<Vec<_>>()
                         .join(" ");
-                    out.push_str(&format!("    <polygon points=\"{data}\"/>\n"));
+                    out.push_str(&format!("    <polygon points=\"{data}\"{paint}/>\n"));
                 }
                 Shape::Ellipse {
                     radius_x,
@@ -2442,7 +2461,7 @@ impl Document {
                         || transform.scale_y <= 0.0
                     {
                         out.push_str(&format!(
-                            "    <path d=\"{} Z\"/>\n",
+                            "    <path d=\"{} Z\"{paint}/>\n",
                             curve_svg_data(&geometry, *transform)?
                         ));
                         continue;
@@ -2452,7 +2471,7 @@ impl Document {
                     let rx = radius_x * transform.scale_x;
                     let ry = radius_y * transform.scale_y;
                     out.push_str(&format!(
-                        "    <ellipse cx=\"{cx}\" cy=\"{cy}\" rx=\"{rx}\" ry=\"{ry}\"/>\n"
+                        "    <ellipse cx=\"{cx}\" cy=\"{cy}\" rx=\"{rx}\" ry=\"{ry}\"{paint}/>\n"
                     ));
                 }
                 Shape::CurvePath {
@@ -2461,7 +2480,7 @@ impl Document {
                     ..
                 } => {
                     let data = curve_svg_data(geometry, *transform)?;
-                    out.push_str(&format!("    <path d=\"{data}\"/>\n"));
+                    out.push_str(&format!("    <path d=\"{data}\"{paint}/>\n"));
                 }
                 Shape::Text {
                     layout: TextLayout { outline, .. },
@@ -2475,11 +2494,12 @@ impl Document {
                     outline, transform, ..
                 } => {
                     let data = outline.svg_path(*transform).map_err(|e| e.to_string())?;
-                    if outline.is_closed() {
-                        out.push_str(&format!("    <path d=\"{data}\" fill=\"#000\" stroke=\"none\" fill-rule=\"nonzero\"/>\n"));
+                    let rule = if paint.is_empty() {
+                        ""
                     } else {
-                        out.push_str(&format!("    <path d=\"{data}\"/>\n"));
-                    }
+                        " fill-rule=\"nonzero\""
+                    };
+                    out.push_str(&format!("    <path d=\"{data}\"{paint}{rule}/>\n"));
                 }
                 Shape::Path { .. } => {
                     let points = shape.world_path_points()?;
@@ -2489,9 +2509,12 @@ impl Document {
                         .map(|(i, p)| format!("{}{} {}", if i == 0 { "M" } else { "L" }, p.x, p.y))
                         .collect::<Vec<_>>()
                         .join(" ");
-                    out.push_str(&format!("    <path d=\"{data}\"/>\n"));
+                    out.push_str(&format!("    <path d=\"{data}\"{paint}/>\n"));
                 }
             }
+        }
+        if !marks.is_empty() {
+            out.push_str(&format!("    <path d=\"{}\"/>\n", marks.to_svg()));
         }
         out.push_str("</svg>\n");
         Ok(out)

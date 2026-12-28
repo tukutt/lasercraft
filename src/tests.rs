@@ -6119,19 +6119,14 @@ fn native_svg_export_routes_all_vectors_and_text_outlines_without_saving_project
     let destination = test_path("svg");
     let guard = studio.guard();
     let request = studio
-        .prepare_file_action_request(
-            FileAction::ExportSvg,
-            &guard,
-            Some(destination.clone()),
-            None,
-        )
+        .prepare_file_action_request(FileAction::Export, &guard, Some(destination.clone()), None)
         .unwrap();
-    assert_eq!(request.command.name(), "export_svg_file");
+    assert_eq!(request.command.name(), "export_file");
     assert_eq!(request.command.arguments(), json!({"path":destination}));
     assert_eq!(request.discard_document_id, None);
     let reply = studio.handle.request(request);
     assert!(reply.ok, "{reply:?}");
-    studio.finish_file_action(guard, FileAction::ExportSvg, reply);
+    studio.finish_file_action(guard, FileAction::Export, reply);
     assert_eq!(
         std::fs::read_to_string(&destination).unwrap(),
         studio.document.svg().unwrap()
@@ -6162,7 +6157,7 @@ fn native_svg_export_refuses_pending_before_chooser_and_after_choice_without_dis
     let guard = studio.guard();
     assert!(
         studio
-            .prepare_file_action_request(FileAction::ExportSvg, &guard, None, None)
+            .prepare_file_action_request(FileAction::Export, &guard, None, None)
             .is_none()
     );
     assert_eq!(studio.handle.editor_snapshot(), before);
@@ -6170,11 +6165,11 @@ fn native_svg_export_refuses_pending_before_chooser_and_after_choice_without_dis
     let mut process = processing_draft(&studio);
     process.replace(0, "17");
     studio.processing_draft = Some(process);
-    assert!(studio.file_action_blocker(FileAction::ExportSvg).is_some());
+    assert!(studio.file_action_blocker(FileAction::Export).is_some());
     assert!(
         studio
             .prepare_file_action_request(
-                FileAction::ExportSvg,
+                FileAction::Export,
                 &guard,
                 Some(destination.clone()),
                 None
@@ -6186,11 +6181,11 @@ fn native_svg_export_refuses_pending_before_chooser_and_after_choice_without_dis
     let mut planning = studio.selected_planning_draft().unwrap();
     planning.replace(0, "-3");
     studio.planning_draft = Some(planning);
-    assert!(studio.file_action_blocker(FileAction::ExportSvg).is_some());
+    assert!(studio.file_action_blocker(FileAction::Export).is_some());
     assert!(
         studio
             .prepare_file_action_request(
-                FileAction::ExportSvg,
+                FileAction::Export,
                 &guard,
                 Some(destination.clone()),
                 None
@@ -6201,11 +6196,11 @@ fn native_svg_export_refuses_pending_before_chooser_and_after_choice_without_dis
     studio.planning_draft = None;
     studio.text_creation.begin();
     studio.text_creation.values[0] = "KEEP THIS".into();
-    assert!(studio.file_action_blocker(FileAction::ExportSvg).is_some());
+    assert!(studio.file_action_blocker(FileAction::Export).is_some());
     assert!(
         studio
             .prepare_file_action_request(
-                FileAction::ExportSvg,
+                FileAction::Export,
                 &guard,
                 Some(destination.clone()),
                 None
@@ -6215,12 +6210,7 @@ fn native_svg_export_refuses_pending_before_chooser_and_after_choice_without_dis
     assert_eq!(studio.text_creation.values[0], "KEEP THIS");
     studio.text_creation.cancel();
     let request = studio
-        .prepare_file_action_request(
-            FileAction::ExportSvg,
-            &guard,
-            Some(destination.clone()),
-            None,
-        )
+        .prepare_file_action_request(FileAction::Export, &guard, Some(destination.clone()), None)
         .unwrap();
     studio
         .handle
@@ -6246,7 +6236,7 @@ fn native_svg_export_rechecks_current_source_and_busy_state() {
     assert!(
         studio
             .prepare_file_action_request(
-                FileAction::ExportSvg,
+                FileAction::Export,
                 &guard,
                 Some(destination.clone()),
                 None
@@ -6262,7 +6252,7 @@ fn native_svg_export_rechecks_current_source_and_busy_state() {
     assert!(
         studio
             .prepare_file_action_request(
-                FileAction::ExportSvg,
+                FileAction::Export,
                 &guard,
                 Some(destination.clone()),
                 None
@@ -6271,19 +6261,14 @@ fn native_svg_export_rechecks_current_source_and_busy_state() {
     );
     studio.cancel_replacement();
     let request = studio
-        .prepare_file_action_request(
-            FileAction::ExportSvg,
-            &guard,
-            Some(destination.clone()),
-            None,
-        )
+        .prepare_file_action_request(FileAction::Export, &guard, Some(destination.clone()), None)
         .unwrap();
     assert!(studio.handle.action("resize_target", json!({"target":{"kind":"shape","id":studio.selected},"axis":"width","value":11.0,"lock_aspect":false}), false).ok);
     let changed = studio.handle.editor_snapshot();
     assert!(
         studio
             .prepare_file_action_request(
-                FileAction::ExportSvg,
+                FileAction::Export,
                 &guard,
                 Some(destination.clone()),
                 None
@@ -6301,7 +6286,7 @@ fn native_svg_export_rechecks_current_source_and_busy_state() {
     assert!(
         studio
             .prepare_file_action_request(
-                FileAction::ExportSvg,
+                FileAction::Export,
                 &guard,
                 Some(destination.clone()),
                 None
@@ -6802,14 +6787,9 @@ fn native_svg_export_embeds_bitmaps_and_reports_write_failure_without_partial_ou
     studio.refresh();
     let destination = test_path("svg");
     let guard = studio.guard();
-    assert!(studio.file_action_blocker(FileAction::ExportSvg).is_none());
+    assert!(studio.file_action_blocker(FileAction::Export).is_none());
     let request = studio
-        .prepare_file_action_request(
-            FileAction::ExportSvg,
-            &guard,
-            Some(destination.clone()),
-            None,
-        )
+        .prepare_file_action_request(FileAction::Export, &guard, Some(destination.clone()), None)
         .unwrap();
     let reply = studio.handle.request(request);
     assert!(reply.ok, "{reply:?}");
@@ -6824,16 +6804,11 @@ fn native_svg_export_embeds_bitmaps_and_reports_write_failure_without_partial_ou
     let before = vector.handle.editor_snapshot();
     let guard = vector.guard();
     let request = vector
-        .prepare_file_action_request(
-            FileAction::ExportSvg,
-            &guard,
-            Some(destination.clone()),
-            None,
-        )
+        .prepare_file_action_request(FileAction::Export, &guard, Some(destination.clone()), None)
         .unwrap();
     let reply = vector.handle.request(request);
     assert!(!reply.ok);
-    vector.finish_file_action(guard, FileAction::ExportSvg, reply);
+    vector.finish_file_action(guard, FileAction::Export, reply);
     assert!(!vector.message.is_empty());
     assert_eq!(vector.handle.editor_snapshot(), before);
     assert_eq!(
@@ -9207,7 +9182,7 @@ fn numeric_invalid_pending_and_cancel_keep_text_and_source() {
         );
     }
     assert!(studio.file_action_blocker(FileAction::Save).is_some());
-    assert!(studio.file_action_blocker(FileAction::ExportSvg).is_some());
+    assert!(studio.file_action_blocker(FileAction::Export).is_some());
     assert!(studio.fit_view_blocker().is_some());
     assert!(!studio.fit_view());
     studio.select_outline(2, false);

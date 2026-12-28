@@ -21,23 +21,18 @@ impl Studio {
             return;
         }
         self.file_dialog_open = true;
-        if action == FileAction::ExportSvg {
-            self.message = Notice::info(
-                "Export SVG: all artwork; text as outlines, images embedded; not project save",
-            );
-        }
         let chooser = match action {
             FileAction::Save => file_dialog_ui::Chooser::SaveProject,
-            FileAction::ExportSvg => file_dialog_ui::Chooser::ExportSvg,
+            FileAction::Export => file_dialog_ui::Chooser::Export(self.export_choice.format),
             FileAction::Import | FileAction::ImportBitmap | FileAction::ImportBedPhoto => {
                 file_dialog_ui::Chooser::ImportImage
             }
             _ => file_dialog_ui::Chooser::OpenProject,
         };
         let folder = file_dialog_ui::start_folder(self.metadata.path.as_deref());
-        let name = matches!(action, FileAction::Save | FileAction::ExportSvg).then(|| {
-            topbar_ui::suggested_filename(&self.project_caption(), action == FileAction::ExportSvg)
-        });
+        let name = chooser
+            .required_extension()
+            .map(|extension| topbar_ui::suggested_filename(&self.project_caption(), extension));
         cx.spawn(async move |view, cx| {
             let result = file_dialog_ui::choose(chooser, folder, name, cx).await;
             let _ = view.update(cx, |studio, cx| {
@@ -257,7 +252,7 @@ impl Studio {
         if matches!(
             action,
             FileAction::Save
-                | FileAction::ExportSvg
+                | FileAction::Export
                 | FileAction::New
                 | FileAction::Open
                 | FileAction::Close
@@ -329,10 +324,7 @@ impl Studio {
             FileAction::ImportBedPhoto => cmd::Command::ImportBedPhoto(cmd::FileArgs { path }),
             FileAction::Open => cmd::Command::OpenProject(cmd::FileArgs { path }),
             FileAction::Save => cmd::Command::SaveFile(cmd::FileArgs { path }),
-            FileAction::ExportSvg => cmd::Command::ExportSvgFile(cmd::ExportSvgArgs {
-                path,
-                selection_only: false,
-            }),
+            FileAction::Export => cmd::Command::ExportFile(self.export_choice.arguments(path)),
             FileAction::New => cmd::Command::NewProject(cmd::NoArgs {}),
             FileAction::Close => cmd::Command::CloseProject(cmd::NoArgs {}),
         };
@@ -457,9 +449,7 @@ impl Studio {
                     }
                     FileAction::Open => Notice::done("Project opened"),
                     FileAction::Save => Notice::done("Project saved"),
-                    FileAction::ExportSvg => Notice::done(
-                        "All vector artwork exported; text is outlines, project unchanged",
-                    ),
+                    FileAction::Export => self.export_notice(reply.result.as_ref()),
                     FileAction::New => Notice::done("New document"),
                     FileAction::Close => Notice::done("Project closed"),
                 }

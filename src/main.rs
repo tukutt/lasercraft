@@ -23,6 +23,7 @@ mod device_connection_ui;
 mod drawing_pen_ui;
 mod drawing_ui;
 mod editor_chrome;
+mod export_ui;
 mod file_actions_ui;
 mod file_dialog_ui;
 mod fill_options_ui;
@@ -1100,7 +1101,7 @@ enum FileAction {
     Close,
     Open,
     Save,
-    ExportSvg,
+    Export,
     New,
 }
 
@@ -1543,6 +1544,8 @@ struct Studio {
     text_warp_preview: Option<Vec<Vec<lasercraft::model::Point>>>,
     /// The open grid or circular array dialog.
     array_dialog: Option<array_ui::ArrayDialog>,
+    export_dialog: Option<export_ui::ExportDialog>,
+    export_choice: export_ui::ExportChoice,
     text_font_search_input: Option<Entity<InputState>>,
     text_font_search_subscription: Option<Subscription>,
     text_font_search_reset_pending: bool,
@@ -2012,6 +2015,8 @@ impl Studio {
             text_warp_drag: None,
             text_warp_preview: None,
             array_dialog: None,
+            export_dialog: None,
+            export_choice: Default::default(),
             text_font_search_input: None,
             text_font_search_subscription: None,
             text_font_search_reset_pending: false,
@@ -2408,6 +2413,9 @@ impl Studio {
         }
         if metadata.document_id != self.metadata.document_id && self.crop_dialog.take().is_some() {
             self.message = Notice::warning("Project changed; crop cancelled");
+        }
+        if metadata.document_id != self.metadata.document_id {
+            self.export_dialog = None;
         }
         // So is the nesting dialog, which nests that project's selection.
         if metadata.document_id != self.metadata.document_id && self.nesting.take().is_some() {
@@ -3623,6 +3631,9 @@ impl Studio {
             .when(self.crop_dialog.is_some(), |el| {
                 el.child(self.crop_panel(cx))
             })
+            .when(self.export_dialog.is_some(), |el| {
+                el.child(self.export_panel(cx))
+            })
             .when(self.bed_photo.panel_open, |el| {
                 el.child(self.bed_photo_panel(cx))
             })
@@ -4311,6 +4322,16 @@ impl Render for Studio {
                     if event.keystroke.key == "escape" {
                         this.crop_dialog = None;
                         cx.notify();
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+                if this.export_dialog.is_some() {
+                    if event.keystroke.key == "escape" {
+                        this.export_dialog = None;
+                        cx.notify();
+                    } else if this.typing_export_resolution(window, cx) {
+                        return;
                     }
                     cx.stop_propagation();
                     return;

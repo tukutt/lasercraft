@@ -13,6 +13,7 @@ pub mod curves;
 pub mod design;
 pub mod dxf_import;
 pub mod engraving_geometry;
+pub mod export;
 pub mod flip;
 pub mod font_inventory;
 pub mod generators;

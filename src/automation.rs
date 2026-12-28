@@ -1796,26 +1796,37 @@ fn run_labelled_command(
             )?;
             Ok(json!({"path": a.path, "bytes": bytes.len()}))
         }
-        Command::ExportSvgFile(a) => {
+        Command::ExportFile(a) => {
+            use crate::export::{DEFAULT_DPI, ExportFormat, ExportOptions};
             require_finished_vector(controller)?;
+            let invalid = |message: &str| ActionError::new("invalid_arguments", message);
+            let format = ExportFormat::of_path(&a.path)
+                .ok_or_else(|| invalid("The file name must end in .svg, .pdf, .dxf or .png"))?;
+            if a.dpi.is_some() && format != ExportFormat::Png {
+                return Err(invalid("Only a PNG has a resolution; leave out dpi"));
+            }
             let document = controller.document();
-            let svg = if a.selection_only {
-                let ids = crate::controller::resolve_target_leaf_ids(
-                    document,
-                    controller.selection_targets(),
-                )?;
-                if ids.is_empty() {
-                    return Err(ActionError::new(
-                        "invalid_arguments",
-                        "Select objects to export",
-                    ));
-                }
-                document.svg_of(|id| ids.contains(&id))?
-            } else {
-                document.svg()?
-            };
-            file_io::write_atomic(&a.path, svg.as_bytes())?;
-            Ok(json!({"path": a.path, "bytes": svg.len()}))
+            let ids = crate::controller::resolve_target_leaf_ids(
+                document,
+                controller.selection_targets(),
+            )?;
+            if a.selection_only && ids.is_empty() {
+                return Err(invalid("Select objects to export"));
+            }
+            let exported = document.export(&ExportOptions {
+                format,
+                only: a.selection_only.then_some(&ids[..]),
+                dpi: a.dpi.unwrap_or(DEFAULT_DPI),
+                registration_marks: a.registration_marks,
+            })?;
+            file_io::write_atomic(&a.path, &exported.bytes)?;
+            Ok(json!({
+                "path": a.path,
+                "bytes": exported.bytes.len(),
+                "page": exported.page,
+                "registration_marks": exported.marks,
+                "warnings": exported.warnings,
+            }))
         }
         Command::NewDocument(_) | Command::Clear(_) => {
             controller.clear();

@@ -318,7 +318,7 @@ fn svg_import_export_invalid_input_is_atomic_and_next_import_recovers() {
         unchanged_after_refusal(&h, "import_svg_design", json!({"svg":invalid}));
     }
     let export = dir.join("drawing.svg");
-    h.export_svg_file(export.to_str().unwrap()).unwrap();
+    h.export_file(export.to_str().unwrap()).unwrap();
     let text = fs::read_to_string(&export).unwrap();
     let xml = roxmltree::Document::parse(&text).unwrap();
     let mut widths: Vec<f64> = xml
@@ -331,7 +331,7 @@ fn svg_import_export_invalid_input_is_atomic_and_next_import_recovers() {
     let blocked = dir.join("blocked.svg");
     fs::create_dir(&blocked).unwrap();
     fs::write(blocked.join("sentinel"), b"keep").unwrap();
-    unchanged_after_refusal(&h, "export_svg_file", json!({"path":blocked}));
+    unchanged_after_refusal(&h, "export_file", json!({"path":blocked}));
     assert_eq!(fs::read(&export).unwrap(), text.as_bytes());
     assert_eq!(fs::read(blocked.join("sentinel")).unwrap(), b"keep");
     assert!(

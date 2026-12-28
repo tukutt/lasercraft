@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-178 tools (* marks a required argument), full list sha256 7df8cd174c9ef9e3423dbc71afae83ea121364442d5e7cc8da14b5f94f5f27d3
+178 tools (* marks a required argument), full list sha256 53674d66fc97967fdf1cba15382a6e31562bac5147a0f72405f6ba8788cd0b8f
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -226,11 +226,11 @@ arguments: path*
 annotations: none
 schema sha256: 5bb7620b687c561c
 
-## export_svg_file
-Export the current SVG to a local path with atomic replacement.
-arguments: path*, selection_only
+## export_file
+Export the active sheet or the selection as an SVG, PDF, DXF or PNG drawing, at real size, with atomic replacement. Text becomes outlines, hidden objects are left out and clipping masks apply; the result lists `warnings`. Use save_file to keep an editable project.
+arguments: path*, selection_only, dpi, registration_marks
 annotations: none
-schema sha256: f4e8cccd416be632
+schema sha256: d141853cb58ff1e8
 
 ## prepare_job
 Prepare an offline planar job from the current document and explicit fixture context; return bounded counts, size and SHA-256 only. No file write or device operation; machine qualification remains false.
