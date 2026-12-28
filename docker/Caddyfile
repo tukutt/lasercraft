@@ -1,0 +1,31 @@
+# The only door into the container: the page asks for the password, and the
+# screen is given only to a page that passed it.
+{
+	admin off
+	auto_https off
+}
+
+:6080 {
+	header X-Frame-Options DENY
+
+	handle /websockify {
+		# Browsers do not all send the password with a WebSocket, so the page
+		# hands over a cookie, new at every start. The origin check keeps other
+		# sites, and other ports of this computer, from using it.
+		@refused expression `!{http.request.header.Cookie}.contains("lasercraft_session={$LASERCRAFT_SESSION}") || !({http.request.header.Origin} in ["http://" + {http.request.hostport}, "https://" + {http.request.hostport}])`
+		respond @refused 403
+		reverse_proxy unix//tmp/runtime/screen.sock
+	}
+
+	handle {
+		basicauth bcrypt Lasercraft {
+			lasercraft {$LASERCRAFT_HASH}
+		}
+		header Set-Cookie "lasercraft_session={$LASERCRAFT_SESSION}; Path=/; HttpOnly; SameSite=Strict"
+		# A page kept from before a restart would hold the old cookie.
+		header Cache-Control no-cache
+		rewrite / /vnc.html
+		root * /usr/share/novnc
+		file_server
+	}
+}

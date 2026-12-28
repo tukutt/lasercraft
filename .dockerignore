@@ -1,0 +1,13 @@
+/target
+/fuzz/target
+/.git
+/.run
+/.rt*
+/.w*
+/firmware-archive
+/reference-archive
+/docs
+/docker/data
+/docker/projects
+/docker/.env
+/docker/password.txt
