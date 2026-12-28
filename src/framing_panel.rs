@@ -315,12 +315,13 @@ impl Studio {
         };
         let regions = self.framing.preview_regions().len();
         match candidate {
-            Some(candidate) if regions > 0 => format!(
-                "{regions} region{} · {:.1} × {:.1} mm overall · {:.0} mm/s · one cycle",
-                if regions == 1 { "" } else { "s" },
-                candidate.bounds.max_x - candidate.bounds.min_x,
-                candidate.bounds.max_y - candidate.bounds.min_y,
-                candidate.speed_mm_s
+            Some(candidate) if regions > 0 => t!(
+                "{regions} region{a} · {b} × {c} mm overall · {d} mm/s · one cycle",
+                regions = regions,
+                a = if regions == 1 { "" } else { "s" },
+                b = format!("{:.1}", candidate.bounds.max_x - candidate.bounds.min_x),
+                c = format!("{:.1}", candidate.bounds.max_y - candidate.bounds.min_y),
+                d = format!("{:.0}", candidate.speed_mm_s)
             ),
             _ => String::new(),
         }
@@ -620,7 +621,7 @@ impl Studio {
             } else {
                 palette().text
             }))
-            .child(label)
+            .child(tr(label))
             .when(dim, |el| el.opacity(0.45))
             .when(enabled, |el| {
                 el.cursor_pointer()
@@ -689,7 +690,7 @@ impl Studio {
                     .items_center()
                     .gap(px(8.))
                     .child(device_connection_ui::machine_illustration(1.5))
-                    .child("▷ Use the physical Start button"),
+                    .child(tr("▷ Use the physical Start button")),
             );
         }
         if self.framing.attempt.as_ref().is_some_and(|attempt| {
@@ -697,7 +698,7 @@ impl Studio {
         }) && !self.framing.device_finished()
             && !getting_ready
         {
-            status = status.child(div().text_color(rgb(palette().text_muted)).child(
+            status = status.child(div().text_color(rgb(palette().text_muted)).child(tr(
                 if connection.is_some_and(|state| {
                     state.state == lasercraft::device::ConnectionState::Connected
                 }) {
@@ -705,7 +706,7 @@ impl Studio {
                 } else {
                     "To frame again, reconnect the device, go back, and reopen Framing."
                 },
-            ));
+            )));
         }
         if !self.framing.message.is_empty()
             && (self.frame_details_open
@@ -714,11 +715,15 @@ impl Studio {
             status = status.child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child(self.framing.message.clone()),
+                    .child(tr(self.framing.message.clone())),
             );
         }
         if let Some(error) = self.framing.attempt.as_ref().and_then(|a| a.error.as_ref()) {
-            status = status.child(div().text_color(rgb(palette().danger)).child(error.clone()));
+            status = status.child(
+                div()
+                    .text_color(rgb(palette().danger))
+                    .child(tr(error.clone())),
+            );
         }
         let mut body = div()
             .id("framing-review-body")
@@ -798,13 +803,10 @@ impl Studio {
                 Action::RegionGap(-1.),
                 cx,
             ))
-            .child(
-                div()
-                    .w(px(96.))
-                    .flex()
-                    .justify_center()
-                    .child(format!("Join gap {:.0} mm", self.framing.region_gap_mm)),
-            )
+            .child(div().w(px(96.)).flex().justify_center().child(t!(
+                "Join gap {a} mm",
+                a = format!("{:.0}", self.framing.region_gap_mm)
+            )))
             .child(self.frame_panel_button(
                 "frame-gap-plus",
                 "Gap +",
@@ -853,7 +855,7 @@ impl Studio {
                 .h(px(18.))
                 .flex_shrink_0()
                 .text_color(rgb(palette().text_muted))
-                .child(summary),
+                .child(tr(summary)),
         );
         body = body.child(
             div()
@@ -867,11 +869,11 @@ impl Studio {
                         .expect("Framing focus initialized")[3],
                 )
                 .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
-                .child(if self.frame_details_open {
+                .child(tr(if self.frame_details_open {
                     "Hide details"
                 } else {
                     "Details"
-                })
+                }))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.frame_details_open = !this.frame_details_open;
                     cx.notify();
@@ -1009,9 +1011,9 @@ impl Studio {
             .child(format!(
                 "Connection epoch {epoch} · leaf IDs {selected_ids:?}"
             ))
-            .child(self.framing.status_label())
-            .child(self.placement.message.clone())
-            .child(self.upload.message.clone())
+            .child(tr(self.framing.status_label()))
+            .child(tr(self.placement.message.clone()))
+            .child(tr(self.upload.message.clone()))
             .child(
                 div()
                     .flex()
@@ -1020,7 +1022,7 @@ impl Studio {
                         div()
                             .id("frame-load-connection")
                             .cursor_pointer()
-                            .child("Load connection setup")
+                            .child(tr("Load connection setup"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.load_connection_profile(cx);
                                 cx.notify();
@@ -1030,7 +1032,7 @@ impl Studio {
                         div()
                             .id("frame-configure-connection")
                             .cursor_pointer()
-                            .child("Configure reviewed setup")
+                            .child(tr("Configure reviewed setup"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.configure_connection_profile(cx);
                                 cx.notify();
@@ -1040,7 +1042,7 @@ impl Studio {
                         div()
                             .id("frame-connect")
                             .cursor_pointer()
-                            .child("Connect")
+                            .child(tr("Connect"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.connection_action(true, cx);
                                 cx.notify();
@@ -1050,7 +1052,7 @@ impl Studio {
                         div()
                             .id("frame-disconnect")
                             .cursor_pointer()
-                            .child("Disconnect")
+                            .child(tr("Disconnect"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.connection_action(false, cx);
                                 cx.notify();
@@ -1058,42 +1060,41 @@ impl Studio {
                     ),
             );
         let speed_editable = self.frame_presentation().can_back;
-        details =
-            details.child(
-                div()
-                    .flex()
-                    .gap(px(12.))
-                    .child(div().id("frame-speed-minus").child("Speed −").when(
-                        speed_editable,
-                        |el| {
-                            el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                if this.frame_presentation().can_back {
-                                    this.local_frame.withdraw(&this.handle);
-                                    this.framing
-                                        .set_speed_mm_s(this.framing.speed_mm_s.saturating_sub(10));
-                                    cx.notify();
-                                }
-                            }))
-                        },
-                    ))
-                    .child(format!(
-                        "Frame speed {} mm/s (80–180)",
-                        self.framing.speed_mm_s
-                    ))
-                    .child(div().id("frame-speed-plus").child("Speed +").when(
-                        speed_editable,
-                        |el| {
-                            el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                if this.frame_presentation().can_back {
-                                    this.local_frame.withdraw(&this.handle);
-                                    this.framing
-                                        .set_speed_mm_s(this.framing.speed_mm_s.saturating_add(10));
-                                    cx.notify();
-                                }
-                            }))
-                        },
-                    )),
-            );
+        details = details.child(
+            div()
+                .flex()
+                .gap(px(12.))
+                .child(div().id("frame-speed-minus").child(tr("Speed −")).when(
+                    speed_editable,
+                    |el| {
+                        el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                            if this.frame_presentation().can_back {
+                                this.local_frame.withdraw(&this.handle);
+                                this.framing
+                                    .set_speed_mm_s(this.framing.speed_mm_s.saturating_sub(10));
+                                cx.notify();
+                            }
+                        }))
+                    },
+                ))
+                .child(t!(
+                    "Frame speed {a} mm/s (80–180)",
+                    a = self.framing.speed_mm_s
+                ))
+                .child(div().id("frame-speed-plus").child(tr("Speed +")).when(
+                    speed_editable,
+                    |el| {
+                        el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                            if this.frame_presentation().can_back {
+                                this.local_frame.withdraw(&this.handle);
+                                this.framing
+                                    .set_speed_mm_s(this.framing.speed_mm_s.saturating_add(10));
+                                cx.notify();
+                            }
+                        }))
+                    },
+                )),
+        );
         if let Some(position) = self
             .framing
             .observed_position
@@ -1101,8 +1102,11 @@ impl Studio {
             .and_then(|s| s.observation.as_ref())
         {
             details = details.child(format!(
-                "Observed XY ({:.4}, {:.4}) mm · fresh {} · current owner {}",
-                position.xy_mm[0], position.xy_mm[1], position.fresh, position.current_binding
+                "Observed XY ({a:.4}, {b:.4}) mm · fresh {c} · current owner {d}",
+                a = position.xy_mm[0],
+                b = position.xy_mm[1],
+                c = position.fresh,
+                d = position.current_binding
             ));
         }
         if let Some(candidate) = &self.framing.candidate {

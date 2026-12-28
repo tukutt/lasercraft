@@ -5,8 +5,6 @@ use lasercraft_ui_model::i18n::FRENCH_JSON;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// Interface files whose texts are still English only. Only ever shorter.
-const PENDING: &str = include_str!("translations_pending.txt");
 /// Texts that are data, contract or names, the same in every language.
 const NOT_TRANSLATED: &str = include_str!("../crates/ui-model/locales/not-translated.txt");
 /// A text inside one of these is for a developer, an id or the machine.
@@ -195,22 +193,19 @@ fn shown(literal: &Literal) -> bool {
 
 #[test]
 fn every_text_of_the_interface_has_its_french() {
-    let (french, pending, kept) = (french(), lines(PENDING), lines(NOT_TRANSLATED));
+    let (french, kept) = (french(), lines(NOT_TRANSLATED));
     let known =
         |text: &str| french.contains_key(text) || kept.contains(text.replace('\n', "\\n").as_str());
     let opened: BTreeSet<_> = french.keys().map(|key| open(key)).collect();
     let mut missing = Vec::new();
     for file in interface_files() {
-        if pending.contains(file.as_str()) {
-            continue;
-        }
         for literal in literals(&root().join(&file)) {
             // `t!` finds the sentence itself; one put together elsewhere is
             // found again by its words, so its values may have any name.
             let exact = ["t!(", "message!("]
                 .iter()
                 .any(|m| literal.before.ends_with(m) && !literal.before.ends_with("format!("));
-            let engine = !exact && opened.contains(&open(&literal.text));
+            let engine = !exact && opened.contains(&open(literal.text.trim_start_matches(" · ")));
             if shown(&literal) && !engine && !known(&literal.text) {
                 missing.push(format!("{file}:{}: {:?}", literal.line, literal.text));
             } else if words(&literal.text)
@@ -260,34 +255,28 @@ fn every_translation_is_used_and_keeps_its_values() {
             if path.is_dir() {
                 folders.push(path);
             } else if path.extension().is_some_and(|e| e == "rs") {
-                used.extend(literals(&path).into_iter().map(|l| open(&l.text)));
+                for literal in literals(&path) {
+                    used.insert(open(literal.text.trim_start_matches(" · ")));
+                    used.insert(open(&literal.text));
+                }
             }
         }
     }
+    let mut unused = Vec::new();
     for (english, french) in french() {
         assert!(
             !french.trim().is_empty(),
             "{english:?} has an empty translation"
         );
         assert_eq!(names(&english), names(&french), "values of {english:?}");
-        if english.starts_with("badge|") {
-            continue; // the first letter of an operation
+        // The first letter of an operation; a heading of the material library.
+        if english.starts_with("badge|") || english == "Acrylic" {
+            continue;
         }
         let text = english.rsplit_once('|').map_or(&*english, |(_, text)| text);
-        assert!(
-            used.contains(&open(text)),
-            "{english:?} is no longer in the sources"
-        );
+        if !used.contains(&open(text)) {
+            unused.push(english);
+        }
     }
-}
-
-#[test]
-fn files_waiting_for_translation_exist() {
-    let files = interface_files();
-    for file in lines(PENDING) {
-        assert!(
-            files.iter().any(|f| f == file),
-            "{file} is not an interface file"
-        );
-    }
+    assert!(unused.is_empty(), "no longer in the sources: {unused:#?}");
 }

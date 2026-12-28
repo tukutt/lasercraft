@@ -142,9 +142,9 @@ impl Studio {
             .text_size(px(12.))
             .text_color(rgb(palette().text_muted))
             .child(if configured {
-                format!("Settings for your {code} W laser.")
+                t!("Settings for your {code} W laser.", code = code)
             } else {
-                format!("Settings for the {code} W laser. Connect your machine to use the settings of its laser.")
+                t!("Settings for the {code} W laser. Connect your machine to use the settings of its laser.", code = code)
             })
     }
     pub(super) fn material_origin_current(&self) -> bool {
@@ -596,7 +596,7 @@ impl Studio {
                     div()
                         .text_size(px(11.))
                         .text_color(rgb(palette().text_muted))
-                        .child("Image unavailable"),
+                        .child(tr("Image unavailable")),
                 )
             })
             .when(unknown, |d| {
@@ -688,7 +688,7 @@ impl Studio {
                 ))
             })
             .when(!matches!(label, "Filter" | "Help" | "Grid"), |d| {
-                d.child(label)
+                d.child(tr(label))
             })
             .on_hover(Studio::hint(hint, cx))
     }
@@ -697,13 +697,20 @@ impl Studio {
         let status = &self.material_library_status;
         let line = if status.running {
             match status.progress {
-                Some((done, total)) => format!("Updating library: {done} of {total}"),
+                Some((done, total)) => t!(
+                    "Updating library: {done} of {total}",
+                    done = done,
+                    total = total
+                ),
                 None => "Checking for new materials…".into(),
             }
         } else if let Some(error) = &status.error {
-            format!("Update failed; the saved library is unchanged. {error}")
+            t!(
+                "Update failed; the saved library is unchanged. {error}",
+                error = error
+            )
         } else if status.materials > 0 {
-            format!("{} materials on this computer", status.materials)
+            t!("{a} materials on this computer", a = status.materials)
         } else {
             "Library not downloaded yet".into()
         };
@@ -732,7 +739,7 @@ impl Studio {
                     .tab_stop(true)
                     .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                     .text_size(px(12.))
-                    .child("Update all")
+                    .child(tr("Update all"))
                     .when(running, |d| d.text_color(rgb(palette().text_faint)))
                     .when(!running, |d| {
                         d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
@@ -816,7 +823,7 @@ impl Studio {
             .find(|c| c.scope == lasercraft::output::OutputScope::PRIMARY)
             .and_then(|c| c.material.as_ref());
         let capabilities = self.material.capabilities(current, retained);
-        let current_material_name = retained.map_or("Unknown Material", |m| m.name.as_str());
+        let current_material_name = retained.map_or(tr("Unknown Material"), |m| m.name.as_str());
         let title = self
             .material
             .material_id
@@ -857,7 +864,7 @@ impl Studio {
                 .bg(rgb(palette().window))
                 .gap(px(8.))
                 .child(Self::material_illustration(18., true))
-                .child(div().child("Unknown Material"))
+                .child(div().child(tr("Unknown Material")))
                 .when(self.material.material_id.is_none(), |d| {
                     d.child(icon(Icon::Check, palette().success))
                 })
@@ -921,9 +928,9 @@ impl Studio {
                 div()
                     .p(px(16.))
                     .text_color(rgb(palette().text_muted))
-                    .child(
+                    .child(tr(
                         "No materials found. Browse online or choose Recent for saved materials.",
-                    ),
+                    )),
             );
         }
         let description = if self.material.material_id.is_none() {
@@ -949,7 +956,7 @@ impl Studio {
                     div()
                         .w(px(function_width))
                         .flex_shrink_0()
-                        .child("Function"),
+                        .child(tr("Function")),
                 )
                 .child(
                     div()
@@ -963,7 +970,7 @@ impl Studio {
                         .flex_1()
                         .min_w(px(0.))
                         .text_center()
-                        .child("Recommended"),
+                        .child(tr("Recommended")),
                 ),
         );
         for (
@@ -1034,13 +1041,13 @@ impl Studio {
                                     .items_center()
                                     .gap(px(6.))
                                     .child(icon(row_icon, palette().text_muted))
-                                    .child(label),
+                                    .child(tr(label)),
                             )
                             .child(
                                 div()
                                     .text_size(px(11.))
                                     .text_color(rgb(palette().text_muted))
-                                    .child(subtitle),
+                                    .child(tr(subtitle)),
                             ),
                     )
                     .child(self.material_capability_cell(
@@ -1065,7 +1072,7 @@ impl Studio {
                 div()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Difference Comparison"),
+                    .child(tr("Difference Comparison")),
             )
             .child(comparison);
         let mut details = div()
@@ -1083,7 +1090,7 @@ impl Studio {
                 div()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Alternative settings"),
+                    .child(tr("Alternative settings")),
             );
             for (group_index, operation) in [
                 lasercraft::material_context::VectorOperation::Score,
@@ -1128,16 +1135,16 @@ impl Studio {
                                     } else {
                                         palette().text_muted
                                     }))
-                                    .child(if chosen { "Chosen" } else { "Required" }),
+                                    .child(tr(if chosen { "Chosen" } else { "Required" })),
                             ),
                     )
                     .child(
                         div()
                             .text_size(px(11.))
                             .text_color(rgb(palette().text_muted))
-                            .child(format!(
-                                "Current: {}",
-                                material_ui::current_settings(&self.document, operation)
+                            .child(t!(
+                                "Current: {a}",
+                                a = material_ui::current_settings(&self.document, operation)
                             )),
                     );
                 let mut available = false;
@@ -1173,7 +1180,7 @@ impl Studio {
                         }))
                         .px(px(10.))
                         .py(px(8.))
-                        .child(label)
+                        .child(tr(label))
                         .when(interactive, |d| {
                             d.cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1186,13 +1193,13 @@ impl Studio {
                     group = group.child(self.starred_variant(index, row, cx));
                 }
                 if !available {
-                    group = group.child(div().text_color(rgb(palette().text_muted)).child(
+                    group = group.child(div().text_color(rgb(palette().text_muted)).child(tr(
                         if choice.is_some() {
                             "Setting selected on another page"
                         } else {
                             "No matching setting on this page"
                         },
-                    ));
+                    )));
                 }
                 details = details.child(group);
             }
@@ -1208,7 +1215,7 @@ impl Studio {
                                 .tab_stop(true)
                                 .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                                 .cursor_pointer()
-                                .child("Previous settings")
+                                .child(tr("Previous settings"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.material_recipe_page(false, cx);
                                 })),
@@ -1220,7 +1227,7 @@ impl Studio {
                                 .tab_stop(true)
                                 .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                                 .cursor_pointer()
-                                .child("Next settings")
+                                .child(tr("Next settings"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.material_recipe_page(true, cx);
                                 })),
@@ -1261,7 +1268,7 @@ impl Studio {
                         .rounded(px(5.))
                         .text_size(px(12.))
                         .cursor_pointer()
-                        .child("Make my own version…")
+                        .child(tr("Make my own version…"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.derive_material(window, cx);
                             cx.notify();
@@ -1300,12 +1307,12 @@ impl Studio {
                             .flex()
                             .flex_col()
                             .gap(px(8.))
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
                             .child(
                                 div()
                                     .text_size(px(12.))
                                     .text_color(rgb(palette().text_muted))
-                                    .child(description),
+                                    .child(tr(description)),
                             ),
                     );
                 }
@@ -1313,7 +1320,7 @@ impl Studio {
                 cards = cards.child(
                     div()
                         .text_color(rgb(palette().text_muted))
-                        .child("Material precautions unavailable."),
+                        .child(tr("Material precautions unavailable.")),
                 );
             }
             details = details
@@ -1321,7 +1328,7 @@ impl Studio {
                     div()
                         .text_size(px(16.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Precautions"),
+                        .child(tr("Precautions")),
                 )
                 .child(cards);
         } else {
@@ -1360,13 +1367,13 @@ impl Studio {
                     }))
                     .text_color(rgb(palette().on_accent))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(if self.material.applying {
+                    .child(tr(if self.material.applying {
                         "Applying…"
                     } else if self.material.busy && !self.material.opening {
                         "Checking…"
                     } else {
                         "Apply"
-                    })
+                    }))
                     .when(can_apply, |d| {
                         d.cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| this.apply_canvas_material(cx)))
@@ -1382,7 +1389,7 @@ impl Studio {
                     .py(px(10.))
                     .text_size(px(12.))
                     .text_color(rgb(palette().text_muted))
-                    .child("Cancel")
+                    .child(tr("Cancel"))
                     .when(!self.material.applying, |d| {
                         d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                             this.material.close();
@@ -1415,7 +1422,7 @@ impl Studio {
                         div()
                             .text_size(px(20.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
+                            .child(tr(title)),
                     )
                     .when(self.material.material_id.is_some(), |d| {
                         d.child(
@@ -1427,16 +1434,20 @@ impl Studio {
                                     div()
                                         .text_size(px(12.))
                                         .text_color(rgb(palette().text_muted))
-                                        .child("Reference processing mode"),
+                                        .child(tr("Reference processing mode")),
                                 )
-                                .child(div().text_size(px(11.)).child("Lasering on flat surface")),
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .child(tr("Lasering on flat surface")),
+                                ),
                         )
                     })
                     .child(
                         div()
                             .text_size(px(12.))
                             .text_color(rgb(palette().text_muted))
-                            .child(description),
+                            .child(tr(description)),
                     )
                     .child(footer)
                     .when_some(
@@ -1457,7 +1468,7 @@ impl Studio {
                                 .id("material-required-settings")
                                 .text_size(px(11.))
                                 .text_color(rgb(palette().text_muted))
-                                .child(status)
+                                .child(tr(status))
                                 .when_some(
                                     required_target.filter(|_| {
                                         interactive
@@ -1472,9 +1483,9 @@ impl Studio {
                                             .child(
                                                 div()
                                                     .text_color(rgb(palette().success_text))
-                                                    .child(format!(
-                                                        "Choose {} settings ↓",
-                                                        operation.label()
+                                                    .child(t!(
+                                                        "Choose {a} settings ↓",
+                                                        a = operation.label()
                                                     )),
                                             )
                                             .on_click(cx.listener(move |_, _, window, cx| {
@@ -1501,8 +1512,9 @@ impl Studio {
                         div()
                             .text_size(px(11.))
                             .text_color(rgb(palette().text_muted))
-                            .child(format!(
-                                "{label}: no xTool preset; current settings retained."
+                            .child(t!(
+                                "{label}: no xTool preset; current settings retained.",
+                                label = label
                             )),
                     );
                 }
@@ -1513,7 +1525,7 @@ impl Studio {
                 div()
                     .text_size(px(11.))
                     .text_color(rgb(palette().danger))
-                    .child(error.to_owned()),
+                    .child(tr(error.to_owned())),
             );
         }
         let search_focus = self
@@ -1538,7 +1550,7 @@ impl Studio {
                     |d| d.bg(rgb(palette().window)),
                 )
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("All materials")
+                .child(tr("All materials"))
                 .when(interactive, |d| {
                     d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                         this.material.select_category(None, None);
@@ -1573,7 +1585,7 @@ impl Studio {
                     .rounded(px(5.))
                     .when(selected, |d| d.bg(rgb(palette().window)))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(div().flex_1().min_w_0().truncate().child(tr(label)))
                     .when(!children.is_empty(), |d| {
                         d.child(if expanded { "⌄" } else { "›" })
                     })
@@ -1619,7 +1631,7 @@ impl Studio {
                                 d.bg(rgb(palette().success_soft))
                                     .text_color(rgb(palette().success_text))
                             })
-                            .child(div().min_w_0().truncate().child(label))
+                            .child(div().min_w_0().truncate().child(tr(label)))
                             .when(interactive, |d| {
                                 d.cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1660,7 +1672,7 @@ impl Studio {
                         div()
                             .text_size(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Material"),
+                            .child(tr("Material")),
                     )
                     .child(
                         div()
@@ -1709,7 +1721,7 @@ impl Studio {
                             .rounded(px(5.))
                             .cursor_pointer()
                             .child(icon(Icon::Plus, palette().text))
-                            .child("Add Material")
+                            .child(tr("Add Material"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.add_material(window, cx);
                                 cx.notify();
@@ -1762,7 +1774,7 @@ impl Studio {
                                     .tab_stop(true)
                                     .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                                     .cursor_pointer()
-                                    .child("Recent")
+                                    .child(tr("Recent"))
                                     .when(self.material.recent, |d| {
                                         d.bg(rgb(palette().accent_soft))
                                     })
@@ -1788,7 +1800,7 @@ impl Studio {
                                         .focusable()
                                         .tab_stop(true)
                                         .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
-                                        .child(label)
+                                        .child(tr(label))
                                         .when(self.material.user_view == Some(favourites), |d| {
                                             d.bg(rgb(palette().accent_soft))
                                         })
@@ -1810,7 +1822,7 @@ impl Studio {
                                     .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                                     .text_size(px(12.))
                                     .cursor_pointer()
-                                    .child("More xTool materials ↗")
+                                    .child(tr("More xTool materials ↗"))
                                     .on_click(|_, _, cx| {
                                         cx.open_url("https://www.atomm.com/easyset")
                                     }),
@@ -1823,7 +1835,7 @@ impl Studio {
                                     .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                                     .text_size(px(12.))
                                     .cursor_pointer()
-                                    .child("Browse online")
+                                    .child(tr("Browse online"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.material.recent = false;
                                         this.material.user_view = None;
@@ -1837,23 +1849,22 @@ impl Studio {
                                     .text_size(px(11.))
                                     .text_color(rgb(palette().text_muted))
                                     .whitespace_normal()
-                                    .child(
-                                        self.material_download_status
-                                            .as_ref()
-                                            .map(|s| s.message.clone())
-                                            .unwrap_or_default(),
-                                    ),
+                                    .child(tr(self
+                                        .material_download_status
+                                        .as_ref()
+                                        .map(|s| s.message.clone())
+                                        .unwrap_or_default())),
                             )
                             .child(self.retry_material_images(cx))
                             .child(
                                 div()
                                     .text_size(px(11.))
                                     .text_color(rgb(palette().text_muted))
-                                    .child(if self.material.digest.is_some() {
+                                    .child(tr(if self.material.digest.is_some() {
                                         "Recent materials available offline"
                                     } else {
                                         "Select a material to save it in Recent"
-                                    }),
+                                    })),
                             )
                             .child(
                                 div()
@@ -1867,7 +1878,7 @@ impl Studio {
                                     .rounded(px(5.))
                                     .px(px(6.))
                                     .py(px(8.))
-                                    .child("Import library…")
+                                    .child(tr("Import library…"))
                                     .when(interactive, |d| {
                                         d.cursor_pointer().on_click(cx.listener(
                                             |this, _, _, cx| this.material_open_cache(cx),
@@ -1936,7 +1947,7 @@ impl Studio {
                                                     palette().text_faint
                                                 },
                                             ))
-                                            .child("Previous")
+                                            .child(tr("Previous"))
                                             .when(
                                                 interactive && self.material.material_offset > 0,
                                                 |d| {
@@ -1968,7 +1979,7 @@ impl Studio {
                                                     palette().text_faint
                                                 },
                                             ))
-                                            .child("Next")
+                                            .child(tr("Next"))
                                             .when(
                                                 interactive
                                                     && self.material.material_offset + 20

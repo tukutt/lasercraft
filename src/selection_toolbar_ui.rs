@@ -77,7 +77,7 @@ impl Studio {
                         .min_w_0()
                         .truncate()
                         .text_color(rgb(palette().text_muted))
-                        .children(feedback),
+                        .children(feedback.map(tr)),
                 )
                 .children(notice)
         });

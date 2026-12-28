@@ -32,3 +32,67 @@ Shift+
 M1 Ultra
 Alt+T
 NumberField > Input
+# Names of refusals, starting the app, and the simulator's setup.
+Timeout
+Noto Sans
+PreflightRefused("interlock_not_ready")
+PreflightRefused("device_not_idle")
+PreflightRefused("foil_pen_not_fitted")
+PreflightRefused("pen_not_fitted")
+PreflightRefused("fine_blade_not_fitted")
+PreflightRefused("homing_interrupted")
+PreflightRefused("expired")
+PreflightRefused("source_changed")
+PreflightRefused("cancelled_or_changed_before_read")
+simulator must have a loopback address, port and SHA-256 leaf pin
+invalid simulator leaf pin
+simulator profile unavailable
+simulator profile must be a private regular file
+simulator profile changed while opening
+simulator profile read failed
+simulator profile exceeds size limit
+invalid simulator profile
+Load private loopback simulator profile
+Initialize simulator application session
+Initialize application session
+Open a project for demonstration artwork
+Create demonstration artwork
+Open demonstration artwork: {:?}
+Create test artwork
+Configure test artwork
+Select test artwork
+Create private local attachment socket
+Serialize session announcement
+Editor and controller for the xTool M1 Ultra
+Use the private loopback simulator described by this profile
+Start with demonstration artwork
+Initial window width in pixels
+Initial window height in pixels
+Transport
+# Records for support, in Technical details: read as they are in the logs.
+Connection epoch {epoch} · leaf IDs {selected_ids:?}
+Observed XY ({a:.4}, {b:.4}) mm · fresh {c} · current owner {d}
+Candidate {} · document {} revision {} · selected {:?}\nG-code {} bytes · SHA-256 {}\nPosition observation SHA-256 {}\nBounds ({:.3}, {:.3})–({:.3}, {:.3}) · return ({:.4}, {:.4})
+Raw mode {:?} · submode {:?} · CPU raw {:?}\nRuntime attempt {} epoch {} · admitted {} / completed {} ms UTC\nAge {:?} ms · original 60 second deadline {} ms UTC · remaining {:?} ms · current {} · fresh {} · busy {}
+Variant {} · source {} · mode {} · process {} · plan {} · excluded {}
+{}:{} · {} / {}W · firmware {}\nCertificate SHA-256 {}
+{} saved assignments · page offset {} · attribution SHA-256 {}
+Source #{} · {:?} · power {}% · speed {} mm/s · {} passes · recipe variant {}
+Exact recipe key: {:?}
+Snapshot {} · manifest {} · detail {} · recipe {}
+Source #{} · Engrave · power {}% · speed {} mm/s · {} passes · {} lines per cm
+Exact recipe key: {:?} · variant {}
+Local frame admission: {a:?}
+Local admission: {a:?}
+Prepared {:?} · logical outline IDs {:?} · vector plan {} · contour execution (first {} of {}) {:?} · repeat {:?} · machine sequence verified {} · device acceptance verified {}
+Path preview · {a:?} · normalized artwork XY; Z flattened · object {b:?} pass {c:?} contour {d:?} · {e:.1}/{f:.1} mm · {g}× · {h}
+From the xTool settings for the {a} W laser
+Connection: {a:?} · epoch {b}
+Candidate {} · document {} rev {}\n{} · {:?} · {:?} · Distance {:?} mm · preparation {:?}\nArchive {} bytes SHA-256 {}\nG-code {} bytes SHA-256 {}
+Retained setup {} · epoch {}\nDistance {} mm observed {} ms UTC · placement {}–{} ms UTC\nInterpolated crosshair ({:.3}, {:.3}) · signed offset ({:.3}, {:.3}) mm\nSource page bounds X0–{:.3} Y0–{:.3}; machine XY = artwork XY minus offset. Full program below includes approach/cutting/return XYZ. Physical qualification false.
+No current retained placement · {a:?} · error {b:?}
+{} · {:?} · {:?}\nHead {:?} · position {:?} · calibration {:?}\nObserved {}–{} ms UTC · {} · {} · bundle SHA-256 {}
+Operator reported · attempt {a} · candidate {b} · source {c} revision {d}
+Archive {a} · program {b}
+Local report revision {a} · application recording time {b:?} ms since Unix epoch
+Attempt {} · phase {:?} · {} · sent {} / {} archive bytes

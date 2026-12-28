@@ -98,7 +98,7 @@ pub fn tr_text(text: &str) -> String {
     if let Some(found) = find(text) {
         return found.to_owned();
     }
-    if text.contains(" · ") {
+    if text.contains(" · ") && by_pattern(text).is_none() {
         return text
             .split(" · ")
             .map(tr_text)
@@ -110,7 +110,13 @@ pub fn tr_text(text: &str) -> String {
         Some(found) if word.len() < text.len() && word.starts_with(' ') => {
             format!("{} {found}", &text[..text.len() - word.len()])
         }
-        _ => by_pattern(text).unwrap_or_else(|| tr_name(text)),
+        _ => by_pattern(text)
+            .or_else(|| {
+                // `Elapsed: 00:01:02`
+                let (label, value) = text.split_once(": ")?;
+                Some(format!("{} : {}", find(label)?, tr_text(value)))
+            })
+            .unwrap_or_else(|| tr_name(text)),
     }
 }
 
@@ -157,6 +163,10 @@ static PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
             (key.clone(), parts)
         })
         .filter(|(_, parts)| {
+            // `Pause: {error}` says what failed.
+            if parts[0].1.ends_with(": ") {
+                return true;
+            }
             let own = parts.iter().map(|(_, after)| after);
             own.flat_map(|after| after.chars())
                 .filter(|c| c.is_alphabetic())

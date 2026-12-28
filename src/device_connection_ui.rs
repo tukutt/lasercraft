@@ -166,7 +166,7 @@ fn control(id: &'static str, label: &'static str) -> Stateful<Div> {
         .when(id != "device-ip-connect", |element| {
             element.hover(|style| style.border_color(rgb(palette().border_strong)))
         })
-        .child(label)
+        .child(tr(label))
 }
 
 /// The tabs filled by the details read. The others never start it: a read in
@@ -195,7 +195,7 @@ fn detail_rows(rows: impl IntoIterator<Item = (&'static str, String)>) -> Div {
 }
 
 fn section(title: &'static str) -> Div {
-    div().mt(px(8.)).text_size(px(15.)).child(title)
+    div().mt(px(8.)).text_size(px(15.)).child(tr(title))
 }
 
 fn basic_details_content(details: &DeviceDetails) -> Div {
@@ -328,7 +328,7 @@ fn head_module_label(code: Option<i64>) -> String {
         Some(3 | 16) => "20 W laser".into(),
         Some(29) => "Multi-function module".into(),
         Some(31) => "Inkjet module".into(),
-        Some(code) => format!("Unknown (code {code})"),
+        Some(code) => t!("Unknown (code {code})", code = code),
     }
 }
 
@@ -339,12 +339,16 @@ fn head_tool_label(code: Option<i64>) -> String {
         Some(42) => "Fine-point pen".into(),
         Some(43) => "Fine-point blade".into(),
         Some(44) => "Hot foil pen".into(),
-        Some(code) => format!("Unknown (code {code})"),
+        Some(code) => t!("Unknown (code {code})", code = code),
     }
 }
 
 fn duration_label(seconds: u64) -> String {
-    format!("{} h {:02} min", seconds / 3600, seconds / 60 % 60)
+    format!(
+        "{a} h {b:02} min",
+        a = seconds / 3600,
+        b = seconds / 60 % 60
+    )
 }
 
 /// The last connection problem in plain words.
@@ -355,12 +359,12 @@ fn connection_problem(kind: &str) -> String {
         "identity_mismatch" => "The machine is not the one expected: its model, firmware or laser module is different. Choose it again with Select device.".into(),
         "device_refused" => "The machine refused the request. Close xTool Studio if it is connected, then connect again.".into(),
         "trusted_device_storage_failed" => "Connected, but this machine could not be remembered. It may need confirmation after restarting.".into(),
-        other => format!("The connection failed ({}). Connect again.", other.replace('_', " ")),
+        other => t!("The connection failed ({a}). Connect again.", a = other.replace('_', " ")),
     }
 }
 
 fn module_label(power_w: f64) -> String {
-    format!("{power_w} W laser")
+    t!("{power_w} W laser", power_w = power_w)
 }
 
 fn settings_row(label: &'static str, value: impl Into<SharedString>) -> Div {
@@ -370,8 +374,8 @@ fn settings_row(label: &'static str, value: impl Into<SharedString>) -> Div {
         .justify_between()
         .gap(px(20.))
         .min_h(px(40.))
-        .child(div().flex_1().child(label))
-        .child(div().w(px(210.)).child(value.into()))
+        .child(div().flex_1().child(tr(label)))
+        .child(div().w(px(210.)).child(tr_text(&value.into())))
 }
 
 fn settings_number(label: &'static str, value: Option<u32>, unit: &'static str) -> Div {
@@ -381,7 +385,7 @@ fn settings_number(label: &'static str, value: Option<u32>, unit: &'static str) 
         .justify_between()
         .gap(px(20.))
         .min_h(px(56.))
-        .child(div().flex_1().child(label))
+        .child(div().flex_1().child(tr(label)))
         .child(
             div()
                 .w(px(210.))
@@ -392,7 +396,9 @@ fn settings_number(label: &'static str, value: Option<u32>, unit: &'static str) 
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(value.map_or_else(|| "Not available".into(), |n| n.to_string()))
+                .child(tr(
+                    value.map_or_else(|| "Not available".into(), |n| n.to_string())
+                ))
                 .child(div().text_color(rgb(palette().text_muted)).child(unit)),
         )
 }
@@ -401,7 +407,7 @@ fn settings_switch(label: &'static str, value: Option<bool>) -> Div {
     let state = match value {
         None => div()
             .text_color(rgb(palette().text_muted))
-            .child("Not available"),
+            .child(tr("Not available")),
         Some(on) => div()
             .w(px(36.))
             .h(px(20.))
@@ -429,7 +435,7 @@ fn settings_switch(label: &'static str, value: Option<bool>) -> Div {
         .justify_between()
         .gap(px(20.))
         .min_h(px(40.))
-        .child(label)
+        .child(tr(label))
         .child(state)
 }
 
@@ -454,7 +460,7 @@ fn settings_radios(label: &'static str, choices: &[&'static str], selected: Opti
                         .when(selected == Some(index), |circle| circle.border_3())
                         .when(selected != Some(index), |circle| circle.border_1()),
                 )
-                .child(*label),
+                .child(tr(*label)),
         );
     }
     div()
@@ -462,13 +468,13 @@ fn settings_radios(label: &'static str, choices: &[&'static str], selected: Opti
         .flex_col()
         .gap(px(16.))
         .py(px(12.))
-        .when(!label.is_empty(), |group| group.child(label))
+        .when(!label.is_empty(), |group| group.child(tr(label)))
         .child(row)
         .when(selected.is_none(), |group| {
             group.child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child("Not available"),
+                    .child(tr("Not available")),
             )
         })
 }
@@ -507,13 +513,13 @@ fn device_settings_content(settings: &DeviceSettings) -> Div {
         .child(
             div()
                 .mt(px(10.))
-                .child("Exhaust fan (for laser processing)"),
+                .child(tr("Exhaust fan (for laser processing)")),
         )
         .child(
             div()
                 .text_size(px(12.))
                 .text_color(rgb(palette().text_muted))
-                .child("Fan availability not available"),
+                .child(tr("Fan availability not available")),
         )
         .child(settings_number(
             "Exhaust time after processing",
@@ -709,7 +715,7 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child("Auto-adjustment for the air assist set");
+            .child(tr("Auto-adjustment for the air assist set"));
         let handles = self
             .device_connection
             .settings_radio_focus
@@ -778,7 +784,7 @@ impl Studio {
                     .flex_col()
                     .gap(px(16.))
                     .py(px(12.))
-                    .child(label)
+                    .child(tr(label))
                     .child(row),
             );
         }
@@ -792,7 +798,7 @@ impl Studio {
             .child(
                 div()
                     .flex_1()
-                    .child("Purifier working time after processing"),
+                    .child(tr("Purifier working time after processing")),
             );
         if let Some(input) = &self.device_connection.timeout_input {
             input.update(cx, |state, cx| state.set_disabled(!timeout_enabled, cx));
@@ -834,7 +840,7 @@ impl Studio {
                     .child("S"),
             );
         } else {
-            timeout = timeout.child("Not available");
+            timeout = timeout.child(tr("Not available"));
         }
         content = content.child(timeout).child(
             div()
@@ -846,15 +852,14 @@ impl Studio {
                         palette().text_muted
                     },
                 ))
-                .child(
-                    self.device_connection
-                        .state
-                        .settings_edit_error
-                        .clone()
-                        .unwrap_or_else(|| {
-                            "Enter to save. Values are checked with the device.".into()
-                        }),
-                ),
+                .child(tr(self
+                    .device_connection
+                    .state
+                    .settings_edit_error
+                    .clone()
+                    .unwrap_or_else(|| {
+                        "Enter to save. Values are checked with the device.".into()
+                    }))),
         );
         if !self.setting_edit_enabled(DeviceSettingEdit::CutLevel(0))
             && !self.device_connection.state.settings_request_pending
@@ -869,7 +874,9 @@ impl Studio {
                 div()
                     .text_size(px(12.))
                     .text_color(rgb(palette().text_muted))
-                    .child("Air assist editing is unavailable for the observed accessory state."),
+                    .child(tr(
+                        "Air assist editing is unavailable for the observed accessory state.",
+                    )),
             );
         }
         content
@@ -1508,7 +1515,7 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child("Enter the IP address of the device")
+            .child(tr("Enter the IP address of the device"))
             .child(
                 div()
                     .id("device-ip-input")
@@ -1536,7 +1543,7 @@ impl Studio {
             body = body.child(
                 div()
                     .text_color(rgb(palette().danger))
-                    .child(message.clone()),
+                    .child(tr(message.clone())),
             );
         }
         div()
@@ -1579,7 +1586,7 @@ impl Studio {
                             .border_b_1()
                             .border_color(rgb(palette().divider))
                             .text_size(px(16.))
-                            .child("IP connection"),
+                            .child(tr("IP connection")),
                     )
                     .child(body)
                     .child(
@@ -1860,7 +1867,7 @@ impl Studio {
                             .text_color(rgb(palette().text_muted))
                             .text_size(px(11.))
                             .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(rgb(color)))
-                            .child(label),
+                            .child(tr(label)),
                     ),
             )
             .child(
@@ -2086,7 +2093,13 @@ impl Studio {
             .handle
             .hardware_position_status()
             .filter(|_| connected)
-            .map(|position| format!("X {:.1} mm, Y {:.1} mm", position.xy[0], position.xy[1]));
+            .map(|position| {
+                t!(
+                    "X {a} mm, Y {b} mm",
+                    a = format!("{:.1}", position.xy[0]),
+                    b = format!("{:.1}", position.xy[1])
+                )
+            });
         div()
             .flex()
             .flex_col()
@@ -2116,7 +2129,7 @@ impl Studio {
                 content.child(
                     div()
                         .text_color(rgb(palette().danger))
-                        .child(connection_problem(error.kind)),
+                        .child(tr(connection_problem(error.kind))),
                 )
             })
             .when(
@@ -2136,7 +2149,9 @@ impl Studio {
                 },
             )
             .when(!connection.configured, |content| {
-                content.child("No machine chosen yet. Close this window and use Select device.")
+                content.child(tr(
+                    "No machine chosen yet. Close this window and use Select device.",
+                ))
             })
     }
 
@@ -2220,7 +2235,7 @@ impl Studio {
                         palette().panel
                     }))
                     .focus_visible(|style| style.border_1().border_color(rgb(palette().accent)))
-                    .child(div().truncate().child(label))
+                    .child(div().truncate().child(tr(label)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.device_connection.state.settings_tab = tab;
                         this.device_connection
@@ -2252,19 +2267,19 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(div().text_size(px(16.)).child(title))
+            .child(div().text_size(px(16.)).child(tr(title)))
             .child(
                 div()
                     .text_size(px(12.))
                     .text_color(rgb(palette().text_muted))
-                    .child(match ui.state.settings_tab {
+                    .child(tr(match ui.state.settings_tab {
                         SettingsTab::Accessories => "Device accessory settings",
                         SettingsTab::Device => "Settings are read-only",
                         SettingsTab::Calibration => {
                             "Points stored in the machine, in millimetres (X, Y, Z)"
                         }
                         SettingsTab::Basic | SettingsTab::Working => "Read from the machine",
-                    }),
+                    })),
             );
         let details_read = self.handle.device_details_status().filter(|read| {
             connection.state == ConnectionState::Connected
@@ -2285,13 +2300,13 @@ impl Studio {
                 content = content.child(
                     div()
                         .text_color(rgb(palette().danger))
-                        .child("Could not read the machine information. Try again."),
+                        .child(tr("Could not read the machine information. Try again.")),
                 );
             } else if details.is_none() && connection.state == ConnectionState::Connected {
                 content = content.child(
                     div()
                         .text_color(rgb(palette().text_muted))
-                        .child("Reading machine information…"),
+                        .child(tr("Reading machine information…")),
                 );
             }
             if !reading && settings_refresh_available(&connection, false) {
@@ -2378,14 +2393,14 @@ impl Studio {
                 content = content.child(
                     div()
                         .text_color(rgb(palette().danger))
-                        .child(message.to_string()),
+                        .child(tr(message.to_string())),
                 );
             }
             if ui.state.settings_request_pending {
                 content = content.child(
                     div()
                         .text_color(rgb(palette().text_muted))
-                        .child("Checking device settings…"),
+                        .child(tr("Checking device settings…")),
                 );
             } else if let Some(edit) = ui
                 .state
@@ -2396,7 +2411,7 @@ impl Studio {
                 content = content.child(
                     div()
                         .text_size(px(12.))
-                        .child(edit_outcome_message(edit.outcome)),
+                        .child(tr(edit_outcome_message(edit.outcome))),
                 );
             }
             let loaded = snapshot
@@ -2433,14 +2448,12 @@ impl Studio {
             } else if ui.state.settings_error.is_some()
                 || snapshot.is_some_and(|snapshot| snapshot.state == IdentityState::Failed)
             {
-                content = content.child(
-                    div().text_color(rgb(palette().danger)).child(
-                        ui.state
-                            .settings_error
-                            .clone()
-                            .unwrap_or_else(|| "Could not read device settings. Try again.".into()),
-                    ),
-                );
+                content =
+                    content.child(div().text_color(rgb(palette().danger)).child(
+                        tr(ui.state.settings_error.clone().unwrap_or_else(|| {
+                            "Could not read device settings. Try again.".into()
+                        })),
+                    ));
                 recovery = Some(
                     control(
                         "device-settings-retry",
@@ -2471,7 +2484,7 @@ impl Studio {
                 content = content.child(
                     div()
                         .text_color(rgb(palette().text_muted))
-                        .child("Loading settings…"),
+                        .child(tr("Loading settings…")),
                 );
             }
         }
@@ -2515,7 +2528,12 @@ impl Studio {
                             .justify_between()
                             .border_b_1()
                             .border_color(rgb(palette().divider))
-                            .child(div().flex_1().text_size(px(16.)).child("Device settings"))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(16.))
+                                    .child(tr("Device settings")),
+                            )
                             .gap(px(12.))
                             .children(recovery)
                             .child(
@@ -2613,13 +2631,13 @@ impl Studio {
                     .child(
                         div()
                             .text_color(rgb(palette().accent_text))
-                            .child(format!("Available devices ({})", candidates.len())),
+                            .child(t!("Available devices ({a})", a = candidates.len())),
                     )
                     .when(searching, |row| {
                         row.child(
                             div()
                                 .text_color(rgb(palette().text_muted))
-                                .child("Searching…"),
+                                .child(tr("Searching…")),
                         )
                     })
                     .child(
@@ -2652,7 +2670,7 @@ impl Studio {
                             .text_color(rgb(palette().text_muted))
                             .opacity(0.55)
                             .child(icon(Icon::Filter, palette().text_muted))
-                            .child("Filter")
+                            .child(tr("Filter"))
                             .on_hover(Studio::hint(
                                 "Device filtering and USB discovery are not available",
                                 cx,
@@ -2671,7 +2689,7 @@ impl Studio {
                             .text_color(rgb(palette().accent_text))
                             .cursor_pointer()
                             .rounded(px(4.))
-                            .child("IP connection")
+                            .child(tr("IP connection"))
                             .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
                             .hover(|style| style.bg(rgb(palette().window)))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -2697,11 +2715,11 @@ impl Studio {
                         .items_center()
                         .justify_center()
                         .text_color(rgb(palette().text_muted))
-                        .child(if searching {
+                        .child(tr(if searching {
                             "Searching for available devices…"
                         } else {
                             "No devices found. Check the network and refresh."
-                        }),
+                        })),
                 );
             }
             for candidate in candidates {
@@ -2743,13 +2761,13 @@ impl Studio {
                                     div()
                                         .text_size(px(12.))
                                         .text_color(rgb(palette().text_muted))
-                                        .child(labels.place),
+                                        .child(tr(labels.place)),
                                 )
                                 .child(
                                     div()
                                         .text_size(px(11.))
                                         .text_color(rgb(palette().text_muted))
-                                        .child(labels.kind),
+                                        .child(tr(labels.kind)),
                                 ),
                         )
                         .when(selected, |row| {
@@ -2773,10 +2791,10 @@ impl Studio {
             if let Some(review) = &self.device_connection.state.connection_review {
                 content = content.child(div().p(px(12.)).rounded(px(6.)).bg(rgb(palette().accent_soft))
                     .flex().flex_col().gap(px(8.))
-                    .child("Trust and remember this device?")
+                    .child(tr("Trust and remember this device?"))
                     .child(div().text_size(px(12.)).child(format!("{} · {}", review.name, review.address)))
-                    .child(div().text_size(px(12.)).child("This is the first connection to this device. Confirm that this address belongs to your laser. The connection will check its certificate and model; it will not move or fire the laser."))
-                    .child(div().text_size(px(11.)).text_color(rgb(palette().text_muted)).child(format!("Certificate SHA-256: {}", review.certificate_sha256)))
+                    .child(div().text_size(px(12.)).child(tr("This is the first connection to this device. Confirm that this address belongs to your laser. The connection will check its certificate and model; it will not move or fire the laser.")))
+                    .child(div().text_size(px(11.)).text_color(rgb(palette().text_muted)).child(t!("Certificate SHA-256: {a}", a = review.certificate_sha256)))
                 );
             }
             if self
@@ -2787,7 +2805,7 @@ impl Studio {
                 .as_ref()
                 .is_some_and(|error| error.kind == "trusted_device_storage_failed")
             {
-                content = content.child(div().text_color(rgb(palette().danger)).child("Connected, but device trust could not be saved. It may need confirmation after restarting."));
+                content = content.child(div().text_color(rgb(palette().danger)).child(tr("Connected, but device trust could not be saved. It may need confirmation after restarting.")));
             }
             if let Some(error) = self
                 .device_connection
@@ -2800,7 +2818,7 @@ impl Studio {
                     div()
                         .text_size(px(12.))
                         .text_color(rgb(palette().danger))
-                        .child(error.clone()),
+                        .child(tr(error.clone())),
                 );
             }
             content = content.child(
@@ -2910,11 +2928,11 @@ impl Studio {
                                         title.border_b_2().border_color(rgb(palette().text))
                                     })
                                     .text_size(px(16.))
-                                    .child(if details {
+                                    .child(tr(if details {
                                         "Connection details"
                                     } else {
                                         "My devices"
-                                    }),
+                                    })),
                             )
                             .when(!details, |header| {
                                 header.child(
@@ -2923,7 +2941,7 @@ impl Studio {
                                         .text_size(px(16.))
                                         .text_color(rgb(palette().text_muted))
                                         .opacity(0.65)
-                                        .child("Device library")
+                                        .child(tr("Device library"))
                                         .on_hover(Studio::hint(
                                             "Device library is not available",
                                             cx,

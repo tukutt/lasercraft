@@ -162,7 +162,7 @@ impl Studio {
                         .overflow_hidden()
                         .text_size(px(10.))
                         .text_color(rgb(colour))
-                        .children(note),
+                        .children(note.map(tr)),
                 ),
         )
     }

@@ -16,7 +16,7 @@ impl Studio {
             .id("material-retry-images")
             .text_size(px(12.))
             .cursor_pointer()
-            .child("Retry images")
+            .child(tr("Retry images"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.material_thumbnails
                     .results

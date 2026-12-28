@@ -88,7 +88,10 @@ impl RecipeForm {
         let old = processes(self.chosen()?)
             .find(|process| process["operation"] == self.saving["operation"]);
         Some(match old {
-            Some(old) => format!("Replaces {}. Its other processes stay.", process_label(old)),
+            Some(old) => t!(
+                "Replaces {a}. Its other processes stay.",
+                a = process_label(old)
+            ),
             None => "Adds this process; the material's other processes stay.".into(),
         })
     }
@@ -106,10 +109,10 @@ pub(super) fn process_label(process: &Value) -> String {
     };
     let passes = settings["passes"].as_u64().unwrap_or(1);
     let mut label = format!(
-        "{operation} · {} % · {} mm/s · {passes} {}",
-        settings["power_percent"].as_f64().unwrap_or_default(),
-        settings["speed_mm_s"].as_f64().unwrap_or_default(),
-        if passes == 1 { "pass" } else { "passes" }
+        "{operation} · {a} % · {b} mm/s · {passes} {c}",
+        a = settings["power_percent"].as_f64().unwrap_or_default(),
+        b = settings["speed_mm_s"].as_f64().unwrap_or_default(),
+        c = if passes == 1 { "pass" } else { "passes" }
     );
     if let Some(lines) = ["density_lines_per_cm", "density_lines_cm"]
         .into_iter()
@@ -289,7 +292,7 @@ impl Studio {
                 }))
                 .cursor_pointer()
                 .truncate()
-                .child(label)
+                .child(tr(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(form) = this.recipe_form.as_mut().filter(|f| !f.pending) {
                         form.into = into;
@@ -325,8 +328,12 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(process_label(&form.saving))
-            .child(div().text_color(rgb(palette().text_muted)).child("Save in"))
+            .child(tr(process_label(&form.saving)))
+            .child(
+                div()
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr("Save in")),
+            )
             .child(list)
             .when_some(form.effect(), |d, effect| {
                 d.child(
@@ -372,8 +379,8 @@ impl Studio {
         let mut details = json!({"name":name,"material":name});
         if !copied.is_empty() {
             details["notes"] = json!(format!(
-                "From the xTool settings for the {} W laser",
-                material.module.code()
+                "From the xTool settings for the {a} W laser",
+                a = material.module.code()
             ));
         }
         if let Some(thickness) = row
@@ -448,8 +455,9 @@ impl Studio {
                 };
                 let Some(number) = number else {
                     form.error = Some(format!(
-                        "{}: enter a number for {}",
-                        row.label, SETTINGS[index]
+                        "{a}: enter a number for {b}",
+                        a = row.label,
+                        b = SETTINGS[index]
                     ));
                     return;
                 };
@@ -493,9 +501,9 @@ impl Studio {
             }
         };
         let done = match form.chosen() {
-            Some(material) => format!(
-                "Saved in {}",
-                material["details"]["name"].as_str().unwrap_or_default()
+            Some(material) => t!(
+                "Saved in {a}",
+                a = material["details"]["name"].as_str().unwrap_or_default()
             ),
             None if form.editing.is_none() => "Recipe saved in My materials".into(),
             None => "Recipe updated".into(),
@@ -792,7 +800,7 @@ impl Studio {
             .text_size(px(11.))
             .cursor_pointer()
             .hover(|s| s.bg(rgb(palette().accent_soft)))
-            .child(label)
+            .child(tr(label))
             .on_click(cx.listener(move |this, _, window, cx| {
                 run(this, window, cx);
                 cx.stop_propagation();
@@ -838,7 +846,7 @@ impl Studio {
                     .border_1()
                     .border_color(rgb(palette().divider))
                     .rounded(px(5.))
-                    .child(process_label(process)),
+                    .child(tr(process_label(process))),
             );
         }
         let editable = recipe.clone();
@@ -854,7 +862,7 @@ impl Studio {
                 .rounded(px(7.))
                 .px(px(24.))
                 .py(px(10.))
-                .child(label)
+                .child(tr(label))
         };
         Some(
             panel
@@ -871,7 +879,7 @@ impl Studio {
                         div()
                             .text_color(rgb(palette().danger))
                             .whitespace_normal()
-                            .child(self.material.message.clone()),
+                            .child(tr(self.material.message.clone())),
                     )
                 })
                 .child(
@@ -985,7 +993,7 @@ impl Studio {
                         .text_size(px(11.))
                         .text_color(rgb(palette().text_muted))
                         .truncate()
-                        .child(process_label(process)),
+                        .child(tr(process_label(process))),
                 );
             }
             if let Some(notes) = recipe["details"]["notes"].as_str() {
@@ -1056,7 +1064,7 @@ impl Studio {
                 };
                 let starred = variant_id.as_i64();
                 let name = if favourite["material"].is_null() {
-                    format!("xTool material {material_id}")
+                    t!("xTool material {material_id}", material_id = material_id)
                 } else {
                     material_label(&favourite["material"])
                 };
@@ -1083,7 +1091,7 @@ impl Studio {
                                     div()
                                         .text_size(px(11.))
                                         .text_color(rgb(palette().text_muted))
-                                        .child(format!("xTool setting {variant_id}")),
+                                        .child(t!("xTool setting {variant_id}", variant_id = variant_id)),
                                 ),
                         )
                         .child(self.recipe_star(
@@ -1116,11 +1124,11 @@ impl Studio {
                     .p(px(16.))
                     .text_color(rgb(palette().text_muted))
                     .whitespace_normal()
-                    .child(if favourites_only {
+                    .child(tr(if favourites_only {
                         "No favourites yet. Star a recipe to list it here."
                     } else {
                         "No saved recipes yet. Choose Add Material, or select artwork and choose Save as material in the settings panel."
-                    }),
+                    })),
             );
         }
         list
@@ -1142,7 +1150,7 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().text_color(rgb(palette().text_muted)).child(label))
+                    .child(div().text_color(rgb(palette().text_muted)).child(tr(label)))
                     .child(
                         div()
                             .debug_selector(move || format!("recipe-field-{index}"))
@@ -1162,7 +1170,7 @@ impl Studio {
                 .text_color(rgb(palette().text_muted))
                 .child(div().w(px(56.)));
             for label in SETTINGS {
-                header = header.child(cell().child(label));
+                header = header.child(cell().child(tr(label)));
             }
             fields = fields.child(header);
             for row in &form.rows {
@@ -1170,7 +1178,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().w(px(56.)).child(row.label));
+                    .child(div().w(px(56.)).child(tr(row.label)));
                 let key = row.process["operation"]
                     .as_str()
                     .unwrap_or_default()
@@ -1193,7 +1201,9 @@ impl Studio {
                 div()
                     .text_size(px(11.))
                     .text_color(rgb(palette().text_muted))
-                    .child("Leave a line empty when the material isn't used that way."),
+                    .child(tr(
+                        "Leave a line empty when the material isn't used that way.",
+                    )),
             );
         }
         let button = |id: &'static str, label: &'static str| {
@@ -1206,7 +1216,7 @@ impl Studio {
                 .border_1()
                 .border_color(rgb(palette().border))
                 .cursor_pointer()
-                .child(label)
+                .child(tr(label))
         };
         let panel = div()
             .w(px(470.))
@@ -1220,19 +1230,23 @@ impl Studio {
             .id("recipe-form")
             .track_focus(&form.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child(if form.editing.is_some() {
-                "Edit recipe"
-            } else if !form.rows.is_empty() {
-                "Add material"
-            } else {
-                "Save as material"
-            }))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .child(tr(if form.editing.is_some() {
+                        "Edit recipe"
+                    } else if !form.rows.is_empty() {
+                        "Add material"
+                    } else {
+                        "Save as material"
+                    })),
+            )
             .when(form.rows.is_empty(), |panel| {
                 panel.child(self.recipe_destination(form, cx))
             })
             .child(fields)
             .when_some(form.error.clone(), |panel, error| {
-                panel.child(div().text_color(rgb(palette().danger)).child(error))
+                panel.child(div().text_color(rgb(palette().danger)).child(tr(error)))
             })
             .child(
                 div()

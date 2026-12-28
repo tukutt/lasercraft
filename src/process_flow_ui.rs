@@ -48,9 +48,9 @@ impl Studio {
     pub(super) fn candidate_provenance_panel(&self, cx: &mut Context<Self>) -> Div {
         let provenance = &self.upload.provenance;
         let page = provenance.pages.get(&provenance.offset);
-        let mut panel = div().flex().flex_col().gap_2().child("Where the job's settings came from · library settings have not been tested on your machine").child(provenance.message.clone());
+        let mut panel = div().flex().flex_col().gap_2().child(tr("Where the job's settings came from · library settings have not been tested on your machine")).child(tr(provenance.message.clone()));
         if provenance.pending.is_some() {
-            panel = panel.child("Loading settings source…");
+            panel = panel.child(tr("Loading settings source…"));
         }
         if let Some(page) = page {
             panel = panel.child(format!(
@@ -72,7 +72,7 @@ impl Studio {
                             div()
                                 .id("upload-provenance-previous")
                                 .cursor_pointer()
-                                .child("Previous recipe page")
+                                .child(tr("Previous recipe page"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.request_candidate_provenance(offset, cx);
                                     cx.notify();
@@ -84,7 +84,7 @@ impl Studio {
                             div()
                                 .id("upload-provenance-next")
                                 .cursor_pointer()
-                                .child("Next recipe page")
+                                .child(tr("Next recipe page"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.request_candidate_provenance(offset, cx);
                                     cx.notify();
