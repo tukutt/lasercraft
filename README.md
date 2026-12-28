@@ -1,6 +1,6 @@
 # Lasercraft
 
-[![ci](https://github.com/ricnewton/lasercraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ricnewton/lasercraft/actions/workflows/ci.yml)
+[![ci](https://github.com/tukutt/lasercraft/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tukutt/lasercraft/actions/workflows/ci.yml)
 
 Lasercraft is a native desktop app for designing and running jobs on xTool
 laser cutters. It runs on Linux, Windows and macOS, is written in Rust, and
