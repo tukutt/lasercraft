@@ -1,7 +1,7 @@
 //! Engine actions through real byte transport into the independent host. Expected
 //! legacy levels are literal policy facts; uploaded bytes are decoded only by the
 //! simulator observer. No engine cfg(test) setters or production codec oracle.
-use crate::engine_harness::Harness;
+use crate::engine_harness::{Harness, HarnessOptions};
 use lasercraft::{
     accessory_policy::ProcessAccessoryPolicy,
     device::{ConnectionState, IdentityState, SyntheticLoopbackCapability},
@@ -32,6 +32,18 @@ pub(crate) fn fixture(
     PathBuf,
     lasercraft::session::SessionOwner,
 ) {
+    fixture_with(kind, HarnessOptions::default())
+}
+
+pub(crate) fn fixture_with(
+    kind: &str,
+    options: HarnessOptions,
+) -> (
+    Harness,
+    SessionHandle,
+    PathBuf,
+    lasercraft::session::SessionOwner,
+) {
     let output = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -44,7 +56,7 @@ pub(crate) fn fixture(
             RUN.fetch_add(1, Ordering::SeqCst),
             rand::random::<u128>()
         ));
-    let harness = Harness::new(&output).unwrap();
+    let harness = Harness::new_with_options(&output, options).unwrap();
     let pin: [u8; 32] = Sha256::digest(include_bytes!(
         "../../../simulator/certs/localhost-cert.der"
     ))

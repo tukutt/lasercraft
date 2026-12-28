@@ -43,6 +43,23 @@ impl Controller {
         self.commit_transformed_target(next).map_err(Into::into)
     }
 
+    /// Move the whole design so that its two `design` points lie on the
+    /// `measured` ones; one undoable edit. See `crate::print_and_cut`.
+    pub fn align_to_marks(
+        &mut self,
+        design: [crate::model::Point; 2],
+        measured: [crate::model::Point; 2],
+        scale: bool,
+    ) -> Result<(bool, crate::print_and_cut::MarkFit), CompositionError> {
+        self.composition_edit()?;
+        let fit = crate::print_and_cut::fit(design, measured, scale)?;
+        let next = self.document().aligned_to_marks(&fit)?;
+        if next == *self.document {
+            return Ok((false, fit));
+        }
+        Ok((self.commit_transformed_target(next)?, fit))
+    }
+
     /// Replace the selection with every pickable shape that shares `property` with the targets.
     pub fn select_same(
         &mut self,

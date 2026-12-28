@@ -3021,6 +3021,90 @@ fn a_start_point_is_picked_and_leads_are_previewed(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("preview-crossing-leads").is_none());
 }
 
+/// Print and cut from the menu: marks snap to the design, a wrong distance is
+/// refused, and the design moves onto the two points marked on the material.
+#[gpui::test]
+fn print_and_cut_moves_the_design_onto_two_marks(cx: &mut TestAppContext) {
+    use crate::marking_ui::{Area, Point, Shape};
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let left = handle.add_rectangle(180., 100., 8., 8.).unwrap();
+    handle.add_rectangle(280., 100., 8., 8.).unwrap();
+    settle(cx, &view, "drawn", |studio| {
+        studio.metadata.revision == studio.handle.metadata().revision
+            && studio.document.shapes.len() == 2
+    });
+    click(cx, "rail-9");
+    click(cx, "applications-print-cut");
+    bounds(cx, "print-cut-panel");
+    let press = |cx: &mut VisualTestContext, at: (f32, f32)| {
+        let at = bed_point(cx, &view, at);
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    };
+    let line = |cx: &mut VisualTestContext, a: (f64, f64), b: (f64, f64)| {
+        view.update(cx, |studio, cx| {
+            let points = [a, b].map(|(x, y)| Point { x, y }).to_vec();
+            studio.marking.areas = vec![Area {
+                id: "marks".into(),
+                shape: Shape::Line,
+                points,
+                circle: None,
+            }];
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    // Near the centres of the squares, which are 100 mm apart.
+    press(cx, (184.4, 104.4));
+    press(cx, (283.6, 103.6));
+    assert!(cx.debug_bounds("print-cut-result").is_none());
+    line(cx, (100., 150.), (212., 150.));
+    bounds(cx, "print-cut-refused");
+    click(cx, "print-cut-align");
+    let square = |document: &lasercraft::model::Document| {
+        let (x, y, ..) = document.shapes[0].bounds();
+        (x, y)
+    };
+    assert_eq!(square(&handle.document()), (180., 100.));
+    // 0.4 mm too far apart: 0.2 mm off at each mark.
+    line(cx, (100., 150.), (200.4, 150.));
+    bounds(cx, "print-cut-result");
+    click(cx, "print-cut-align");
+    settle(cx, &view, "aligned", |studio| studio.print_cut.is_none());
+    let (x, y) = square(&handle.document());
+    assert!(
+        (x - 96.2).abs() < 1e-6 && (y - 146.).abs() < 1e-6,
+        "{x} {y}"
+    );
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.message,
+            "Design aligned: turned 0.00°, marks 0.2 mm off · Undo puts it back"
+        );
+    });
+    action(&handle, "undo", json!({}));
+    assert_eq!(square(&handle.document()), (180., 100.));
+    // In the other order the design turns half round; Swap puts that right,
+    // and Escape leaves without moving anything.
+    settle(cx, &view, "undone", |studio| {
+        studio.metadata.revision == studio.handle.metadata().revision
+    });
+    click(cx, "rail-9");
+    click(cx, "applications-print-cut");
+    press(cx, (184.4, 104.4));
+    press(cx, (283.6, 103.6));
+    line(cx, (200., 150.), (100., 150.));
+    click(cx, "print-cut-swap");
+    click(cx, "print-cut-scale");
+    bounds(cx, "print-cut-result");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |studio, _| studio.print_cut.is_none()));
+    assert!(handle.document().shapes.iter().any(|s| s.id() == left));
+    assert_eq!(square(&handle.document()), (180., 100.));
+}
+
 /// A full key press. `simulate_keystrokes` sends only key-down, but GPUI
 /// turns Enter and Space into clicks on key-up.
 fn press(cx: &mut VisualTestContext, key: &str) {

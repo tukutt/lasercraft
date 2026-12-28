@@ -61,6 +61,9 @@ mod offset_fill_tests;
 #[cfg(test)]
 #[path = "engine_harness/marking_tests.rs"]
 mod marking_tests;
+#[cfg(test)]
+#[path = "engine_harness/print_and_cut_tests.rs"]
+mod print_and_cut_tests;
 
 #[cfg(test)]
 #[path = "engine_harness/frame_tests.rs"]

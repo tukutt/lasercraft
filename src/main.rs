@@ -73,6 +73,7 @@ mod power_scale_ui;
 mod prepared_preview_ui;
 mod preview_ui;
 mod primitive_ui;
+mod print_cut_ui;
 mod process_flow_ui;
 mod process_page_ui;
 mod process_scrub_ui;
@@ -1553,6 +1554,7 @@ struct Studio {
     /// The open grid or circular array dialog.
     array_dialog: Option<array_ui::ArrayDialog>,
     export_dialog: Option<export_ui::ExportDialog>,
+    print_cut: Option<print_cut_ui::PrintCut>,
     export_choice: export_ui::ExportChoice,
     text_font_search_input: Option<Entity<InputState>>,
     text_font_search_subscription: Option<Subscription>,
@@ -2027,6 +2029,7 @@ impl Studio {
             text_warp_preview: None,
             array_dialog: None,
             export_dialog: None,
+            print_cut: None,
             export_choice: Default::default(),
             text_font_search_input: None,
             text_font_search_subscription: None,
@@ -2427,6 +2430,12 @@ impl Studio {
         }
         if metadata.document_id != self.metadata.document_id {
             self.export_dialog = None;
+        }
+        // The marks are points of the sheet they were picked on.
+        if metadata.document_id != self.metadata.document_id
+            || metadata.active_sheet_id != self.metadata.active_sheet_id
+        {
+            self.print_cut = None;
         }
         // So is the nesting dialog, which nests that project's selection.
         if metadata.document_id != self.metadata.document_id && self.nesting.take().is_some() {
@@ -3645,6 +3654,9 @@ impl Studio {
             .when(self.export_dialog.is_some(), |el| {
                 el.child(self.export_panel(cx))
             })
+            .when(self.print_cut.is_some(), |el| {
+                el.child(self.print_cut_panel(cx))
+            })
             .when(self.bed_photo.panel_open, |el| {
                 el.child(self.bed_photo_panel(cx))
             })
@@ -4349,6 +4361,15 @@ impl Render for Studio {
                         return;
                     }
                     cx.stop_propagation();
+                    return;
+                }
+                if this.print_cut.is_some()
+                    && this.marking.modal == MarkingModal::Closed
+                    && event.keystroke.key == "escape"
+                {
+                    this.print_cut = None;
+                    cx.stop_propagation();
+                    cx.notify();
                     return;
                 }
                 if this.bed_photo.marking.is_some() {

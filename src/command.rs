@@ -612,6 +612,16 @@ commands! {
     /// 200 (100 takes the scale off). The result stays within 1 to 100% power. It belongs to the
     /// objects: layers, materials and pasted settings leave it alone. One undoable edit.
     SetPowerScale(SetPowerScaleArgs) = NONE.guarded(),
+    /// Print and Cut: move the whole design of the active sheet so that two points of it lie on two
+    /// points marked on the material, the first on the first. It is moved and turned, and scaled
+    /// only if asked. Refused when either pair is under 20 mm apart, when their distances differ
+    /// by over 3%, or when something output would pass the edge of the bed. Mark the points with a
+    /// Line in `mark_area_open`; an export's `registration_marks` gives points to use in the
+    /// design. One undoable edit.
+    AlignToMarks(AlignToMarksArgs) = NONE.guarded(),
+    /// What `align_to_marks` would do, without doing it: distances, rotation, scale and the error
+    /// left at each mark.
+    CheckMarks(AlignToMarksArgs) = PEEK,
     /// Read active-sheet metadata. Multiple sheets and bitmap assets require whole-design
     /// project-file Save/Open; JSON and SVG export only the active sheet.
     Document(NoArgs) = NONE,
@@ -1891,6 +1901,17 @@ pub struct SetPowerScaleArgs {
     )]
     #[schemars(with = "u64")]
     pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AlignToMarksArgs {
+    /// Two points of the design, in canvas mm.
+    pub design: [Point; 2],
+    /// Where the same two points are on the bed, in mm.
+    pub measured: [Point; 2],
+    /// Also scale the design to the measured distance.
+    #[serde(default)]
+    pub scale: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
