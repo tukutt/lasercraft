@@ -11,6 +11,9 @@ preview the laser path and send the job to the laser. Anything you can do in the
 window you can also do from a command-line tool or an MCP server, so a script or
 an AI assistant can work on the same project you see on screen.
 
+See the [project page](https://tukutt.github.io/lasercraft/) for screenshots and
+what this fork adds (also [in French](https://tukutt.github.io/lasercraft/fr/)).
+
 ![The Lasercraft editor with the demo coaster box open](docs/images/editor.png)
 
 > **Status:** early and unfinished. Design, save and process all work against the
