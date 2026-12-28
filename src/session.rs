@@ -643,6 +643,7 @@ impl SessionState {
                     | Command::TargetsProcessingSettings(_)
                     | Command::TargetsOutputState(_)
                     | Command::ListLayers(_)
+                    | Command::KerfFromGap(_)
                     | Command::ProcessingClipboardStatus(_)
                     | Command::GroupProcessingSettings(_)
                     | Command::CommonEngraveSettings(_)

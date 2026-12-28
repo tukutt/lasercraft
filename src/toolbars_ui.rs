@@ -377,6 +377,11 @@ impl Studio {
         .size_full()
     }
 
+    /// The top of a tool's button, once drawn.
+    pub(super) fn tool_top(&self, slot: usize) -> Option<Pixels> {
+        self.tool_bounds.0.borrow().get(&slot).map(|b| b.top())
+    }
+
     /// Puts a tool's menu `width` wide beside its button: to the right of a
     /// column of tools on the left or floating, to the left of tools on the
     /// right, below tools in the top strip.

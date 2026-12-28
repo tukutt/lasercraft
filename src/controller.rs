@@ -2360,6 +2360,9 @@ impl Controller {
                 binding.active_operation = operation;
             }
         }
+        if generator.plain_cut() {
+            Self::give_plain_layers(&mut next, &operations);
+        }
         let selection = if ids.len() > 1 {
             let id = next.next_group_id()?;
             next.groups.push(ShapeGroup {
@@ -2373,6 +2376,42 @@ impl Controller {
         };
         self.commit_composition(next, vec![selection], false)?;
         Ok((ids, sheets))
+    }
+
+    /// Put a test's new shapes on layers of their own, run in the order given,
+    /// with the same power, speed and focus but nothing that moves or
+    /// interrupts the cut. Artwork drawn later then keeps its own layer.
+    fn give_plain_layers(
+        next: &mut Document,
+        operations: &[(u64, crate::material_context::VectorOperation)],
+    ) {
+        let new = |id: u64| operations.iter().any(|(shape, _)| *shape == id);
+        let used: std::collections::HashSet<u8> = next
+            .processing_settings
+            .iter()
+            .filter(|binding| !new(binding.shape_id))
+            .map(|binding| binding.layer)
+            .collect();
+        // Layer 1 is left for artwork even when it is empty.
+        let mut free = (crate::layers::DEFAULT_LAYER + 1..=crate::layers::LAYER_COUNT)
+            .filter(|layer| !used.contains(layer));
+        for binding in &mut next.processing_settings {
+            if !new(binding.shape_id) {
+                continue;
+            }
+            for settings in [&mut binding.score, &mut binding.cut] {
+                let options = &mut settings.settings.cut_options;
+                options.kerf_enabled = false;
+                options.overcut_enabled = false;
+                options.tabs_enabled = false;
+                options.perforation_enabled = false;
+                options.shared_edges_enabled = false;
+            }
+            let layer = free.next();
+            // With every layer in use it keeps its own settings instead.
+            binding.follow_layer = layer.is_some();
+            binding.layer = layer.unwrap_or(binding.layer);
+        }
     }
 
     /// Set the corner radius and style of the targeted rectangles in one history step.

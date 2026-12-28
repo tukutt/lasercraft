@@ -6,7 +6,8 @@ use crate::job::MACHINE_BED_MM;
 use lasercraft_model::code::{CodeKind, CodeSpec};
 use lasercraft_model::curves::CurveTransform;
 use lasercraft_model::generators::{
-    BoxParams, FitTestParams, Generator, HexagonParams, HingeParams, Lid, PuzzleParams, TagParams,
+    BoxParams, FitTestParams, Generator, HexagonParams, HingeParams, KerfTestParams, Lid,
+    PuzzleParams, SlotTestParams, TagParams,
 };
 use std::f64::consts::{PI, TAU};
 use std::fmt::Write;
@@ -1598,6 +1599,20 @@ pub const TEMPLATES: &[Template] = &[
         Tests,
         "Pairs of finger joints at stepped kerfs; the pair that fits snugly finds the kerf for finger-joint boxes.",
         || Generator::FitTest(FitTestParams::default()),
+    ),
+    generator(
+        "kerf-test",
+        "Kerf test",
+        Tests,
+        "Strips to cut, push together and measure: type the gap to get the kerf offset.",
+        || Generator::KerfTest(KerfTestParams::default()),
+    ),
+    generator(
+        "slot-test",
+        "Slot test",
+        Tests,
+        "Slots stepped around the sheet's thickness; the snug one gives the slot width to draw.",
+        || Generator::SlotTest(SlotTestParams::default()),
     ),
     drawing(
         "focus-ramp",

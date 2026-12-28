@@ -1543,6 +1543,7 @@ fn run_labelled_command(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::KerfFromGap(args) => Ok(json!(crate::generators::kerf_from_gap(args.gap_mm)?)),
         Command::ListLayers(_) => Ok(json!({"layers":controller.cut_list()})),
         Command::SetTargetsLayer(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
