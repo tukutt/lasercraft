@@ -157,6 +157,9 @@ pub struct LayerEdit {
     /// Hot foil pen settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foil: Option<crate::material_context::FoilSettingsPatch>,
+    /// Fine-point blade settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blade: Option<crate::material_context::BladeSettingsPatch>,
 }
 
 impl LayerEdit {
@@ -169,6 +172,7 @@ impl LayerEdit {
             && self.cut.is_none()
             && self.fill.is_none()
             && self.foil.is_none()
+            && self.blade.is_none()
         {
             return Err("Nothing to change on the layer".into());
         }
@@ -198,6 +202,13 @@ impl LayerEdit {
             if settings != s.fill.settings {
                 s.fill.settings = settings;
                 s.fill.origin = ProfileOrigin::Custom;
+            }
+        }
+        if let Some(patch) = &self.blade {
+            let settings = patch.apply(s.blade.settings)?;
+            if settings != s.blade.settings {
+                s.blade.settings = settings;
+                s.blade.origin = ProfileOrigin::Custom;
             }
         }
         if let Some(patch) = &self.foil {
@@ -245,6 +256,7 @@ impl VectorAssignment {
             && self.fill == other.fill
             && self.cut == other.cut
             && self.foil == other.foil
+            && self.blade == other.blade
     }
     pub fn take_settings(&mut self, from: &Self) {
         self.active_operation = from.active_operation;
@@ -252,6 +264,7 @@ impl VectorAssignment {
         self.fill = from.fill.clone();
         self.cut = from.cut.clone();
         self.foil = from.foil.clone();
+        self.blade = from.blade.clone();
     }
 }
 

@@ -5,6 +5,7 @@ mod automatic_distance_ui;
 mod bed_photo_ui;
 mod bed_view_ui;
 mod bitmap_ui;
+mod blade_ui;
 #[cfg(all(target_os = "linux", feature = "camera"))]
 mod camera_photo;
 mod canvas_gesture_ui;
@@ -856,6 +857,9 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             }
             "PreflightRefused(\"foil_pen_not_fitted\")" => {
                 Some("Fit the hot foil pen, then try again.")
+            }
+            "PreflightRefused(\"fine_blade_not_fitted\")" => {
+                Some("Fit the fine-point blade, then try again.")
             }
             "PreflightRefused(\"homing_interrupted\")" => Some(
                 "The device has not finished resetting. Complete its reset before trying again.",

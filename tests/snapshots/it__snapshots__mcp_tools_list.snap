@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-170 tools (* marks a required argument), full list sha256 bf19ac258e1effb96aeeed931ae1b3d75c6cdf3223c64d9a794c1a2a6e05a094
+171 tools (* marks a required argument), full list sha256 8ffc4e40ea0a958db3288f288221606439885b2a1ba2c123636b362d16c721b7
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -106,6 +106,12 @@ arguments: targets*, patch*, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 94a8a62a8051fdeb
 
+## patch_targets_blade_settings
+Change only the named fine-point blade settings of explicit targets on a sheet that uses the blade; unnamed fields keep each object's value.
+arguments: targets*, patch*, expected_selection_epoch*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: e9bd7ffb88b45f55
+
 ## set_object_state
 Hide or show, lock or unlock explicit targets in one undoable edit. Hidden objects are not drawn or output; locked ones cannot be picked on the canvas or changed until unlocked. Both stay in the object list and are saved. An omitted state is left unchanged.
 arguments: targets*, hidden, locked, expected_selection_epoch
@@ -194,7 +200,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: cf3ff68cc2578fe6
+schema sha256: d96dbead3b65dc12
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project or xTool Studio `.xs` project (unsaved, with `warnings`); clears undo history on success.
@@ -218,7 +224,7 @@ schema sha256: f4e8cccd416be632
 Prepare an offline planar job from the current document and explicit fixture context; return bounded counts, size and SHA-256 only. No file write or device operation; machine qualification remains false.
 arguments: context*
 annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 6f502b9ca21b7fae
+schema sha256: ac472eccc6fb61e8
 
 ## prepare_frame_plan
 Inspect an offline rectangular frame plan for explicit selected shapes and caller-declared position metadata. Returns corners, speed, zero commanded power, one cycle and digest; authenticates no device observation and generates no firmware commands or device traffic.
@@ -236,7 +242,7 @@ schema sha256: 5cf76f750b050a74
 Prepare and open the shared offline viewer with explicit manual setup. Replaces its transient playback state without changing the document or enabling hardware.
 arguments: context*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
-schema sha256: b5282b9e10026bd7
+schema sha256: 5b0ee72d900367f8
 
 ## get_prepared_preview
 Read the shared viewer's bounded playback state, or null when closed. Progress follows its visual clock, not machine execution time.
@@ -254,7 +260,7 @@ schema sha256: 57c789917bfdda5a
 Compile the current document with explicit fixture context and atomically replace the named local file with G-code or a single-task ZIP. Returns bounded hashes and sizes; never uploads or starts a device job.
 arguments: context*, format*, path*
 annotations: {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-schema sha256: c84c12598532d6f5
+schema sha256: 846ad7231f45a36d
 
 ## import_svg
 Import one supported SVG rectangle into the current document as one undoable edit.
@@ -582,9 +588,9 @@ schema sha256: 30579a51350afca0
 
 ## set_layer
 Change one layer: output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
-arguments: layer*, output, operation, score, cut, fill, foil
+arguments: layer*, output, operation, score, cut, fill, foil, blade
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: ac1e321ffb0d4190
+schema sha256: 51aa69b318ea3e74
 
 ## move_layer
 Move a layer to a position in the cut list (0 runs first). One undoable edit.
@@ -629,10 +635,10 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: 6aea00628ea738ef
 
 ## set_tool
-Choose the tool the active sheet is made with: laser or hot_foil_pen. Objects keep their laser operation and every tool's settings. A pen job is refused when the pen is not fitted. One undoable edit.
-arguments: tool*
+Choose the tool the active sheet is made with: laser, hot_foil_pen or fine_blade. Objects keep their laser operation and every tool's settings. A job is refused when its tool is not fitted. electrostatic_mat says whether the material lies on that mat, which changes the blade's height; omitted, it keeps its value. One undoable edit.
+arguments: tool*, electrostatic_mat
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: d209ccf26c3d2cdc
+schema sha256: 094be5f9b0515354
 
 ## marquee_targets
 Find artwork intersecting a document-space marquee; returns logical targets without changing selection.

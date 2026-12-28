@@ -32,17 +32,23 @@ impl Studio {
     }
 
     fn patch_foil(&mut self, patch: FoilSettingsPatch) {
+        let command = cmd::Command::PatchTargetsFoilSettings(cmd::PatchTargetsFoilSettingsArgs {
+            targets: self.selection.observed.targets.clone(),
+            patch,
+            expected_selection_epoch: self.selection.observed.epoch,
+        });
+        self.patch_tool_settings(command);
+    }
+
+    /// Send one settings edit of the sheet's tool.
+    pub(super) fn patch_tool_settings(&mut self, command: cmd::Command) {
         if self.editor_settings_pending() || self.queued_history.is_some() {
             self.message =
-                Notice::info("Apply or reset pending settings before changing Foil settings");
+                Notice::info("Apply or reset pending settings before changing tool settings");
             return;
         }
         let Some(reply) = self.handle.try_document_request(CommandRequest {
-            command: cmd::Command::PatchTargetsFoilSettings(cmd::PatchTargetsFoilSettingsArgs {
-                targets: self.selection.observed.targets.clone(),
-                patch,
-                expected_selection_epoch: self.selection.observed.epoch,
-            }),
+            command,
             expected_document_id: Some(self.metadata.document_id.clone()),
             expected_revision: Some(self.metadata.revision),
             discard_document_id: None,
@@ -56,7 +62,7 @@ impl Studio {
             self.message = Notice::error(
                 reply
                     .error
-                    .unwrap_or_else(|| "Foil settings rejected".into()),
+                    .unwrap_or_else(|| "Tool settings rejected".into()),
             );
         }
     }
@@ -114,39 +120,40 @@ impl Studio {
     }
 
     /// A value with − and + buttons that step it within its range.
-    fn foil_stepper(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn tool_stepper<P: Copy + 'static>(
         &self,
         id: &'static str,
         label: &'static str,
         value: String,
-        down: Option<FoilSettingsPatch>,
-        up: Option<FoilSettingsPatch>,
+        down: Option<P>,
+        up: Option<P>,
+        send: fn(&mut Self, P),
         cx: &mut Context<Self>,
     ) -> Div {
-        let button =
-            |suffix: &'static str, text: &'static str, patch: Option<FoilSettingsPatch>| {
-                let id = format!("{id}-{suffix}");
-                let enabled = patch.is_some();
-                div()
-                    .id(SharedString::from(id.clone()))
-                    .debug_selector(move || id.clone())
-                    .size(px(24.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(4.))
-                    .border_1()
-                    .border_color(rgb(palette().border))
-                    .when(!enabled, |el| el.opacity(0.4))
-                    .when(enabled, |el| el.cursor_pointer())
-                    .child(text)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(patch) = patch {
-                            this.patch_foil(patch);
-                        }
-                        cx.notify();
-                    }))
-            };
+        let button = |suffix: &'static str, text: &'static str, patch: Option<P>| {
+            let id = format!("{id}-{suffix}");
+            let enabled = patch.is_some();
+            div()
+                .id(SharedString::from(id.clone()))
+                .debug_selector(move || id.clone())
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .border_1()
+                .border_color(rgb(palette().border))
+                .when(!enabled, |el| el.opacity(0.4))
+                .when(enabled, |el| el.cursor_pointer())
+                .child(text)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(patch) = patch {
+                        send(this, patch);
+                    }
+                    cx.notify();
+                }))
+        };
         div()
             .h(px(32.))
             .flex()
@@ -255,37 +262,41 @@ impl Studio {
                 },
                 cx,
             ))
-            .child(self.foil_stepper(
+            .child(self.tool_stepper(
                 "foil-pressure",
                 "Pressure (g)",
                 foil.pressure_g.to_string(),
                 pressure(-5),
                 pressure(5),
+                Self::patch_foil,
                 cx,
             ))
-            .child(self.foil_stepper(
+            .child(self.tool_stepper(
                 "foil-speed",
                 "Speed (mm/s)",
                 format!("{}", foil.speed_mm_s),
                 speed(-1.),
                 speed(1.),
+                Self::patch_foil,
                 cx,
             ))
-            .child(self.foil_stepper(
+            .child(self.tool_stepper(
                 "foil-passes",
                 "Passes",
                 foil.passes.to_string(),
                 passes(-1),
                 passes(1),
+                Self::patch_foil,
                 cx,
             ))
             .when(foil.style == FoilStyle::Fill, |panel| {
-                panel.child(self.foil_stepper(
+                panel.child(self.tool_stepper(
                     "foil-spacing",
                     "Line spacing (mm)",
                     format!("{:.2}", foil.line_spacing_mm),
                     spacing(-0.05),
                     spacing(0.05),
+                Self::patch_foil,
                     cx,
                 ))
             })

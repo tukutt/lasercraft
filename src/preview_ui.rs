@@ -66,7 +66,12 @@ impl Studio {
         let (bed_w, bed_h) = (self.document.width_mm, self.document.height_mm);
         let summary = playback.as_ref().map_or_else(String::new, |p| {
             format!(
-                "Laser path {} · Moves between shapes {}",
+                "{} path {} · Moves between shapes {}",
+                if self.document.tool.is_laser() {
+                    "Laser"
+                } else {
+                    "Tool"
+                },
                 format_mm(p.total_mm - p.travel_mm),
                 format_mm(p.travel_mm)
             )

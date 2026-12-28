@@ -37,6 +37,7 @@ pub fn operations(document: &Document) -> impl Fn(u64) -> VectorOperation + '_ {
 pub fn colour(tool: Tool, operation: VectorOperation) -> u32 {
     match operation {
         _ if tool == Tool::HotFoilPen && operation.is_output() => 0xca8a04,
+        _ if tool == Tool::FineBlade && operation.is_output() => 0xdc2626,
         VectorOperation::Score => 0x2563eb,
         VectorOperation::Cut => 0xdc2626,
         VectorOperation::Fill => 0xd97706,

@@ -510,6 +510,75 @@ impl FoilSettingsPatch {
         Ok(settings)
     }
 }
+/// Ranges for the fine-point blade.
+pub const BLADE_PRESSURE_RANGE_G: std::ops::RangeInclusive<u16> = 35..=600;
+pub const BLADE_SPEED_RANGE_MM_S: std::ops::RangeInclusive<f64> = 1.0..=400.0;
+/// Fine-point blade settings.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BladeSettings {
+    /// Cut pressure in grams.
+    #[schemars(range(min = 35, max = 600))]
+    pub pressure_g: u16,
+    #[schemars(range(min = 1, max = 400))]
+    pub speed_mm_s: f64,
+    #[schemars(range(min = 1, max = 10))]
+    pub passes: u8,
+}
+impl Default for BladeSettings {
+    fn default() -> Self {
+        Self {
+            pressure_g: 100,
+            speed_mm_s: 20.,
+            passes: 1,
+        }
+    }
+}
+impl BladeSettings {
+    pub fn validate(&self) -> Result<(), DocumentError> {
+        if !BLADE_PRESSURE_RANGE_G.contains(&self.pressure_g)
+            || !BLADE_SPEED_RANGE_MM_S.contains(&self.speed_mm_s)
+            || !(1..=10).contains(&self.passes)
+        {
+            return Err("Invalid blade settings".into());
+        }
+        Ok(())
+    }
+}
+/// Sparse blade edit; omitted fields keep their values.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BladeSettingsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 35, max = 600))]
+    pub pressure_g: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 400))]
+    pub speed_mm_s: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 10))]
+    pub passes: Option<u8>,
+}
+impl BladeSettingsPatch {
+    pub fn apply(&self, settings: BladeSettings) -> Result<BladeSettings, DocumentError> {
+        let settings = BladeSettings {
+            pressure_g: self.pressure_g.unwrap_or(settings.pressure_g),
+            speed_mm_s: self.speed_mm_s.unwrap_or(settings.speed_mm_s),
+            passes: self.passes.unwrap_or(settings.passes),
+        };
+        settings.validate()?;
+        Ok(settings)
+    }
+}
+fn default_blade_profile() -> RetainedProfile<BladeSettings> {
+    RetainedProfile {
+        settings: BladeSettings::default(),
+        origin: ProfileOrigin::SoftwareDefault,
+    }
+}
+fn is_default_blade_profile(profile: &RetainedProfile<BladeSettings>) -> bool {
+    *profile == default_blade_profile()
+}
 fn default_foil_profile() -> RetainedProfile<FoilSettings> {
     RetainedProfile {
         settings: FoilSettings::default(),
@@ -584,6 +653,12 @@ pub struct VectorAssignment {
         skip_serializing_if = "is_default_foil_profile"
     )]
     pub foil: RetainedProfile<FoilSettings>,
+    /// Fine-point blade settings, kept while the sheet uses another tool.
+    #[serde(
+        default = "default_blade_profile",
+        skip_serializing_if = "is_default_blade_profile"
+    )]
+    pub blade: RetainedProfile<BladeSettings>,
 }
 impl VectorAssignment {
     pub fn defaults(shape_id: u64) -> Self {
@@ -605,6 +680,7 @@ impl VectorAssignment {
                 origin: ProfileOrigin::SoftwareDefault,
             },
             foil: default_foil_profile(),
+            blade: default_blade_profile(),
         }
     }
     pub fn origin(&self, operation: VectorOperation) -> &ProfileOrigin {
@@ -632,11 +708,12 @@ impl VectorAssignment {
         self.cut.settings.validate()?;
         self.fill.settings.validate()?;
         self.foil.settings.validate()?;
-        if !matches!(
-            self.foil.origin,
-            ProfileOrigin::SoftwareDefault | ProfileOrigin::Custom
-        ) {
-            return Err("Hot foil pen settings have no recipes".into());
+        self.blade.settings.validate()?;
+        if [&self.foil.origin, &self.blade.origin]
+            .iter()
+            .any(|origin| matches!(origin, ProfileOrigin::OfficialRecipe { .. }))
+        {
+            return Err("Only laser settings have recipes".into());
         }
         for (op, origin) in [
             (VectorOperation::Score, &self.score.origin),

@@ -1489,6 +1489,10 @@ pub struct Document {
     /// The tool the whole sheet is made with.
     #[serde(default, skip_serializing_if = "crate::tool::Tool::is_laser")]
     pub tool: crate::tool::Tool,
+    /// The material lies on the electrostatic mat, which raises it. Only the
+    /// blade uses this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub electrostatic_mat: bool,
     pub processing_ordering: ProcessingDocumentOrdering,
     pub planning_assignments: Vec<PlanningAssignment>,
     pub output_scopes: Vec<crate::output::OutputScopeState>,
@@ -1535,6 +1539,7 @@ impl Default for Document {
             processing_settings: Vec::new(),
             material_contexts: Vec::new(),
             tool: Default::default(),
+            electrostatic_mat: false,
             processing_ordering: ProcessingDocumentOrdering::DocumentOrder,
             planning_assignments: Vec::new(),
             groups: Vec::new(),
@@ -2420,6 +2425,7 @@ mod tests {
             ],
             material_contexts: Vec::new(),
             tool: Default::default(),
+            electrostatic_mat: false,
             processing_ordering: ProcessingDocumentOrdering::DocumentOrder,
             planning_assignments: Vec::new(),
             groups: vec![],

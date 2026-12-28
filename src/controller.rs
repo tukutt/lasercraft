@@ -4779,6 +4779,7 @@ mod tests {
             version: crate::model::DOCUMENT_VERSION,
             name: None,
             tool: Default::default(),
+            electrostatic_mat: false,
             output_scopes: Vec::new(),
             width_mm: 300.0,
             height_mm: 300.0,
@@ -6157,11 +6158,16 @@ impl Controller {
     }
     /// Choose the sheet's tool. Objects keep their laser operation and every
     /// tool's settings; open paths can't be foil-filled, so they get Line.
-    pub fn set_tool(&mut self, tool: crate::tool::Tool) -> Result<bool, CompositionError> {
+    pub fn set_tool(
+        &mut self,
+        tool: crate::tool::Tool,
+        electrostatic_mat: Option<bool>,
+    ) -> Result<bool, CompositionError> {
         use crate::material_context::{FoilStyle, ProfileOrigin};
         self.composition_edit()?;
         let mut next = self.document().clone();
         next.tool = tool;
+        next.electrostatic_mat = electrostatic_mat.unwrap_or(next.electrostatic_mat);
         if tool == crate::tool::Tool::HotFoilPen {
             for binding in &mut next.processing_settings {
                 if binding.foil.settings.style == FoilStyle::Fill
@@ -7363,6 +7369,48 @@ impl Controller {
             if settings != binding.fill.settings {
                 binding.fill.settings = settings;
                 binding.fill.origin = crate::material_context::ProfileOrigin::Custom;
+            }
+        }
+        if next == *self.document() {
+            return Ok(false);
+        }
+        self.validate_document_candidate(&mut next)?;
+        let history_stamp = self.reserve_history_stamp()?;
+        let before = self.snapshot();
+        self.remember_processing_changes(&next)?;
+        self.clipboard.edited();
+        self.document = Arc::new(next);
+        self.playback = None;
+        self.push_history(before, self.snapshot(), None, history_stamp);
+        Ok(true)
+    }
+    pub fn patch_targets_blade_settings(
+        &mut self,
+        targets: &[SelectionTarget],
+        patch: crate::material_context::BladeSettingsPatch,
+        expected_selection_epoch: u64,
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        self.check_composition_selection(targets, expected_selection_epoch)?;
+        let ids = composition::resolve_targets(self.document(), targets)?;
+        let mut next = self.document().clone();
+        if ids.is_empty() || next.tool != crate::tool::Tool::FineBlade {
+            return Err(CompositionError::validation(
+                "Select objects the blade cuts",
+            ));
+        }
+        for id in ids {
+            let binding = next
+                .processing_settings
+                .iter_mut()
+                .find(|v| v.shape_id == id && v.active_operation.is_output())
+                .ok_or_else(|| {
+                    CompositionError::validation("Select only objects the blade cuts")
+                })?;
+            let settings = patch.apply(binding.blade.settings)?;
+            if settings != binding.blade.settings {
+                binding.blade.settings = settings;
+                binding.blade.origin = crate::material_context::ProfileOrigin::Custom;
             }
         }
         if next == *self.document() {

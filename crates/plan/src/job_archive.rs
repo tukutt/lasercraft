@@ -9,21 +9,28 @@ pub const LASER_TASK_FILENAME: &str = "1-laser_gcode.txt";
 pub enum TaskTool {
     Laser,
     HotPen,
+    FineBlade,
 }
 impl TaskTool {
-    /// A hot foil pen job selects tool 7 on the accessory side.
+    /// On the accessory side a job selects tool 7 for the hot foil pen and
+    /// tool 4 for the fine-point blade. A job uses one tool, so the first
+    /// selection is enough; tasks can be very large.
     pub fn of(task: &[u8]) -> Self {
-        const PEN: &[u8] = b"\nM4010 S7\n";
-        if task.windows(PEN.len()).any(|w| w == PEN) {
-            Self::HotPen
-        } else {
-            Self::Laser
+        for line in task.split(|byte| *byte == b'\n') {
+            match line {
+                b"M4010 S7" => return Self::HotPen,
+                b"M4010 S4" => return Self::FineBlade,
+                _ if line.starts_with(b"M4010 ") => return Self::Laser,
+                _ => {}
+            }
         }
+        Self::Laser
     }
     pub fn tool_type(self) -> &'static str {
         match self {
             Self::Laser => "Laser",
             Self::HotPen => "Hot_Pen",
+            Self::FineBlade => "Knife_Drived",
         }
     }
     /// Studio's entry name: `1-laser_gcode.txt`, or for the pen layer 1 and
@@ -31,6 +38,7 @@ impl TaskTool {
     pub fn file_name(self, task: &[u8]) -> &'static str {
         match self {
             Self::Laser => LASER_TASK_FILENAME,
+            Self::FineBlade => "1-passive_knife_gcode.txt",
             Self::HotPen => {
                 let width = |w: &[u8]| {
                     let mut needle = b"\"lineWidth\":".to_vec();
@@ -49,7 +57,7 @@ impl TaskTool {
         }
     }
     pub fn from_tool_type(tool_type: &str) -> Option<Self> {
-        [Self::Laser, Self::HotPen]
+        [Self::Laser, Self::HotPen, Self::FineBlade]
             .into_iter()
             .find(|tool| tool.tool_type() == tool_type)
     }
