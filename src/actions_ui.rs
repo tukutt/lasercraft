@@ -675,19 +675,20 @@ impl Studio {
     /// attached sessions queued. Called each frame; never waits for the
     /// session lock, retrying shortly when it is busy.
     pub(super) fn publish_ui_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.handle.has_ui_requests() {
+        let requests = self.handle.has_ui_requests();
+        if requests == Some(true) {
             cx.defer_in(window, |this, window, cx| this.run_ui_requests(window, cx));
         }
         if self.send_to_laser_followed() {
             cx.defer_in(window, |this, _, cx| this.advance_send_to_laser(cx));
         }
         let state = self.ui_state_json(window, cx);
-        if state == self.published_ui_state {
-            return;
-        }
-        if self.handle.publish_ui_state(state.clone()) {
+        let mut published = state == self.published_ui_state;
+        if !published && self.handle.publish_ui_state(state.clone()) {
             self.published_ui_state = state;
-        } else {
+            published = true;
+        }
+        if !published || requests.is_none() {
             cx.spawn(async move |view, cx| {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(50))

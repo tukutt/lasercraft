@@ -76,8 +76,7 @@ impl Studio {
             .map(|field| cx.observe(field, |_, _, cx| cx.notify()))
             .collect();
         self.text_warp = None;
-        self.array_dialog = None;
-        self.slots_dialog = None;
+        self.close_canvas_panel();
         self.shape_warp = Some(ShapeWarpPanel {
             warp,
             frame,

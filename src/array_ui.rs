@@ -193,8 +193,7 @@ impl Studio {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.slots_dialog = None;
-        self.array_dialog = None;
+        self.close_canvas_panel();
         let Ok(bounds) = lasercraft::controller::targets_bounds_in(
             &self.document,
             &self.selection.observed.targets,
@@ -241,7 +240,7 @@ impl Studio {
     /// Open the dialog on the layout the selected array has.
     fn open_array_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(array) = self.selected_array().cloned() {
-            self.slots_dialog = None;
+            self.close_canvas_panel();
             self.show_array_dialog(array.layout, Some(array), window, cx);
         }
     }

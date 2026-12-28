@@ -10,6 +10,9 @@ pub(super) fn swatch(layer: u8) -> Div {
         .h(px(12.))
         .flex_shrink_0()
         .rounded(px(2.))
+        // Black shows on a dark panel too.
+        .border_1()
+        .border_color(rgb(palette().border))
         .bg(rgb(colour(layer)))
 }
 

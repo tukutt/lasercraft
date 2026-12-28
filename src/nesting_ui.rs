@@ -459,7 +459,12 @@ impl Studio {
                     ),
             );
         }
-        let mut options = div().flex().items_center().gap(px(6.)).child("Direction");
+        let mut options = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .child("Direction");
         for (direction, id, label) in [
             (
                 NestDirection::Horizontal,

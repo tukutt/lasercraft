@@ -58,7 +58,7 @@ fn ui_actions_need_a_window_refuse_person_only_and_queue_for_it() {
     let reply = run("edit.undo");
     assert_eq!(reply.code.as_deref(), Some("action_unavailable"));
     assert_eq!(reply.error.as_deref(), Some("Nothing to undo"));
-    assert!(!handle.has_ui_requests());
+    assert_eq!(handle.has_ui_requests(), Some(false));
 
     // An enabled action is queued for the window, which takes it once.
     let requests = handle.subscribe_ui_requests();
@@ -66,7 +66,7 @@ fn ui_actions_need_a_window_refuse_person_only_and_queue_for_it() {
     assert!(reply.ok, "{reply:?}");
     assert_eq!(reply.result.unwrap()["queued"], true);
     assert!(requests.has_changed().unwrap());
-    assert!(handle.has_ui_requests());
+    assert_eq!(handle.has_ui_requests(), Some(true));
     let taken = handle.take_ui_requests();
     assert_eq!(taken.len(), 1);
     assert_eq!(taken[0].1, UiRequest::Action(Action::SelectAll));
@@ -90,7 +90,7 @@ fn send_to_laser_needs_a_window_and_process_then_queues_for_it() {
     let reply = send();
     assert_eq!(reply.code.as_deref(), Some("action_unavailable"));
     assert_eq!(reply.error.as_deref(), Some("Return to the editor first"));
-    assert!(!handle.has_ui_requests());
+    assert_eq!(handle.has_ui_requests(), Some(false));
 
     assert!(handle.publish_ui_state(json!({
         "scene": "editor",
