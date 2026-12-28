@@ -12,7 +12,9 @@ const MAX_BYTES: usize = crate::job::MAX_PLANAR_JOB_BYTES;
 pub struct RasterScanParameters {
     pub origin_mm: Point,
     pub translation: PlanarTranslation,
-    /// Line pitch in both directions: one processed pixel per line.
+    /// The width of a processed pixel along the scan line.
+    pub column_mm: f64,
+    /// From one scan line to the next: one row of processed pixels.
     pub pitch_mm: f64,
     pub maximum_power_s: f64,
     pub feed_mm_min: f64,
@@ -136,7 +138,7 @@ fn scan(
         let hi = row.iter().rposition(|&v| gray(v) != 255).unwrap();
         let forward = active.is_multiple_of(2);
         let y = base.y + row_index as f64 * p.pitch_mm;
-        let start = base.x + if forward { lo } else { hi + 1 } as f64 * p.pitch_mm;
+        let start = base.x + if forward { lo } else { hi + 1 } as f64 * p.column_mm;
         let approach = start + if forward { -OVER } else { OVER };
         let mut push = |x: f64, axes, phase, power_s, kind| {
             emit(RasterScanRecord::Move {
@@ -202,7 +204,7 @@ fn scan(
             }
             let power = ((255 - value) as f64 * p.maximum_power_s / 255.0).floor() as u16;
             push(
-                base.x + boundary as f64 * p.pitch_mm,
+                base.x + boundary as f64 * p.column_mm,
                 RasterAxes::X,
                 RasterScanPhase::GrayRun,
                 (power != modal).then_some(power),
@@ -221,7 +223,7 @@ fn scan(
             }
         }
         old_x = base.x
-            + if forward { hi + 1 } else { lo } as f64 * p.pitch_mm
+            + if forward { hi + 1 } else { lo } as f64 * p.column_mm
             + if forward { OVER } else { -OVER };
         push(
             old_x,
@@ -298,8 +300,9 @@ pub fn compile_grayscale_scan(
         || !p.feed_mm_min.is_finite()
         || p.feed_mm_min <= 0.0
         || !(1..=10).contains(&p.passes)
-        || !p.pitch_mm.is_finite()
-        || !(10.0 / 300.0..=10.0).contains(&p.pitch_mm)
+        || [p.column_mm, p.pitch_mm]
+            .iter()
+            .any(|pitch| !(10.0 / 300.0..=10.0).contains(pitch))
     {
         return Err(RasterScanError::InvalidSettings);
     }
@@ -315,17 +318,17 @@ pub fn compile_grayscale_scan(
         x: p.origin_mm.x - t.x_offset_mm,
         y: p.origin_mm.y - t.y_offset_mm,
     };
-    for (origin, size) in [(base.x, width), (base.y, height)] {
+    for (origin, size, pitch) in [(base.x, width, p.column_mm), (base.y, height, p.pitch_mm)] {
         let mut prior = q(origin)?;
         for index in 1..=size {
-            let next = q(origin + f64::from(index) * p.pitch_mm)?;
+            let next = q(origin + f64::from(index) * pitch)?;
             if next <= prior {
                 return Err(RasterScanError::Arithmetic);
             }
             prior = next;
         }
         let low = origin - OVER;
-        let high = origin + f64::from(size) * p.pitch_mm + OVER;
+        let high = origin + f64::from(size) * pitch + OVER;
         if q(low)? >= q(origin)? || q(high)? <= prior {
             return Err(RasterScanError::Arithmetic);
         }
@@ -377,6 +380,7 @@ mod tests {
         let p = RasterScanParameters {
             origin_mm: Point { x: 0.0, y: 0.0 },
             translation: PlanarTranslation::document_coordinates(),
+            column_mm: 10.0 / 60.0,
             pitch_mm: 10.0 / 60.0,
             maximum_power_s: 37.0,
             feed_mm_min: 4800.0,
@@ -411,7 +415,12 @@ mod tests {
             translate_x: 10.0,
             translate_y: 0.0,
         };
-        for mode in crate::raster::BitmapMode::ALL {
+        use crate::raster::BitmapMode;
+        // Pass-through neither inverts nor takes a turned picture.
+        for mode in BitmapMode::ALL
+            .into_iter()
+            .filter(|m| *m != BitmapMode::PassThrough)
+        {
             let engrave = crate::raster::EngraveSettings {
                 power_percent: 50.0,
                 density_lines_cm: 20,
@@ -433,6 +442,7 @@ mod tests {
                 RasterScanParameters {
                     origin_mm: Point { x: 0.0, y: 0.0 },
                     translation: PlanarTranslation::document_coordinates(),
+                    column_mm: engrave.pitch_mm(),
                     pitch_mm: engrave.pitch_mm(),
                     maximum_power_s: engrave.power_percent * 10.0,
                     feed_mm_min: engrave.speed_mm_s * 60.0,

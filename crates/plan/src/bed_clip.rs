@@ -247,7 +247,7 @@ pub fn whiten_off_bed_pixels(
     pixels: &mut [u8],
     width: u32,
     origin: Point,
-    pitch_mm: f64,
+    (column_mm, pitch_mm): (f64, f64),
     bed: BedRect,
 ) -> bool {
     let width = width as usize;
@@ -259,8 +259,8 @@ pub fn whiten_off_bed_pixels(
         let y = origin.y + row_index as f64 * pitch_mm;
         let row_on_bed = bed.contains_y(y);
         for (column, value) in row.iter_mut().enumerate() {
-            let left = origin.x + column as f64 * pitch_mm;
-            let right = left + pitch_mm;
+            let left = origin.x + column as f64 * column_mm;
+            let right = left + column_mm;
             let on_bed = row_on_bed && left >= bed.min_x && right <= bed.max_x + 1e-9;
             if !on_bed && *value != 255 {
                 *value = 255;
@@ -369,7 +369,7 @@ mod tests {
             &mut pixels,
             4,
             p(298., 300.),
-            1.0,
+            (1.0, 1.0),
             BED
         ));
         assert_eq!(pixels, vec![0, 0, 255, 255, 255, 255, 255, 255]);

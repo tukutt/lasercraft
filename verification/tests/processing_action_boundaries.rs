@@ -305,7 +305,7 @@ fn local_processing_queries_return_literal_uniform_mixed_and_engrave_values() {
         json!({"processing_settings":null}),
     );
     let targets = vec![shape(f.bitmap[0]), shape(f.bitmap[1])];
-    let engrave = json!({"power_percent":7.,"speed_mm_s":37.,"passes":2,"density_lines_cm":60,"mode":"grayscale","adjust":{"brightness":0.,"contrast":0.,"gamma":1.,"invert":false,"sharpen":0.}});
+    let engrave = json!({"power_percent":7.,"speed_mm_s":37.,"passes":2,"density_lines_cm":60,"mode":"grayscale","adjust":{"brightness":0.,"contrast":0.,"gamma":1.,"invert":false,"sharpen":0.},"threshold":128.,"halftone":{"spacing_mm":1.,"angle_degrees":45.}});
     f.select(targets.clone());
     f.ok(
         "set_engrave_settings",
@@ -412,7 +412,7 @@ fn setters_refuse_captured_sources_while_queries_read_current_state() {
             assert!(got.ok, "{got:?}");
             let expected = match *route {
                 "common_engrave_settings" => {
-                    json!({"engrave_settings":{"power_percent":1.,"speed_mm_s":80.,"passes":1,"density_lines_cm":60,"mode":"grayscale","adjust":{"brightness":0.,"contrast":0.,"gamma":1.,"invert":false,"sharpen":0.}}})
+                    json!({"engrave_settings":{"power_percent":1.,"speed_mm_s":80.,"passes":1,"density_lines_cm":60,"mode":"grayscale","adjust":{"brightness":0.,"contrast":0.,"gamma":1.,"invert":false,"sharpen":0.},"threshold":128.,"halftone":{"spacing_mm":1.,"angle_degrees":45.}}})
                 }
                 _ => {
                     let mut p = profile();
@@ -449,7 +449,7 @@ fn setters_refuse_captured_sources_while_queries_read_current_state() {
             assert!(got.ok, "{got:?}");
             let expected = match route {
                 "common_engrave_settings" => {
-                    json!({"engrave_settings":{"power_percent":1.,"speed_mm_s":80.,"passes":1,"density_lines_cm":60,"mode":"grayscale","adjust":{"brightness":0.,"contrast":0.,"gamma":1.,"invert":false,"sharpen":0.}}})
+                    json!({"engrave_settings":{"power_percent":1.,"speed_mm_s":80.,"passes":1,"density_lines_cm":60,"mode":"grayscale","adjust":{"brightness":0.,"contrast":0.,"gamma":1.,"invert":false,"sharpen":0.},"threshold":128.,"halftone":{"spacing_mm":1.,"angle_degrees":45.}}})
                 }
                 _ => {
                     let mut p = profile();

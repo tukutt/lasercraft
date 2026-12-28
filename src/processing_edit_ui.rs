@@ -723,13 +723,67 @@ impl Studio {
             }
             panel = panel.child(menu);
         }
+        for control in current.map_or(0..0, bitmap_ui::mode_controls) {
+            panel = panel.child(self.image_control(control, cx));
+        }
+        if current == Some(BitmapMode::PassThrough) {
+            let (text, colour) = match self.pass_through_lines() {
+                Ok(lines) => (
+                    format!(
+                        "Burns the picture's own pixels: {} lines per cm at this size. Lines per cm and Adjust image don't apply.",
+                        (lines * 10.).round() / 10.
+                    ),
+                    palette().text_muted,
+                ),
+                Err(reason) => (reason, palette().danger),
+            };
+            panel = panel.child(
+                div()
+                    .id("bitmap-pass-through")
+                    .debug_selector(|| "bitmap-pass-through".into())
+                    .whitespace_normal()
+                    .text_color(rgb(colour))
+                    .child(text),
+            );
+        }
         panel
     }
-    pub(super) fn bitmap_adjust_controls(&self, cx: &mut Context<Self>) -> Div {
-        let Some(draft) = self.bitmap_draft.as_ref() else {
-            return div();
+    /// The scan lines per cm Pass-through gives the selected picture.
+    pub(super) fn pass_through_lines(&self) -> Result<f64, String> {
+        let shape = self
+            .document
+            .shapes
+            .iter()
+            .find(|s| s.id() == self.selected);
+        let Some(Shape::Bitmap {
+            asset,
+            transform,
+            engrave,
+            ..
+        }) = shape
+        else {
+            return Err("Select one picture".into());
         };
-        let step_button = |id: String, icon_kind: Icon, control: usize, steps: f64| {
+        lasercraft::raster_preprocess::scan_pitch_mm(asset, *transform, *engrave)
+            .map(|(_, line_mm)| 10. / line_mm)
+            .map_err(|error| error.to_string())
+    }
+    /// A label with its value between a minus and a plus button.
+    fn image_control(&self, control: usize, cx: &mut Context<Self>) -> Div {
+        let spec = &bitmap_ui::IMAGE_CONTROLS[control];
+        let value = self
+            .bitmap_draft
+            .as_ref()
+            .map_or(0., |draft| draft.image_setting(control));
+        let (label, value) = if control == bitmap_ui::DOT_SPACING {
+            (
+                format!("{} ({})", spec.label, self.display_units.label()),
+                self.display_units.format_length(value),
+            )
+        } else {
+            (spec.label.into(), value.to_string())
+        };
+        let step_button = |id: String, icon_kind: Icon, steps: f64| {
             div()
                 .id(SharedString::from(id.clone()))
                 .debug_selector(move || id)
@@ -743,9 +797,43 @@ impl Studio {
                 .hover(|style| style.bg(rgb(palette().window)))
                 .child(icon(icon_kind, palette().text_muted))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.edit_bitmap_image(|draft| draft.step_adjustment(control, steps));
+                    this.edit_bitmap_image(|draft| draft.step_image_setting(control, steps));
                     cx.notify();
                 }))
+        };
+        div()
+            .h(px(26.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_color(rgb(palette().text_muted))
+                    .child(label),
+            )
+            .child(step_button(
+                format!("bitmap-adjust-minus-{control}"),
+                Icon::Minus,
+                -1.0,
+            ))
+            .child(
+                div()
+                    .id(SharedString::from(format!("bitmap-adjust-value-{control}")))
+                    .w(px(36.))
+                    .flex()
+                    .justify_center()
+                    .child(value),
+            )
+            .child(step_button(
+                format!("bitmap-adjust-plus-{control}"),
+                Icon::Plus,
+                1.0,
+            ))
+    }
+    pub(super) fn bitmap_adjust_controls(&self, cx: &mut Context<Self>) -> Div {
+        let Some(draft) = self.bitmap_draft.as_ref() else {
+            return div();
         };
         let mut panel = div()
             .px(px(18.))
@@ -770,40 +858,8 @@ impl Studio {
                         })),
                 ),
             );
-        for (control, spec) in bitmap_ui::ADJUST_CONTROLS.iter().enumerate() {
-            panel = panel.child(
-                div()
-                    .h(px(26.))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_color(rgb(palette().text_muted))
-                            .child(spec.label),
-                    )
-                    .child(step_button(
-                        format!("bitmap-adjust-minus-{control}"),
-                        Icon::Minus,
-                        control,
-                        -1.0,
-                    ))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("bitmap-adjust-value-{control}")))
-                            .w(px(36.))
-                            .flex()
-                            .justify_center()
-                            .child(format!("{}", draft.adjustment(control))),
-                    )
-                    .child(step_button(
-                        format!("bitmap-adjust-plus-{control}"),
-                        Icon::Plus,
-                        control,
-                        1.0,
-                    )),
-            );
+        for control in bitmap_ui::ADJUST_CONTROLS {
+            panel = panel.child(self.image_control(control, cx));
         }
         panel.child(
             div()

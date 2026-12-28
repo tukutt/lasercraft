@@ -178,8 +178,13 @@ fn engrave_actions_set_bitmap_mode_density_and_adjustments() {
     assert_eq!(job["summary"]["raster"]["processed_pixel_count"], 100 * 75);
     let before = c.metadata_for_comparison().unwrap();
     for (bad, code) in [
-        (json!({"mode":"halftone"}), "invalid_arguments"),
+        (json!({"mode":"stipple"}), "invalid_arguments"),
         (json!({"density_lines_cm":0}), "invalid_raster"),
+        (json!({"threshold":0}), "invalid_raster"),
+        (
+            json!({"mode":"halftone","halftone":{"spacing_mm":0.15,"angle_degrees":45}}),
+            "halftone_too_fine",
+        ),
         (
             json!({"adjust":{"brightness":0,"contrast":0,"gamma":0,"invert":false,"sharpen":0}}),
             "invalid_raster",

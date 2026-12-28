@@ -113,7 +113,11 @@ impl Geometry {
         });
         let document = masked.as_ref();
         for shape in &document.shapes {
-            if let Some(outline) = reuse(shape) {
+            // A picture without its preview is tried again, to say why.
+            let shown = |outline: &Outline| {
+                outline.image.is_some() || !matches!(shape, Shape::Bitmap { .. })
+            };
+            if let Some(outline) = reuse(shape).filter(shown) {
                 outlines.push(outline);
                 continue;
             }
@@ -261,6 +265,9 @@ impl Geometry {
                             lasercraft::raster_preprocess::preprocess_affine(
                                 asset, *transform, *engrave,
                             )
+                            .map_err(|reason| {
+                                error = Some(format!("Object #{}: {reason}", shape.id()));
+                            })
                             .ok()
                             .and_then(|processed| {
                                 let (width, height) = processed.dimensions();

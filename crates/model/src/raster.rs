@@ -25,6 +25,10 @@ pub enum RasterError {
     MissingAsset,
     #[error("Bitmap asset descriptor does not match source")]
     AssetMismatch,
+    #[error(
+        "Halftone dots must be at least two scan lines apart: raise the dot spacing or the lines per cm"
+    )]
+    HalftoneTooFine,
     #[error("Raster processing is not implemented")]
     RasterProcessingNotImplemented,
 }
@@ -36,6 +40,7 @@ impl crate::ErrorCode for RasterError {
             Self::ResourceLimit => "raster_resource_limit",
             Self::MissingAsset => "raster_requires_project_file",
             Self::AssetMismatch => "raster_asset_mismatch",
+            Self::HalftoneTooFine => "halftone_too_fine",
             Self::RasterProcessingNotImplemented => "raster_processing_not_implemented",
         }
     }
@@ -419,8 +424,12 @@ impl RasterAssetRef {
 pub struct BitmapImportOptions {
     pub width_mm: Option<f64>,
 }
-/// Bitmap engrave modes in xTool Studio's menu order. Grayscale burns each
-/// pixel in proportion to its darkness; the others dither to black and white.
+/// Bitmap engrave modes. Grayscale burns each pixel in proportion to its
+/// darkness. Threshold and Halftone suit logos and flat tones, the dithers
+/// photos: all burn each pixel fully or not at all. Pass-through burns the
+/// picture's own pixels, one scan line per row, neither resampled nor
+/// adjusted: it has no use for the density, the adjustments or a turned
+/// picture.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -434,9 +443,12 @@ pub enum BitmapMode {
     Stucki,
     Atkinson,
     Sierra,
+    Threshold,
+    Halftone,
+    PassThrough,
 }
 impl BitmapMode {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Grayscale,
         Self::Jarvis,
         Self::Bayer,
@@ -444,6 +456,9 @@ impl BitmapMode {
         Self::Stucki,
         Self::Atkinson,
         Self::Sierra,
+        Self::Threshold,
+        Self::Halftone,
+        Self::PassThrough,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -454,6 +469,9 @@ impl BitmapMode {
             Self::Stucki => "Stucki",
             Self::Atkinson => "Atkinson",
             Self::Sierra => "Sierra",
+            Self::Threshold => "Threshold",
+            Self::Halftone => "Halftone",
+            Self::PassThrough => "Pass-through",
         }
     }
 }
@@ -501,6 +519,28 @@ impl ImageAdjustments {
         }
     }
 }
+/// The round dots of the Halftone mode, on a square grid fixed to the sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Halftone {
+    /// From one dot's centre to the next; at least two scan lines.
+    #[schemars(range(min = 0.1, max = 10))]
+    pub spacing_mm: f64,
+    /// Clockwise turn of the rows of dots.
+    #[schemars(range(min = 0, max = 90))]
+    pub angle_degrees: f64,
+}
+impl Default for Halftone {
+    fn default() -> Self {
+        Self {
+            spacing_mm: 1.0,
+            angle_degrees: 45.0,
+        }
+    }
+}
+fn default_threshold() -> f64 {
+    128.0
+}
 pub const MIN_DENSITY_LINES_CM: u16 = 1;
 pub const MAX_DENSITY_LINES_CM: u16 = 300;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -519,6 +559,12 @@ pub struct EngraveSettings {
     pub mode: BitmapMode,
     #[serde(default)]
     pub adjust: ImageAdjustments,
+    /// Threshold mode burns what is darker than this gray, 1 to 255.
+    #[serde(default = "default_threshold")]
+    #[schemars(range(min = 1, max = 255))]
+    pub threshold: f64,
+    #[serde(default)]
+    pub halftone: Halftone,
 }
 impl Default for EngraveSettings {
     fn default() -> Self {
@@ -529,6 +575,8 @@ impl Default for EngraveSettings {
             density_lines_cm: 60,
             mode: BitmapMode::Grayscale,
             adjust: ImageAdjustments::default(),
+            threshold: default_threshold(),
+            halftone: Halftone::default(),
         }
     }
 }
@@ -543,6 +591,18 @@ impl EngraveSettings {
             || !(MIN_DENSITY_LINES_CM..=MAX_DENSITY_LINES_CM).contains(&self.density_lines_cm)
         {
             return Err(RasterError::Invalid);
+        }
+        let within = |v: f64, lo: f64, hi: f64| v.is_finite() && (lo..=hi).contains(&v);
+        if !within(self.threshold, 1.0, 255.0)
+            || !within(self.halftone.spacing_mm, 0.1, 10.0)
+            || !within(self.halftone.angle_degrees, 0.0, 90.0)
+        {
+            return Err(RasterError::Invalid);
+        }
+        if self.mode == BitmapMode::Halftone
+            && self.halftone.spacing_mm < 2.0 * self.pitch_mm() - 1e-9
+        {
+            return Err(RasterError::HalftoneTooFine);
         }
         self.adjust.validate()
     }

@@ -1,6 +1,6 @@
 //! A local edit buffer only; shared raster controllers own committed settings.
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
-use lasercraft::raster::{BitmapMode, EngraveSettings, ImageAdjustments};
+use lasercraft::raster::{BitmapMode, EngraveSettings, Halftone, ImageAdjustments};
 #[derive(Clone, Debug, PartialEq)]
 pub struct BitmapDraft {
     pub origin: Observed,
@@ -9,47 +9,70 @@ pub struct BitmapDraft {
     pub values: [String; 4],
     pub mode: BitmapMode,
     pub adjust: ImageAdjustments,
+    pub threshold: f64,
+    pub halftone: Halftone,
     initial: EngraveSettings,
 }
-/// One Adjust control: label, stepper increment and range.
-pub struct AdjustControl {
+/// One stepper of the image settings: label, increment and range.
+pub struct ImageControl {
     pub label: &'static str,
     pub step: f64,
     pub min: f64,
     pub max: f64,
 }
-pub const ADJUST_CONTROLS: [AdjustControl; 4] = [
-    AdjustControl {
+/// Adjust image, then the options of single modes.
+pub const IMAGE_CONTROLS: [ImageControl; 7] = [
+    ImageControl {
         label: "Brightness",
         step: 10.0,
         min: -100.0,
         max: 100.0,
     },
-    AdjustControl {
+    ImageControl {
         label: "Contrast",
         step: 10.0,
         min: -100.0,
         max: 100.0,
     },
-    AdjustControl {
+    ImageControl {
         label: "Gamma",
         step: 0.1,
         min: 0.1,
         max: 10.0,
     },
-    AdjustControl {
+    ImageControl {
         label: "Sharpen",
         step: 10.0,
         min: 0.0,
         max: 100.0,
     },
+    ImageControl {
+        label: "Burn darker than (1–255)",
+        step: 5.0,
+        min: 1.0,
+        max: 255.0,
+    },
+    ImageControl {
+        label: "Dot spacing",
+        step: 0.1,
+        min: 0.1,
+        max: 10.0,
+    },
+    ImageControl {
+        label: "Dot angle (°)",
+        step: 5.0,
+        min: 0.0,
+        max: 90.0,
+    },
 ];
-fn adjust_value(adjust: &mut ImageAdjustments, control: usize) -> &mut f64 {
-    match control {
-        0 => &mut adjust.brightness,
-        1 => &mut adjust.contrast,
-        2 => &mut adjust.gamma,
-        _ => &mut adjust.sharpen,
+pub const ADJUST_CONTROLS: std::ops::Range<usize> = 0..4;
+pub const DOT_SPACING: usize = 5;
+/// The steppers of `mode`'s own options.
+pub fn mode_controls(mode: BitmapMode) -> std::ops::Range<usize> {
+    match mode {
+        BitmapMode::Threshold => 4..5,
+        BitmapMode::Halftone => DOT_SPACING..7,
+        _ => 0..0,
     }
 }
 impl BitmapDraft {
@@ -72,17 +95,30 @@ impl BitmapDraft {
             values,
             mode: settings.mode,
             adjust: settings.adjust,
+            threshold: settings.threshold,
+            halftone: settings.halftone,
             initial: settings,
         }
     }
-    /// Current value of an Adjust control.
-    pub fn adjustment(&self, control: usize) -> f64 {
-        *adjust_value(&mut self.adjust.clone(), control)
+    fn image_value(&mut self, control: usize) -> &mut f64 {
+        match control {
+            0 => &mut self.adjust.brightness,
+            1 => &mut self.adjust.contrast,
+            2 => &mut self.adjust.gamma,
+            3 => &mut self.adjust.sharpen,
+            4 => &mut self.threshold,
+            DOT_SPACING => &mut self.halftone.spacing_mm,
+            _ => &mut self.halftone.angle_degrees,
+        }
     }
-    /// Step an Adjust control by `steps` increments, within its range.
-    pub fn step_adjustment(&mut self, control: usize, steps: f64) {
-        let c = &ADJUST_CONTROLS[control];
-        let value = adjust_value(&mut self.adjust, control);
+    /// Current value of an image control.
+    pub fn image_setting(&self, control: usize) -> f64 {
+        *self.clone().image_value(control)
+    }
+    /// Step an image control by `steps` increments, within its range.
+    pub fn step_image_setting(&mut self, control: usize, steps: f64) {
+        let c = &IMAGE_CONTROLS[control];
+        let value = self.image_value(control);
         // Every step is a whole number of tenths; rounding keeps 0.1 + 0.2 exact.
         *value = (((*value + steps * c.step) * 10.0).round() / 10.0).clamp(c.min, c.max);
     }
@@ -143,6 +179,8 @@ impl BitmapDraft {
             density_lines_cm: self.value(3)? as u16,
             mode: self.mode,
             adjust: self.adjust,
+            threshold: self.threshold,
+            halftone: self.halftone,
         };
         settings.validate().map_err(|e| e.to_string())?;
         Ok(settings)
@@ -170,8 +208,8 @@ mod tests {
         );
         draft.replace(3, "20");
         draft.mode = BitmapMode::Floyd;
-        draft.step_adjustment(2, 3.0);
-        draft.step_adjustment(0, -20.0);
+        draft.step_image_setting(2, 3.0);
+        draft.step_image_setting(0, -20.0);
         let settings = draft.settings().unwrap();
         assert_eq!(
             (settings.density_lines_cm, settings.mode),
@@ -179,6 +217,23 @@ mod tests {
         );
         assert_eq!(settings.adjust.gamma, 1.3);
         assert_eq!(settings.adjust.brightness, -100.0);
+        let mut options = draft.clone();
+        options.step_image_setting(4, -2.0);
+        options.step_image_setting(DOT_SPACING, 2.0);
+        options.step_image_setting(6, 20.0);
+        let settings = options.settings().unwrap();
+        assert_eq!(settings.threshold, 118.0);
+        assert_eq!(
+            settings.halftone,
+            Halftone {
+                spacing_mm: 1.2,
+                angle_degrees: 90.0
+            }
+        );
+        // Dots closer than two of the 0.5 mm scan lines can't be drawn.
+        options.mode = BitmapMode::Halftone;
+        options.step_image_setting(DOT_SPACING, -4.0);
+        assert!(options.settings().unwrap_err().contains("two scan lines"));
         assert!(draft.pending());
         for (field, value) in [(0, "101"), (1, "0"), (2, "1.5"), (3, "301"), (3, "0")] {
             let mut invalid = draft.clone();

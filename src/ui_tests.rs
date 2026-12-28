@@ -5867,7 +5867,7 @@ fn bitmap_panel_sets_mode_density_and_adjustments(cx: &mut TestAppContext) {
         .unwrap()
     };
 
-    // The mode menu lists Studio's seven modes; picking one applies it.
+    // The mode menu lists every mode; picking one applies it.
     click(cx, "bitmap-mode");
     for name in [
         "grayscale",
@@ -5877,6 +5877,9 @@ fn bitmap_panel_sets_mode_density_and_adjustments(cx: &mut TestAppContext) {
         "stucki",
         "atkinson",
         "sierra",
+        "threshold",
+        "halftone",
+        "pass-through",
     ] {
         bounds(cx, &format!("bitmap-mode-{name}"));
     }
@@ -5931,6 +5934,94 @@ fn bitmap_panel_sets_mode_density_and_adjustments(cx: &mut TestAppContext) {
         studio.active_bitmap().unwrap().adjust == Default::default()
     });
     assert_eq!(engrave(cx).mode, lasercraft::raster::BitmapMode::Floyd);
+}
+
+/// Threshold and Halftone show their own options and Pass-through hides what
+/// it ignores; the canvas follows each, and says why a turned picture can't
+/// pass through.
+#[gpui::test]
+fn threshold_halftone_and_pass_through_options_show_on_the_canvas(cx: &mut TestAppContext) {
+    use lasercraft::raster::BitmapMode;
+    let (view, cx) = open(cx, Studio::new());
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-image-modes");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{}-gradient.png", std::process::id()));
+    image::GrayImage::from_fn(50, 20, |x, _| image::Luma([(x * 5) as u8]))
+        .save(&file)
+        .unwrap();
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = action(
+        &handle,
+        "import_bitmap_file",
+        json!({"path": file, "width_mm": 50}),
+    )["id"]
+        .clone();
+    std::fs::remove_file(&file).unwrap();
+    settle(cx, &view, "picture selected", |studio| {
+        studio.active_bitmap().is_some() && studio.bitmap_draft.is_some()
+    });
+    // The canvas picture's size and how many of its pixels are black.
+    let canvas = |studio: &Studio| {
+        let image = studio.geometry.outlines[0].image.clone()?;
+        let black = image.as_bytes(0)?.chunks(4).filter(|p| p[0] == 0).count();
+        Some((image.size(0).width.0, image.size(0).height.0, black))
+    };
+    let pick = |cx: &mut VisualTestContext, name: &str, mode: BitmapMode| {
+        click(cx, "bitmap-mode");
+        click(cx, &format!("bitmap-mode-{name}"));
+        settle(cx, &view, name, |studio| {
+            studio.active_bitmap().is_some_and(|b| b.mode == mode)
+        });
+    };
+
+    pick(cx, "threshold", BitmapMode::Threshold);
+    assert!(cx.debug_bounds("bitmap-adjust-plus-5").is_none());
+    let (width, height, before) = view.read_with(cx, |studio, _| canvas(studio)).unwrap();
+    assert_eq!((width, height), (300, 120), "60 lines per cm");
+    click(cx, "bitmap-adjust-minus-4");
+    settle(cx, &view, "level applied", |studio| {
+        studio.active_bitmap().unwrap().threshold == 123.
+    });
+    let (_, _, after) = view.read_with(cx, |studio, _| canvas(studio)).unwrap();
+    // One gray step of the gradient is six columns.
+    assert_eq!(before - after, 6 * 120);
+
+    pick(cx, "halftone", BitmapMode::Halftone);
+    assert!(cx.debug_bounds("bitmap-adjust-plus-4").is_none());
+    click(cx, "bitmap-adjust-plus-5");
+    settle(cx, &view, "spacing applied", |studio| {
+        studio.active_bitmap().unwrap().halftone.spacing_mm == 1.1
+    });
+    click(cx, "bitmap-adjust-minus-6");
+    settle(cx, &view, "angle applied", |studio| {
+        studio.active_bitmap().unwrap().halftone.angle_degrees == 40.
+    });
+
+    pick(cx, "pass-through", BitmapMode::PassThrough);
+    bounds(cx, "bitmap-pass-through");
+    assert!(cx.debug_bounds("bitmap-invert").is_none());
+    assert!(cx.debug_bounds("processing-slider-3").is_none());
+    view.read_with(cx, |studio, _| {
+        // The picture's own 50 × 20 pixels, one of the columns black.
+        assert_eq!(canvas(studio), Some((50, 20, 20)));
+        assert_eq!(studio.pass_through_lines(), Ok(10.));
+    });
+    action(
+        &handle,
+        "rotate_targets",
+        json!({"targets":[{"kind":"shape","id":id}],"degrees":30}),
+    );
+    settle(cx, &view, "refusal shown", |studio| {
+        studio
+            .geometry
+            .error
+            .as_ref()
+            .is_some_and(|e| e.contains("upright"))
+    });
+    view.read_with(cx, |studio, _| {
+        assert_eq!(canvas(studio), None);
+        assert!(studio.pass_through_lines().unwrap_err().contains("upright"));
+    });
 }
 
 #[cfg(unix)]
@@ -6812,6 +6903,16 @@ fn crop_image_and_clipping_masks_from_the_edit_menu(cx: &mut TestAppContext) {
     settle(cx, &view, "crop panel open", |studio| {
         studio.crop_dialog.is_some()
     });
+    // The fields take typing.
+    click(cx, "crop-width");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("30");
+    view.read_with(cx, |studio, cx| {
+        assert_eq!(studio.crop_rect(cx).unwrap().width, 30);
+    });
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("40");
+    click(cx, "crop-panel");
     // The panel blocks editor shortcuts; the canvas outlines what is kept.
     cx.simulate_keystrokes("delete");
     cx.run_until_parked();

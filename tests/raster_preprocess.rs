@@ -122,6 +122,7 @@ fn independent_preprocess_to_scan_composition() {
             y: e["y"].as_f64().unwrap(),
         },
         translation: PlanarTranslation::explicit_offline(29.0, 0.0),
+        column_mm: 10.0 / 60.0,
         pitch_mm: 10.0 / 60.0,
         maximum_power_s: e["power"].as_f64().unwrap(),
         feed_mm_min: e["speed"].as_f64().unwrap(),

@@ -303,10 +303,219 @@ fn dithered_bitmap_burns_only_full_power_or_nothing() {
             .filter_map(|l| l.split_once('S'))
             .map(|(_, s)| s.parse().unwrap())
             .collect();
-        if mode == raster::BitmapMode::Grayscale {
+        if matches!(
+            mode,
+            raster::BitmapMode::Grayscale | raster::BitmapMode::PassThrough
+        ) {
             assert!(powers.len() > 2, "{powers:?}");
         } else {
             assert_eq!(powers, [0, 400].into(), "{mode:?}");
         }
+    }
+}
+
+/// A picture `width` pixels wide at (40, 50), `pixel_mm` to the pixel.
+fn picture(width: usize, gray: &[u8], pixel_mm: f64, engrave: EngraveSettings) -> Document {
+    let mut png = Vec::new();
+    let height = gray.len() / width;
+    let mut encoder = png::Encoder::new(&mut png, width as u32, height as u32);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(gray)
+        .unwrap();
+    let mut d = Document::default();
+    d.shapes.push(Shape::Bitmap {
+        id: 1,
+        asset: RasterAssetRef::new(raster::decode_png(&png).unwrap()),
+        transform: CurveTransform {
+            scale_x: pixel_mm,
+            scale_y: pixel_mm,
+            translate_x: 40.0,
+            translate_y: 50.0,
+            ..Default::default()
+        },
+        engrave,
+    });
+    d
+}
+
+/// The burned stretches of the job's G-code, read as the machine does: the
+/// scan line's Y, then where the beam goes on and off and its power.
+fn burned_runs(d: &Document) -> Vec<(f64, f64, f64, u16)> {
+    let context = PlanarJobContext {
+        translation: PlanarTranslation::explicit_offline(0.0, 0.0),
+        ..context(None)
+    };
+    let job = prepare_planar_job(d, context).unwrap();
+    let (mut x, mut y, mut power) = (0.0, 0.0, 0);
+    let mut runs = Vec::new();
+    for line in job.gcode.lines() {
+        if !line.starts_with("G0X") && !line.starts_with("G1") {
+            continue;
+        }
+        let word = |letter: char| -> Option<f64> {
+            let rest = &line[line.find(letter)? + 1..];
+            let end = rest
+                .find(|c: char| c.is_ascii_alphabetic())
+                .unwrap_or(rest.len());
+            rest[..end].parse().ok()
+        };
+        if let Some(s) = word('S') {
+            power = s as u16;
+        }
+        let to = word('X').unwrap_or(x);
+        y = word('Y').unwrap_or(y);
+        if power > 0 && to != x {
+            runs.push((y, to.min(x), to.max(x), power));
+        }
+        x = to;
+    }
+    runs
+}
+
+#[test]
+fn threshold_emits_exactly_the_pixels_darker_than_its_level() {
+    let gray = [0, 90, 200, 255, 90, 0, 255, 127, 128, 255, 255, 255];
+    let engrave = EngraveSettings {
+        power_percent: 40.0,
+        density_lines_cm: 10,
+        mode: raster::BitmapMode::Threshold,
+        ..Default::default()
+    };
+    // 1 mm pixels at 10 lines per cm, scanned there and back. Level 128 is
+    // darker than 128 itself and the blank third row is skipped.
+    assert_eq!(
+        burned_runs(&picture(4, &gray, 1.0, engrave)),
+        [
+            (50.0, 40.0, 42.0, 400),
+            (51.0, 43.0, 44.0, 400),
+            (51.0, 40.0, 42.0, 400),
+        ]
+    );
+    let lower = EngraveSettings {
+        threshold: 90.0,
+        ..engrave
+    };
+    assert_eq!(
+        burned_runs(&picture(4, &gray, 1.0, lower)),
+        [(50.0, 40.0, 41.0, 400), (51.0, 41.0, 42.0, 400)]
+    );
+}
+
+#[test]
+fn halftone_emits_dots_at_the_chosen_spacing() {
+    let engrave = EngraveSettings {
+        power_percent: 25.0,
+        density_lines_cm: 100,
+        mode: raster::BitmapMode::Halftone,
+        halftone: raster::Halftone {
+            spacing_mm: 2.0,
+            angle_degrees: 0.0,
+        },
+        ..Default::default()
+    };
+    // 80 % white over 10 × 10 mm: dots of 0.2 of a 2 × 2 mm cell, so with a
+    // radius of 0.505 mm, centred every 2 mm from the corner.
+    let runs = burned_runs(&picture(10, &[204; 100], 1.0, engrave));
+    assert!(runs.iter().all(|run| run.3 == 250));
+    let row = |y: f64| -> Vec<(f64, f64)> {
+        let mut found: Vec<_> = runs
+            .iter()
+            .filter(|run| (run.0 - y).abs() < 1e-6)
+            .map(|run| (run.1, run.2))
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found
+    };
+    assert_eq!(
+        row(52.0),
+        [
+            (40.0, 40.5),
+            (41.5, 42.5),
+            (43.5, 44.5),
+            (45.5, 46.5),
+            (47.5, 48.5),
+            (49.5, 50.0)
+        ]
+    );
+    assert!(row(51.0).is_empty(), "between two rows of dots");
+}
+
+#[test]
+fn pass_through_emits_one_line_per_pixel_row_at_the_pixel_tones() {
+    // 0.3 mm pixels match no density: nothing is resampled, and neither the
+    // density nor the adjustments count.
+    let gray = [0, 0, 255, 51, 255, 102, 102, 0];
+    let engrave = EngraveSettings {
+        power_percent: 50.0,
+        density_lines_cm: 200,
+        mode: raster::BitmapMode::PassThrough,
+        adjust: raster::ImageAdjustments {
+            invert: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let d = picture(4, &gray, 0.3, engrave);
+    assert_eq!(
+        burned_runs(&d),
+        [
+            (50.0, 40.0, 40.6, 500),
+            (50.0, 40.9, 41.2, 400),
+            (50.3, 40.9, 41.2, 500),
+            (50.3, 40.3, 40.9, 300),
+        ]
+    );
+    let mut turned = d;
+    if let Shape::Bitmap { transform, .. } = &mut turned.shapes[0] {
+        transform.skew_x = 0.1;
+        transform.skew_y = -0.1;
+    }
+    let error = prepare_planar_job(&turned, context(None)).unwrap_err();
+    assert_eq!(error.code(), "raster_pass_through");
+    assert!(error.to_string().contains("upright"), "{error}");
+}
+
+/// The canvas draws `preprocess_affine`; the G-code must burn the same
+/// pixels, each with its power, in every mode.
+#[test]
+fn every_mode_burns_the_pixels_the_canvas_shows() {
+    let gray: Vec<u8> = (0..24 * 16).map(|i| (i % 24 * 11) as u8).collect();
+    for mode in raster::BitmapMode::ALL {
+        let engrave = EngraveSettings {
+            power_percent: 100.0,
+            density_lines_cm: 40,
+            mode,
+            ..Default::default()
+        };
+        let d = picture(24, &gray, 0.5, engrave);
+        let Shape::Bitmap {
+            asset, transform, ..
+        } = &d.shapes[0]
+        else {
+            unreachable!()
+        };
+        let shown =
+            lasercraft::raster_preprocess::preprocess_affine(asset, *transform, engrave).unwrap();
+        let (width, height) = shown.dimensions();
+        let pixel_mm = 12.0 / f64::from(width);
+        let mut burned = vec![0u16; (width * height) as usize];
+        for (y, from, to, power) in burned_runs(&d) {
+            let row = ((y - 50.0) / pixel_mm).round() as usize;
+            let column = |x: f64| ((x - 40.0) / pixel_mm).round() as usize;
+            burned[row * width as usize..][column(from)..column(to)].fill(power);
+        }
+        let expected: Vec<u16> = (shown.pixels().iter())
+            .map(|&v| {
+                if v >= 253 {
+                    0
+                } else {
+                    (f64::from(255 - v) * 1000.0 / 255.0) as u16
+                }
+            })
+            .collect();
+        assert_eq!(burned, expected, "{mode:?}");
     }
 }
