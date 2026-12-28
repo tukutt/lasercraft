@@ -924,8 +924,8 @@ fn processing_command_notice(snapshot: &ProcessingSnapshot) -> Option<String> {
     };
     match status.outcome {
         Outcome::Refused => Some(format!(
-            "The machine declined {name}{}. The job may still be running: use the machine's own buttons if needed.",
-            status
+            "The machine declined {name}{a}. The job may still be running: use the machine's own buttons if needed.",
+            a = status
                 .code
                 .map(|code| format!(" (code {code})"))
                 .unwrap_or_default()
@@ -1158,7 +1158,7 @@ fn import_notice(result: Option<&serde_json::Value>, imported: &str) -> Notice {
     if warnings.is_empty() {
         Notice::done(format!("{imported} imported"))
     } else {
-        Notice::warning(format!("Import notes · {}", warnings.join(" · ")))
+        Notice::warning(message!("Import notes · {a}", a = warnings.join(" · ")))
     }
 }
 
@@ -1253,7 +1253,7 @@ impl HistoryCommand {
         }
     }
     fn waiting_message(&self) -> String {
-        format!("{} is waiting…", self.label())
+        format!("{a} is waiting…", a = self.label())
     }
 }
 
@@ -3606,7 +3606,7 @@ impl Studio {
                             let label = label.clone();
                             move || format!("ruler-top-{label}")
                         })
-                        .child(label),
+                        .child(tr(label)),
                 );
         }
         let mut left = div()
@@ -3899,7 +3899,7 @@ impl Studio {
                                     .items_center()
                                     .text_size(px(11.))
                                     .cursor_pointer()
-                                    .child(self.zoom_label())
+                                    .child(tr(self.zoom_label()))
                                     .on_hover(Studio::hint(
                                         "Zoom relative to fitted bed · click to fit view",
                                         cx,
@@ -3933,7 +3933,7 @@ impl Studio {
                                     .rounded(px(5.))
                                     .text_size(px(11.))
                                     .text_color(rgb(palette().text))
-                                    .child(self.display_units.label())
+                                    .child(tr(self.display_units.label()))
                                     .id("canvas-display-units")
                                     .debug_selector(|| "canvas-display-units".into())
                                     .focusable()
@@ -3968,18 +3968,18 @@ impl Studio {
                                 self.hardware_position
                                     .as_ref()
                                     .map(|p| {
-                                        format!(
-                                            "  Head X {:.1}  Y {:.1}{}",
-                                            p.xy[0],
-                                            p.xy[1],
-                                            if p.modeled_mm {
+                                        t!(
+                                            "  Head X {a}  Y {b}{c}",
+                                            a = format!("{:.1}", p.xy[0]),
+                                            b = format!("{:.1}", p.xy[1]),
+                                            c = if p.modeled_mm {
                                                 " mm"
                                             } else {
                                                 " (approximate)"
                                             }
                                         )
                                     })
-                                    .unwrap_or_else(|| "  Head position not known".into()),
+                                    .unwrap_or_else(|| tr("  Head position not known").into()),
                             ),
                     ),
             )
@@ -4088,9 +4088,9 @@ impl Render for Studio {
         );
         self.request_material_thumbnails(cx);
         window.set_window_title(&format!(
-            "{}{} — Lasercraft",
-            self.project_caption(),
-            if self.metadata.dirty { " •" } else { "" }
+            "{a}{b} — Lasercraft",
+            a = self.project_caption(),
+            b = if self.metadata.dirty { " •" } else { "" }
         ));
         self.project_tabs_cache = self.handle.project_tabs();
         for tab in &mut self.project_tabs_cache {
@@ -4601,9 +4601,10 @@ impl Render for Studio {
                         &mut this.pending_chord,
                     ) {
                         shortcuts_ui::KeyOutcome::Pending => {
-                            this.message = Notice::progress(format!(
-                                "{} was pressed. Waiting for the second key…",
-                                this.pending_chord
+                            this.message = Notice::progress(message!(
+                                "{a} was pressed. Waiting for the second key…",
+                                a = this
+                                    .pending_chord
                                     .as_ref()
                                     .map(lasercraft::keymap::Chord::label)
                                     .unwrap_or_default()

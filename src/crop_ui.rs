@@ -327,10 +327,10 @@ impl Studio {
             .child(
                 div()
                     .text_color(rgb(palette().text_muted))
-                    .child(kept.map_or_else(
+                    .child(tr(kept.map_or_else(
                         || "Enter whole numbers of pixels".to_owned(),
                         |r| t!("Keeps {a} × {b} px", a = r.width, b = r.height),
-                    )),
+                    ))),
             )
             .child(
                 div()

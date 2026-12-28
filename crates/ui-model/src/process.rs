@@ -1,5 +1,6 @@
 //! The Properties panel's process view model: the local draft of the shared
 //! Process selection, and the job progress labels.
+use crate::t;
 use lasercraft_xtool::transport::upload_session::{ProcessingElapsedBasis, ProcessingSnapshot};
 
 /// Render only the shared observation: this adapter owns no clock or attempt cache.
@@ -55,7 +56,7 @@ pub fn processing_remaining_label(status: &ProcessingSnapshot) -> Option<String>
 /// once the device reports the job finished, which is when `fraction` is 1.
 pub fn processing_progress_label(fraction: f64) -> String {
     let percent = (fraction * 100.).floor();
-    format!("{percent:.0}% done")
+    t!("{percent}% done", percent = format!("{percent:.0}"))
 }
 
 pub fn processing_elapsed_detail(status: &ProcessingSnapshot) -> Option<String> {

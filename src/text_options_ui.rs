@@ -209,8 +209,8 @@ impl Studio {
             })
         };
         let font = named.or(missing);
-        let family = font.map_or("Choose font", |font| font.family.as_str());
-        let style = font.map_or("Choose style", |font| font.style.as_str());
+        let family = font.map_or(tr("Choose font"), |font| font.family.as_str());
+        let style = font.map_or(tr("Choose style"), |font| font.style.as_str());
         div()
             .flex()
             .flex_col()

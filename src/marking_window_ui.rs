@@ -207,7 +207,7 @@ impl Studio {
                         },
                     ))
                 })
-                .child(label)
+                .child(tr(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if enabled {
                         this.marking_control(action, cx);
@@ -564,11 +564,11 @@ impl Studio {
                     .items_center()
                     .border_b_1()
                     .border_color(rgb(palette().divider))
-                    .child(div().text_size(px(17.)).child("Mark processing area"))
+                    .child(div().text_size(px(17.)).child(tr("Mark processing area")))
                     .child(self.marking_button("marking-close", "✕", "cancel", !busy, 10, cx)),
             );
         if modal == MarkingModal::ConfirmDiscard {
-            card=card.child(div().p(px(28.)).child("Marking is not finished. Are you sure you want to quit? Data is cleared on exit."))
+            card=card.child(div().p(px(28.)).child(tr("Marking is not finished. Are you sure you want to quit? Data is cleared on exit.")))
                 .child(div().p(px(20.)).flex().justify_end().gap(px(12.))
                     .child(self.marking_button("marking-discard-back","No","no",!busy,11,cx))
                     .child(self.marking_button("marking-discard-confirm","Yes","yes",!busy,12,cx)));
@@ -620,8 +620,8 @@ impl Studio {
                 );
             }
             card=card.child(div().p(px(24.)).flex().flex_col().gap(px(20.))
-                .child("Mark the processing area with the device's crosshair. Choose the shape that matches your material.")
-                .child(tiles).child(selected.guide()))
+                .child(tr("Mark the processing area with the device's crosshair. Choose the shape that matches your material."))
+                .child(tiles).child(tr(selected.guide())))
                 .child(div().px(px(24.)).pb(px(20.)).flex().justify_end().gap(px(12.))
                     .child(self.marking_button("marking-picker-cancel","Cancel","cancel",!busy,9,cx))
                     .child(self.marking_button("marking-start","Start marking","start",self.marking.can_start(),5,cx)));
@@ -644,7 +644,7 @@ impl Studio {
                         .flex_col()
                         .gap(px(12.))
                         .child(div().relative().flex().items_center().justify_between()
-                            .child(div().child("Marking mode"))
+                            .child(div().child(tr("Marking mode")))
                             .child(div().id("marking-help-trigger")
                                 .track_focus(&self.marking_focus.as_ref().expect("Mark area focus initialized")[14])
                                 .focus_visible(|style| style.border_2().border_color(rgb(palette().accent)))
@@ -668,11 +668,11 @@ impl Studio {
                                         .child(div().w(px(160.)).h(px(160.)).flex_shrink_0()
                                             .rounded(px(6.)).bg(rgb(palette().window)).border_1().border_color(rgb(palette().border))
                                             .flex().flex_col().items_center().justify_center()
-                                            .child(div().text_size(px(12.)).child("Point marking button"))
-                                            .child(div().mt(px(8.)).text_size(px(11.)).text_color(rgb(palette().text_muted)).child("on the device")))
+                                            .child(div().text_size(px(12.)).child(tr("Point marking button")))
+                                            .child(div().mt(px(8.)).text_size(px(11.)).text_color(rgb(palette().text_muted)).child(tr("on the device"))))
                                         .child(div().flex_1().min_w(px(0.)).flex().flex_col().gap(px(10.))
-                                            .child("Select a marking mode")
-                                            .child("Move the processing module to the target point, and press the point marking button on the device to mark the point."))))
+                                            .child(tr("Select a marking mode"))
+                                            .child(tr("Move the processing module to the target point, and press the point marking button on the device to mark the point.")))))
                                 .with_priority(2)))
                         )
                         .child(
@@ -750,7 +750,7 @@ impl Studio {
                         ),
                 )
                 .child(div().mt(px(20.)).h(px(135.)).flex_shrink_0().child(Self::marking_guide_diagram(shape)))
-                .child(div().mt(px(16.)).mb(px(14.)).text_size(px(12.)).child(shape.guide()));
+                .child(div().mt(px(16.)).mb(px(14.)).text_size(px(12.)).child(tr(shape.guide())));
             let mut point_list = div()
                 .id("marking-point-list")
                 .max_h(px(216.))
@@ -796,7 +796,7 @@ impl Studio {
                                 .justify_center()
                                 .child("✓"),
                         )
-                        .child(format!("Point {}", i + 1)),
+                        .child(t!("Point {a}", a = i + 1)),
                 );
             }
             guide = guide.child(point_list).child(
@@ -805,9 +805,16 @@ impl Studio {
                     .text_size(px(12.))
                     .text_color(rgb(palette().text_muted))
                     .child(if captured < shape.count() {
-                        format!("{captured} of {} points captured", shape.count())
+                        t!(
+                            "{captured} of {a} points captured",
+                            captured = captured,
+                            a = shape.count()
+                        )
                     } else {
-                        format!("{captured} points captured — choose End marking")
+                        t!(
+                            "{captured} points captured — choose End marking",
+                            captured = captured
+                        )
                     }),
             );
             if captured == 0 && draft.is_some_and(|d| d.regions.is_empty()) {
@@ -816,14 +823,14 @@ impl Studio {
                         .mt(px(4.))
                         .text_size(px(12.))
                         .text_color(rgb(palette().text_muted))
-                        .child("No completed area yet"),
+                        .child(tr("No completed area yet")),
                 );
             }
             if let Some(warning) = draft.and_then(|d| d.warning.as_deref()) {
                 guide = guide.child(
                     div()
                         .text_color(rgb(palette().danger))
-                        .child(marking_ui::warning_label(warning)),
+                        .child(tr(marking_ui::warning_label(warning))),
                 );
             }
             if self.marking.can_start() {
@@ -1017,10 +1024,10 @@ impl Studio {
                 .child(
                     div()
                         .p(px(24.))
-                        .child("Marking needs attention")
-                        .child(self.marking.message.clone())
+                        .child(tr("Marking needs attention"))
+                        .child(tr(self.marking.message.clone()))
                         .when(!self.marking.interruption_recovery().is_empty(), |body| {
-                            body.child(self.marking.interruption_recovery())
+                            body.child(tr(self.marking.interruption_recovery()))
                         }),
                 )
                 .when(self.marking.offers_home(), |card| {
@@ -1052,7 +1059,7 @@ impl Studio {
                             .pb(px(12.))
                             .text_size(px(11.))
                             .text_color(rgb(palette().text_muted))
-                            .child(self.marking.failure_details()),
+                            .child(tr(self.marking.failure_details())),
                     )
                 })
                 .when(draft.is_some(), |card| {
@@ -1081,7 +1088,7 @@ impl Studio {
                     .pb(px(12.))
                     .text_size(px(11.))
                     .text_color(rgb(palette().text_muted))
-                    .child(self.marking.message.clone()),
+                    .child(tr(self.marking.message.clone())),
             );
         }
         div()

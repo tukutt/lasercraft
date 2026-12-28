@@ -15,7 +15,7 @@ impl Studio {
     }
     pub(super) fn offline_process_picture(&self, side: f32) -> Div {
         let Some((plan, _, _)) = self.offline_process_preview.as_ref() else {
-            return div().child("No offline processing path");
+            return div().child(tr("No offline processing path"));
         };
         let viewport = Viewport::new(&self.document, side, 100);
         let x_offset = (side - viewport.width) / 2.;
@@ -566,11 +566,11 @@ impl Studio {
             .rounded(px(4.))
             .cursor_pointer()
             .text_size(px(12.))
-            .child(if self.upload.reviewed {
+            .child(tr(if self.upload.reviewed {
                 "Processing path reviewed"
             } else {
                 "Mark processing path reviewed"
-            })
+            }))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.review_process_candidate();
                 cx.notify();
@@ -709,7 +709,7 @@ impl Studio {
                                     palette().text_muted
                                 },
                             ))
-                            .child("Preview Processing Path")
+                            .child(tr("Preview Processing Path"))
                             .child(icon(Icon::ChevronRight, palette().text_muted))
                             .when(enabled, |b| {
                                 b.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
@@ -868,7 +868,7 @@ impl Studio {
                                 .rounded(px(3.))
                                 .when(trajectory, |b| b.child(icon(Icon::Check, palette().success))),
                         )
-                        .child("Travel (laser off)")
+                        .child(tr("Travel (laser off)"))
                         .on_hover(Studio::hint("Show all laser-off head movement, including engraving lead-in and lead-out; preview only", cx))
                         .when(enabled, |b| {
                             b.cursor_pointer()
@@ -1056,7 +1056,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child("Process again")
+                    .child(tr("Process again"))
                     .when(can_repeat, |button| {
                         button
                             .cursor_pointer()
@@ -1087,7 +1087,7 @@ impl Studio {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .child("Finished")
+                    .child(tr("Finished"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.request_upload_back(cx);
                         cx.notify();
@@ -1112,7 +1112,7 @@ impl Studio {
                     } else {
                         palette().text
                     }))
-                    .child("Cancel")
+                    .child(tr("Cancel"))
                     .when(
                         !pending && process_command_available("stop", phase),
                         |button| {
@@ -1149,11 +1149,11 @@ impl Studio {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(if phase == "paused" {
+                        .child(tr(if phase == "paused" {
                             "Continue"
                         } else {
                             "Pause"
-                        })
+                        }))
                         .when(!pending, |button| {
                             button
                                 .cursor_pointer()
@@ -1177,7 +1177,7 @@ impl Studio {
             .relative().size_full().flex().flex_col().font_family(UI_FONT).text_size(px(13.)).text_color(rgb(palette().text)).bg(rgb(palette().window))
             .child(div().h(px(48.)).flex_shrink_0().bg(rgb(palette().panel)).border_b_1().border_color(rgb(palette().divider)).flex().items_center().justify_between().px(px(18.))
                 .child(div().w(px(80.)))
-                .child(div().flex_1().min_w_0().truncate().text_center().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(format!("Processing · {}", self.active_sheet_caption())))
+                .child(div().flex_1().min_w_0().truncate().text_center().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(t!("Processing · {a}", a = self.active_sheet_caption())))
 
                 .child(div().w(px(80.))))
             .child(div().flex_1().min_h(px(0.)).p(px(24.)).flex().gap(px(16.))
@@ -1190,11 +1190,11 @@ impl Studio {
                 .child(div().w(px(right_width)).flex_shrink_0().rounded(px(8.)).bg(rgb(palette().panel)).flex().flex_col().overflow_hidden()
                     .child(div().id("processing-info").flex_1().min_h(px(0.)).overflow_y_scroll().p(px(16.)).flex().flex_col().gap(px(16.))
                         .when(!finished, |panel| panel.child(div().flex().flex_col().gap(px(8.))
-                            .child(div().text_color(rgb(palette().text_muted)).child("Attention"))
-                            .child(div().p(px(10.)).rounded(px(4.)).bg(rgb(palette().accent_soft)).child("File transfer notification"))
+                            .child(div().text_color(rgb(palette().text_muted)).child(tr("Attention")))
+                            .child(div().p(px(10.)).rounded(px(4.)).bg(rgb(palette().accent_soft)).child(tr("File transfer notification")))
                             .child(div().p(px(12.)).rounded(px(4.)).bg(rgb(palette().warning_soft)).flex().flex_col().gap(px(16.))
-                                .child("▾  Safety reminder").child("Do not leave the device unattended when it is working."))
-                            .child(div().p(px(10.)).rounded(px(4.)).bg(rgb(palette().accent_soft)).child("Safety"))))
+                                .child(tr("▾  Safety reminder")).child(tr("Do not leave the device unattended when it is working.")))
+                            .child(div().p(px(10.)).rounded(px(4.)).bg(rgb(palette().accent_soft)).child(tr("Safety")))))
                         .child(div().flex_1().min_h(px(220.)).flex().flex_col().items_center().justify_center().gap(px(16.))
                             .child(if phase == "prepared" || continued {
                                 div().w(px(190.)).h(px(126.)).relative()
@@ -1203,21 +1203,21 @@ impl Studio {
                             } else {
                                 div().w(px(100.)).h(px(100.)).rounded(px(50.)).bg(rgb(palette().success_soft)).text_color(rgb(palette().success)).text_size(px(48.)).flex().items_center().justify_center().child(symbol)
                             })
-                            .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(heading))
+                            .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(tr(heading)))
                             .when_some(self.running_job_progress().filter(|_| phase != "prepared"), |panel, progress| panel.child(
                                 div().id("processing-progress").debug_selector(|| "processing-progress".into()).w(px(240.)).flex().flex_col().gap(px(6.))
                                     .child(div().h(px(8.)).w_full().rounded(px(4.)).bg(rgb(palette().raised)).overflow_hidden()
                                         .child(div().h_full().rounded(px(4.)).bg(rgb(PROCESSED)).w(relative(progress.fraction as f32))))
-                                    .child(div().text_center().text_color(rgb(palette().text_muted)).child(ordinary_process_ui::processing_progress_label(progress.fraction)))))
+                                    .child(div().text_center().text_color(rgb(palette().text_muted)).child(tr(ordinary_process_ui::processing_progress_label(progress.fraction))))))
                             .when_some(ordinary_process_ui::processing_remaining_label(status), |panel, elapsed| panel.child(div().id("processing-elapsed").text_center().child(elapsed))
                             .when(finished && self.processing_repeat == Some((status.attempt_id, status.connection_epoch)), |panel| {
-                                panel.child(div().id("process-repeat-feedback").text_center().text_color(rgb(palette().text_muted)).child(self.upload.message.clone()))
+                                panel.child(div().id("process-repeat-feedback").text_center().text_color(rgb(palette().text_muted)).child(tr(self.upload.message.clone())))
                             }))
                             .when(!guidance.is_empty(), |panel| panel.child(div().text_center().child(guidance)))
-                            .when(pending, |panel| panel.child("Waiting for machine state…"))
+                            .when(pending, |panel| panel.child(tr("Waiting for machine state…")))
                             .when_some(self.processing_feedback.as_ref().filter(|(attempt, epoch, _)| *attempt == status.attempt_id && *epoch == status.connection_epoch),
-                                |panel, (_, _, message)| panel.child(div().text_color(rgb(palette().danger)).child(*message)))
-                            .when_some(status.error.as_ref(), |panel, error| panel.child(div().text_color(rgb(palette().danger)).child(error.clone())))))
+                                |panel, (_, _, message)| panel.child(div().text_color(rgb(palette().danger)).child(tr(*message))))
+                            .when_some(status.error.as_ref(), |panel, error| panel.child(div().text_color(rgb(palette().danger)).child(tr(error.clone()))))))
                     .child(actions)))
             .when(processing_camera_hint(self.hover_hint).is_some(), |page| page.children(self.hover_hint_tooltip(size)))
             .when(self.processing_cancel == Some((status.attempt_id, status.connection_epoch)), |page| page.child(
@@ -1247,12 +1247,12 @@ impl Studio {
                         }
                     }))
                     .child(div().w(px(420.)).p(px(24.)).rounded(px(10.)).bg(rgb(palette().panel)).flex().flex_col().gap(px(20.))
-                        .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(if self.processing_close == Some((status.attempt_id,status.connection_epoch)) { "Stop and close Lasercraft" } else { "Cancel processing" }))
-                        .child(if self.processing_close == Some((status.attempt_id,status.connection_epoch)) { "Stop the task before closing. You can save unsaved changes next." } else { "Confirm to cancel the task" })
+                        .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(tr(if self.processing_close == Some((status.attempt_id,status.connection_epoch)) { "Stop and close Lasercraft" } else { "Cancel processing" })))
+                        .child(tr(if self.processing_close == Some((status.attempt_id,status.connection_epoch)) { "Stop the task before closing. You can save unsaved changes next." } else { "Confirm to cancel the task" }))
                         .child(div().flex().justify_end().gap(px(12.))
-                            .child(div().id("processing-cancel-dismiss").track_focus(&focus[2]).focus_visible(|s| s.bg(rgb(palette().accent_soft))).p(px(10.)).cursor_pointer().child("Back")
+                            .child(div().id("processing-cancel-dismiss").track_focus(&focus[2]).focus_visible(|s| s.bg(rgb(palette().accent_soft))).p(px(10.)).cursor_pointer().child(tr("Back"))
                                 .on_click(cx.listener(|this, _, _, cx| { this.processing_cancel = None; this.processing_close = None; this.close_after_process = false; cx.notify(); })))
-                            .child(div().id("processing-cancel-confirm").track_focus(&focus[3]).focus_visible(|s| s.border_2().border_color(rgb(palette().accent))).px(px(20.)).py(px(10.)).rounded(px(5.)).bg(rgb(palette().primary)).text_color(rgb(palette().on_accent)).cursor_pointer().child("Confirm")
+                            .child(div().id("processing-cancel-confirm").track_focus(&focus[3]).focus_visible(|s| s.border_2().border_color(rgb(palette().accent))).px(px(20.)).py(px(10.)).rounded(px(5.)).bg(rgb(palette().primary)).text_color(rgb(palette().on_accent)).cursor_pointer().child(tr("Confirm"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.confirm_processing_cancel(cx);
                                 })))))))
@@ -1353,9 +1353,9 @@ impl Studio {
         let (can_start, start_hint) = self.process_start_readiness(phase);
         let status = if let Some(snapshot) = processing {
             format!(
-                "Machine state: {}{}",
-                snapshot.state,
-                snapshot
+                "Machine state: {a}{b}",
+                a = snapshot.state,
+                b = snapshot
                     .error
                     .as_ref()
                     .map_or_else(String::new, |error| format!(" · error: {error}"))
@@ -1437,13 +1437,13 @@ impl Studio {
                             .cursor_pointer()
                             .text_size(px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("‹  Back")
+                            .child(tr("‹  Back"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.request_upload_back(cx);
                                 cx.notify();
                             })),
                     )
-                    .child(div().flex_1().min_w_0().truncate().text_center().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(format!("Check before processing · {}", self.active_sheet_caption())))
+                    .child(div().flex_1().min_w_0().truncate().text_center().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(t!("Check before processing · {a}", a = self.active_sheet_caption())))
                     .child(div().w(px(80.))),
             )
             .child(
@@ -1464,10 +1464,10 @@ impl Studio {
                             } else if has_preview {
                                 self.prepared_picture(side, side, false)
                             } else {
-                                div().w_full().max_w(px(440.)).min_w(px(0.)).p(px(20.)).child(status.clone())
+                                div().w_full().max_w(px(440.)).min_w(px(0.)).p(px(20.)).child(tr(status.clone()))
                             })
                             .when(has_preview && !retained_picture, |el| el.child(self.process_view_controls(cx)))
-                            .when(retained_picture, |el| el.child(div().absolute().top(px(8.)).left(px(12.)).text_size(px(11.)).child("Reviewed job · reference picture"))),
+                            .when(retained_picture, |el| el.child(div().absolute().top(px(8.)).left(px(12.)).text_size(px(11.)).child(tr("Reviewed job · reference picture")))),
                     )
                     .child(
                         div()
@@ -1496,21 +1496,21 @@ impl Studio {
                                             .flex()
                                             .flex_col()
                                             .gap(px(6.))
-                                            .child(div().text_size(px(13.)).text_color(rgb(palette().text_muted)).child("Basic Information"))
+                                            .child(div().text_size(px(13.)).text_color(rgb(palette().text_muted)).child(tr("Basic Information")))
                                             .child(div().h(px(36.)).px(px(8.)).rounded(px(4.)).bg(rgb(palette().window)).flex().items_center().gap(px(8.))
-                                                .child(div().text_color(rgb(palette().text_muted)).child("Estimated time:"))
-                                                .child(div().text_size(px(14.)).child(ordinary_process_estimate_ui::label(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate).strip_prefix("Estimated time: ").unwrap_or("Unavailable").to_string())))
-                                            .child(div().id("process-air-request").text_size(px(12.)).child(self.upload.air_request_label()))
+                                                .child(div().text_color(rgb(palette().text_muted)).child(tr("Estimated time:")))
+                                                .child(div().text_size(px(14.)).child(tr(ordinary_process_estimate_ui::label(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate).strip_prefix("Estimated time: ").unwrap_or("Unavailable").to_string()))))
+                                            .child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label())))
                                             .children(self.lead_crossing_note())
-                                            .when(!status.is_empty(),|panel|panel.child(status.clone()))
-                                            .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(operation_message.clone().unwrap_or_default()))),
+                                            .when(!status.is_empty(),|panel|panel.child(tr(status.clone())))
+                                            .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default())))),
                                     )
                                     .children(self.job_layers("process-layers").map(|layers| {
                                         div()
                                             .flex()
                                             .flex_col()
                                             .gap(px(6.))
-                                            .child(div().text_color(rgb(palette().text_muted)).child("Layers"))
+                                            .child(div().text_color(rgb(palette().text_muted)).child(tr("Layers")))
                                             .child(layers.p(px(8.)).rounded(px(4.)).bg(rgb(palette().window)))
                                     }))
                                     .child(
@@ -1519,13 +1519,13 @@ impl Studio {
                                             .flex()
                                             .flex_col()
                                             .gap(px(6.))
-                                            .child(div().text_size(px(13.)).text_color(rgb(palette().text_muted)).child("Check before processing"))
+                                            .child(div().text_size(px(13.)).text_color(rgb(palette().text_muted)).child(tr("Check before processing")))
                                             .child(div().p(px(8.)).rounded(px(4.)).bg(rgb(palette().window))
                                                 .flex().flex_col().gap(px(8.))
-                                                .child("• Baseplate/Riser base")
-                                                .child("Lasercraft can't detect this. Check that the right base is fitted.")
-                                                .child("• Module ⓘ")
-                                                .child("Lasercraft can't detect this. Check that the right laser module is fitted.")),
+                                                .child(tr("• Baseplate/Riser base"))
+                                                .child(tr("Lasercraft can't detect this. Check that the right base is fitted."))
+                                                .child(tr("• Module ⓘ"))
+                                                .child(tr("Lasercraft can't detect this. Check that the right laser module is fitted."))),
                                     )
                                     .child(
                                         div()
@@ -1533,11 +1533,11 @@ impl Studio {
                                             .flex()
                                             .flex_col()
                                             .gap(px(6.))
-                                            .child(div().text_size(px(13.)).text_color(rgb(palette().text_muted)).child("Precautions"))
+                                            .child(div().text_size(px(13.)).text_color(rgb(palette().text_muted)).child(tr("Precautions")))
                                             .child(div().p(px(8.)).rounded(px(4.)).bg(rgb(palette().accent_soft))
                                                 .flex().flex_col().gap(px(7.))
-                                                .child("▾  ⓘ  Safety")
-                                                .child("Stay with the machine while it runs and keep the area clear.")),
+                                                .child(tr("▾  ⓘ  Safety"))
+                                                .child(tr("Stay with the machine while it runs and keep the area clear."))),
                                     ),
                             )
                             .child(
@@ -1551,8 +1551,8 @@ impl Studio {
                                     .border_t_1()
                                     .border_color(rgb(palette().divider))
                                     .when(self.upload.mode == PreparationMode::RetainedPlacement && self.upload.preview.is_some() && self.upload.candidate.is_some() && !self.upload.busy && processing.is_none(), |panel| panel.child(self.process_review_control(cx)))
-                                    .when(command_pending, |panel| panel.child(div().id("process-command-wait").child("Waiting for machine state…")))
-                                    .when(phase == Some("paused"), |panel| panel.child(div().id("process-resume-guidance").child("Processing paused. Use the device to resume.")))
+                                    .when(command_pending, |panel| panel.child(div().id("process-command-wait").child(tr("Waiting for machine state…"))))
+                                    .when(phase == Some("paused"), |panel| panel.child(div().id("process-resume-guidance").child(tr("Processing paused. Use the device to resume."))))
                                     .when_some(recovery, |panel, recovery| {
                                         let message = match recovery {
                                             ProcessConnectionRecovery::Connect if self.upload.candidate.is_some() => "Device disconnected. Connect to continue.",
@@ -1562,13 +1562,13 @@ impl Studio {
                                             ProcessConnectionRecovery::PrepareAgain => "Connected. Go Back to prepare and review the job again.",
                                         };
                                         panel.child(div().id("process-connection-recovery").flex().flex_col().gap(px(8.))
-                                            .child(message)
+                                            .child(tr(message))
                                             .when(recovery == ProcessConnectionRecovery::Connect, |panel| panel.child(
                                                 div().id("process-connect").track_focus(self.process_connect_focus.as_ref().expect("Process focus initialized"))
                                                     .focus_visible(|s| s.border_color(rgb(palette().accent)).bg(rgb(palette().accent_soft)))
                                                     .border_1().border_color(rgb(palette().border)).rounded(px(5.))
                                                     .h(px(32.)).flex().items_center().justify_center().cursor_pointer()
-                                                    .child("Connect")
+                                                    .child(tr("Connect"))
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         if this.process_connection_recovery() == Some(ProcessConnectionRecovery::Connect) {
                                                             this.process_reconnect_origin = Some((this.metadata.document_id.clone(), this.metadata.revision));
@@ -1584,7 +1584,7 @@ impl Studio {
                                         |panel, (module, recipe)| panel.child(
                                             div().id("process-module-note").debug_selector(|| "process-module-note".into())
                                                 .text_size(px(12.)).text_color(rgb(palette().danger))
-                                                .child(format!("Some settings are a {} W recipe, but the {} W laser is connected. Choose the material again before processing.", recipe.code(), module.code())),
+                                                .child(t!("Some settings are a {a} W recipe, but the {b} W laser is connected. Choose the material again before processing.", a = recipe.code(), b = module.code())),
                                         ),
                                     )
                                     .child(
@@ -1601,7 +1601,7 @@ impl Studio {
                                             .rounded(px(5.))
                                             .text_color(rgb(if can_frame { palette().text } else { palette().text_muted }))
                                             .on_hover(Studio::hint(framing_hint, cx))
-                                            .child("Framing")
+                                            .child(tr("Framing"))
                                             .when(can_frame, |el| el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                                                 if !this.process_framing_available() { return; }
                                                 this.open_framing();
@@ -1627,7 +1627,7 @@ impl Studio {
                                                     cx.notify();
                                                 }))
                                             })
-                                            .child("Start"),
+                                            .child(tr("Start")),
                                     )
                                     .when(matches!(phase, Some("prepared" | "working" | "paused")), |el| {
                                         el.child(
@@ -1635,14 +1635,14 @@ impl Studio {
                                                 .flex()
                                                 .gap(px(8.))
                                                 .when(phase == Some("working"), |row| {
-                                                    row.child(div().id("process-pause").flex_1().h(px(34.)).flex().items_center().justify_center().border_1().border_color(rgb(palette().border)).rounded(px(5.)).track_focus(&self.process_action_focus.as_ref().expect("Process focus initialized")[4]).focus_visible(|s| s.border_2().border_color(rgb(palette().accent)).bg(rgb(palette().accent_soft)).text_color(rgb(palette().text))).text_color(rgb(if can_pause { palette().text } else { palette().text_muted })).child("Pause")
+                                                    row.child(div().id("process-pause").flex_1().h(px(34.)).flex().items_center().justify_center().border_1().border_color(rgb(palette().border)).rounded(px(5.)).track_focus(&self.process_action_focus.as_ref().expect("Process focus initialized")[4]).focus_visible(|s| s.border_2().border_color(rgb(palette().accent)).bg(rgb(palette().accent_soft)).text_color(rgb(palette().text))).text_color(rgb(if can_pause { palette().text } else { palette().text_muted })).child(tr("Pause"))
                                                         .when(can_pause, |button| button.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                                                             this.processing_command("pause", cx);
                                                             cx.notify();
                                                         }))))
                                                 })
                                                 .when(matches!(phase, Some("prepared" | "working" | "paused")), |row| {
-                                                    row.child(div().id("process-stop").flex_1().h(px(34.)).flex().items_center().justify_center().border_1().border_color(rgb(palette().border)).rounded(px(5.)).track_focus(&self.process_action_focus.as_ref().expect("Process focus initialized")[5]).focus_visible(|s| s.border_2().border_color(rgb(palette().accent)).bg(rgb(palette().accent_soft)).text_color(rgb(palette().text))).text_color(rgb(if can_stop { palette().text } else { palette().text_muted })).child("Stop")
+                                                    row.child(div().id("process-stop").flex_1().h(px(34.)).flex().items_center().justify_center().border_1().border_color(rgb(palette().border)).rounded(px(5.)).track_focus(&self.process_action_focus.as_ref().expect("Process focus initialized")[5]).focus_visible(|s| s.border_2().border_color(rgb(palette().accent)).bg(rgb(palette().accent_soft)).text_color(rgb(palette().text))).text_color(rgb(if can_stop { palette().text } else { palette().text_muted })).child(tr("Stop"))
                                                         .when(can_stop, |button| button.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                                                             this.processing_command("stop", cx);
                                                             cx.notify();
@@ -2097,14 +2097,14 @@ impl Studio {
                 palette().panel
             }))
             .rounded(px(4.))
-            .child(if draft.kind == PrimitiveKind::Polygon {
+            .child(tr(if draft.kind == PrimitiveKind::Polygon {
                 "Polygon sides"
             } else {
                 "Star points"
-            })
+            }))
             .child(self.primitive_parameter_input(0, cx))
             .when(draft.kind == PrimitiveKind::Star, |row| {
-                row.child("Inner %")
+                row.child(tr("Inner %"))
                     .child(self.primitive_parameter_input(1, cx))
             })
             .when(draft.pending(), |row| {
@@ -2113,7 +2113,7 @@ impl Studio {
                         .id("primitive-reset")
                         .cursor_pointer()
                         .text_color(rgb(palette().accent))
-                        .child("Reset")
+                        .child(tr("Reset"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
@@ -2465,7 +2465,7 @@ impl Studio {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().w(px(52.)).child(label.to_string()))
+                    .child(div().w(px(52.)).child(tr(label.to_string())))
                     .child(
                         div()
                             .id("marking-open")
@@ -2515,7 +2515,7 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .gap(px(3.))
-                    .child(label.to_string())
+                    .child(tr(label.to_string()))
                     .child(field_box),
             )
         };
@@ -2533,7 +2533,7 @@ impl Studio {
                             .text_size(px(10.))
                             .text_color(rgb(palette().text_muted))
                             .hover(|s| s.text_color(rgb(palette().text)))
-                            .child("Details ›")
+                            .child(tr("Details ›"))
                             .on_hover(Studio::hint("Device and transfer details", cx))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.open_upload_review();
@@ -2543,7 +2543,7 @@ impl Studio {
                 )
             })
             .when_some(error, |el, error| {
-                el.child(div().text_color(rgb(palette().danger)).child(error))
+                el.child(div().text_color(rgb(palette().danger)).child(tr(error)))
             })
     }
 
@@ -2562,10 +2562,10 @@ impl Studio {
                     .text_color(rgb(palette().danger)).child("+"))
                 .child(div().absolute().right(px(54.)).top(px(32.))
                     .text_color(rgb(palette().success)).child("↕")))
-            .child(div().mt(px(8.)).text_size(px(12.)).child("Auto-measure"))
-            .child(div().mt(px(5.)).child("Obtain the processing distance through automatic measurement. Before measurement, ensure that the red cross falls on the surface of the target object."))
+            .child(div().mt(px(8.)).text_size(px(12.)).child(tr("Auto-measure")))
+            .child(div().mt(px(5.)).child(tr("Obtain the processing distance through automatic measurement. Before measurement, ensure that the red cross falls on the surface of the target object.")))
             .when_some(self.automatic_distance_blocker(), |tooltip, reason| {
-                tooltip.child(div().mt(px(6.)).text_color(rgb(0xf3c68a)).child(reason))
+                tooltip.child(div().mt(px(6.)).text_color(rgb(0xf3c68a)).child(tr(reason)))
             })
     }
 
@@ -2592,14 +2592,14 @@ impl Studio {
             );
         }
         div().flex().flex_col().flex_shrink_0().gap(px(7.))
-            .child("Accessories are manually reviewed, not autodetected. P_IDLE is not a safety guarantee. Review Z/U/W approach and return, not only XY outline.")
-            .child(div().id("frame-read-runtime").cursor_pointer().child("Read current runtime").on_click(cx.listener(|this,_,_,cx|{this.read_frame_runtime(cx);cx.notify();})))
-            .child(self.local_frame.runtime_label()).child(checks)
-            .child(div().id("frame-record-review").cursor_pointer().child("Record actual complete-travel review").on_click(cx.listener(|this,_,_,cx|{this.record_frame_review();cx.notify();})))
-            .child(div().id("frame-arm").cursor_pointer().child("Arm this exact frame").on_click(cx.listener(|this,_,_,cx|{this.arm_frame_review();cx.notify();})))
-            .child(div().id("frame-begin").cursor_pointer().child("Configure armed frame · physical-button Start only").on_click(cx.listener(|this,_,_,cx|{this.begin_frame(cx);cx.notify();})))
-            .child(div().id("frame-withdraw").cursor_pointer().child("Withdraw local frame review").on_click(cx.listener(|this,_,_,cx|{this.local_frame.withdraw(&this.handle);cx.notify();})))
-            .child(format!("Local frame admission: {:?}",self.local_frame.phase)).child(self.local_frame.message.clone())
+            .child(tr("Accessories are manually reviewed, not autodetected. P_IDLE is not a safety guarantee. Review Z/U/W approach and return, not only XY outline."))
+            .child(div().id("frame-read-runtime").cursor_pointer().child(tr("Read current runtime")).on_click(cx.listener(|this,_,_,cx|{this.read_frame_runtime(cx);cx.notify();})))
+            .child(tr(self.local_frame.runtime_label())).child(checks)
+            .child(div().id("frame-record-review").cursor_pointer().child(tr("Record actual complete-travel review")).on_click(cx.listener(|this,_,_,cx|{this.record_frame_review();cx.notify();})))
+            .child(div().id("frame-arm").cursor_pointer().child(tr("Arm this exact frame")).on_click(cx.listener(|this,_,_,cx|{this.arm_frame_review();cx.notify();})))
+            .child(div().id("frame-begin").cursor_pointer().child(tr("Configure armed frame · physical-button Start only")).on_click(cx.listener(|this,_,_,cx|{this.begin_frame(cx);cx.notify();})))
+            .child(div().id("frame-withdraw").cursor_pointer().child(tr("Withdraw local frame review")).on_click(cx.listener(|this,_,_,cx|{this.local_frame.withdraw(&this.handle);cx.notify();})))
+            .child(format!("Local frame admission: {a:?}", a = self.local_frame.phase)).child(tr(self.local_frame.message.clone()))
     }
 
     pub(super) fn local_upload_controls(&self, cx: &mut Context<Self>) -> Div {
@@ -2633,22 +2633,22 @@ impl Studio {
             );
         }
         div().flex().flex_col().flex_shrink_0().gap(px(7.)).p(px(8.)).border_1().border_color(rgb(palette().border))
-            .child("Local physical review · qualification remains false; raw P_IDLE is not a safety guarantee")
-            .child(div().id("upload-read-runtime").cursor_pointer().child("Read current runtime")
+            .child(tr("Local physical review · qualification remains false; raw P_IDLE is not a safety guarantee"))
+            .child(div().id("upload-read-runtime").cursor_pointer().child(tr("Read current runtime"))
                 .on_click(cx.listener(|this,_,_,cx| { this.read_upload_runtime(cx); cx.notify(); })))
-            .child(self.local_upload.runtime_label())
+            .child(tr(self.local_upload.runtime_label()))
             .child(checks)
             .child(div().flex().gap(px(14.))
-                .child(div().id("upload-record-local-review").cursor_pointer().child("Record actual local review")
+                .child(div().id("upload-record-local-review").cursor_pointer().child(tr("Record actual local review"))
                     .on_click(cx.listener(|this,_,_,cx| { this.record_upload_review(); cx.notify(); })))
-                .child(div().id("upload-arm-local-review").cursor_pointer().child("Arm this exact candidate")
+                .child(div().id("upload-arm-local-review").cursor_pointer().child(tr("Arm this exact candidate"))
                     .on_click(cx.listener(|this,_,_,cx| { this.arm_upload_review(); cx.notify(); }))))
-            .child(div().id("upload-begin-placed").cursor_pointer().child("Upload armed job · Configure only")
+            .child(div().id("upload-begin-placed").cursor_pointer().child(tr("Upload armed job · Configure only"))
                 .on_click(cx.listener(|this,_,_,cx| { this.begin_upload(cx); cx.notify(); })))
-            .child(div().id("upload-withdraw-review").cursor_pointer().child("Withdraw local review")
+            .child(div().id("upload-withdraw-review").cursor_pointer().child(tr("Withdraw local review"))
                 .on_click(cx.listener(|this,_,_,cx| { this.local_upload.withdraw(&this.handle); cx.notify(); })))
-            .child(format!("Local admission: {:?}",self.local_upload.phase))
-            .child(self.local_upload.message.clone())
+            .child(format!("Local admission: {a:?}", a = self.local_upload.phase))
+            .child(tr(self.local_upload.message.clone()))
     }
 
     pub(super) fn prepared_ordering_label(&self) -> String {
@@ -2686,7 +2686,7 @@ impl Studio {
             .or(self.process_preview.as_ref())
             .or_else(|| self.retained_attempt_picture())
         else {
-            return div().child("No matching shared prepared path");
+            return div().child(tr("No matching shared prepared path"));
         };
         // The processing page shows the submitted artwork, not the last local
         // playback cursor/travel toggle. This copy changes presentation only.
@@ -2720,21 +2720,21 @@ impl Studio {
             self.process_camera.clone()
         };
         let label = format!(
-            "Path preview · {:?} · normalized artwork XY; Z flattened · object {:?} pass {:?} contour {:?} · {:.1}/{:.1} mm · {}× · {}",
-            view.snapshot.mode,
-            view.snapshot.object_id,
-            view.snapshot.pass_index,
-            view.snapshot.contour_index,
-            view.snapshot.distance_mm,
-            view.snapshot.total_distance_mm,
-            view.snapshot.speed_multiplier,
-            if view.snapshot.playing {
+            "Path preview · {a:?} · normalized artwork XY; Z flattened · object {b:?} pass {c:?} contour {d:?} · {e:.1}/{f:.1} mm · {g}× · {h}",
+            a = view.snapshot.mode,
+            b = view.snapshot.object_id,
+            c = view.snapshot.pass_index,
+            d = view.snapshot.contour_index,
+            e = view.snapshot.distance_mm,
+            f = view.snapshot.total_distance_mm,
+            g = view.snapshot.speed_multiplier,
+            h = if view.snapshot.playing {
                 "playing"
             } else {
                 "paused"
             }
         );
-        div().when(show_label, |el| el.child(label)).child(
+        div().when(show_label, |el| el.child(tr(label))).child(
             div()
                 .w(px(width))
                 .h(px(height))
@@ -2880,11 +2880,11 @@ impl Studio {
                                     } else {
                                         palette().text_muted
                                     }))
-                                    .child(if laser_on {
+                                    .child(tr(if laser_on {
                                         "Preview head: laser on"
                                     } else {
                                         "Preview head: laser off"
-                                    }),
+                                    })),
                             )
                         })
                         .child(
@@ -2896,7 +2896,7 @@ impl Studio {
                                 .text_color(rgb(palette().text_muted))
                                 .bg(rgb(palette().window))
                                 .px(px(4.))
-                                .child(
+                                .child(tr(
                                     if view.snapshot.mode == PlaybackMode::Path
                                         && view.snapshot.trajectory_visible
                                     {
@@ -2904,7 +2904,7 @@ impl Studio {
                                     } else {
                                         "Engraving preview · not to scale"
                                     },
-                                ),
+                                )),
                         )
                 }),
         )
@@ -3015,7 +3015,7 @@ impl Studio {
                     .rounded(px(4.))
                     .cursor_pointer()
                     .on_hover(Studio::hint(hint, cx))
-                    .child(label)
+                    .child(tr_text(&label))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.control_prepared(command, cx);
                         cx.notify();
@@ -3025,11 +3025,11 @@ impl Studio {
     pub(super) fn discard_overlay(&self, cx: &mut Context<Self>) -> Div {
         div().absolute().inset_0().flex().items_center().justify_center().bg(rgba(0x11182799))
             .child(div().w(px(430.)).p(px(25.)).flex().flex_col().gap(px(18.)).bg(rgb(palette().panel)).rounded(px(10.))
-                .child("Discard unsaved changes?")
-                .child("The current document has unsaved changes. Continue with the selected file action?")
+                .child(tr("Discard unsaved changes?"))
+                .child(tr("The current document has unsaved changes. Continue with the selected file action?"))
                 .child(div().flex().gap(px(12.))
-                    .child(div().px(px(14.)).py(px(9.)).border_1().cursor_pointer().id("discard-cancel").child("Keep document").on_click(cx.listener(|this, _, _, cx| { this.cancel_replacement(); cx.notify(); })))
-                    .child(div().px(px(14.)).py(px(9.)).bg(rgb(palette().primary)).text_color(rgb(palette().on_accent)).cursor_pointer().id("discard-confirm").child("Discard and continue").on_click(cx.listener(|this, _, _, cx| { this.confirm_discard(cx); cx.notify(); }))))
+                    .child(div().px(px(14.)).py(px(9.)).border_1().cursor_pointer().id("discard-cancel").child(tr("Keep document")).on_click(cx.listener(|this, _, _, cx| { this.cancel_replacement(); cx.notify(); })))
+                    .child(div().px(px(14.)).py(px(9.)).bg(rgb(palette().primary)).text_color(rgb(palette().on_accent)).cursor_pointer().id("discard-confirm").child(tr("Discard and continue")).on_click(cx.listener(|this, _, _, cx| { this.confirm_discard(cx); cx.notify(); }))))
             )
     }
     pub(super) fn process_tip_overlay(&self, cx: &mut Context<Self>) -> Div {
@@ -3037,24 +3037,24 @@ impl Studio {
             .child(div().id("process-tip").w(px(560.)).p(px(24.)).flex().flex_col().gap(px(18.))
                 .bg(rgb(palette().panel)).rounded(px(11.))
                 .child(div().flex().items_center().justify_between()
-                    .child(div().text_size(px(17.)).child("ⓘ  Tips"))
+                    .child(div().text_size(px(17.)).child(tr("ⓘ  Tips")))
                     .child(div().id("process-tip-close").cursor_pointer().text_size(px(20.)).child("×")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cancel_process_intent();
                             this.process_tip_open = None;
                             cx.notify();
                         }))))
-                .child(div().text_size(px(13.)).child("Power is set to 1% for one or more objects, which may affect the processing results. Want to continue?"))
+                .child(div().text_size(px(13.)).child(tr("Power is set to 1% for one or more objects, which may affect the processing results. Want to continue?")))
                 .child(div().flex().justify_end().gap(px(16.))
                     .child(div().id("process-tip-continue").debug_selector(|| "process-tip-continue".into()).px(px(14.)).py(px(8.)).border_1()
-                        .border_color(rgb(palette().border)).rounded(px(5.)).cursor_pointer().child("Continue")
+                        .border_color(rgb(palette().border)).rounded(px(5.)).cursor_pointer().child(tr("Continue"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.continue_process(cx);
                             cx.notify();
                         })))
                     .child(div().id("process-tip-modify").px(px(14.)).py(px(8.))
                         .bg(rgb(palette().primary)).text_color(rgb(palette().on_accent)).rounded(px(5.)).cursor_pointer()
-                        .child("Modify parameters")
+                        .child(tr("Modify parameters"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cancel_process_intent();
                             this.process_tip_open = None;

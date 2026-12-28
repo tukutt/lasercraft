@@ -298,16 +298,21 @@ impl Studio {
                     .items_center()
                     .gap(px(6.))
                     .child(swatch(layer))
-                    .child(div().min_w_0().truncate().child(tr_name(&row.title)))
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_color(rgb(palette().text_muted))
-                            .child(if row.operations.is_empty() {
+                            .max_w(px(110.))
+                            .truncate()
+                            .child(tr_name(&row.title)),
+                    )
+                    .child(
+                        // Long ones go on over a second line.
+                        div().min_w_0().text_color(rgb(palette().text_muted)).child(
+                            if row.operations.is_empty() {
                                 format!(
                                     "{} · {}",
-                                    self.document.tool.operation_label(row.operation),
-                                    row.summary
+                                    tr(self.document.tool.operation_label(row.operation)),
+                                    tr_text(&row.summary)
                                 )
                             } else {
                                 // What goes out, in the order it runs.
@@ -316,11 +321,12 @@ impl Studio {
                                     .map(|operation| {
                                         let label =
                                             self.document.tool.operation_label(operation.operation);
-                                        format!("{label} · {}", operation.summary)
+                                        format!("{} · {}", tr(label), tr_text(&operation.summary))
                                     })
                                     .collect::<Vec<_>>()
-                                    .join(", then ")
-                            }),
+                                    .join(tr(", then "))
+                            },
+                        ),
                     ),
             );
         }

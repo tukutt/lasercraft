@@ -249,7 +249,7 @@ fn heading(text: &'static str) -> Div {
         .mt(px(8.))
         .text_size(px(13.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(text)
+        .child(tr(text))
 }
 
 /// Plain connection state for Preparation; Technical details keeps the raw
@@ -620,7 +620,7 @@ impl Studio {
                                 .items_center()
                                 .border_b_1()
                                 .border_color(rgb(palette().divider))
-                                .child(div().text_size(px(18.)).child("Process details")),
+                                .child(div().text_size(px(18.)).child(tr("Process details"))),
                         )
                         .child(
                             div().flex_1().min_h(px(0.)).flex().child(navigation).child(
@@ -652,13 +652,11 @@ impl Studio {
                                         .min_w(px(0.))
                                         .text_size(px(11.))
                                         .text_color(rgb(palette().text_muted))
-                                        .child(
-                                            upload_close_feedback(
-                                                self.upload.back_requested,
-                                                &self.upload.message,
-                                            )
-                                            .to_owned(),
-                                        ),
+                                        .child(tr(upload_close_feedback(
+                                            self.upload.back_requested,
+                                            &self.upload.message,
+                                        )
+                                        .to_owned())),
                                 )
                                 .child(
                                     div()
@@ -681,7 +679,7 @@ impl Studio {
                                                 .border_color(rgb(palette().accent))
                                                 .bg(rgb(palette().accent_soft))
                                         })
-                                        .child("Back to editor")
+                                        .child(tr("Back to editor"))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.request_upload_back(cx);
                                             cx.notify();
@@ -712,94 +710,97 @@ impl Studio {
         };
         let connection = self.handle.device().connection.clone();
         let connection_summary = if connection.configured {
-            format!("Connection: {}", connection_state_label(connection.state))
+            t!(
+                "Connection: {a}",
+                a = connection_state_label(connection.state)
+            )
         } else {
             "Connection: no machine set up. Use Load connection setup below.".into()
         };
         div().flex().flex_col().gap(px(10.))
-            .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Preparation"))
+            .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(tr("Preparation")))
             .child(heading("Distance"))
-                .when_some(details_editor_feedback(&self.message, &self.automatic_distance.message), |panel, message| panel.child(message.to_owned()))
-                .when_some(self.automatic_distance.current.as_ref(), |panel, current| panel.child(format!("Distance source: {}", current.provenance_label())))
-                .when(!self.automatic_distance.message.is_empty(), |panel| panel.child(self.automatic_distance.message.text.clone()))
+                .when_some(details_editor_feedback(&self.message, &self.automatic_distance.message), |panel, message| panel.child(tr(message.to_owned())))
+                .when_some(self.automatic_distance.current.as_ref(), |panel, current| panel.child(t!("Distance source: {a}", a = current.provenance_label())))
+                .when(!self.automatic_distance.message.is_empty(), |panel| panel.child(tr(self.automatic_distance.message.text.clone())))
                 .child(self.setup_input(0, if self.upload.mode==PreparationMode::RetainedPlacement {"Manual Distance (mm), >0–33"} else {"Manual Distance (mm), 0–33"}, false, cx))
                 .when(self.upload.mode==PreparationMode::RetainedPlacement,|el|el
                     .child(div().flex().flex_wrap().gap(px(15.))
-                        .child(self.preparation_action(PreparationAction::MeasuredNow, cx).child("I measured this now"))
-                        .child(self.preparation_action(PreparationAction::PlacementUnchanged, cx).child(if self.placement.unchanged {"✓ Physical setup unchanged"} else {"Physical setup unchanged"})))
-                    .child(self.placement.distance_label())
-                    .child("Check the laser head and accessories yourself; Lasercraft does not detect them."))
+                        .child(self.preparation_action(PreparationAction::MeasuredNow, cx).child(tr("I measured this now")))
+                        .child(self.preparation_action(PreparationAction::PlacementUnchanged, cx).child(tr(if self.placement.unchanged {"✓ Physical setup unchanged"} else {"Physical setup unchanged"}))))
+                    .child(tr(self.placement.distance_label()))
+                    .child(tr("Check the laser head and accessories yourself; Lasercraft does not detect them.")))
             .child(heading("Placement"))
                 .when(self.upload.setup.translation == TranslationChoice::PinnedOffline, |el| el
-                    .child("Older placement (29, 0 mm), taken from saved settings"))
+                    .child(tr("Older placement (29, 0 mm), taken from saved settings")))
                 .when(self.upload.mode==PreparationMode::Offline,|el|el
                 .child(self.preparation_action(PreparationAction::DocumentCoordinates, cx)
-                    .child(if self.upload.setup.translation == TranslationChoice::DocumentCoordinates { "✓ Document coordinates (0, 0 mm)" } else { "Choose document coordinates (0, 0 mm)" })
+                    .child(tr(if self.upload.setup.translation == TranslationChoice::DocumentCoordinates { "✓ Document coordinates (0, 0 mm)" } else { "Choose document coordinates (0, 0 mm)" }))
                     )
                 .child(self.preparation_action(PreparationAction::ExplicitOffsets, cx)
-                    .child(if self.upload.setup.translation == TranslationChoice::ExplicitOffline { "✓ Custom offsets (mm)" } else { "Choose custom offsets (mm)" })
+                    .child(tr(if self.upload.setup.translation == TranslationChoice::ExplicitOffline { "✓ Custom offsets (mm)" } else { "Choose custom offsets (mm)" }))
                     )
                 .when(self.upload.setup.translation == TranslationChoice::ExplicitOffline, |el| el
-                    .child("The job is shifted by these amounts on the machine. Check the alignment before you start.")
+                    .child(tr("The job is shifted by these amounts on the machine. Check the alignment before you start."))
                     .child(self.setup_input(1, "Signed X offset (mm)", false, cx))
                     .child(self.setup_input(2, "Signed Y offset (mm)", false, cx))))
             .child(heading("Preparation mode"))
                 .child(div().flex().flex_wrap().gap(px(20.))
-                    .child(self.preparation_action(PreparationAction::OfflineMode, cx).child(if self.upload.mode==PreparationMode::Offline {"✓ Prepare offline"} else {"Prepare offline"}))
-                    .child(self.preparation_action(PreparationAction::RetainedMode, cx).child(if self.upload.mode==PreparationMode::RetainedPlacement {"✓ Use machine readings"} else {"Use machine readings"})))
-            .child("Lasercraft can't check the machine for you. Before you start, make sure the machine is homed, the head and accessories are fitted, and nothing is in the laser's path.")
+                    .child(self.preparation_action(PreparationAction::OfflineMode, cx).child(tr(if self.upload.mode==PreparationMode::Offline {"✓ Prepare offline"} else {"Prepare offline"})))
+                    .child(self.preparation_action(PreparationAction::RetainedMode, cx).child(tr(if self.upload.mode==PreparationMode::RetainedPlacement {"✓ Use machine readings"} else {"Use machine readings"}))))
+            .child(tr("Lasercraft can't check the machine for you. Before you start, make sure the machine is homed, the head and accessories are fitted, and nothing is in the laser's path."))
             .child(heading("Device connection"))
-            .child(connection_summary)
+            .child(tr(connection_summary))
                 .child(div().flex().flex_wrap().gap(px(12.))
-                    .child(self.preparation_action(PreparationAction::Connect, cx).child("Connect configured profile")
+                    .child(self.preparation_action(PreparationAction::Connect, cx).child(tr("Connect configured profile"))
                         )
-                    .child(self.preparation_action(PreparationAction::Disconnect, cx).child("Disconnect")
+                    .child(self.preparation_action(PreparationAction::Disconnect, cx).child(tr("Disconnect"))
                         ))
             .child(self.upload_placement_controls(cx))
             .child(heading("Advanced setup"))
-            .child("Material and accessory settings")
-                .child(format!("Offline material category: {material}"))
+            .child(tr("Material and accessory settings"))
+                .child(t!("Offline material category: {material}", material = material))
                 .child(accessory_text)
                 .child(div().flex().flex_wrap().gap(px(12.))
-                    .child(self.preparation_action(PreparationAction::NeutralAccessories, cx).child("Neutral accessories")
+                    .child(self.preparation_action(PreparationAction::NeutralAccessories, cx).child(tr("Neutral accessories"))
                         )
-                    .child(self.preparation_action(PreparationAction::ExplicitNeutralAccessories, cx).child("Explicit 75/500/3/2/50"))
-                    .child(self.preparation_action(PreparationAction::BirchAccessories, cx).child("Explicit Birch 100/500/3/4/50")
+                    .child(self.preparation_action(PreparationAction::ExplicitNeutralAccessories, cx).child(tr("Explicit 75/500/3/2/50")))
+                    .child(self.preparation_action(PreparationAction::BirchAccessories, cx).child(tr("Explicit Birch 100/500/3/4/50"))
                         ))
                 .child(div().flex().flex_wrap().gap(px(12.))
-                    .child(self.preparation_action(PreparationAction::HeadAirOff, cx).child("Legacy air off")
+                    .child(self.preparation_action(PreparationAction::HeadAirOff, cx).child(tr("Legacy air off"))
                         )
-                    .child(self.preparation_action(PreparationAction::HeadAirLevels, cx).child("Legacy Cut 4 / Score 1")
+                    .child(self.preparation_action(PreparationAction::HeadAirLevels, cx).child(tr("Legacy Cut 4 / Score 1"))
                         ))
                 .child(div().flex().flex_wrap().gap(px(12.))
-                    .child(self.preparation_action(PreparationAction::CutMinus, cx).child("Cut −")
+                    .child(self.preparation_action(PreparationAction::CutMinus, cx).child(tr("Cut −"))
                         )
-                    .child(self.preparation_action(PreparationAction::CutPlus, cx).child("Cut +")
+                    .child(self.preparation_action(PreparationAction::CutPlus, cx).child(tr("Cut +"))
                         )
-                    .child(self.preparation_action(PreparationAction::ScoreMinus, cx).child("Score −")
+                    .child(self.preparation_action(PreparationAction::ScoreMinus, cx).child(tr("Score −"))
                         )
-                    .child(self.preparation_action(PreparationAction::ScorePlus, cx).child("Score +")
+                    .child(self.preparation_action(PreparationAction::ScorePlus, cx).child(tr("Score +"))
                         ))
                 .child(div().flex().flex_wrap().gap(px(12.))
-                    .child(self.preparation_action(PreparationAction::Wood, cx).child("Wood")
+                    .child(self.preparation_action(PreparationAction::Wood, cx).child(tr("Wood"))
                         )
-                    .child(self.preparation_action(PreparationAction::Plastic, cx).child("Plastic")
+                    .child(self.preparation_action(PreparationAction::Plastic, cx).child(tr("Plastic"))
                         ))
             .child(heading("Processing order"))
-                .child(div().child(format!("Accepted ordering: {}", match self.document.processing_ordering { ProcessingDocumentOrdering::DocumentOrder => "Document order", ProcessingDocumentOrdering::StableLayerPriority => "Stable layer, then priority", ProcessingDocumentOrdering::AutoContainedNearby => "Auto: inner first, nearby eligible" })))
+                .child(div().child(t!("Accepted ordering: {a}", a = match self.document.processing_ordering { ProcessingDocumentOrdering::DocumentOrder => "Document order", ProcessingDocumentOrdering::StableLayerPriority => "Stable layer, then priority", ProcessingDocumentOrdering::AutoContainedNearby => "Auto: inner first, nearby eligible" })))
                 .child(div().flex().flex_wrap().gap(px(14.))
-                    .child(self.preparation_action(PreparationAction::DocumentOrder, cx).child("Document order"))
-                    .child(self.preparation_action(PreparationAction::StableOrder, cx).child("Manual layer, then priority"))
-                    .child(self.preparation_action(PreparationAction::AutoOrder, cx).child("Auto: inner first, nearby")))
+                    .child(self.preparation_action(PreparationAction::DocumentOrder, cx).child(tr("Document order")))
+                    .child(self.preparation_action(PreparationAction::StableOrder, cx).child(tr("Manual layer, then priority")))
+                    .child(self.preparation_action(PreparationAction::AutoOrder, cx).child(tr("Auto: inner first, nearby"))))
                 .when(self.document.processing_ordering == ProcessingDocumentOrdering::AutoContainedNearby && self.upload.mode == PreparationMode::Offline, |panel| panel
-                    .child("Start point for ordering")
-                    .child("Choose where ordering begins. This does not move the head or use its live position.")
+                    .child(tr("Start point for ordering"))
+                    .child(tr("Choose where ordering begins. This does not move the head or use its live position."))
                     .when(self.planning_start_ready(), |panel| panel
                         .child(self.setup_input(3, "Planning start X (mm)", false, cx))
                         .child(self.setup_input(4, "Planning start Y (mm)", false, cx)))
-                    .when(!self.planning_start_ready(), |panel| panel.child(if self.ordinary_process.conflict { "The selection changed; go back to the editor to check it" } else { "Checking the selection…" })))
-            .when(!self.upload.message.is_empty(), |panel| panel.child(self.upload.message.clone()))
-                .child(self.preparation_action(PreparationAction::Prepare, cx).child("Prepare job")
+                    .when(!self.planning_start_ready(), |panel| panel.child(tr(if self.ordinary_process.conflict { "The selection changed; go back to the editor to check it" } else { "Checking the selection…" }))))
+            .when(!self.upload.message.is_empty(), |panel| panel.child(tr(self.upload.message.clone())))
+                .child(self.preparation_action(PreparationAction::Prepare, cx).child(tr("Prepare job"))
                     )
     }
 
@@ -808,16 +809,16 @@ impl Studio {
             || "No job prepared yet".to_owned(),
             |candidate| {
                 format!(
-                    "{} · Distance {} mm · {}",
-                    match candidate.context.material_category {
+                    "{a} · Distance {b} mm · {c}",
+                    a = match candidate.context.material_category {
                         MaterialCategory::Wood => "Wood",
                         MaterialCategory::Plastic => "Plastic",
                     },
-                    candidate
+                    b = candidate
                         .context
                         .manual_distance_mm
                         .map_or("not set".into(), |distance| distance.to_string()),
-                    if self.upload.reviewed {
+                    c = if self.upload.reviewed {
                         "Job reviewed"
                     } else {
                         "Review required"
@@ -827,16 +828,16 @@ impl Studio {
         );
         let playback = self.upload.preview.as_ref().map(|binding| {
             format!(
-                "{:?} preview · {} · {}× · {:.1} / {:.1} mm",
-                binding.view.snapshot.mode,
-                if binding.view.snapshot.playing {
+                "{a:?} preview · {b} · {c}× · {d:.1} / {e:.1} mm",
+                a = binding.view.snapshot.mode,
+                b = if binding.view.snapshot.playing {
                     "Playing"
                 } else {
                     "Paused"
                 },
-                binding.view.snapshot.speed_multiplier,
-                binding.view.snapshot.distance_mm,
-                binding.view.snapshot.total_distance_mm,
+                c = binding.view.snapshot.speed_multiplier,
+                d = binding.view.snapshot.distance_mm,
+                e = binding.view.snapshot.total_distance_mm
             )
         });
         div()
@@ -847,9 +848,9 @@ impl Studio {
                 div()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Prepared job"),
+                    .child(tr("Prepared job")),
             )
-            .child(candidate_summary)
+            .child(tr(candidate_summary))
             .when_some(
                 self.upload
                     .candidate
@@ -860,26 +861,26 @@ impl Studio {
                     lasercraft::process_preparation::RoutingStartSelection::OfflineEmitted {
                         x_um,
                         y_um,
-                    } => panel.child(format!(
-                        "Prepared Auto order · planning start X {} mm, Y {} mm (offline)",
-                        crate::upload_ui::planning_mm(x_um),
-                        crate::upload_ui::planning_mm(y_um)
+                    } => panel.child(t!(
+                        "Prepared Auto order · planning start X {a} mm, Y {b} mm (offline)",
+                        a = crate::upload_ui::planning_mm(x_um),
+                        b = crate::upload_ui::planning_mm(y_um)
                     )),
                     _ => panel,
                 },
             )
-            .when_some(playback, |panel, label| panel.child(label))
+            .when_some(playback, |panel, label| panel.child(tr(label)))
             .child(self.prepared_picture_with_label(width.min(580.), 170., true, false))
             .child(self.prepared_controls(cx))
             .child(
                 div()
                     .cursor_pointer()
                     .id("upload-review")
-                    .child(if self.upload.reviewed {
+                    .child(tr(if self.upload.reviewed {
                         "Job reviewed"
                     } else {
                         "Review this job"
-                    })
+                    }))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.review_process_candidate();
                         cx.notify();
@@ -890,7 +891,7 @@ impl Studio {
                     div()
                         .cursor_pointer()
                         .id("upload-begin")
-                        .child("Send reviewed job to the machine")
+                        .child(tr("Send reviewed job to the machine"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.begin_upload(cx);
                             cx.notify();
@@ -907,21 +908,22 @@ impl Studio {
                 div()
                     .cursor_pointer()
                     .id("upload-cancel")
-                    .child("Cancel sending")
+                    .child(tr("Cancel sending"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.cancel_upload(cx);
                         cx.notify();
                     })),
             )
-            .child(self.upload.message.clone())
+            .child(tr(self.upload.message.clone()))
     }
 
     fn upload_technical_section(&self, cx: &mut Context<Self>) -> Div {
         let connection = self.handle.device().connection.clone();
         let connection_text = if connection.configured {
             format!(
-                "Connection: {:?} · epoch {}",
-                connection.state, connection.epoch
+                "Connection: {a:?} · epoch {b}",
+                a = connection.state,
+                b = connection.epoch
             )
         } else {
             "Connection: no profile configured. Load and Configure a reviewed setup.".into()
@@ -934,34 +936,27 @@ impl Studio {
                 candidate.context.manual_distance_mm, candidate.preparation_distance, candidate.archive_bytes,
                 candidate.archive_sha256, candidate.gcode_bytes, candidate.gcode_sha256));
         div().flex().flex_col().gap(px(12.))
-            .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Technical details"))
+            .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(tr("Technical details")))
             .child(heading("Candidate and source"))
             .child(connection_text)
-                .when_some(self.processing_status.as_ref().filter(|status| self.upload.candidate.is_none() && self.upload.attempt.as_ref().is_some_and(|attempt| attempt.attempt_id == status.attempt_id && attempt.connection_epoch == status.connection_epoch)).and_then(ordinary_process_ui::processing_elapsed_detail), |panel, detail| panel.child(detail))
-                .when_some(crate::ordinary_process_estimate_ui::detail(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate),|panel,detail|panel.child(detail))
+                .when_some(self.processing_status.as_ref().filter(|status| self.upload.candidate.is_none() && self.upload.attempt.as_ref().is_some_and(|attempt| attempt.attempt_id == status.attempt_id && attempt.connection_epoch == status.connection_epoch)).and_then(ordinary_process_ui::processing_elapsed_detail), |panel, detail| panel.child(tr(detail)))
+                .when_some(crate::ordinary_process_estimate_ui::detail(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate),|panel,detail|panel.child(tr(detail)))
             .child(self.upload_placement_diagnostics())
             .when(self.upload.mode == PreparationMode::RetainedPlacement, |panel| panel.child(
-                "Expects the connected laser module locked on the laser side; a pen or blade on the accessory side is allowed and requires local review. Accessories below are manually reviewed, not auto-detected."))
+                tr("Expects the connected laser module locked on the laser side; a pen or blade on the accessory side is allowed and requires local review. Accessories below are manually reviewed, not auto-detected.")))
             .when(self.upload.preview.is_some(), |panel| panel.child(self.prepared_ordering_label()))
-            .when_some(self.upload.preview.as_ref(), |panel, binding| panel.child(format!(
-                "Path preview · {:?} · normalized artwork XY; Z flattened · object {:?} pass {:?} contour {:?} · {:.1}/{:.1} mm · {}× · {}",
-                binding.view.snapshot.mode, binding.view.snapshot.object_id,
-                binding.view.snapshot.pass_index, binding.view.snapshot.contour_index,
-                binding.view.snapshot.distance_mm, binding.view.snapshot.total_distance_mm,
-                binding.view.snapshot.speed_multiplier,
-                if binding.view.snapshot.playing { "playing" } else { "paused" },
-            )))
+            .when_some(self.upload.preview.as_ref(), |panel, binding| panel.child(format!("Path preview · {a:?} · normalized artwork XY; Z flattened · object {b:?} pass {c:?} contour {d:?} · {e:.1}/{f:.1} mm · {g}× · {h}", a = binding.view.snapshot.mode, b = binding.view.snapshot.object_id, c = binding.view.snapshot.pass_index, d = binding.view.snapshot.contour_index, e = binding.view.snapshot.distance_mm, f = binding.view.snapshot.total_distance_mm, g = binding.view.snapshot.speed_multiplier, h = if binding.view.snapshot.playing { "playing" } else { "paused" })))
                 .child(div().text_color(rgb(palette().text_muted)).child(candidate_text))
                 .child(self.candidate_provenance_panel(cx))
                 .when_some(self.upload.placement.as_ref(),|el,setup|el
                     .child(format!("Retained setup {} · epoch {}\nDistance {} mm observed {} ms UTC · placement {}–{} ms UTC\nInterpolated crosshair ({:.3}, {:.3}) · signed offset ({:.3}, {:.3}) mm\nSource page bounds X0–{:.3} Y0–{:.3}; machine XY = artwork XY minus offset. Full program below includes approach/cutting/return XYZ. Physical qualification false.",setup.setup_id,setup.connection_epoch,setup.distance_mm,setup.distance_observed_at_ms,setup.observation_started_at_ms,setup.observation_completed_at_ms,setup.derived_offset.interpolated_xy[0],setup.derived_offset.interpolated_xy[1],setup.derived_offset.translation.x_offset_mm,setup.derived_offset.translation.y_offset_mm,self.document.width_mm,self.document.height_mm)))
                 .when(self.upload.machine_gcode.is_some(),|el|el
-                    .child(div().id("machine-program-toggle").cursor_pointer().child("Full machine program (XYZ)").on_click(cx.listener(|this,_,_,cx|{this.upload.show_machine_program = !this.upload.show_machine_program;cx.notify();})))
+                    .child(div().id("machine-program-toggle").cursor_pointer().child(tr("Full machine program (XYZ)")).on_click(cx.listener(|this,_,_,cx|{this.upload.show_machine_program = !this.upload.show_machine_program;cx.notify();})))
                     .when(self.upload.show_machine_program,|el|el
                         .child(div().flex().flex_wrap().gap(px(12.))
-                            .child(format!("Exact program page {}/{} · ≤16 KiB per page",self.upload.machine_program_page+1,self.upload.machine_program_page_count()))
-                            .child(div().id("machine-program-previous").cursor_pointer().child("Previous").on_click(cx.listener(|this,_,_,cx|{this.upload.move_machine_program_page(false);cx.notify();})))
-                            .child(div().id("machine-program-next").cursor_pointer().child("Next").on_click(cx.listener(|this,_,_,cx|{this.upload.move_machine_program_page(true);cx.notify();}))))
+                            .child(t!("Exact program page {a}/{b} · ≤16 KiB per page", a = self.upload.machine_program_page+1, b = self.upload.machine_program_page_count()))
+                            .child(div().id("machine-program-previous").cursor_pointer().child(tr("Previous")).on_click(cx.listener(|this,_,_,cx|{this.upload.move_machine_program_page(false);cx.notify();})))
+                            .child(div().id("machine-program-next").cursor_pointer().child(tr("Next")).on_click(cx.listener(|this,_,_,cx|{this.upload.move_machine_program_page(true);cx.notify();}))))
                         .child(div().id("machine-program").h(px(180.)).min_h(px(180.)).flex_shrink_0().flex().flex_col().overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).p(px(8.)).bg(rgb(palette().window)).text_size(px(10.)).child(div().flex_shrink_0().child(self.upload.machine_program_page_text())))))
             .child(self.upload.attempt_label())
             .child(self.upload_observation_binding_details())
@@ -975,7 +970,9 @@ impl Studio {
             .p(px(8.))
             .border_1()
             .border_color(rgb(palette().border))
-            .child("Machine position · reading it does not move the machine")
+            .child(tr(
+                "Machine position · reading it does not move the machine",
+            ))
             .child(
                 div()
                     .flex()
@@ -983,21 +980,21 @@ impl Studio {
                     .gap(px(14.))
                     .child(
                         self.preparation_action(PreparationAction::LoadConnection, cx)
-                            .child("Load connection setup"),
+                            .child(tr("Load connection setup")),
                     )
                     .child(
                         self.preparation_action(PreparationAction::ConfigureConnection, cx)
-                            .child("Configure reviewed setup"),
+                            .child(tr("Configure reviewed setup")),
                     )
                     .child(
                         self.preparation_action(PreparationAction::ReadPlacement, cx)
-                            .child("Read placement"),
+                            .child(tr("Read placement")),
                     ),
             )
             .when_some(self.placement.loaded.as_ref(), |el, profile| {
-                el.child(format!("Loaded for review: {}", profile.label))
+                el.child(t!("Loaded for review: {a}", a = profile.label))
             })
-            .child(self.placement.observation.as_ref().map_or(
+            .child(tr(self.placement.observation.as_ref().map_or(
                 "Machine position not read yet",
                 |observation| {
                     if !observation.current_binding {
@@ -1008,13 +1005,13 @@ impl Studio {
                         "Machine position is up to date"
                     }
                 },
-            ))
-            .child(self.placement.message.clone())
+            )))
+            .child(tr(self.placement.message.clone()))
     }
 
     fn upload_placement_diagnostics(&self) -> String {
         let status = self.handle.frame_position_status();
-        self.placement.observation.as_ref().map_or_else(||format!("No current retained placement · {:?} · error {:?}",status.state,status.last_error),|value|format!("{} · {:?} · {:?}\nHead {:?} · position {:?} · calibration {:?}\nObserved {}–{} ms UTC · {} · {} · bundle SHA-256 {}",value.observation_id,value.identity.machine_type,value.identity.firmware,value.installed_head,value.absolute_position,value.points_xyz_mm,value.observation_started_at_ms,value.observation_completed_at_ms,if value.fresh {"fresh (<5 minutes)"} else {"expired"},if value.current_binding {"current owner"} else {"owner changed"},value.parsed_bundle_sha256))
+        self.placement.observation.as_ref().map_or_else(||format!("No current retained placement · {a:?} · error {b:?}", a = status.state, b = status.last_error),|value|format!("{} · {:?} · {:?}\nHead {:?} · position {:?} · calibration {:?}\nObserved {}–{} ms UTC · {} · {} · bundle SHA-256 {}",value.observation_id,value.identity.machine_type,value.identity.firmware,value.installed_head,value.absolute_position,value.points_xyz_mm,value.observation_started_at_ms,value.observation_completed_at_ms,if value.fresh {"fresh (<5 minutes)"} else {"expired"},if value.current_binding {"current owner"} else {"owner changed"},value.parsed_bundle_sha256))
     }
 
     fn upload_observation_panel(&self, cx: &mut Context<Self>) -> Div {
@@ -1037,14 +1034,14 @@ impl Studio {
             .flex()
             .flex_col()
             .gap_2()
-            .child("Operator observations")
+            .child(tr("Operator observations"))
             .child(
                 div()
                     .id("upload-observation-start")
                     .cursor_pointer()
-                    .child(format!(
-                        "I pressed the device's physical Start button: {}",
-                        reported(draft.observations.physical_start_pressed)
+                    .child(t!(
+                        "I pressed the device's physical Start button: {a}",
+                        a = reported(draft.observations.physical_start_pressed)
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.upload.edit_observations(|values| {
@@ -1061,7 +1058,7 @@ impl Studio {
                 div()
                     .id("upload-observation-outcome")
                     .cursor_pointer()
-                    .child(format!("Observed cutting outcome: {outcome}"))
+                    .child(t!("Observed cutting outcome: {outcome}", outcome = outcome))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.upload.edit_observations(|values| {
                             values.cutting_outcome = match values.cutting_outcome {
@@ -1082,9 +1079,9 @@ impl Studio {
                 div()
                     .id("upload-observation-rest")
                     .cursor_pointer()
-                    .child(format!(
-                        "I observed the machine stationary with the laser off: {}",
-                        reported(draft.observations.stationary_with_laser_off)
+                    .child(t!(
+                        "I observed the machine stationary with the laser off: {a}",
+                        a = reported(draft.observations.stationary_with_laser_off)
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.upload.edit_observations(|values| {
@@ -1102,11 +1099,11 @@ impl Studio {
                 div()
                     .id("upload-observation-record")
                     .cursor_pointer()
-                    .child(if draft.pending {
+                    .child(tr(if draft.pending {
                         "Recording observations…"
                     } else {
                         "Record observations"
-                    })
+                    }))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.record_upload_observations(cx);
                         cx.notify();
@@ -1116,14 +1113,14 @@ impl Studio {
                 div()
                     .id("upload-observation-reload")
                     .cursor_pointer()
-                    .child("Reload recorded observations")
+                    .child(tr("Reload recorded observations"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let current = this.handle.published_operator_observation();
                         this.upload.reload_operator_view(current);
                         cx.notify();
                     })),
             )
-            .child(draft.message.clone())
+            .child(tr(draft.message.clone()))
     }
 
     fn upload_observation_binding_details(&self) -> Div {
@@ -1135,19 +1132,21 @@ impl Studio {
             .flex_col()
             .gap(px(6.))
             .child(format!(
-                "Operator reported · attempt {} · candidate {} · source {} revision {}",
-                draft.binding.attempt_id,
-                draft.binding.candidate.candidate_id,
-                draft.binding.candidate.document_id,
-                draft.binding.candidate.revision
+                "Operator reported · attempt {a} · candidate {b} · source {c} revision {d}",
+                a = draft.binding.attempt_id,
+                b = draft.binding.candidate.candidate_id,
+                c = draft.binding.candidate.document_id,
+                d = draft.binding.candidate.revision
             ))
             .child(format!(
-                "Archive {} · program {}",
-                draft.binding.candidate.archive_sha256, draft.binding.candidate.gcode_sha256
+                "Archive {a} · program {b}",
+                a = draft.binding.candidate.archive_sha256,
+                b = draft.binding.candidate.gcode_sha256
             ))
             .child(format!(
-                "Local report revision {} · application recording time {:?} ms since Unix epoch",
-                draft.revision, draft.recorded_at_unix_ms
+                "Local report revision {a} · application recording time {b:?} ms since Unix epoch",
+                a = draft.revision,
+                b = draft.recorded_at_unix_ms
             ))
     }
 

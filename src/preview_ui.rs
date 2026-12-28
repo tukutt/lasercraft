@@ -79,7 +79,7 @@ impl Studio {
                 .debug_selector(|| "preview-shared-edges".into())
                 .text_size(px(12.))
                 .text_color(rgb(SHARED))
-                .child(format!("{} of shared edges cut once", format_mm(shared_mm)))
+                .child(t!("{a} of shared edges cut once", a = format_mm(shared_mm)))
         });
         let crossing: Vec<[lasercraft::model::Point; 2]> = self
             .preview_geometry
@@ -97,25 +97,34 @@ impl Studio {
                 .debug_selector(|| "preview-crossing-leads".into())
                 .text_size(px(12.))
                 .text_color(rgb(HEAD))
-                .child(format!("{n} {} {cuts} into another object", leads(n)))
+                .child(t!(
+                    "{n} {a} {cuts} into another object",
+                    n = n,
+                    a = leads(n),
+                    cuts = cuts
+                ))
         });
         let shortened_note = (shortened > 0).then(|| {
             div()
                 .debug_selector(|| "preview-shortened-leads".into())
                 .text_size(px(12.))
                 .text_color(rgb(palette().text_muted))
-                .child(format!("{shortened} {} shortened to fit", leads(shortened)))
+                .child(t!(
+                    "{shortened} {a} shortened to fit",
+                    shortened = shortened,
+                    a = leads(shortened)
+                ))
         });
         let summary = playback.as_ref().map_or_else(String::new, |p| {
-            format!(
-                "{} path {} · Moves between shapes {}",
-                if self.document.tool.is_laser() {
+            t!(
+                "{a} path {b} · Moves between shapes {c}",
+                a = if self.document.tool.is_laser() {
                     "Laser"
                 } else {
                     "Tool"
                 },
-                format_mm(p.total_mm - p.travel_mm),
-                format_mm(p.travel_mm)
+                b = format_mm(p.total_mm - p.travel_mm),
+                c = format_mm(p.travel_mm)
             )
         });
         let header = div()
@@ -127,14 +136,14 @@ impl Studio {
             .gap(px(16.))
             .border_b_1()
             .border_color(rgb(palette().divider))
-            .child(div().text_size(px(18.)).child("Preview"))
+            .child(div().text_size(px(18.)).child(tr("Preview")))
             .child(
                 div()
                     .flex_1()
                     .min_w(px(0.))
                     .text_size(px(12.))
                     .text_color(rgb(palette().text_muted))
-                    .child(summary),
+                    .child(tr(summary)),
             )
             .children(crossing_note)
             .children(shortened_note)
@@ -151,7 +160,7 @@ impl Studio {
                     .rounded(px(5.))
                     .text_size(px(12.))
                     .cursor_pointer()
-                    .child("Back to editor")
+                    .child(tr("Back to editor"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.close_preview();
                         cx.notify();
@@ -290,7 +299,7 @@ impl Studio {
                     .items_center()
                     .justify_center()
                     .text_color(rgb(palette().danger))
-                    .child(error)
+                    .child(tr(error))
             })
             .when(playback.is_some(), |body| body.child(picture));
         div()
@@ -407,10 +416,10 @@ impl Studio {
                     .w(px(150.))
                     .flex_shrink_0()
                     .text_color(rgb(palette().text_muted))
-                    .child(format!(
-                        "{} of {}",
-                        format_mm(playback.distance_mm),
-                        format_mm(playback.total_mm)
+                    .child(t!(
+                        "{done} of {all}",
+                        done = format_mm(playback.distance_mm),
+                        all = format_mm(playback.total_mm)
                     )),
             )
             .child(
@@ -444,7 +453,7 @@ impl Studio {
                     .gap(px(6.))
                     .cursor_pointer()
                     .child(travel_mark)
-                    .child("Show moves between shapes")
+                    .child(tr("Show moves between shapes"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(playback) = this.preview_playback.as_mut() {
                             playback.show_travel = !playback.show_travel;
