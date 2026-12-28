@@ -1,5 +1,5 @@
-//! The text tool's panel view model: which drawer is open (fonts, styles,
-//! sizes or more options), the font search, and the font drawer's sections.
+//! The text tool's panel view model: which drawer is open (fonts, styles
+//! or sizes), the font search, and the font drawer's sections.
 use lasercraft_model::text::FontRef;
 
 /// A drawer of the text controls. One is open at a time.
@@ -8,7 +8,6 @@ pub enum TextDrawer {
     Fonts,
     Styles,
     Sizes,
-    More,
 }
 
 /// What the text controls keep between frames.
@@ -126,7 +125,7 @@ mod tests {
         assert!(panel.is_open(TextDrawer::Sizes));
         panel.toggle(TextDrawer::Sizes);
         assert!(!panel.any_open());
-        panel.open(TextDrawer::More);
+        panel.open(TextDrawer::Fonts);
         panel.close_all();
         assert_eq!(panel.drawer, None);
     }

@@ -587,7 +587,6 @@ impl Studio {
                         && !this.text_panel.is_open(TextDrawer::Fonts)
                         && !this.text_panel.is_open(TextDrawer::Styles)
                         && !this.text_panel.is_open(TextDrawer::Sizes)
-                        && !this.text_panel.is_open(TextDrawer::More)
                     {
                         this.commit_text_creation(cx);
                         cx.stop_propagation();

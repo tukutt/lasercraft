@@ -65,13 +65,14 @@ fn settle(
     }
 }
 
-/// Where `selector` is, opening the Properties tab that holds it if needed.
+/// Where `selector` is, opening the Properties tab that holds it if needed
+/// and scrolling the tab to it.
 fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     cx.run_until_parked();
     // GPUI looks selectors up by `&'static str`; leaking a test's few is fine.
     let selector: &'static str = Box::leak(selector.into());
-    if let Some(found) = cx.debug_bounds(selector) {
-        return found;
+    if cx.debug_bounds(selector).is_some() {
+        return scrolled_bounds(cx, selector);
     }
     for tab in [
         "properties-tab-layer",
@@ -81,12 +82,39 @@ fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
         if let Some(at) = cx.debug_bounds(tab) {
             cx.simulate_click(at.center(), Modifiers::none());
             cx.run_until_parked();
-            if let Some(found) = cx.debug_bounds(selector) {
-                return found;
+            if cx.debug_bounds(selector).is_some() {
+                return scrolled_bounds(cx, selector);
             }
         }
     }
     panic!("{selector} is not on screen")
+}
+
+/// Where `selector` is, after scrolling the Properties tab until it shows.
+/// Anything outside the tab stays where it is.
+fn scrolled_bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
+    for _ in 0..40 {
+        let found = cx.debug_bounds(selector).expect("still on screen");
+        let Some(panel) = cx.debug_bounds("properties-panel") else {
+            return found;
+        };
+        let (at, below) = (found.center(), found.center().y > panel.bottom());
+        if at.x < panel.left() || at.x > panel.right() || !(below || at.y < panel.top()) {
+            return found;
+        }
+        cx.simulate_event(gpui::ScrollEvent {
+            position: panel.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(if below { -60. } else { 60. }))),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        cx.run_until_parked();
+        if cx.debug_bounds(selector) == Some(found) {
+            return found;
+        }
+    }
+    panic!("{selector} can't be scrolled to")
 }
 
 fn center(cx: &mut VisualTestContext, selector: &str) -> Point<Pixels> {
@@ -3600,7 +3628,7 @@ fn resizing_text_keeps_its_size_field_in_step(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn more_sets_alignment_case_letter_spacing_and_leading(cx: &mut TestAppContext) {
+fn text_options_set_alignment_case_letter_spacing_and_leading(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());
     click(cx, "rail-5");
     let at = bed_point(cx, &view, (50., 50.));
@@ -3609,8 +3637,6 @@ fn more_sets_alignment_case_letter_spacing_and_leading(cx: &mut TestAppContext) 
         studio.text_creation.active && studio.text_creation.origin.is_some()
     });
     cx.simulate_input("Laser");
-    click(cx, "text-more-toggle");
-    assert!(view.read_with(cx, |studio, _| studio.text_panel.is_open(TextDrawer::More)));
     click(cx, "text-align-center");
     // The preview redraws in capitals as soon as the case changes.
     let width = |studio: &Studio| {
@@ -3654,24 +3680,9 @@ fn more_sets_alignment_case_letter_spacing_and_leading(cx: &mut TestAppContext) 
         content.to_uppercase(),
         "the content keeps its case"
     );
-    // The selected label shows its settings when More is opened again.
-    click(cx, "text-more-toggle");
-    settle(cx, &view, "edit draft open", |studio| {
-        studio.text_creation.active
-            && !studio.text_creation.busy
-            && studio.text_panel.is_open(TextDrawer::More)
-    });
-    view.read_with(cx, |studio, _| {
-        assert_eq!(
-            studio.text_creation.align,
-            lasercraft::text::TextAlign::Center
-        );
-        assert_eq!(studio.text_creation.values[4..6], ["5", "-2.5"]);
-    });
-    // Back to the original case: the content shows as typed.
-    assert!(view.read_with(cx, |studio, _| studio.text_creation.uppercase));
+    // The selected label shows its settings; going back to the original case
+    // applies at once, in one undo step.
     click(cx, "text-case-original");
-    click(cx, "text-create-accept");
     settle(cx, &view, "case restored", |studio| {
         !studio.text_creation.active
             && matches!(&studio.document.shapes[0], Shape::Text { spec, .. }
@@ -3680,7 +3691,7 @@ fn more_sets_alignment_case_letter_spacing_and_leading(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn more_switches_the_text_layout_between_auto_width_and_auto_height(cx: &mut TestAppContext) {
+fn text_options_switch_the_layout_between_auto_width_and_auto_height(cx: &mut TestAppContext) {
     use lasercraft::text::TextBox;
     let (view, cx) = open(cx, Studio::new());
     click(cx, "rail-5");
@@ -3690,7 +3701,6 @@ fn more_switches_the_text_layout_between_auto_width_and_auto_height(cx: &mut Tes
         studio.text_creation.active && studio.text_creation.origin.is_some()
     });
     cx.simulate_input("Laser cut wood");
-    click(cx, "text-more-toggle");
     settle(cx, &view, "preview", |studio| {
         studio
             .text_preview_layout
@@ -3739,19 +3749,8 @@ fn more_switches_the_text_layout_between_auto_width_and_auto_height(cx: &mut Tes
     settle(cx, &view, "re-wrapped", |studio| text(studio).1 > 1);
     let (wrapped, _, centre) = view.read_with(cx, |studio, _| text(studio));
     assert_eq!(wrapped.font_size_pt, spec.font_size_pt);
-    // Back to auto width: one line, centred on the old box's centre.
-    click(cx, "text-more-toggle");
-    settle(cx, &view, "edit draft open", |studio| {
-        studio.text_creation.active
-            && !studio.text_creation.busy
-            && studio.text_panel.is_open(TextDrawer::More)
-    });
-    assert!(view.read_with(cx, |studio, _| matches!(
-        studio.text_creation.text_box,
-        TextBox::AutoHeight { .. }
-    )));
+    // Back to auto width at once: one line, centred on the old box's centre.
     click(cx, "text-box-auto-width");
-    click(cx, "text-create-accept");
     settle(cx, &view, "one line again", |studio| {
         !studio.text_creation.active && text(studio).0.text_box == TextBox::AutoWidth
     });
@@ -4110,7 +4109,6 @@ fn variable_fields_are_inserted_previewed_and_advanced(cx: &mut TestAppContext) 
         studio.text_creation.active && studio.text_creation.origin.is_some()
     });
     cx.simulate_input("No ");
-    click(cx, "text-more-toggle");
     click(cx, "text-var-serial");
     click(cx, "text-draft-8");
     cx.simulate_keystrokes("secondary-a");
@@ -4187,7 +4185,7 @@ fn variable_fields_are_inserted_previewed_and_advanced(cx: &mut TestAppContext) 
     assert!(view.read_with(cx, |studio, _| copy(1)(studio)));
 }
 #[gpui::test]
-fn warp_popover_confirms_clamps_and_releases_a_warp(cx: &mut TestAppContext) {
+fn warp_panel_confirms_clamps_and_releases_a_warp(cx: &mut TestAppContext) {
     use lasercraft::warp::{Warp, WarpStyle};
     let (view, cx) = open(cx, Studio::new());
     click(cx, "rail-5");
@@ -4442,7 +4440,6 @@ fn curve_bends_a_draft_and_a_selected_text(cx: &mut TestAppContext) {
     let straight = view.read_with(cx, |studio, _| {
         studio.text_preview_layout.as_ref().unwrap().0.ink_bounds
     });
-    click(cx, "text-more-toggle");
     click(cx, "text-curve-up");
     click(cx, "text-curve-up");
     assert_eq!(
@@ -4466,16 +4463,11 @@ fn curve_bends_a_draft_and_a_selected_text(cx: &mut TestAppContext) {
         }
     };
     settle(cx, &view, "curved text", curved(30.));
-    // A selected text opens a draft with its curve, bent down past straight.
-    click(cx, "text-more-toggle");
-    settle(cx, &view, "editing", |studio| {
-        studio.text_creation.active && studio.text_creation.curve == 30.
-    });
-    for _ in 0..3 {
+    // On a selected text each step applies at once, down past straight.
+    for curve in [15., 0., -15.] {
         click(cx, "text-curve-down");
+        settle(cx, &view, "bent down", curved(curve));
     }
-    click(cx, "text-create-accept");
-    settle(cx, &view, "bent down", curved(-15.));
 }
 #[gpui::test]
 fn orientation_buttons_stand_text_upright_and_back(cx: &mut TestAppContext) {
@@ -4487,7 +4479,6 @@ fn orientation_buttons_stand_text_upright_and_back(cx: &mut TestAppContext) {
     settle(cx, &view, "draft", |studio| {
         studio.text_creation.active && studio.text_preview_layout.is_some()
     });
-    click(cx, "text-more-toggle");
     click(cx, "text-orientation-upright");
     // The preview stacks the letters: taller than wide.
     settle(cx, &view, "upright preview", |studio| {
@@ -4513,26 +4504,15 @@ fn orientation_buttons_stand_text_upright_and_back(cx: &mut TestAppContext) {
         "upright text",
         oriented(TextOrientation::VerticalUpright),
     );
-    // A selected text opens with its orientation and turns back.
-    click(cx, "text-more-toggle");
-    settle(cx, &view, "editing", |studio| {
-        studio.text_creation.active
-            && studio.text_creation.orientation == TextOrientation::VerticalUpright
-    });
+    // On a selected text a choice applies at once.
     click(cx, "text-orientation-sideways");
-    click(cx, "text-create-accept");
     settle(
         cx,
         &view,
         "rotated text",
         oriented(TextOrientation::VerticalSideways),
     );
-    click(cx, "text-more-toggle");
-    settle(cx, &view, "editing again", |studio| {
-        studio.text_creation.active
-    });
     click(cx, "text-orientation-horizontal");
-    click(cx, "text-create-accept");
     settle(
         cx,
         &view,
@@ -4577,11 +4557,9 @@ fn the_artwork_menu_attaches_text_to_a_path_and_detaches_it(cx: &mut TestAppCont
                 .is_some_and(|spec| spec.path.is_some())
     });
     // Text on a path follows it and doesn't curve.
-    click(cx, "text-more-toggle");
-    settle(cx, &view, "editing", |studio| studio.text_creation.active);
-    cx.run_until_parked();
+    assert!(cx.debug_bounds("text-align-left").is_some());
     assert!(cx.debug_bounds("text-curve-up").is_none());
-    click(cx, "text-create-accept");
+    click(cx, "text-align-right");
     settle(cx, &view, "still on the path", |studio| {
         !studio.text_creation.active
             && studio
@@ -4596,6 +4574,99 @@ fn the_artwork_menu_attaches_text_to_a_path_and_detaches_it(cx: &mut TestAppCont
             [Shape::Text { spec, .. }, Shape::Rectangle { .. }] if spec.path.is_none()
         ) && studio.selection.observed.targets.len() == 2
     });
+}
+
+/// The panel's text options change the draft without taking the keyboard from
+/// the canvas, and a selected text in one undo step each.
+#[gpui::test]
+fn the_object_tab_edits_text_while_it_is_typed_on_the_canvas(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    // A new text started with something else selected shows its own options.
+    draw_rectangle(cx, &view);
+    click(cx, "rail-5");
+    let at = bed_point(cx, &view, (40., 60.));
+    cx.simulate_click(at, Modifiers::none());
+    settle(cx, &view, "draft", |studio| {
+        studio.text_creation.active && studio.text_preview_layout.is_some()
+    });
+    assert!(cx.debug_bounds("corner-radius").is_none());
+    let panel = bounds(cx, "properties-panel");
+    for selector in [
+        "text-font-choose",
+        "text-draft-1",
+        "text-align-right",
+        "text-orientation-upright",
+        "text-warp",
+        "text-var-date",
+    ] {
+        let option = bounds(cx, selector);
+        assert!(
+            option.left() >= panel.left() && option.right() <= panel.right(),
+            "{selector}: {option:?} {panel:?}"
+        );
+    }
+    cx.simulate_input("La");
+    click(cx, "text-case-upper");
+    click(cx, "text-align-right");
+    cx.simulate_input("ser");
+    settle(cx, &view, "typed around the clicks", |studio| {
+        studio.text_creation.values[0] == "Laser"
+            && studio.text_creation.uppercase
+            && studio
+                .text_preview_layout
+                .as_ref()
+                .is_some_and(|(layout, _)| layout.text() == Some("Laser"))
+    });
+    let away = bed_point(cx, &view, (200., 250.));
+    cx.simulate_click(away, Modifiers::none());
+    settle(cx, &view, "accepted", |studio| {
+        !studio.text_creation.active && studio.selected_standalone_text().is_some()
+    });
+
+    // A number of the selected text: click, type, Enter.
+    let revision = view.read_with(cx, |studio, _| studio.metadata.revision);
+    let type_into = |cx: &mut VisualTestContext, field: usize, value: &str| {
+        click(cx, &format!("text-value-{field}"));
+        settle(cx, &view, "field open", |studio| {
+            studio.text_creation.active && studio.text_creation.origin.is_some()
+        });
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+        cx.simulate_keystrokes("enter");
+    };
+    type_into(cx, 1, "36");
+    settle(cx, &view, "size", |studio| {
+        !studio.text_creation.active
+            && studio
+                .selected_standalone_text()
+                .is_some_and(|spec| spec.font_size_pt == 36.)
+    });
+    assert_eq!(
+        view.read_with(cx, |studio, _| studio.metadata.revision),
+        revision + 1
+    );
+    // A refused number keeps the draft and says why, until Cancel.
+    type_into(cx, 4, "500");
+    settle(cx, &view, "refused", |studio| {
+        studio
+            .text_draft_feedback()
+            .is_some_and(|text| text.contains("letter spacing from -20 to 100"))
+    });
+    click(cx, "text-create-cancel");
+    settle(cx, &view, "cancelled", |studio| {
+        !studio.text_creation.active && studio.text_operations.load(super::Ordering::Acquire) == 0
+    });
+    let spec = selected_spec(cx, &view);
+    assert_eq!((spec.letter_spacing, spec.font_size_pt), (0., 36.));
+
+    // Serial and its settings, without opening a draft.
+    click(cx, "text-var-serial");
+    settle(cx, &view, "serial", |studio| {
+        studio
+            .selected_standalone_text()
+            .is_some_and(|spec| spec.text == "Laser{serial}" && spec.variables.is_some())
+    });
+    assert!(cx.debug_bounds("text-value-6").is_some());
 }
 
 /// Places a text with the text tool and accepts it, leaving it selected.
@@ -4714,6 +4785,14 @@ fn text_on_a_path_slides_along_it_by_its_anchor_and_flips_side(cx: &mut TestAppC
     click(cx, "text-path-flip");
     settle(cx, &view, "unflipped", |studio| {
         anchor(studio) == Some((0.5, false))
+    });
+    click(cx, "text-path-detach");
+    settle(cx, &view, "detached", |studio| {
+        studio.document.shapes.len() == 2 && studio.text_path_pair().is_some()
+    });
+    click(cx, "text-path-attach");
+    settle(cx, &view, "attached again", |studio| {
+        studio.document.shapes.len() == 1 && anchor(studio).is_some()
     });
 }
 

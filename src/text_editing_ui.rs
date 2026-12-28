@@ -160,19 +160,12 @@ impl Studio {
                 self.text_font_search_reset_pending = true;
                 self.text_focus_field = Some(FONT_SEARCH_FIELD);
             }
-            Some(TextEntryControl::More) => {
-                self.text_panel.close(TextDrawer::Sizes);
-                self.text_panel.open(TextDrawer::More);
-                self.text_creation.needs_focus = false;
-            }
             Some(TextEntryControl::Style) => {
                 self.text_panel.close(TextDrawer::Sizes);
                 self.text_panel.open(TextDrawer::Styles);
                 self.text_creation.needs_focus = false;
             }
-            Some(TextEntryControl::Size) => {
-                self.text_focus_field = Some(1);
-            }
+            Some(TextEntryControl::Field(field)) => self.text_focus_field = Some(field),
             None => {}
         }
     }
@@ -769,9 +762,12 @@ impl Studio {
                                 this.cancel_clipboard();
                                 this.text_creation.replace(field, &input.read(cx).value());
                             }
-                            InputEvent::PressEnter {
-                                secondary: true, ..
-                            } => this.commit_text_creation(cx),
+                            // Enter applies a number typed for a selected text.
+                            InputEvent::PressEnter { secondary, .. }
+                                if *secondary || this.text_creation.editing() =>
+                            {
+                                this.commit_text_creation(cx)
+                            }
                             _ => {}
                         }
                         cx.notify();
@@ -846,7 +842,7 @@ impl Studio {
                 cx.stop_propagation();
             }))
             .capture_action::<InputEscape>(cx.listener(|this,_,_,cx|{
-                if this.text_panel.is_open(TextDrawer::Sizes) || this.text_panel.is_open(TextDrawer::Styles) || this.text_panel.is_open(TextDrawer::Fonts) || this.text_panel.is_open(TextDrawer::More) {
+                if this.text_panel.is_open(TextDrawer::Sizes) || this.text_panel.is_open(TextDrawer::Styles) || this.text_panel.is_open(TextDrawer::Fonts) {
                     this.text_panel.close_all();
                 } else {
                     this.commit_text_creation(cx);
