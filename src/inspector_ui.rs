@@ -676,6 +676,8 @@ impl Studio {
             .flex_wrap()
             .gap(px(6.))
             .children(self.corner_controls(cx))
+            .children(self.shape_options(cx))
+            .children(self.code_controls(cx))
             .when(self.primitive_draft.is_some(), |row| {
                 row.child(self.primitive_parameters(cx))
             });

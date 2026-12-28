@@ -95,8 +95,7 @@ impl Studio {
                             Some(settings) => row.child(self.offset_panel(settings, cx)),
                             None if text => row.child(self.text_typography_toolbar(cx)),
                             None => row,
-                        })
-                        .children(self.code_bar(cx)),
+                        }),
                 )
                 .children(status),
         )

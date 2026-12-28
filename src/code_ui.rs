@@ -1,5 +1,5 @@
 //! QR codes and barcodes (Studio's Applications › Generator › Barcode): the
-//! rail button places one in the middle of the canvas, and a small bar edits
+//! rail button places one in the middle of the canvas, and the Object tab edits
 //! the selected code's kind, data and inversion through `set_code`.
 use super::*;
 use lasercraft::code::{CodeKind, CodeSpec, EcLevel};
@@ -92,7 +92,8 @@ impl Studio {
         }
     }
 
-    pub(super) fn code_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    /// Type, content and inversion of the selected code.
+    pub(super) fn code_controls(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let (_, spec) = self.selected_code()?;
         let input = self.code_input.clone()?;
         let chip = |id: String, label: &'static str, on: bool| {
@@ -113,9 +114,9 @@ impl Studio {
                 .child(label)
         };
         let mut bar = div()
-            .id("code-bar")
-            .h(px(30.))
+            .id("code-controls")
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(4.));
         for (i, kind) in CodeKind::ALL.into_iter().enumerate() {
@@ -133,7 +134,7 @@ impl Studio {
                 div()
                     .id("code-data")
                     .debug_selector(|| "code-data".into())
-                    .w(px(150.))
+                    .w(px(240.))
                     .h(px(25.))
                     .border_1()
                     .border_color(rgb(palette().border))

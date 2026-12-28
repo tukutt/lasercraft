@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-172 tools (* marks a required argument), full list sha256 b96058fac0be64a2538c33eb9069638f92e62e46854bad9d6c6936a03269f058
+173 tools (* marks a required argument), full list sha256 d65b8862728c7dc2ebef8daf3c46aa692bafe9fd17483beb54857c1c13251cdd
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -741,6 +741,12 @@ Set the corner radius (mm, clamped to half the shorter side; 0 is sharp) and opt
 arguments: targets*, radius*, style, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 8b791e0dca7aab34
+
+## set_line
+Set the length, the direction or both of one line in one undoable edit; its start stays put.
+arguments: id*, length_mm, angle_degrees, expected_selection_epoch
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 07e8be2faced62a7
 
 ## create_material_test_grid
 Add a material test grid as one Undo step and select it: one cell per column and row, each with its own Score, Engrave (fill), Cut or Bitmap settings (Bitmap cells are black images engraved as bitmaps; column and row parameters among power, speed, passes and focus, spaced linearly and rounded to whole numbers, or tenths of a mm for focus), plus text labels scored at 50 % and 150 mm/s. A focus test steps the focus offset: each cell's Z is the Distance plus its offset, and Process refuses a Z outside 0–33 mm. Without a position the grid is centred on the canvas; without a grid it is a Score test of power 10–100 % in 5 columns by speed 10–300 mm/s in 5 rows.

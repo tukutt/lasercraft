@@ -1399,6 +1399,17 @@ fn run_labelled_command(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::SetLine(args) => {
+            composition_guard(
+                controller,
+                &[crate::composition::SelectionTarget::Shape { id: args.id }],
+                args.expected_selection_epoch,
+            )?;
+            let changed = controller.set_line(args.id, args.length_mm, args.angle_degrees)?;
+            Ok(
+                json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
+            )
+        }
         Command::AlignTargets(args) => {
             composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
             let changed = controller.align_targets(&args.targets, args.relative_to, args.mode)?;

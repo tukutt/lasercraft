@@ -928,6 +928,9 @@ commands! {
     /// style (round, inverted_round, chamfer; omitted keeps each rectangle's) of the rectangles
     /// among explicit targets, in one undoable edit.
     SetCornerRadius(SetCornerRadiusArgs) = EDIT.guarded(),
+    /// Set the length, the direction or both of one line in one undoable edit; its start stays
+    /// put.
+    SetLine(SetLineArgs) = EDIT.guarded(),
     /// Add a material test grid as one Undo step and select it: one cell per column and row, each
     /// with its own Score, Engrave (fill), Cut or Bitmap settings (Bitmap cells are black images
     /// engraved as bitmaps; column and row parameters among power,
@@ -2665,6 +2668,26 @@ pub struct SetCornerRadiusArgs {
     pub radius: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<crate::corners::CornerStyle>,
+    /// Optional selection guard: ordered normalized targets and epoch must match.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetLineArgs {
+    #[schemars(range(min = 1))]
+    pub id: u64,
+    /// New length in millimetres, greater than zero; omitted keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_mm: Option<f64>,
+    /// New direction from the start, in degrees clockwise from pointing right; omitted keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle_degrees: Option<f64>,
     /// Optional selection guard: ordered normalized targets and epoch must match.
     #[serde(
         default,

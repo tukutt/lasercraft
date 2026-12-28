@@ -690,7 +690,15 @@ fn adds_a_qr_code_and_edits_it_into_a_barcode(cx: &mut TestAppContext) {
             Some(lasercraft::material_context::VectorOperation::Fill)
         );
     });
-    // Type new data and press Enter.
+    // Type new data and press Enter, in the panel rather than the toolbar.
+    let panel = bounds(cx, "properties-panel");
+    for selector in ["code-kind-0", "code-kind-4", "code-data", "code-invert"] {
+        let control = bounds(cx, selector);
+        assert!(
+            control.left() >= panel.left() && control.right() <= panel.right(),
+            "{selector}: {control:?} {panel:?}"
+        );
+    }
     click(cx, "code-data");
     cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("400638133393");
@@ -716,6 +724,98 @@ fn adds_a_qr_code_and_edits_it_into_a_barcode(cx: &mut TestAppContext) {
     settle(cx, &view, "inverted", |studio| {
         studio.selected_code().is_some_and(|(_, spec)| spec.invert)
     });
+}
+
+/// The Object tab holds the options of a line, a path and a group.
+#[gpui::test]
+fn the_object_tab_shows_line_path_and_group_options(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let select = |cx: &mut VisualTestContext, targets: serde_json::Value| {
+        let wanted = targets.as_array().unwrap().len();
+        action(
+            &handle,
+            "select_targets",
+            json!({"targets":targets,"change":"replace"}),
+        );
+        let epoch = handle.editor().vector.selection_epoch;
+        settle(cx, &view, "selected", |s| {
+            s.selection.observed.targets.len() == wanted && s.selection.observed.epoch == epoch
+        });
+    };
+    let shape = |id: u64| json!({"kind":"shape","id":id});
+    let line = action(
+        &handle,
+        "create_line",
+        json!({"start":{"x":50,"y":60},"end_point":{"x":30,"y":40},
+            "expected_selection_epoch":handle.editor().vector.selection_epoch}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    select(cx, json!([shape(line)]));
+    let measure = |s: &Studio| {
+        s.document
+            .shapes
+            .iter()
+            .find(|s| s.id() == line)
+            .unwrap()
+            .line_measure()
+            .unwrap()
+    };
+    let type_into = |cx: &mut VisualTestContext, selector: &str, value: &str| {
+        click(cx, selector);
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    };
+    type_into(cx, "line-length", "20");
+    settle(cx, &view, "length", |s| (measure(s).0 - 20.).abs() < 1e-9);
+    type_into(cx, "line-angle", "-45");
+    settle(cx, &view, "angle", |s| (measure(s).1 + 45.).abs() < 1e-9);
+    let revision = handle.metadata().revision;
+    type_into(cx, "line-length", "0");
+    view.read_with(cx, |s, _| {
+        assert_eq!(s.message, "Enter a line length above 0 mm");
+        assert!((measure(s).0 - 20.).abs() < 1e-9);
+    });
+    // Leaving the refused text and coming back changes nothing.
+    click(cx, "properties-tab-machine");
+    click(cx, "line-angle");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(handle.metadata().revision, revision);
+
+    // A path says what it is and opens the node editor.
+    let path = handle
+        .add_path(vec![
+            lasercraft::model::Point { x: 100., y: 100. },
+            lasercraft::model::Point { x: 120., y: 100. },
+            lasercraft::model::Point { x: 120., y: 130. },
+        ])
+        .unwrap();
+    select(cx, json!([shape(path)]));
+    assert!(cx.debug_bounds("line-length").is_none());
+    bounds(cx, "path-facts");
+    click(cx, "path-edit-nodes");
+    assert!(view.read_with(cx, |s, _| s.pen.edit.is_some()));
+    bounds(cx, "node-toolbar");
+    view.update(cx, |s, _| s.finish_node_edit());
+
+    action(
+        &handle,
+        "group_targets",
+        json!({"targets":[shape(line), shape(path)]}),
+    );
+    settle(cx, &view, "grouped", |s| {
+        matches!(
+            s.selection.observed.targets.as_slice(),
+            [lasercraft::composition::SelectionTarget::Group { .. }]
+        )
+    });
+    bounds(cx, "group-count");
+    click(cx, "group-ungroup");
+    settle(cx, &view, "ungrouped", |s| s.document.groups.is_empty());
+    assert!(cx.debug_bounds("group-ungroup").is_none());
 }
 
 fn action(handle: &SessionHandle, name: &str, args: serde_json::Value) -> serde_json::Value {

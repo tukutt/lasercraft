@@ -502,6 +502,7 @@ impl SessionHandle {
                 | Command::MoveObjects(_)
                 | Command::AlignTargets(_)
                 | Command::SetCornerRadius(_)
+                | Command::SetLine(_)
                 | Command::DistributeTargets(_)
                 | Command::ArrayTargets(_)
                 | Command::NestTargets(_)

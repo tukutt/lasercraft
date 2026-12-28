@@ -76,6 +76,7 @@ mod recipe_ui;
 mod recovery_ui;
 mod selection_toolbar_ui;
 mod selection_ui;
+mod shape_options_ui;
 mod sheet_tabs_ui;
 mod shortcuts_ui;
 mod snapping_ui;
@@ -1479,6 +1480,8 @@ struct Studio {
     transform_subscriptions: Vec<Subscription>,
     /// The selected rectangle's corner radius.
     corner_field: Option<length_field_ui::LengthField>,
+    /// The selected line's length and direction.
+    line_fields: Option<shape_options_ui::LineFields>,
     /// The Offset panel's distance.
     offset_field: Option<length_field_ui::LengthField>,
     /// Corners the Rectangle tool gives new rectangles: the last ones set.
@@ -1955,6 +1958,7 @@ impl Studio {
             transform_inputs: None,
             transform_subscriptions: Vec::new(),
             corner_field: None,
+            line_fields: None,
             offset_field: None,
             rectangle_corners: Default::default(),
             transform_aspect: false,
@@ -4105,6 +4109,7 @@ impl Render for Studio {
         self.request_text_font_inventory(cx);
         self.ensure_transform_inputs(window, cx);
         self.ensure_corner_input(window, cx);
+        self.ensure_line_fields(window, cx);
         self.ensure_offset_field(window, cx);
         if !FIRST_RENDER.swap(true, Ordering::Relaxed) {
             eprintln!("Lasercraft GPUI: first Studio::render");

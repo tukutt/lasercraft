@@ -734,14 +734,17 @@ impl Studio {
             .when(enabled, |el| {
                 el.cursor_pointer()
                     .hover(|el| el.bg(rgb(palette().window)))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.begin_node_edit();
-                        if let Some(focus) = this.drawing_focus.as_ref() {
-                            focus.focus(window, cx);
-                        }
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_node_edit(window, cx)))
             })
+    }
+
+    /// Start editing nodes and give the canvas the keyboard.
+    pub(crate) fn open_node_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_node_edit();
+        if let Some(focus) = self.drawing_focus.as_ref() {
+            focus.focus(window, cx);
+        }
+        cx.notify();
     }
 
     /// Studio's node editing toolbar, in place of the selection toolbar.
