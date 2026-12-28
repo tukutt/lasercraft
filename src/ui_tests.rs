@@ -748,6 +748,18 @@ fn adds_a_qr_code_and_edits_it_into_a_barcode(cx: &mut TestAppContext) {
         studio.message.contains("EAN-8 can't encode")
     });
     assert_eq!(code(cx).unwrap().kind, CodeKind::Ean13);
+    // The same digits as a Data Matrix, then as a UPC-A they don't fit.
+    click(cx, "code-kind-5");
+    settle(cx, &view, "data matrix", |studio| {
+        studio
+            .selected_code()
+            .is_some_and(|(_, spec)| spec.kind == CodeKind::DataMatrix)
+    });
+    click(cx, "code-kind-6");
+    settle(cx, &view, "UPC-A refused", |studio| {
+        studio.message.contains("UPC-A can't encode")
+    });
+    assert_eq!(code(cx).unwrap().kind, CodeKind::DataMatrix);
     click(cx, "code-invert");
     settle(cx, &view, "inverted", |studio| {
         studio.selected_code().is_some_and(|(_, spec)| spec.invert)

@@ -32,7 +32,7 @@ an AI assistant can work on the same project you see on screen.
 
 - **Design.** Draw shapes, text in any installed font and single-line text for
   scoring. Import SVG, DXF, PDF and bitmaps, trace a bitmap into paths, and add
-  QR codes and barcodes. Group, align, distribute, array, nest and arrange
+  QR codes, Data Matrix codes and barcodes. Group, align, distribute, array, nest and arrange
   objects, and split a project across several sheets.
 - **Templates and generators.** Start from editable boxes, coasters, gift tags
   and place mats, or generate a box, a jigsaw puzzle or a living hinge to size.

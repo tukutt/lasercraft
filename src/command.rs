@@ -1021,7 +1021,7 @@ commands! {
     /// rectangle takes it upright). The kept pixels stay where they were. One undoable edit;
     /// `changed` is false, with no history, when nothing would be cut.
     CropBitmap(CropBitmapArgs) = NONE.guarded(),
-    /// Add a QR code or barcode `width_mm` wide, centred on `center`, and select it. One undoable
+    /// Add a QR or Data Matrix code or a barcode `width_mm` wide, centred on `center`, and select it. One undoable
     /// edit; data the symbology can't encode is refused with what it takes.
     AddCode(AddCodeArgs) = NONE.guarded(),
     /// Change a QR code or barcode's kind, data, error correction or inversion; it keeps its width,

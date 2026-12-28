@@ -128,9 +128,27 @@ fn codes_engrave_score_and_export_like_filled_shapes() {
     assert!(svg.contains("fill=\"#000\""), "{svg}");
 }
 
+/// The code as the laser marks it: ink black on white, inverted ones turned
+/// back, as they are for materials that engrave light.
+fn drawn(controller: &Controller, invert: bool) -> image::GrayImage {
+    let view = lasercraft::composition::TargetBounds {
+        x: 70.,
+        y: 50.,
+        width: 60.,
+        height: 60.,
+    };
+    let picture = lasercraft::picture::render(controller.document(), view, None, 1200);
+    // 20 pixels a millimetre, so rounding doesn't distort the thinnest bars.
+    // Only ink counts, without the bed grid.
+    let mut image = image::load_from_memory(&picture.png).unwrap().to_luma8();
+    for pixel in image.pixels_mut() {
+        pixel.0[0] = if (pixel.0[0] < 128) != invert { 0 } else { 255 };
+    }
+    image
+}
+
 /// A new QR engraves filled (a scored outline doesn't scan) and its picture
-/// decodes back to the data, for every error-correction level and inverted
-/// (inverted codes are for materials that engrave light).
+/// decodes back to the data, for every error-correction level and inverted.
 #[test]
 fn new_qr_codes_are_filled_and_scan() {
     for (level, invert) in [
@@ -148,21 +166,64 @@ fn new_qr_codes_are_filled_and_scan() {
         );
         let document = controller.document();
         assert_eq!(document.vector_operation(id), Some(VectorOperation::Fill));
-        let view = lasercraft::composition::TargetBounds {
-            x: 70.,
-            y: 50.,
-            width: 60.,
-            height: 60.,
-        };
-        let picture = lasercraft::picture::render(document, view, None, 600);
-        // Only ink counts: what the laser marks, without the bed grid.
-        let mut image = image::load_from_memory(&picture.png).unwrap().to_luma8();
-        for pixel in image.pixels_mut() {
-            pixel.0[0] = if (pixel.0[0] < 128) != invert { 0 } else { 255 };
-        }
-        let mut prepared = rqrr::PreparedImage::prepare(image);
+        let mut prepared = rqrr::PreparedImage::prepare(drawn(&controller, invert));
         let grids = prepared.detect_grids();
         assert_eq!(grids.len(), 1, "{level} {invert}");
         assert_eq!(grids[0].decode().unwrap().1, data, "{level} {invert}");
     }
+}
+
+/// Every other kind, read back from its picture by a reader that shares no
+/// code with what drew it.
+#[test]
+fn data_matrix_codes_and_barcodes_scan() {
+    use rxing::BarcodeFormat as F;
+    let long = "Lot 2026-12, part 7/42: ".repeat(8);
+    for (kind, format, data, read) in [
+        ("data_matrix", F::DATA_MATRIX, "A1", "A1"),
+        ("data_matrix", F::DATA_MATRIX, "123456", "123456"),
+        ("data_matrix", F::DATA_MATRIX, "Pièce n° 7", "Pièce n° 7"),
+        ("data_matrix", F::DATA_MATRIX, &long, &long),
+        // The check digit is added, or checked when given.
+        ("upc_a", F::UPC_A, "03600029145", "036000291452"),
+        ("upc_a", F::UPC_A, "036000291452", "036000291452"),
+        ("ean13", F::EAN_13, "400638133393", "4006381333931"),
+        ("ean8", F::EAN_8, "9638507", "96385074"),
+        ("code128", F::CODE_128, "LASER-42", "LASER-42"),
+        ("code39", F::CODE_39, "LASER-42", "LASER-42"),
+    ] {
+        for invert in [false, true] {
+            let mut controller = Controller::new();
+            add(
+                &mut controller,
+                json!({"kind": kind, "data": data, "invert": invert}),
+            );
+            let image = drawn(&controller, invert);
+            let (width, height) = image.dimensions();
+            let result =
+                rxing::helpers::detect_in_luma(image.into_raw(), width, height, Some(format))
+                    .unwrap_or_else(|e| panic!("{kind} {data} {invert}: {e}"));
+            assert_eq!(result.getText(), read, "{kind} {invert}");
+        }
+    }
+}
+
+#[test]
+fn a_upc_a_with_a_wrong_check_digit_or_length_is_refused() {
+    let mut controller = Controller::new();
+    let before = controller.json().unwrap();
+    for data in ["036000291453", "0360002914", "4006381333931", "0360002914A"] {
+        let error = run_action(
+            &mut controller,
+            "add_code",
+            json!({"spec": {"kind": "upc_a", "data": data}, "center": {"x": 50, "y": 50}, "width_mm": 20}),
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("UPC-A can't encode") && error.message.contains("check digit"),
+            "{}",
+            error.message
+        );
+    }
+    assert_eq!(controller.json().unwrap(), before);
 }

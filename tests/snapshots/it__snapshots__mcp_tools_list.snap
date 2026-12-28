@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-175 tools (* marks a required argument), full list sha256 5a2f873987e74ab3d1b8958a02259e65e8c431f20f512dc03a7fd0cb6a0cc57f
+175 tools (* marks a required argument), full list sha256 4be32aa542bcd154223419aeb4e298d280bb071c65ded08e62fabfcc9368af00
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -881,16 +881,16 @@ annotations: none
 schema sha256: 1aaf7c4c7b8f3efd
 
 ## add_code
-Add a QR code or barcode `width_mm` wide, centred on `center`, and select it. One undoable edit; data the symbology can't encode is refused with what it takes.
+Add a QR or Data Matrix code or a barcode `width_mm` wide, centred on `center`, and select it. One undoable edit; data the symbology can't encode is refused with what it takes.
 arguments: spec*, center*, width_mm*, expected_selection_epoch
 annotations: none
-schema sha256: 62c142655b03b954
+schema sha256: c08a9d4d680d1e7a
 
 ## set_code
 Change a QR code or barcode's kind, data, error correction or inversion; it keeps its width, direction and centre. One undoable edit; an exact no-op adds no history.
 arguments: id*, spec*, expected_selection_epoch
 annotations: none
-schema sha256: 54445b1e2d512678
+schema sha256: 3ee6880b8ce46f73
 
 ## edit_path
 Studio's node editor: one edit of a vector shape's nodes, addressed by contour and node index in world millimetres (read them with `path_nodes`). A shape that is not yet a path (rectangle, ellipse, polygon, line…) becomes one on its first node edit. One undoable edit.

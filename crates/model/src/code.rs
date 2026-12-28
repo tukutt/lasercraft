@@ -1,4 +1,4 @@
-//! QR codes and 1D barcodes as editable objects (Studio's "Barcode"
+//! QR and Data Matrix codes and 1D barcodes as editable objects (Studio's "Barcode"
 //! generator): the spec is saved and the filled outline is drawn from it.
 use crate::compound::{CompoundOutline, OutlineContour};
 use crate::curves::CurveSegment;
@@ -14,14 +14,16 @@ pub struct CodeSpec {
     pub kind: CodeKind,
     /// The encoded text. Each symbology takes its own characters: EAN digits
     /// (the check digit is added, or checked when given), Code 39 capitals,
-    /// digits and `-. $/+%`, Code 128 printable ASCII, QR any text.
+    /// digits and `-. $/+%`, Code 128 printable ASCII, UPC-A digits like EAN,
+    /// QR and Data Matrix any text.
     #[schemars(length(min = 1, max = 1024))]
     pub data: String,
     /// QR error correction; other kinds ignore it.
     #[serde(default, skip_serializing_if = "EcLevel::is_m")]
     pub ec_level: EcLevel,
     /// Engrave the background and leave the modules, with a quiet zone (4
-    /// modules for QR, 10 for barcodes), for materials that mark light.
+    /// modules for QR, 1 for Data Matrix, 10 for barcodes), for materials that
+    /// mark light.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub invert: bool,
 }
@@ -37,15 +39,21 @@ pub enum CodeKind {
     Code39,
     Ean13,
     Ean8,
+    /// The square symbols, smaller than a QR code for the same text.
+    DataMatrix,
+    /// An EAN-13 whose first digit, 0, is left out.
+    UpcA,
 }
 
 impl CodeKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Qr,
         Self::Code128,
         Self::Code39,
         Self::Ean13,
         Self::Ean8,
+        Self::DataMatrix,
+        Self::UpcA,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -54,6 +62,8 @@ impl CodeKind {
             Self::Code39 => "Code 39",
             Self::Ean13 => "EAN-13",
             Self::Ean8 => "EAN-8",
+            Self::DataMatrix => "Data Matrix",
+            Self::UpcA => "UPC-A",
         }
     }
     fn takes(self) -> &'static str {
@@ -63,6 +73,8 @@ impl CodeKind {
             Self::Code39 => "capital letters, digits, spaces and - . $ / + %",
             Self::Ean13 => "12 digits, or 13 with the right check digit",
             Self::Ean8 => "7 digits, or 8 with the right check digit",
+            Self::DataMatrix => "up to 1024 characters, fewer with accents or emoji",
+            Self::UpcA => "11 digits, or 12 with the right check digit",
         }
     }
 }
@@ -132,6 +144,23 @@ impl CodeSpec {
                     quiet: 4,
                 });
             }
+            CodeKind::DataMatrix => {
+                let squares = datamatrix::SymbolList::default().enforce_square();
+                let code = datamatrix::DataMatrix::encode_str(&self.data, squares)
+                    .map_err(|_| refuse())?
+                    .bitmap();
+                let (columns, rows) = (code.width(), code.height());
+                let mut dark = vec![false; columns * rows];
+                for (x, y) in code.pixels() {
+                    dark[y * columns + x] = true;
+                }
+                return Ok(Modules {
+                    columns,
+                    rows,
+                    dark,
+                    quiet: 1,
+                });
+            }
             CodeKind::Code128 => {
                 // barcoders names the starting character set; B covers
                 // printable ASCII.
@@ -144,6 +173,9 @@ impl CodeSpec {
             CodeKind::Code39 => barcoders::sym::code39::Code39::new(&self.data).map(|c| c.encode()),
             CodeKind::Ean13 => barcoders::sym::ean13::EAN13::new(&self.data).map(|c| c.encode()),
             CodeKind::Ean8 => barcoders::sym::ean8::EAN8::new(&self.data).map(|c| c.encode()),
+            CodeKind::UpcA => {
+                barcoders::sym::ean13::EAN13::new(format!("0{}", self.data)).map(|c| c.encode())
+            }
         }
         .map_err(|_| refuse())?;
         // Bars are 0.4 of the symbol's width tall, at least 20 modules.
@@ -326,6 +358,7 @@ mod tests {
             let data = match kind {
                 CodeKind::Ean13 => "400638133393",
                 CodeKind::Ean8 => "9638507",
+                CodeKind::UpcA => "03600029145",
                 _ => "LASER-42",
             };
             let plain = spec(kind, data);
