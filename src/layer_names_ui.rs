@@ -295,8 +295,10 @@ impl Studio {
                     .debug_selector(move || format!("{id}-{layer}"))
                     .max_w_full()
                     .flex()
+                    // The settings go under a name they have no room beside.
+                    .flex_wrap()
                     .items_center()
-                    .gap(px(6.))
+                    .gap_x(px(6.))
                     .child(swatch(layer))
                     .child(
                         div()
@@ -306,9 +308,10 @@ impl Studio {
                             .child(tr_name(&row.title)),
                     )
                     .child(
-                        // Long ones go on over a second line.
-                        div().min_w_0().text_color(rgb(palette().text_muted)).child(
-                            if row.operations.is_empty() {
+                        div()
+                            .max_w_full()
+                            .text_color(rgb(palette().text_muted))
+                            .child(if row.operations.is_empty() {
                                 format!(
                                     "{} · {}",
                                     tr(self.document.tool.operation_label(row.operation)),
@@ -325,8 +328,7 @@ impl Studio {
                                     })
                                     .collect::<Vec<_>>()
                                     .join(tr(", then "))
-                            },
-                        ),
+                            }),
                     ),
             );
         }

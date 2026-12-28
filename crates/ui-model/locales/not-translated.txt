@@ -10,9 +10,6 @@ Option+
 String
 Autosave: on
 Autosave: off
-Vec::is_empty
-BTreeSet::is_empty
-WarpDirection::is_horizontal
 # Dithering methods, named after people.
 Jarvis
 Bayer
@@ -96,3 +93,49 @@ Operator reported · attempt {a} · candidate {b} · source {c} revision {d}
 Archive {a} · program {b}
 Local report revision {a} · application recording time {b:?} ms since Unix epoch
 Attempt {} · phase {:?} · {} · sent {} / {} archive bytes
+# Names in PDF, LightBurn and other files.
+XObject
+Subtype
+Height
+SMask
+DeviceRGB
+Page
+Parent
+Contents
+Resources
+Pages
+Kids
+Catalog
+Root
+MirrorX
+MirrorY
+Value
+VertID
+PrimID
+Data
+Shape
+Children
+Str
+Rect
+MaskID
+XForm
+CutSetting_Img
+Scan+Cut
+C{index:02}
+{POINTS_PER_MM:.9} 0 0 -{POINTS_PER_MM:.9} {:.6} {:.6} cm {LINE_MM} w 4 M\n
+ (LightBurn: {})
+Mid
+Max
+# Names saved in the project.
+Kerf test strips
+Kerf test frame
+Puzzle border
+Puzzle cuts
+Kerf {text} {name}
+Kerf labels
+Slot labels
+Layer {layer}
+Sheet 1
+# Read by the CLI and MCP only.
+Layer must be a colour number from 1 to 16
+Layers must be listed once each
