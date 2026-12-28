@@ -2,6 +2,12 @@
 //! selection and estimates, placement, marking, mark area and Distance.
 use super::*;
 
+/// A preparation waits this long for one of the app's own reads; each ends
+/// within its 8 s transport limit.
+pub(super) fn short_read_deadline() -> Instant {
+    Instant::now() + Duration::from_secs(9)
+}
+
 pub(super) struct JobState {
     pub(super) upload_candidate: Option<Arc<PreparedUpload>>,
     pub(super) repeat_candidate_origin: Option<RepeatCandidateOrigin>,
@@ -1382,6 +1388,29 @@ impl SessionHandle {
         Ok(epoch)
     }
 
+    /// Starts one step of a preparation, waiting while only one of the app's
+    /// own short reads is in the way. A job, upload, frame, measurement or
+    /// marking refuses at once.
+    pub(super) fn after_short_reads<T>(
+        &self,
+        deadline: Instant,
+        validate: &impl Fn() -> Result<(), ActionError>,
+        mut start: impl FnMut() -> Result<T, DeviceError>,
+    ) -> Result<T, ActionError> {
+        loop {
+            validate()?;
+            match start() {
+                Err(DeviceError::Busy) if self.device.busy_with_short_read() => {
+                    if Instant::now() >= deadline {
+                        return Err(placement_error(Refused("process_telemetry_wait_timeout")));
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                result => return result.map_err(placement_error),
+            }
+        }
+    }
+
     pub(super) fn read_ordinary_calibration(
         &self,
         document_id: &str,
@@ -1412,15 +1441,14 @@ impl SessionHandle {
             }
             (connection.epoch, state.job.preparation_distance.clone())
         };
-        if let Some(cancel) = cancellation {
-            cancel.check()?;
-        }
+        let validate = || cancellation.map_or(Ok(()), |cancel| cancel.check());
+        validate()?;
         let (wall_ms, monotonic) = distance
             .accepted_clock
             .ok_or_else(|| placement_error(Refused("placement_distance_stale")))?;
-        self.device
-            .refresh_frame_position(epoch)
-            .map_err(placement_error)?;
+        self.after_short_reads(short_read_deadline(), &validate, || {
+            self.device.refresh_frame_position(epoch)
+        })?;
         let deadline = std::time::Instant::now() + Duration::from_secs(12);
         loop {
             if let Some(cancel) = cancellation {
@@ -1454,10 +1482,10 @@ impl SessionHandle {
         })?;
         // Before the binding below, whose lease holds the device lock.
         let reviewed_head = ReviewedInstalledHead::laser(self.device.module_power_w());
-        let (lease, record) = self
-            .device
-            .bind_current_placement(&observed.observation_id, epoch)
-            .map_err(placement_error)?;
+        let (lease, record) = self.after_short_reads(short_read_deadline(), &validate, || {
+            self.device
+                .bind_current_placement(&observed.observation_id, epoch)
+        })?;
         let clock = PlacementClock::now().map_err(placement_error)?;
         let verified = record
             .verified(reviewed_head, clock)
@@ -1552,10 +1580,10 @@ impl SessionHandle {
         }
         // Include admission/queueing in the preparation's wait budget.
         let deadline = Instant::now() + Duration::from_secs(12);
-        let ticket = self
-            .device
-            .begin_preparation_settings_read(connection.epoch)
-            .map_err(placement_error)?;
+        let ticket = self.after_short_reads(short_read_deadline(), &validate_source, || {
+            self.device
+                .begin_preparation_settings_read(connection.epoch)
+        })?;
         self.wait_ordinary_air_settings(ticket, validate_source, deadline)
     }
 
@@ -1700,9 +1728,22 @@ impl SessionHandle {
                 },
             ))
         };
-        // Optional telemetry may already own one read when Process is clicked.
-        // Drain only that read, while preventing fresh polls from jumping ahead
+        // The app may be in one of its own short reads when Process is clicked.
+        // Wait for that read, while preventing fresh polls from jumping ahead
         // of the settings/calibration sequence. Never retry an admitted command.
+        let validate = || {
+            if let Some(cancellation) = cancellation {
+                cancellation.check()?;
+            }
+            let state = self.state();
+            Self::check_upload_source(&state, document_id, revision)?;
+            if state.job.ordinary_selection_revision != expected_selection_revision
+                || state.job.preparation_distance.revision != expected_preparation_revision
+            {
+                return Err(placement_error(Refused("stale_process_preparation")));
+            }
+            Ok(())
+        };
         let _read_priority = if let Some((true, expected)) = observed_air_connection
             .filter(|(_, connection)| connection.state == ConnectionState::Connected)
         {
@@ -1710,34 +1751,16 @@ impl SessionHandle {
                 .device
                 .prioritize_preparation_reads(expected.epoch)
                 .map_err(placement_error)?;
-            let deadline = Instant::now() + Duration::from_secs(9);
-            loop {
-                if let Some(cancellation) = cancellation {
-                    cancellation.check()?;
-                }
-                {
-                    let state = self.state();
-                    Self::check_upload_source(&state, document_id, revision)?;
-                    if state.job.ordinary_selection_revision != expected_selection_revision
-                        || state.job.preparation_distance.revision != expected_preparation_revision
-                    {
-                        return Err(placement_error(Refused("stale_process_preparation")));
-                    }
-                }
+            self.after_short_reads(short_read_deadline(), &validate, || {
                 let current = self.device.connection_snapshot();
                 if current.epoch != expected.epoch || current.state != ConnectionState::Connected {
-                    return Err(placement_error(Refused("placement_owner_changed")));
+                    return Err(Refused("placement_owner_changed"));
                 }
                 match current.pending_operation {
-                    None => break,
-                    Some(operation) if operation.is_passive_telemetry() => {}
-                    Some(_) => return Err(placement_error(Refused("device_busy"))),
+                    None => Ok(()),
+                    Some(_) => Err(DeviceError::Busy),
                 }
-                if Instant::now() >= deadline {
-                    return Err(placement_error(Refused("process_telemetry_wait_timeout")));
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            })?;
             Some(priority)
         } else {
             None

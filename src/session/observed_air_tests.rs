@@ -272,8 +272,13 @@ fn observed_air_pending_and_failed_read_retire_candidate_then_recover() {
     let first = prepare(&handle).unwrap();
     handle.refresh_device_settings_connected(1).unwrap();
     assert!(!current(&handle, &first));
-    assert_eq!(prepare(&handle).unwrap_err().code, "device_busy");
+    // A preparation waits for that read, and refuses once it failed.
+    let waiting = spawn_preparation(&handle, Arc::default());
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!waiting.is_finished());
     handle.device.complete_settings_for_test(&receiver, None);
+    let refused = waiting.join().unwrap().unwrap_err();
+    assert_eq!(refused.code, "placement_owner_changed");
     assert!(!current(&handle, &first));
     assert_eq!(
         prepare(&handle).unwrap_err().code,
@@ -562,6 +567,76 @@ fn observed_air_automatic_read_prepares_missing_cache_all_operations() {
         assert_eq!(requests(&handle), [if kind == "cut" { 4 } else { 1 }]);
         assert!(current(&handle, &prepared));
     }
+}
+
+/// Process pressed during one of the app's own short reads waits for it; the
+/// read is neither cancelled nor replaced.
+#[test]
+fn preparation_waits_for_a_short_read_and_refuses_any_other_work_at_once() {
+    use crate::device::PendingOperation::*;
+    for read in [
+        Identity,
+        Runtime,
+        Settings,
+        FramePosition,
+        HardwarePosition,
+        HotPenCalibration,
+        DeviceDetails,
+    ] {
+        let (handle, receiver, _fixture_owner) = fixture("cut");
+        observe(&handle, &receiver, 4, 1, "on", false);
+        handle.device.hold_for_test(read);
+        let worker = spawn_preparation(&handle, Arc::default());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!worker.is_finished(), "{read:?} was not waited for");
+        let pending = handle.device_connection_snapshot().pending_operation;
+        assert_eq!(pending, Some(read));
+        handle.device.release_hold_for_test();
+        let prepared = worker.join().unwrap().unwrap();
+        assert!(current(&handle, &prepared), "{read:?}");
+    }
+    for work in [Upload, Frame, Marking, AutomaticDistance, Firmware] {
+        let (handle, receiver, _fixture_owner) = fixture("cut");
+        observe(&handle, &receiver, 4, 1, "on", false);
+        handle.device.hold_for_test(work);
+        let started = Instant::now();
+        assert_eq!(prepare(&handle).unwrap_err().code, "device_busy");
+        assert!(started.elapsed() < Duration::from_secs(1), "{work:?}");
+        let pending = handle.device_connection_snapshot().pending_operation;
+        assert_eq!(pending, Some(work));
+        assert!(handle.state.lock().job.upload_candidate.is_none());
+        handle.device.release_hold_for_test();
+        assert!(current(&handle, &prepare(&handle).unwrap()));
+    }
+}
+
+/// A read can also start between two steps of a preparation. Each step waits
+/// for it, within a limit, and stops when the preparation is cancelled.
+#[test]
+fn every_preparation_step_waits_for_a_short_read_within_a_limit() {
+    use crate::device::PendingOperation::*;
+    let (handle, _receiver, _fixture_owner) = fixture("cut");
+    let read_position = |deadline, validate: &dyn Fn() -> Result<(), ActionError>| {
+        handle.after_short_reads(deadline, &|| validate(), || {
+            handle.device.refresh_frame_position(1)
+        })
+    };
+    let soon = || Instant::now() + Duration::from_millis(50);
+    handle.device.hold_for_test(Settings);
+    let late = read_position(soon(), &|| Ok(())).unwrap_err();
+    assert_eq!(late.code, "process_telemetry_wait_timeout");
+    let stop = || Err(ActionError::new("process_preparation_cancelled", "stop"));
+    let cancelled = read_position(job::short_read_deadline(), &stop).unwrap_err();
+    assert_eq!(cancelled.code, "process_preparation_cancelled");
+    std::thread::scope(|scope| {
+        let step = scope.spawn(|| read_position(job::short_read_deadline(), &|| Ok(())));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!step.is_finished());
+        handle.device.release_hold_for_test();
+        step.join().unwrap().unwrap();
+    });
+    let pending = handle.device_connection_snapshot().pending_operation;
+    assert_eq!(pending, Some(FramePosition));
 }
 
 #[test]

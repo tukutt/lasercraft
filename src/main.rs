@@ -397,7 +397,7 @@ fn plain_summary(message: &str) -> &str {
         // The engine already words these refusals for people.
         "job_outside_bed" | "job_kerf_too_large" | "job_focus_out_of_range" => detail,
         "process_telemetry_wait_timeout" => {
-            "The device's head-position read did not finish. Check the connection, then try Process again."
+            "The app was still reading the machine. Check the connection, then try Process again."
         }
         "fill_unsupported_settings" => {
             "Engrave settings are not supported yet. Go Back and use one pass with Kerf offset and Defocus off."

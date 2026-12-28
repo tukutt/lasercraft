@@ -2880,17 +2880,22 @@ fn preparation_priority_drains_runtime_telemetry_and_holds_off_new_polls() {
         Ok(ReadOutcome::Runtime(public_identity(), public_runtime())),
     );
 
-    // Other device work still refuses preparation.
+    // Any other short read is waited for as well; other work refuses.
     controller.refresh_connected(1).unwrap();
-    assert_eq!(
-        controller.prioritize_preparation_reads(1).err(),
-        Some(crate::device_error::DeviceError::Busy)
-    );
+    drop(controller.prioritize_preparation_reads(1).unwrap());
+    assert!(controller.busy_with_short_read());
     let identity = receiver._receiver.recv().unwrap();
     controller.connected_read_complete(
         identity.flight,
         Ok(ReadOutcome::Identity(public_identity())),
     );
+    controller.hold_for_test(PendingOperation::Upload);
+    assert_eq!(
+        controller.prioritize_preparation_reads(1).err(),
+        Some(DeviceError::Busy)
+    );
+    assert!(!controller.busy_with_short_read());
+    controller.release_hold_for_test();
     // The preparation's own settings read is still admitted.
     let _priority = controller.prioritize_preparation_reads(1).unwrap();
     controller.begin_preparation_settings_read(1).unwrap();

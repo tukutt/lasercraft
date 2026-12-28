@@ -225,21 +225,26 @@ fn changed_source_while_waiting_never_prepares_and_releases_priority() {
 }
 
 #[test]
-fn explicit_settings_read_busy_is_not_retried_or_adopted() {
+fn explicit_settings_read_is_waited_for_and_never_repeated() {
     let f = Fixture::new();
     let activation = f.host.hold_output(true).unwrap();
     f.session
         .refresh_device_settings_connected(f.session.device_connection_snapshot().epoch)
         .unwrap();
     f.host.held_output_receipt(activation).unwrap();
+    let read = f.session.device_settings_snapshot().attempt_id;
     let (task, rx) = f.begin();
-    let error = rx
-        .recv_timeout(Duration::from_secs(1))
-        .unwrap()
-        .unwrap_err();
-    assert_eq!(error.code, "device_busy");
-    task.join().unwrap();
+    assert!(
+        matches!(
+            rx.recv_timeout(Duration::from_millis(200)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ),
+        "Process must wait rather than expose device_busy"
+    );
     f.host.hold_output(false).unwrap();
+    rx.recv_timeout(Duration::from_secs(9)).unwrap().unwrap();
+    task.join().unwrap();
+    assert_eq!(f.session.device_settings_snapshot().attempt_id, read);
     f.until(|| {
         f.session
             .device_connection_snapshot()

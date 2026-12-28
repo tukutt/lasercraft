@@ -405,7 +405,7 @@ fn home_invalidates_old_distance_before_motion_and_completes_without_measurement
     let handle = owner.client();
     assert!(handle.with_state(|s| s.job.preparation_distance.candidate().is_some()));
     assert!(
-        guard.commit_motion(|| true).is_err(),
+        guard.commit_motion(|| true, || ()).is_err(),
         "read-only preflight is not homing completion"
     );
     guard.set_phase(AutomaticDistancePhase::Homing);
@@ -418,7 +418,7 @@ fn home_invalidates_old_distance_before_motion_and_completes_without_measurement
         );
     });
     assert!(guard.with_current_source(|| Ok(())).is_ok());
-    guard.commit_motion(|| true).unwrap();
+    guard.commit_motion(|| true, || ()).unwrap();
     handle.with_state(|s| {
         assert_eq!(s.job.preparation_distance.revision, 2);
         assert!(s.job.preparation_distance.value_mm.is_none());
@@ -430,9 +430,37 @@ fn home_invalidates_old_distance_before_motion_and_completes_without_measurement
     });
     assert!(guard.with_current_source(|| Ok(())).is_err());
     assert!(
-        guard.commit_motion(|| true).is_err(),
+        guard.commit_motion(|| true, || ()).is_err(),
         "duplicate completion must be stale"
     );
+}
+
+/// "Complete" or "failed" and the free device appear together: whoever sees
+/// the end of a measurement can use the machine at once.
+#[test]
+fn a_finished_head_movement_is_published_while_the_device_is_released() {
+    for failed in [false, true] {
+        let (owner, guard) = home_guard_fixture();
+        let handle = owner.client();
+        guard.set_phase(AutomaticDistancePhase::Homing);
+        let mut released = false;
+        // The session is held, so nobody can read the new phase before this.
+        let release = || {
+            assert!(handle.state.try_lock().is_none());
+            released = true;
+        };
+        if failed {
+            let error = crate::transport::RetainedError::new(
+                crate::transport::RuntimePhase::Identity,
+                crate::transport::StageFailure::Timeout,
+            );
+            guard.record_terminal(&Err(error), release);
+        } else {
+            guard.commit_motion(|| true, release).unwrap();
+        }
+        assert!(released);
+        assert!(handle.with_state(|s| !s.job.preparation_distance.attempt_running()));
+    }
 }
 
 #[test]
@@ -468,7 +496,9 @@ fn home_completion_rejects_changed_source_owner_epoch_and_cancel() {
             }
         }
         assert!(
-            guard.commit_motion(|| changed != "owner").is_err(),
+            guard
+                .commit_motion(|| changed != "owner", || panic!("released"))
+                .is_err(),
             "{changed}"
         );
         handle.with_state(|s| {
@@ -687,23 +717,29 @@ fn automatic_distance_failed_return_revokes_prior_auto_value_across_adapters() {
         };
         if timeout {
             guard.record_diagnostics(&diagnostic);
-            guard.record_terminal(&Err(crate::transport::RetainedError::new(
-                crate::transport::RuntimePhase::Identity,
-                crate::transport::StageFailure::Timeout,
-            )));
+            guard.record_terminal(
+                &Err(crate::transport::RetainedError::new(
+                    crate::transport::RuntimePhase::Identity,
+                    crate::transport::StageFailure::Timeout,
+                )),
+                || (),
+            );
         } else {
-            guard.record_terminal(&Ok(
-                crate::transport::automatic_distance_session::DistanceRunOutcome {
-                    error: Some("return_position_mismatch"),
-                    raw_value: Some(330.0),
-                    candidate_mm: Some(26.2),
-                    position_known: false,
-                    recovery_requested: false,
-                    recovery_confirmed: false,
-                    retire: false,
-                    return_position: None,
-                },
-            ));
+            guard.record_terminal(
+                &Ok(
+                    crate::transport::automatic_distance_session::DistanceRunOutcome {
+                        error: Some("return_position_mismatch"),
+                        raw_value: Some(330.0),
+                        candidate_mm: Some(26.2),
+                        position_known: false,
+                        recovery_requested: false,
+                        recovery_confirmed: false,
+                        retire: false,
+                        return_position: None,
+                    },
+                ),
+                || (),
+            );
         }
         let state = handle.state.lock();
         let preparation = &state.job.preparation_distance;

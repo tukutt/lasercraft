@@ -51,9 +51,19 @@ pub enum PendingOperation {
 }
 
 impl PendingOperation {
-    /// Optional reads that Process preparation drains instead of refusing.
-    pub fn is_passive_telemetry(self) -> bool {
-        matches!(self, Self::Runtime | Self::HardwarePosition)
+    /// The app's own short exchanges: they move nothing, end by themselves
+    /// within seconds, and are waited for instead of refused as busy.
+    pub fn is_short_read(self) -> bool {
+        matches!(
+            self,
+            Self::Identity
+                | Self::Runtime
+                | Self::Settings
+                | Self::FramePosition
+                | Self::HardwarePosition
+                | Self::HotPenCalibration
+                | Self::DeviceDetails
+        )
     }
 }
 
