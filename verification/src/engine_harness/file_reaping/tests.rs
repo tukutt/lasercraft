@@ -497,6 +497,8 @@ fn all_finished_handles_are_joined_and_errors_cached_before_fail_closed() {
             .filter(|w| w.role == ConnectionRole::File)
             .all(|w| w.task.as_ref().is_some_and(|t| t.is_finished()))
     });
+    // The thread ends before the host gives the File slot back.
+    wait(|| counts(&h) == (1, 1));
     let (gate, entered, release) = hook();
     *h.connector.file_tail_hook.lock().unwrap() = Some(gate);
     drop(raw_file(&h).unwrap());

@@ -2144,15 +2144,17 @@ fn framing_ends_on_its_own_and_returns_to_start_framing(cx: &mut TestAppContext)
         })
     });
     let primary = bounds(cx, "frame-primary");
+    // The button goes straight from Stop framing to Start framing: it never
+    // disappears or shows another label on the way. The first label is read
+    // before the trace ends, which may be over by the next look.
+    let label = |studio: &Studio| studio.frame_primary(studio.frame_presentation()).0;
+    let labels = std::cell::RefCell::new(vec![view.read_with(cx, |studio, _| label(studio))]);
     // The trace runs to its end; nobody presses Stop.
     simulator
         .operator(json!({"action":"advance","ms":120_000}))
         .unwrap();
-    // The button goes straight from Stop framing to Start framing: it never
-    // disappears or shows another label on the way.
-    let labels = std::cell::RefCell::new(Vec::<&'static str>::new());
     settle(cx, &view, "back to Start framing", |studio| {
-        let (label, _) = studio.frame_primary(studio.frame_presentation());
+        let label = label(studio);
         let mut labels = labels.borrow_mut();
         if labels.last() != Some(&label) {
             labels.push(label);
