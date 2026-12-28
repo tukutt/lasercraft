@@ -147,6 +147,14 @@ fn retained_next_read(handle: &SessionHandle, epoch: u64) {
         ConnectionState::Connected
     );
     assert_eq!(handle.device_connection_snapshot().epoch, epoch);
+    // The areas are committed while marking still owns the device, just before
+    // it is released: a missing draft alone does not mean the device is free.
+    wait(handle, "marking released the device", || {
+        handle
+            .device_connection_snapshot()
+            .pending_operation
+            .is_none()
+    });
     handle.refresh_device_settings_connected(epoch).unwrap();
     wait(handle, "same-owner next Settings read", || {
         handle.device_settings_snapshot().state == IdentityState::Succeeded
