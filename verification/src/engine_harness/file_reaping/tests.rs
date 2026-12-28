@@ -346,7 +346,6 @@ fn unexpected_worker_error_is_sticky_and_admission_fails_closed() {
     let instruction = admit(&h);
     let mut file = raw_file(&h).unwrap();
     file.write_all(b"not-an-http-request\r\n\r\n").unwrap();
-    file.flush().unwrap();
     wait(|| {
         h.connector
             .workers
@@ -356,6 +355,8 @@ fn unexpected_worker_error_is_sticky_and_admission_fails_closed() {
             .filter(|w| w.role == ConnectionRole::File)
             .all(|w| w.task.as_ref().is_some_and(|t| t.is_finished()))
     });
+    // The simulator has read the request and hung up. Nothing is left to send.
+    file.flush().unwrap();
     let first = h.reap_closed_file_connections().unwrap_err();
     eprintln!("Expected sticky File error: {first}");
     assert_eq!(h.reap_closed_file_connections().unwrap_err(), first);
