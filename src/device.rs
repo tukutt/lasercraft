@@ -55,6 +55,7 @@ use crate::upload_attempt::{
     PreparedUpload, UploadAttemptOutcome, UploadAttemptPhase, UploadAttemptSnapshot,
     UploadCandidateSummary,
 };
+use lasercraft_xtool::device_details::ConnectedAccessories;
 pub use lasercraft_xtool::device_snapshot::{
     ConnectionSnapshot, ConnectionState, DeviceSettingsObservation, DeviceSettingsSnapshot,
     IdentityCause, IdentityObservation, IdentityRefusal, IdentitySnapshot, IdentityState,
@@ -649,6 +650,7 @@ struct State {
     hardware_position_refused: Option<(u64, u64)>,
     hot_pen_calibration: Option<HotPenCalibrationRead>,
     device_details: Option<DeviceDetailsRead>,
+    accessories: Option<Arc<ConnectedAccessories>>,
     frame_position: FramePositionSnapshot,
     frame_position_record: Option<FramePositionRecord>,
     retained_placement_record: Option<Arc<RetainedPlacementRecord>>,
@@ -1160,6 +1162,8 @@ pub struct DeviceSnapshot {
     pub upload_admission_readiness: UploadAdmissionReadiness,
     /// Passive position; `hardware_position_status` reviews its age.
     pub hardware_position: Option<crate::hardware_position::Observation>,
+    /// What the last read found connected to the machine. For the app window.
+    pub accessories: Option<Arc<ConnectedAccessories>>,
     /// The connection epoch a repeat of `upload` would use, while one is allowed.
     pub repeat_epoch: Option<u64>,
     /// A job of this machine whose end the app does not know.
@@ -1210,6 +1214,7 @@ impl DevicePublisher {
             automatic_distance: None,
             upload_admission_readiness: UploadAdmissionReadiness::Disconnected,
             hardware_position: None,
+            accessories: None,
             repeat_epoch: None,
             lost_job: None,
             placement_owner: None,
@@ -1252,10 +1257,14 @@ impl DevicePublisher {
             hardware_position: state.hardware_position.clone().filter(|_| {
                 state.connection.state == ConnectionState::Connected
                     && state.retiring_owner.is_none()
-                    && state
-                        .in_flight
-                        .is_none_or(|flight| flight.kind == PendingOperation::HardwarePosition)
+                    && state.in_flight.is_none_or(|flight| {
+                        matches!(
+                            flight.kind,
+                            PendingOperation::HardwarePosition | PendingOperation::Accessories
+                        )
+                    })
             }),
+            accessories: state.accessories.clone(),
             repeat_epoch: state.upload.as_ref().and_then(|upload| {
                 DeviceService::repeat_connection_epoch_locked(
                     state,
@@ -2059,7 +2068,9 @@ impl DeviceService {
             return UploadAdmissionReadiness::Busy;
         }
         match state.in_flight.as_ref().map(|flight| flight.kind) {
-            Some(PendingOperation::HardwarePosition) => UploadAdmissionReadiness::ReadingPosition,
+            Some(PendingOperation::HardwarePosition | PendingOperation::Accessories) => {
+                UploadAdmissionReadiness::ReadingPosition
+            }
             Some(_) => UploadAdmissionReadiness::Busy,
             None => UploadAdmissionReadiness::Ready,
         }
@@ -6023,6 +6034,20 @@ impl DeviceService {
                         }
                         continue;
                     }
+                    if command.kind == PendingOperation::Accessories {
+                        let result = session
+                            .as_mut()
+                            .expect("retained owner")
+                            .read_accessories(
+                                command.accepted_wall_ms.expect("timestamp"),
+                                command.accepted_at,
+                            )
+                            .map_err(|error| failure("accessories", error.failure));
+                        if !self.accessories_complete(command.flight, result) {
+                            break;
+                        }
+                        continue;
+                    }
                     if command.kind == PendingOperation::FramePosition {
                         let session = session
                             .as_mut()
@@ -6181,6 +6206,7 @@ impl DeviceService {
                         | PendingOperation::HardwarePosition
                         | PendingOperation::HotPenCalibration
                         | PendingOperation::DeviceDetails
+                        | PendingOperation::Accessories
                         | PendingOperation::FramePosition
                         | PendingOperation::Connect
                         | PendingOperation::Firmware
@@ -6396,6 +6422,7 @@ impl DeviceService {
                 | PendingOperation::HardwarePosition
                 | PendingOperation::HotPenCalibration
                 | PendingOperation::DeviceDetails
+                | PendingOperation::Accessories
                 | PendingOperation::FramePosition
                 | PendingOperation::Connect
                 | PendingOperation::Firmware
@@ -6576,6 +6603,7 @@ impl DeviceService {
                 | PendingOperation::HardwarePosition
                 | PendingOperation::HotPenCalibration
                 | PendingOperation::DeviceDetails
+                | PendingOperation::Accessories
                 | PendingOperation::FramePosition
                 | PendingOperation::Connect
                 | PendingOperation::Firmware
@@ -6900,6 +6928,25 @@ impl DeviceService {
     /// Queue the serial number, usage, calibration and accessory reads on the
     /// retained owner. Read the result with `device_details_status`.
     pub fn begin_device_details_read(&self, expected_epoch: u64) -> Result<u64, DeviceError> {
+        self.begin_details_read(PendingOperation::DeviceDetails, expected_epoch)
+    }
+
+    /// Queue the reads of what is connected to the machine; the result is in
+    /// the published snapshot. Refused while a job, a frame, a measurement or
+    /// a test runs, or when the end of a job is not known.
+    pub fn begin_accessories_read(&self, expected_epoch: u64) -> Result<(), DeviceError> {
+        if !self.project_switch_ready() {
+            return Err(DeviceError::Busy);
+        }
+        self.begin_details_read(PendingOperation::Accessories, expected_epoch)
+            .map(|_| ())
+    }
+
+    fn begin_details_read(
+        &self,
+        kind: PendingOperation,
+        expected_epoch: u64,
+    ) -> Result<u64, DeviceError> {
         let accepted_at = self.time.now();
         let observed_at_ms = now_ms().map_err(|_| Refused("clock_unavailable"))?;
         let (sender, command) = {
@@ -6912,7 +6959,12 @@ impl DeviceService {
             {
                 return Err(Refused("connection_changed"));
             }
+            let accessories = kind == PendingOperation::Accessories;
+            if accessories {
+                state.require_no_lost_job()?;
+            }
             if state.in_flight.is_some()
+                || (accessories && state.preparation_read_priority)
                 || state.firmware_blocks()
                 || state.retiring_owner.is_some()
             {
@@ -6927,25 +6979,27 @@ impl DeviceService {
                 .ok_or(Refused("attempt_limit"))?;
             state.next_attempt = attempt;
             let flight = InFlight {
-                kind: PendingOperation::DeviceDetails,
+                kind,
                 generation: state.generation,
                 attempt_id: attempt,
                 owner_token: Some(token),
                 epoch: state.connection.epoch,
             };
             state.in_flight = Some(flight);
-            state.connection.pending_operation = Some(PendingOperation::DeviceDetails);
-            state.device_details = Some(DeviceDetailsRead {
-                attempt_id: attempt,
-                connection_epoch: flight.epoch,
-                result: None,
-            });
+            state.connection.pending_operation = Some(kind);
+            if !accessories {
+                state.device_details = Some(DeviceDetailsRead {
+                    attempt_id: attempt,
+                    connection_epoch: flight.epoch,
+                    result: None,
+                });
+            }
             (
                 sender,
                 OwnerCommand {
                     firmware: None,
                     settings_edit: None,
-                    kind: PendingOperation::DeviceDetails,
+                    kind,
                     flight,
                     accepted_at,
                     accepted_wall_ms: Some(observed_at_ms),
@@ -6959,10 +7013,12 @@ impl DeviceService {
         };
         let flight = command.flight;
         if sender.try_send(command).is_err() {
-            self.device_details_complete(
-                flight,
-                Err(PublicFailure::internal("worker_unavailable")),
-            );
+            let error = PublicFailure::internal("worker_unavailable");
+            if kind == PendingOperation::Accessories {
+                self.accessories_complete(flight, Err(error));
+            } else {
+                self.device_details_complete(flight, Err(error));
+            }
             return Err(Refused("worker_unavailable"));
         }
         Ok(flight.attempt_id)
@@ -6978,6 +7034,35 @@ impl DeviceService {
         flight: InFlight,
         result: Result<lasercraft_xtool::device_details::DeviceDetails, PublicFailure>,
     ) -> bool {
+        self.details_read_complete(flight, result, |state, result| {
+            if let Some(read) = state
+                .device_details
+                .as_mut()
+                .filter(|read| read.attempt_id == flight.attempt_id)
+            {
+                read.result = Some(result.map(Arc::new).map_err(|error| error.kind));
+            }
+        })
+    }
+
+    fn accessories_complete(
+        &self,
+        flight: InFlight,
+        result: Result<ConnectedAccessories, PublicFailure>,
+    ) -> bool {
+        self.details_read_complete(flight, result, |state, result| {
+            state.accessories = result.ok().map(Arc::new);
+        })
+    }
+
+    /// Ends the read `flight`, unless something else took over meanwhile, and
+    /// the connection with it when the read failed.
+    fn details_read_complete<T>(
+        &self,
+        flight: InFlight,
+        result: Result<T, PublicFailure>,
+        store: impl FnOnce(&mut State, Result<T, PublicFailure>),
+    ) -> bool {
         let mut state = self.lock_state();
         if state.in_flight != Some(flight)
             || state.generation != flight.generation
@@ -6990,23 +7075,16 @@ impl DeviceService {
         }
         state.in_flight = None;
         state.connection.pending_operation = None;
-        if let Some(read) = state
-            .device_details
-            .as_mut()
-            .filter(|read| read.attempt_id == flight.attempt_id)
-        {
-            read.result = Some(result.clone().map(Arc::new).map_err(|error| error.kind));
+        let error = result.as_ref().err().cloned();
+        store(&mut state, result);
+        let Some(error) = error else {
+            return true;
+        };
+        drop(state);
+        if let Some(token) = flight.owner_token {
+            self.connection_lost(token, error);
         }
-        match result {
-            Ok(_) => true,
-            Err(error) => {
-                drop(state);
-                if let Some(token) = flight.owner_token {
-                    self.connection_lost(token, error);
-                }
-                false
-            }
-        }
+        false
     }
 
     /// Queue the existing five-read placement bundle on the retained owner.
@@ -7312,6 +7390,7 @@ impl DeviceService {
                 | PendingOperation::HardwarePosition
                 | PendingOperation::HotPenCalibration
                 | PendingOperation::DeviceDetails
+                | PendingOperation::Accessories
                 | PendingOperation::FramePosition
                 | PendingOperation::Connect
                 | PendingOperation::Firmware
@@ -7614,6 +7693,7 @@ impl State {
         self.hardware_position_refused = None;
         self.hot_pen_calibration = None;
         self.device_details = None;
+        self.accessories = None;
         self.attended_permit = None;
         self.retained_runtime = None;
         self.runtime_anchor = None;
@@ -7709,6 +7789,7 @@ impl State {
                     read.result = Some(Err(error.kind));
                 }
             }
+            PendingOperation::Accessories => self.accessories = None,
             PendingOperation::DeviceDetails => {
                 if let Some(read) = self.device_details.as_mut()
                     && read.result.is_none()
@@ -8002,6 +8083,7 @@ fn read_operation(
         | PendingOperation::HardwarePosition
         | PendingOperation::HotPenCalibration
         | PendingOperation::DeviceDetails
+        | PendingOperation::Accessories
         | PendingOperation::FramePosition
         | PendingOperation::Connect
         | PendingOperation::Firmware

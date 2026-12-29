@@ -332,7 +332,7 @@ fn head_module_label(code: Option<i64>) -> String {
     }
 }
 
-fn head_tool_label(code: Option<i64>) -> String {
+pub(super) fn head_tool_label(code: Option<i64>) -> String {
     match code {
         None => "Not available".into(),
         Some(41) => "None".into(),
@@ -402,8 +402,12 @@ const MODULE_CHANGED_TEXT: &str = "The module on the head was changed or came of
 pub(super) fn fitted_module_label(
     connection: &lasercraft::device::ConnectionSnapshot,
 ) -> Option<String> {
+    connection.module.map(module_name)
+}
+
+pub(super) fn module_name(module: lasercraft::identity::HeadModule) -> String {
     use lasercraft::identity::HeadModule;
-    connection.module.map(|module| match module {
+    match module {
         HeadModule::Laser20W => tr("20 W laser").to_string(),
         HeadModule::Laser10W => tr("10 W laser").to_string(),
         HeadModule::FoilTransferTip => tr("Foil transfer tip").to_string(),
@@ -413,7 +417,7 @@ pub(super) fn fitted_module_label(
         HeadModule::Inkjet => tr("Inkjet module").to_string(),
         HeadModule::NoModule => tr("No module detected").to_string(),
         HeadModule::Unknown(code) => t!("Unknown (code {code})", code = code),
-    })
+    }
 }
 
 /// What to do about a head that lets nothing run or move.
@@ -1832,8 +1836,9 @@ impl Studio {
             || self.device_connection.state.ip_search.is_some()
     }
 
-    /// Reads the connected device's position every 500 ms and runtime every
-    /// 10 s, refreshes the firmware dialog and expires the IP search.
+    /// Reads the connected device's position every 500 ms, runtime every 10 s
+    /// and accessories while their list shows, refreshes the firmware dialog
+    /// and expires the IP search.
     pub(super) fn device_clock_tick(&mut self, cx: &mut Context<Self>) {
         self.poll_firmware(cx);
         let connection = self.handle.device().connection.clone();
@@ -1864,7 +1869,7 @@ impl Studio {
                     let _ = handle.refresh_runtime_connected(epoch);
                 })
                 .detach();
-        } else if connection.state == ConnectionState::Connected {
+        } else if connection.state == ConnectionState::Connected && !self.request_accessories() {
             // Never beside a runtime read: the device takes one read at a
             // time, so the loser would be refused and the status stay unknown.
             self.request_hardware_position(cx);

@@ -242,6 +242,7 @@ impl Machine {
             "automatic_distance":null,"auto_guards":{"idle":true,"homed":true,"usb_key":true,"gap_allowed":true,"support_allowed":true},
             "auto_attitude":0,"auto_probe":{"value":298.3,"error":0},"auto_fault":null,"auto_probe_hold":false,"auto_probe_released":false
         });
+        self.state["accessories"] = json!({"purifier":null,"firmware":{}});
         self.vendor_retired.clear();
         self.auto_probe_hold = false;
         self.install_preview(Err("No job uploaded".into()));
@@ -363,7 +364,7 @@ impl Machine {
             }
             a
         };
-        json!({"version":VERSION,"profile":"M1 Ultra 20 W","semantics":"modelled","playback":self.playback_snapshot(),"installed_firmware":s["installed_firmware"],"firmware_rebooting":s["firmware_rebooting"],"firmware_plan":s["firmware_plan"],"firmware_attempt":s["firmware_attempt"],"clock_ms":s["clock"],"status":status,"position_mm":s["position"],"reported_position_mm":s["reported_position"],"distance_mm":s["distance"],"interlock":s["interlock"],"head":s["head"],"air_assist":s["air_assist"],"purifier_timeout_seconds":s["purifier_timeout_seconds"],"settings_fault":s["settings_fault"],"adsorption_mat_present":s["adsorption_mat_present"],"inkjet_cable":s["inkjet_cable"],"ink_test":s["ink_test"],"ink_tests":s["ink_tests"],"machine_lock_locked":s["machine_lock_locked"],"photo_calibration_value":s["photo_calibration_value"],"process_accessories":s["process_accessories"],"startup_homing":s["startup_homing"],"laser_serial":s["laser_serial"],"calibration_points":s["calibration_points"],"led":if status=="IDLE"{"green"}else if status=="WORK_PREPARED"{"blue"}else{"amber"},"frame_preflight":!s["frame_preflight"].is_null(),"transfer_phase":s["transfer"]["phase"],"fault":s["fault"],"task_id":self.runtime_info()["curMode"]["taskId"],"marking":marking,"automatic_distance":automatic,"automatic_distance_guards":s["auto_guards"],"automatic_distance_probe":s["auto_probe"]})
+        json!({"version":VERSION,"profile":"M1 Ultra 20 W","semantics":"modelled","playback":self.playback_snapshot(),"installed_firmware":s["installed_firmware"],"firmware_rebooting":s["firmware_rebooting"],"firmware_plan":s["firmware_plan"],"firmware_attempt":s["firmware_attempt"],"clock_ms":s["clock"],"status":status,"position_mm":s["position"],"reported_position_mm":s["reported_position"],"distance_mm":s["distance"],"interlock":s["interlock"],"head":s["head"],"air_assist":s["air_assist"],"purifier_timeout_seconds":s["purifier_timeout_seconds"],"settings_fault":s["settings_fault"],"adsorption_mat_present":s["adsorption_mat_present"],"accessories":s["accessories"],"inkjet_cable":s["inkjet_cable"],"ink_test":s["ink_test"],"ink_tests":s["ink_tests"],"machine_lock_locked":s["machine_lock_locked"],"photo_calibration_value":s["photo_calibration_value"],"process_accessories":s["process_accessories"],"startup_homing":s["startup_homing"],"laser_serial":s["laser_serial"],"calibration_points":s["calibration_points"],"led":if status=="IDLE"{"green"}else if status=="WORK_PREPARED"{"blue"}else{"amber"},"frame_preflight":!s["frame_preflight"].is_null(),"transfer_phase":s["transfer"]["phase"],"fault":s["fault"],"task_id":self.runtime_info()["curMode"]["taskId"],"marking":marking,"automatic_distance":automatic,"automatic_distance_guards":s["auto_guards"],"automatic_distance_probe":s["auto_probe"]})
     }
     /// A completed job remains visible without reserving idle hardware. Only
     /// its existing instruction owner may reuse a retained transfer. Once that
@@ -673,6 +674,23 @@ impl Machine {
                     return Err(err("adsorption mat model presence"));
                 }
                 self.state["adsorption_mat_present"] = o["present"].clone();
+            }
+            // Other accessories: whether the purifier is on (`null` does not know
+            // the question, "silent" never answers it), and the firmware texts
+            // machineInfo gives beside those of the air pumps.
+            "accessories" => {
+                let purifier = &o["purifier"];
+                let texts = o["firmware"].as_object().is_some_and(|parts| {
+                    parts.len() <= 16
+                        && (parts.values()).all(|v| v.as_str().is_some_and(|v| v.len() <= 64))
+                });
+                if !keys(o, &["action", "purifier", "firmware"])
+                    || !(purifier.is_boolean() || purifier.is_null() || purifier == "silent")
+                    || !texts
+                {
+                    return Err(err("accessory model values"));
+                }
+                self.state["accessories"] = json!({"purifier":purifier,"firmware":o["firmware"]});
             }
             // The power given with the identity, whatever is on the head;
             // `null` follows the head again.
@@ -1587,8 +1605,13 @@ impl Machine {
                 return Err(err("reserved id"));
             }
             if route == "/v1/device/machineInfo" && *p == json!({}) && *d == json!({}) {
+                let mut accessories = self.state["accessories"]["firmware"].clone();
+                accessories["airassistV2_app"] = self.state["air_pump_v2_firmware"].clone();
+                if accessories["airassist_app"].is_null() {
+                    accessories["airassist_app"] = json!("");
+                }
                 return Ok(
-                    json!({"machineType":"M1 Ultra","laserPower":self.state["laser_power"].as_f64().unwrap_or_else(||laser_power_w(&self.state["head"])),"laserType":"ACTIVE_LASER","deviceCode":"ZH009","deviceName":"Lasercraft M1 Ultra simulator","deviceId":"lasercraft-simulator","sn":"SIMULATOR-M1-ULTRA-0001","uuid":"","machineSubType":"","mac":"","ip":{"wlan0-ip":self.advertise_address,"usb0-ip":"","eth0-0-ip":""},"firmware":{"package_version":self.state["installed_firmware"],"version":{},"buildTime":"","modules":[],"accessories":{"airassistV2_app":self.state["air_pump_v2_firmware"],"airassist_app":""}}}),
+                    json!({"machineType":"M1 Ultra","laserPower":self.state["laser_power"].as_f64().unwrap_or_else(||laser_power_w(&self.state["head"])),"laserType":"ACTIVE_LASER","deviceCode":"ZH009","deviceName":"Lasercraft M1 Ultra simulator","deviceId":"lasercraft-simulator","sn":"SIMULATOR-M1-ULTRA-0001","uuid":"","machineSubType":"","mac":"","ip":{"wlan0-ip":self.advertise_address,"usb0-ip":"","eth0-0-ip":""},"firmware":{"package_version":self.state["installed_firmware"],"version":{},"buildTime":"","modules":[],"accessories":accessories}}),
                 );
             }
             if route == "/v1/device/runtime-infos" && *p == json!({}) && *d == json!({}) {
@@ -1700,6 +1723,12 @@ impl Machine {
                             return Ok(
                                 json!({"state":if truth(&self.state["adsorption_mat_present"]){"on"}else{"off"}}),
                             );
+                        }
+                        "ext_purifier" if *p == json!({"type":"ext_purifier"}) => {
+                            let on = self.state["accessories"]["purifier"]
+                                .as_bool()
+                                .ok_or_else(|| err("purifier read is not supported"))?;
+                            return Ok(json!({"state":if on{"on"}else{"off"}}));
                         }
                         "inkjet_printer" if *p == json!({"type":"inkjet_printer"}) => {
                             let exist = self.state["head"]["driving"] == INKJET_HEAD

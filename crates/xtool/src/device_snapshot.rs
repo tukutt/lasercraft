@@ -76,6 +76,8 @@ pub enum PendingOperation {
     HotPenCalibration,
     /// Serial numbers, counters, calibration and accessories, for display.
     DeviceDetails,
+    /// What is connected to the machine, repeated while the list shows.
+    Accessories,
     Connect,
     Disconnect,
     Marking,
@@ -96,6 +98,7 @@ impl PendingOperation {
                 | Self::HardwarePosition
                 | Self::HotPenCalibration
                 | Self::DeviceDetails
+                | Self::Accessories
         )
     }
 }
@@ -140,7 +143,9 @@ impl ConnectionSnapshot {
     pub fn admission_readiness(&self) -> UploadAdmissionReadiness {
         match self.pending_operation {
             _ if self.state != ConnectionState::Connected => UploadAdmissionReadiness::Disconnected,
-            Some(PendingOperation::HardwarePosition) => UploadAdmissionReadiness::ReadingPosition,
+            Some(PendingOperation::HardwarePosition | PendingOperation::Accessories) => {
+                UploadAdmissionReadiness::ReadingPosition
+            }
             Some(_) => UploadAdmissionReadiness::Busy,
             None => UploadAdmissionReadiness::Ready,
         }

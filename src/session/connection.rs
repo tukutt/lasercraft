@@ -93,6 +93,11 @@ impl SessionHandle {
             .map_err(|code| ActionError::new(code.code(), "Device details read was not admitted"))
     }
 
+    /// Read what is connected to the machine; it arrives in the device snapshot.
+    pub fn refresh_accessories(&self, expected_epoch: u64) -> Result<(), DeviceError> {
+        self.device.begin_accessories_read(expected_epoch)
+    }
+
     /// The latest details read. Identifies this machine: never automation output.
     pub fn device_details_status(&self) -> Option<crate::device::DeviceDetailsRead> {
         self.device.device_details_status()

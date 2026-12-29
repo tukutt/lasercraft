@@ -1,4 +1,5 @@
 //! Native GPUI Studio shell attached to the offline document session.
+mod accessories_ui;
 mod actions_ui;
 mod arc_ui;
 mod array_ui;
@@ -1828,6 +1829,8 @@ struct Studio {
     hardware_position: Option<lasercraft::hardware_position::HardwarePosition>,
     upload_admission_readiness: lasercraft::device::UploadAdmissionReadiness,
     hardware_position_poll: Instant,
+    /// The connection and time of the last accessories read.
+    accessories_read: Option<(u64, Instant)>,
     /// The clock loop is running; see `start_clock`.
     clock_running: bool,
     automatic_distance: AutomaticDistanceUi,
@@ -2359,6 +2362,7 @@ impl Studio {
             hardware_position: None,
             upload_admission_readiness: lasercraft::device::UploadAdmissionReadiness::Disconnected,
             hardware_position_poll: Instant::now(),
+            accessories_read: None,
             clock_running: false,
             automatic_distance,
             drawing: DrawingUi::default(),

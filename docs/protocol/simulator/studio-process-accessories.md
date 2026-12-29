@@ -15,8 +15,11 @@ Fields and comparisons are source-derived. Fan boolean type is model policy:
 source also considers a nonempty `"off"` string truthy. The simulator emits only
 booleans, avoiding that ambiguity. No raw firmware reply type was newly observed.
 All other methods, keys, types, setters and actions remain refused. ext_purifier
-is still unsupported: it appears in connectInfo but is not a dependency of these
-ordinary planar guard checks.
+is refused until the operator models it, since it is not a dependency of these
+ordinary planar guard checks: `{"action":"accessories","purifier":true,"firmware":{}}`
+answers `{state:"on"}`, `false` answers off, `null` refuses the read again and
+`"silent"` never answers it. `firmware` holds the texts machineInfo then gives under
+`firmware.accessories`, beside those of the air pumps.
 
 Atomic operator model input (these are the reset defaults):
 

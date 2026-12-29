@@ -26,7 +26,23 @@ pub enum DetailRead {
     LaserPoint(u8),
     /// `Zcontrol` calibration offset 1 to 4.
     ToolPoint(u8),
+    AirPump,
+    ElectrostaticMat,
+    Purifier,
+    ExhaustFan,
 }
+
+/// The reads behind the list of what is connected. They are repeated while
+/// the list is on screen, so there are few of them.
+pub const ACCESSORY_READS: [DetailRead; 7] = [
+    DetailRead::Machine,
+    DetailRead::Head,
+    DetailRead::AirPump,
+    DetailRead::ElectrostaticMat,
+    DetailRead::Purifier,
+    DetailRead::ExhaustFan,
+    DetailRead::Riser,
+];
 
 /// The reads in wire order.
 pub const DETAIL_READS: [DetailRead; 17] = [
@@ -69,6 +85,10 @@ impl DetailRead {
             Self::ToolPoint(2) => FixedGet::ToolPointTwo,
             Self::ToolPoint(3) => FixedGet::HotPenZ,
             Self::ToolPoint(_) => FixedGet::ToolPointFour,
+            Self::AirPump => FixedGet::AirAssistState,
+            Self::ElectrostaticMat => FixedGet::ElectrostaticMat,
+            Self::Purifier => FixedGet::Purifier,
+            Self::ExhaustFan => FixedGet::ExhaustFan,
         }
     }
 }
@@ -114,6 +134,24 @@ pub struct DeviceDetails {
     pub head_temperature_c: Option<f64>,
     pub laser_points: [Option<[f64; 3]>; 3],
     pub tool_points: [Option<[f64; 3]>; 4],
+    pub air_pump: Option<bool>,
+    pub electrostatic_mat: Option<bool>,
+    pub purifier: Option<bool>,
+    pub exhaust_fan: Option<bool>,
+    /// The accessories that report a firmware, by the machine's own keys.
+    accessory_keys: Option<Vec<String>>,
+}
+
+/// What is connected to the machine, without anything that names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConnectedAccessories {
+    /// The head codes of the module and of the tool beside it.
+    pub module: Option<i64>,
+    pub tool: Option<i64>,
+    pub electrostatic_mat: Option<bool>,
+    /// Each accessory by its plain name: connected, not connected, or `None`
+    /// when the machine did not say.
+    pub accessories: Vec<(&'static str, Option<bool>)>,
 }
 
 /// Identifiers never reach diagnostic output.
@@ -124,6 +162,52 @@ impl std::fmt::Debug for DeviceDetails {
 }
 
 impl DeviceDetails {
+    /// The list for the app window. An accessory with a read of its own is
+    /// connected when that says so; whether a firmware text goes away when an
+    /// accessory is unplugged is not known, so it only decides for the others.
+    pub fn connected_accessories(&self) -> ConnectedAccessories {
+        let keys = self.accessory_keys.as_deref().unwrap_or_default();
+        let has = |key: &str| keys.iter().any(|known| known == key);
+        let pump = match (has("airassist_app"), has("airassistV2_app")) {
+            (true, false) => "Air assist pump (first model)",
+            (false, true) => "Air assist pump (second model)",
+            _ => "Air assist pump",
+        };
+        let mut accessories = vec![
+            (pump, self.air_pump),
+            ("Electrostatic mat", self.electrostatic_mat),
+            ("Air purifier", self.purifier),
+            ("Exhaust fan", self.exhaust_fan),
+            ("Riser base", self.riser_fitted),
+        ];
+        for key in keys {
+            let name = match key.as_str() {
+                key if key.starts_with("airassist")
+                    || key.starts_with("adsorption_mat")
+                    || key.starts_with("extperifier")
+                    || key.starts_with("purifier") =>
+                {
+                    continue;
+                }
+                key if key.starts_with("firebox") => "Fire extinguisher box",
+                key if key.starts_with("pipeline_fan") => "Duct fan",
+                key if key.starts_with("bluetooth_dongle") => "Bluetooth adapter",
+                key if key.starts_with("uv_sensor") => "UV sensor",
+                _ => "Unknown accessory",
+            };
+            accessories.push((name, Some(true)));
+        }
+        if self.accessory_keys.is_none() {
+            accessories.push(("Other accessories", None));
+        }
+        ConnectedAccessories {
+            module: self.head_module,
+            tool: self.head_tool,
+            electrostatic_mat: self.electrostatic_mat,
+            accessories,
+        }
+    }
+
     /// Whether to ask the machine for `read`, given what it said before.
     pub fn wants(&self, read: DetailRead) -> bool {
         read != DetailRead::CarriageTool || self.head_module == Some(CARRIAGE_HEAD)
@@ -185,6 +269,12 @@ impl DeviceDetails {
             }
             DetailRead::LaserPoint(n) => set_point(&mut self.laser_points, n, data),
             DetailRead::ToolPoint(n) => set_point(&mut self.tool_points, n, data),
+            DetailRead::AirPump => self.air_pump = on(),
+            DetailRead::ElectrostaticMat => self.electrostatic_mat = on(),
+            DetailRead::Purifier => self.purifier = on(),
+            DetailRead::ExhaustFan => {
+                self.exhaust_fan = data.get("exist").and_then(Value::as_bool);
+            }
         }
     }
 
@@ -218,6 +308,14 @@ impl DeviceDetails {
         .into_iter()
         .filter_map(|(label, path)| Some((label, at(path)?)))
         .collect();
+        self.accessory_keys = (data.pointer("/firmware/accessories"))
+            .and_then(Value::as_object)
+            .map(|parts| {
+                (parts.iter())
+                    .filter(|(_, version)| text(Some(version)).is_some())
+                    .map(|(key, _)| key.clone())
+                    .collect()
+            });
     }
 }
 
@@ -288,9 +386,72 @@ mod tests {
         assert!(!format!("{details:?}").contains("SERIAL-1"));
     }
 
+    /// The accessories of a real M1 Ultra with its air pump and mat plugged in.
+    #[test]
+    fn connected_accessories_have_names_and_silence_is_not_absence() {
+        let machine = |accessories: Value| {
+            json!({"sn":"SERIAL-1","mac":"00:11:22:33:44:55","wlan":{"ssid":"Workshop"},
+                "firmware":{"accessories":accessories}})
+        };
+        let mut details = DeviceDetails::default();
+        let all_unknown = details.connected_accessories();
+        assert_eq!(all_unknown.accessories.len(), 6);
+        assert!(all_unknown.accessories.iter().all(|(_, on)| on.is_none()));
+        details.observe(
+            DetailRead::Machine,
+            &machine(
+                json!({"adsorption_mat_app":"40.216","airassist_app":"40.208 B1",
+                "airassistV2_app":"","extperifier_app":"","uv_sensor_wb031_app":""}),
+            ),
+        );
+        details.observe(DetailRead::Head, &json!({"driving":31,"drived":43}));
+        details.observe(DetailRead::AirPump, &json!({"state":"on"}));
+        details.observe(DetailRead::Purifier, &json!({"state":"off"}));
+        details.observe(DetailRead::ExhaustFan, &json!({"exist":true}));
+        details.observe(DetailRead::Riser, &json!({"state":"on","door":"on"}));
+        // The mat's firmware text alone does not say that it is still there.
+        details.observe(DetailRead::ElectrostaticMat, &json!({"state":1}));
+        let list = details.connected_accessories();
+        assert_eq!((list.module, list.tool), (Some(31), Some(43)));
+        assert_eq!(
+            list.accessories,
+            [
+                ("Air assist pump (first model)", Some(true)),
+                ("Electrostatic mat", None),
+                ("Air purifier", Some(false)),
+                ("Exhaust fan", Some(true)),
+                ("Riser base", Some(true)),
+            ]
+        );
+        assert!(!format!("{list:?}").contains("SERIAL-1"));
+        details.observe(
+            DetailRead::Machine,
+            &machine(json!({"airassistV2_app":"V1","firebox_esp32V1_5_app":"1",
+                "pipeline_fan_gd330_app":"1","bluetooth_dongle_gr5513_app":"1",
+                "uv_sensor_wb031_app":"1","purifier_gd350_v2_app":"1","new_thing_app":"1"})),
+        );
+        let mut names: Vec<_> = (details.connected_accessories().accessories.iter())
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(names.remove(0), "Air assist pump (second model)");
+        names.drain(..4);
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "Bluetooth adapter",
+                "Duct fan",
+                "Fire extinguisher box",
+                "UV sensor",
+                "Unknown accessory"
+            ]
+        );
+    }
+
     #[test]
     fn every_read_is_a_plain_get() {
-        for (index, read) in DETAIL_READS.into_iter().enumerate() {
+        let reads = DETAIL_READS.into_iter().chain(ACCESSORY_READS);
+        for (index, read) in reads.enumerate() {
             let (frame, _) =
                 crate::identity::start_fixed_get(read.getter(), 1, index as u64).unwrap();
             let body: Value = serde_json::from_slice(&frame[10..]).unwrap();

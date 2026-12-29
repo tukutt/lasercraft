@@ -69,6 +69,10 @@ name = "ten_watt_module"
 path = "tests/ten_watt_module.rs"
 
 [[test]]
+name = "accessories"
+path = "tests/accessories.rs"
+
+[[test]]
 name = "no_module"
 path = "tests/no_module.rs"
 

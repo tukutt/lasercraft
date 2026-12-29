@@ -942,6 +942,8 @@ pub struct RetainedInstructionSession {
     head_code: Option<i64>,
     /// The identity that no longer matched the pinned one.
     refused_identity: Option<identity::PublicIdentity>,
+    /// The accessory reads this machine left without an answer.
+    unanswered: Vec<crate::device_details::DetailRead>,
 }
 
 /// One task on this socket, installed by an explicit lifecycle upload policy.
@@ -1358,6 +1360,7 @@ pub fn connect_retained_expected_with_runtime(
         simulated_completion: None,
         head_code: None,
         refused_identity: None,
+        unanswered: Vec::new(),
     };
     Ok((session, responses.identity))
 }
@@ -2632,6 +2635,71 @@ impl RetainedInstructionSession {
             }
         }
         Ok(details)
+    }
+
+    /// Read what is connected to the machine. It is only a display, repeated
+    /// on a live connection: a read that is refused, answered unclearly or not
+    /// answered in time leaves its accessory unknown and the connection as it
+    /// is, and one without an answer is not asked again.
+    pub fn read_accessories(
+        &mut self,
+        timestamp: u64,
+        accepted_at: Instant,
+    ) -> Result<crate::device_details::ConnectedAccessories, RetainedError> {
+        use crate::device_details::{ACCESSORY_READS, DeviceDetails};
+        const ANSWER_WITHIN: Duration = Duration::from_millis(1500);
+        let phase = RuntimePhase::Identity;
+        let deadline = self.operation_deadline_in_domain(accepted_at, phase)?;
+        let first = self.reserve_ids(ACCESSORY_READS.len() as u64, phase)?;
+        let _guard = self.operation_guard(deadline, phase)?;
+        let mut unsolicited = 0;
+        let mut details = DeviceDetails::default();
+        for (index, read) in ACCESSORY_READS.into_iter().enumerate() {
+            let answer_by = self.ws.time.now() + ANSWER_WITHIN;
+            if self.unanswered.contains(&read) || answer_by >= deadline {
+                continue;
+            }
+            let index = index as u64;
+            let (bytes, mut pending) = timestamp
+                .checked_add(index)
+                .and_then(|stamp| {
+                    crate::identity::start_fixed_get(read.getter(), stamp, first + index).ok()
+                })
+                .ok_or_else(|| RetainedError::new(phase, StageFailure::InvalidRequest))?;
+            self.send_fixed(bytes, deadline, phase)?;
+            loop {
+                let Some(bytes) = self.read_packet(deadline, &mut unsolicited, phase)? else {
+                    if self.ws.time.now() >= answer_by {
+                        self.unanswered.push(read);
+                        break;
+                    }
+                    continue;
+                };
+                let received = pending.receive(&bytes);
+                match received.classification {
+                    ReceiveClassification::MatchedResponse => {
+                        if let Some(response) = &received.response {
+                            details.observe(read, &response.data);
+                        }
+                        break;
+                    }
+                    ReceiveClassification::DeviceError | ReceiveClassification::InvalidResponse => {
+                        break;
+                    }
+                    ReceiveClassification::NotResponse
+                    | ReceiveClassification::UnmatchedResponse => {
+                        count_unsolicited(&mut unsolicited).map_err(|e| {
+                            RetainedError::new(
+                                phase,
+                                stage_transport_error(Stage::Identity, e).failure,
+                            )
+                        })?;
+                    }
+                    _ => return Err(RetainedError::new(phase, StageFailure::InvalidFrame)),
+                }
+            }
+        }
+        Ok(details.connected_accessories())
     }
 
     /// Consume at most one idle frame. Ordinary idle timeout is not failure.
