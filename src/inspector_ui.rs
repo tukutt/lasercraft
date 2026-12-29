@@ -396,6 +396,7 @@ impl Studio {
                     )
                 },
             )
+            .children(self.machine_ink_test(cx))
             .when(self.shows_mat_row(), |panel| panel.child(self.mat_row(cx)));
         p = p.child(
             div()

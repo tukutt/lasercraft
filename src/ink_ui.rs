@@ -4,6 +4,16 @@ use super::*;
 use lasercraft::ink::{InkSettings, InkSettingsPatch};
 use lasercraft::session::CapStatus;
 
+/// How a missing colour is brought back, in order.
+const CLEANING_STEPS: [&str; 6] = [
+    "1. Take the cartridge out.",
+    "2. Press the nozzle plate gently several times on a paper towel damp with a little warm water, until all three colours leave a mark.",
+    "3. If the ink has dried hard, stand only the nozzle plate in a little warm water for 2 to 3 minutes.",
+    "4. Dry it well.",
+    "5. Put the cartridge back and close both side latches, then test again.",
+    "Never let water touch the chip or the contacts.",
+];
+
 /// Where the window of the ink test stands.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum InkTestStep {
@@ -76,14 +86,30 @@ impl Studio {
             ))
             .child(note("There is no white and no black ink. White stays the colour of the material, and black is mixed from the three colours."))
             .child(note("Print area: from 4 to 300 mm across and from 13 to 299 mm down."))
-            .child(
-                Self::cap_button("ink-test", "Ink test", false).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.open_ink_test();
-                        cx.notify();
-                    },
-                )),
-            )
+            .child(Self::ink_test_button("ink-test", cx))
+    }
+
+    fn ink_test_button(id: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+        Self::cap_button(id, "Ink test", false).on_click(cx.listener(|this, _, _, cx| {
+            this.open_ink_test();
+            cx.notify();
+        }))
+    }
+
+    /// The ink test beside the machine, while its inkjet module is connected.
+    /// The settings of a print layer can be on screen at the same time.
+    pub(super) fn machine_ink_test(&self, cx: &mut Context<Self>) -> Option<Div> {
+        use lasercraft::{device::ConnectionState, identity::HeadModule};
+        let connection = &self.handle.device().connection;
+        (connection.state == ConnectionState::Connected
+            && connection.module == Some(HeadModule::Inkjet))
+        .then(|| {
+            div()
+                .px(px(16.))
+                .py(px(8.))
+                .text_size(px(11.))
+                .child(Self::ink_test_button("machine-ink-test", cx))
+        })
     }
 
     fn open_ink_test(&mut self) {
@@ -149,9 +175,9 @@ impl Studio {
         let (text, more, buttons): (String, _, _) = match step {
             InkTestStep::TakeCapOff => (
                 tr(lasercraft::session::CAP_OFF_TEXT).into(),
-                Some(tr(
+                vec![tr(
                     "The print head then goes to the pad of test papers, right of the work area, and sprays a little of each colour. If the top sheet is full, peel it off first.",
-                )),
+                )],
                 vec![
                     close("Not now", false),
                     run("The cap is off, start the test"),
@@ -159,13 +185,13 @@ impl Studio {
             ),
             InkTestStep::Running => (
                 tr("Testing the ink. Keep the cover closed.").into(),
-                None,
+                vec![],
                 vec![],
             ),
             InkTestStep::Look => (
                 tr("Look at the test paper. Are cyan (blue), magenta (pink) and yellow all there?")
                     .into(),
-                None,
+                vec![],
                 vec![
                     Self::cap_button("ink-test-missing", "A colour is missing", false).on_click(
                         cx.listener(|this, _, _, cx| {
@@ -177,14 +203,11 @@ impl Studio {
                 ],
             ),
             InkTestStep::Missing => (
-                tr(
-                    "Wipe the outlet of the print head gently with a soft tissue, without rubbing, then test again. You can also stop here and print as it is.",
-                )
-.into(),
-                None,
+                tr("Clean the nozzle plate of the cartridge, where the ink comes out:").into(),
+                CLEANING_STEPS.map(tr).to_vec(),
                 vec![close("Stop here", false), run("Test again")],
             ),
-            InkTestStep::Failed(error) => (tr_text(error), None, vec![close("Close", true)]),
+            InkTestStep::Failed(error) => (tr_text(error), vec![], vec![close("Close", true)]),
         };
         Some(
             div()
@@ -214,7 +237,11 @@ impl Studio {
                                 .child(tr("Ink test")),
                         )
                         .child(SharedString::from(text))
-                        .children(more)
+                        .children(more.into_iter().enumerate().map(|(index, text)| {
+                            div()
+                                .debug_selector(move || format!("ink-test-step-{index}"))
+                                .child(text)
+                        }))
                         .child(div().flex().justify_end().gap(px(12.)).children(buttons)),
                 ),
         )

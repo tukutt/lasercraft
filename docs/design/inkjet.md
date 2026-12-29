@@ -84,7 +84,10 @@ always a step of its own, since the module takes the laser's place.
   position has to be read over the papers before the head goes down. When the test is
   stopped or a step is refused, the head still goes up and leaves the mode. Whether
   the colours are there is the person's answer. No cleaning command is known, so the
-  advice for a missing colour is to wipe the outlet with a soft tissue.
+  advice for a missing colour is cleaning by hand: the nozzle plate on a paper towel damp
+  with warm water, or in a little warm water for 2 to 3 minutes when the ink has dried,
+  with the chip and the contacts kept dry. The test is in the settings of a print layer,
+  and in the Machine tab while the module is connected, with nothing selected.
 - **Home and moves** stay refused with this module: no height is known to be safe
   for the print head.
 - **Framing** uses the laser pointer of the module, without an offset.
@@ -99,6 +102,12 @@ always a step of its own, since the module takes the laser's place.
 - Distance: 24 mm at most. Under 4 mm the head would have to rise above its top.
   What the machine then does is not known, so it is refused.
 - Calibration outside 33 to 39 and -10 to -4 mm is refused.
+
+## On the machine
+
+First real run, on 29 December 2026 with the baseplate: an ink test ran to its end. The
+position read over the papers was X 317.96 and Y 218.18, and the machine acknowledged
+every step. Whether all three colours came out is not confirmed. No print has run yet.
 
 ## To read on the machine
 
