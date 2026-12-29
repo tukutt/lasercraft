@@ -46,6 +46,9 @@ what this fork adds (also [in French](https://tukutt.github.io/lasercraft/fr/)).
   settings.
 - **Preview.** See the laser path, travel moves and an estimated time before
   anything runs, and frame the job on the bed.
+- **3D preview.** Turn the sheet in 3D, from untouched to finished, with its
+  real openings, the parts that come free and what is engraved. An
+  illustration: it can't tell whether a cut goes through.
 - **Process.** Connect over the network, check the job, then send it. The laser
   starts only when you press its physical button.
 - **Your workspace.** Menus, a command palette, shortcuts you can rebind, and

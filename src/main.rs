@@ -78,6 +78,7 @@ mod path_ops_ui;
 mod pen_ui;
 mod phone_photo;
 mod picture_ui;
+mod piece_view_ui;
 mod placement_ui;
 mod planning_ui;
 mod power_scale_ui;
@@ -1658,6 +1659,7 @@ struct Studio {
     preview_playback: Option<preview_ui::Playback>,
     preview_scrub_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     preview_revision: Option<(String, u64)>,
+    piece_view: piece_view_ui::PieceView,
     pending_replacement: Option<PendingReplacement>,
     generation: u64,
     file_busy: bool,
@@ -2163,6 +2165,7 @@ impl Studio {
             preview_playback: None,
             preview_scrub_bounds: Default::default(),
             preview_revision: None,
+            piece_view: Default::default(),
             pending_replacement: None,
             generation: 0,
             file_busy: false,
@@ -2659,6 +2662,7 @@ impl Studio {
             self.preview_geometry = None;
             self.preview_playback = None;
             self.preview_revision = None;
+            self.piece_view.close();
             self.message = Notice::warning(
                 "Document changed; review the updated geometry before previewing again",
             );
@@ -4109,6 +4113,7 @@ impl Render for Studio {
         self.anchor_hover_hint(window.mouse_position());
         self.schedule_message_auto_clear(cx);
         self.advance_preview_playback(window);
+        self.advance_piece_view(window, cx);
         self.poll_file_choice(cx);
         self.prepare_sheet_focus();
         self.refresh_sheet_tabs(cx);
@@ -4581,9 +4586,13 @@ impl Render for Studio {
                     return;
                 }
                 if this.scene == Scene::Preview {
+                    if event.keystroke.key != "escape" && this.typing_piece_sheet(window, cx) {
+                        return;
+                    }
                     match event.keystroke.key.as_str() {
                         "escape" => this.close_preview(),
                         "space" => this.toggle_preview_playback(),
+                        _ if this.piece_view.shown && this.piece_view.key(&event.keystroke) => {}
                         _ => return,
                     }
                     cx.stop_propagation();
