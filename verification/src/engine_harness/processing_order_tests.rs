@@ -72,7 +72,7 @@ fn upload_with_the_owner_held(reading: usize, queued_first: bool) {
     }
     // Something arrives and ends the idle read before its time.
     hold.at(reading);
-    f.end_idle_read();
+    f.h.end_idle_read();
     hold.wait();
     if !queued_first {
         begin();

@@ -403,6 +403,18 @@ impl Harness {
             .recv_timeout(JOIN_TIMEOUT)
             .map_err(|e| e.to_string())?
     }
+    /// Ends the engine's current read, or else its next one, without a message
+    /// and without moving the clock, so that its owner sees what was just
+    /// queued. A step meant for the idle read would miss a read not started
+    /// yet, or expire the first write of the queued work.
+    #[cfg(test)]
+    pub(super) fn end_idle_read(&self) {
+        let wake = self.connector.workers.lock().unwrap()[0]
+            .client_wake
+            .clone();
+        // Full means that one is already waiting to be seen.
+        let _ = wake.try_send(());
+    }
     pub fn connector(&self) -> Arc<dyn ByteStreamConnector> {
         self.connector.clone()
     }

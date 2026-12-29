@@ -176,7 +176,7 @@ impl Fixture {
     }
     fn begin(&self, l: &Ledger) -> Value {
         let v = self.ok("automatic_distance_begin", self.begin_args(l));
-        self.h.advance(Duration::from_millis(100)).unwrap();
+        self.h.end_idle_read();
         v["preparation"]["attempt"]["id"].clone()
     }
     fn packets(&self, direction: &str) -> Vec<Value> {
