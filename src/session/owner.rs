@@ -124,6 +124,7 @@ impl SessionOwner {
                     .report_storage_error(error.to_string());
             }
             state.document.saved_json = state.document.controller.metadata_for_comparison()?;
+            state.job.steps.database = Some(path.clone());
             drop(state);
             // Passive workspace recovery must precede all device recovery and
             // connection admission. Even a failed connection retires the fresh
@@ -176,6 +177,12 @@ impl SessionOwner {
             owner.enable_recovery(store, Default::default())?;
         }
         Ok(owner)
+    }
+
+    /// Remember the finished steps of a design in `database`. The application
+    /// does this by itself.
+    pub fn remember_steps(&self, database: PathBuf) {
+        self.client.state.lock().job.steps.database = Some(database);
     }
 
     /// An offline session whose device owner the caller built, for example one

@@ -15,6 +15,7 @@ use lasercraft::{
 };
 use peer::{connect, idle, operator, simulator, unverified_device, wait};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::io::Read;
 
 fn head(port: u64, driving: u64, drived: u64) {
@@ -22,6 +23,27 @@ fn head(port: u64, driving: u64, drived: u64) {
         port,
         json!({"action":"head","value":{"driving":driving,"drived":drived,"drivingLock":1,"drivingError":0}}),
     );
+}
+
+/// How many jobs the simulator was sent.
+fn transfers(out: &std::path::Path) -> usize {
+    let trace = std::fs::read_to_string(out.join("trace.jsonl")).unwrap();
+    trace.matches("/v1/filetransfer/upload").count()
+}
+
+/// What the machine knows of the places of its tools.
+fn calibrate(port: u64) {
+    for (kind, offset, point) in [
+        ("Zcontrol", "1", json!({"X":-0.3,"Y":-0.2,"Z":0.0})),
+        ("Zcontrol", "3", json!({"X":0.0,"Y":0.0,"Z":23.8})),
+        ("drivingCut", "1", json!({"X":0.5,"Y":-0.2,"Z":0.0})),
+        ("drivingCut", "3", json!({"X":0.0,"Y":0.0,"Z":24.4})),
+    ] {
+        operator(
+            port,
+            json!({"action":"calibration_point","type":kind,"offset":offset,"point":point}),
+        );
+    }
 }
 
 fn edit(h: &SessionHandle, action: &str, arguments: Value) -> Value {
@@ -95,17 +117,7 @@ struct Bench {
 impl Bench {
     fn new(name: &str, driving: u64, drived: u64) -> Self {
         let (peer, port, out) = simulator(name);
-        for (kind, offset, point) in [
-            ("Zcontrol", "1", json!({"X":-0.3,"Y":-0.2,"Z":0.0})),
-            ("Zcontrol", "3", json!({"X":0.0,"Y":0.0,"Z":23.8})),
-            ("drivingCut", "1", json!({"X":0.5,"Y":-0.2,"Z":0.0})),
-            ("drivingCut", "3", json!({"X":0.0,"Y":0.0,"Z":24.4})),
-        ] {
-            operator(
-                port,
-                json!({"action":"calibration_point","type":kind,"offset":offset,"point":point}),
-            );
-        }
+        calibrate(port);
         head(port, driving, drived);
         let bridge = unverified_device::UnverifiedDevice::start().unwrap();
         let owner = lasercraft::session::SessionOwner::new().unwrap();
@@ -186,8 +198,7 @@ impl Bench {
             .collect()
     }
     fn transfers(&self) -> usize {
-        let trace = std::fs::read_to_string(self.out.join("trace.jsonl")).unwrap();
-        trace.matches("/v1/filetransfer/finish").count()
+        transfers(&self.out)
     }
     fn reconnect(&self) {
         assert!(self.h.action("disconnect_device", json!({}), false).ok);
@@ -531,4 +542,195 @@ fn laser_then_fine_blade_is_one_job_after_the_warning_and_with_both_tools_fitted
     idle(&h);
     assert!(bridge.stats().tls_connections >= 1);
     drop(peer);
+}
+
+const APP: &str = "LASERCRAFT_STEPS_APP";
+
+/// One start of the real app in a process of its own, on its own data folder.
+/// `folder` also holds the project and the sign that step 2 is under way.
+fn app(phase: &str, folder: &std::path::Path, port: u64) -> std::process::Child {
+    std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "finished_steps_outlive_the_app_and_a_step_it_was_killed_in_is_unknown",
+            "--nocapture",
+        ])
+        .env(APP, phase)
+        .env("LASERCRAFT_STEPS_PORT", port.to_string())
+        .env("HOME", folder)
+        .env("XDG_DATA_HOME", folder)
+        .env("XDG_CONFIG_HOME", folder)
+        .spawn()
+        .unwrap()
+}
+
+/// What the app does in each start.
+fn run_app(phase: &str) {
+    let folder = std::path::PathBuf::from(std::env::var_os("XDG_DATA_HOME").unwrap());
+    let port: u64 = (std::env::var("LASERCRAFT_STEPS_PORT").unwrap())
+        .parse()
+        .unwrap();
+    let project = folder.join("box.lcraft");
+    let owner = lasercraft::session::SessionOwner::new_application().unwrap();
+    let h = owner.client();
+    let steps = || edit(&h, "process_steps", json!({}))["steps"].clone();
+    let states = || -> Vec<String> {
+        (steps()["steps"].as_array().unwrap().iter())
+            .map(|step| step["state"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let processing = || edit(&h, "processing_status", json!({}))["state"].clone();
+    let measure = || {
+        edit(
+            &h,
+            "set_preparation_distance",
+            json!({"value_mm":12.0,"expected_preparation_revision":distance(&h)["revision"]}),
+        );
+    };
+    let confirm = |arguments: Value| {
+        let reply = h.action("confirm_process_step", arguments, false);
+        idle(&h);
+        reply.code
+    };
+    let start_job = || {
+        let ready = prepare(&h).unwrap().candidate.candidate_id;
+        send(&h, &ready).unwrap();
+        wait("sent", || processing() == "prepared");
+        operator(port, json!({"action":"start"}));
+        wait("working", || processing() == "working");
+    };
+    let finish_job = || {
+        operator(port, json!({"action":"advance","ms":3_600_000}));
+        wait("finished", || processing() == "finished");
+        idle(&h);
+    };
+    // The remembered machine is connected at startup.
+    let online = || {
+        wait("connection", || {
+            h.device_connection_snapshot().state == ConnectionState::Connected
+        });
+        idle(&h);
+    };
+    if phase != "first" {
+        edit(&h, "open_project", json!({"path":project}));
+    }
+    match phase {
+        "first" => {
+            connect(&h);
+            idle(&h);
+            measure();
+            draw(&h, &["fine_blade", "pen", "fine_blade"]);
+            edit(&h, "save_file", json!({"path":project}));
+            start_job();
+            finish_job();
+            assert_eq!(states(), ["done", "to_do", "to_do"]);
+        }
+        "elsewhere" => {
+            assert_eq!(states(), ["done", "to_do", "to_do"]);
+            online();
+            let unmoved = json!({"step":2,"material_unmoved":true});
+            assert_eq!(confirm(unmoved).as_deref(), Some("other_machine"));
+        }
+        "killed" => {
+            assert_eq!(states(), ["done", "to_do", "to_do"]);
+            assert_eq!(steps()["recalled"], true);
+            assert_eq!(steps()["phase"], "change_tool");
+            online();
+            measure();
+            assert_eq!(prepare(&h).err().unwrap().code, "tool_change_needed");
+            let asked = confirm(json!({"step":2}));
+            assert_eq!(asked.as_deref(), Some("material_not_confirmed"));
+            // The usual checks still follow that word.
+            let unmoved = json!({"step":2,"material_unmoved":true});
+            assert_eq!(confirm(unmoved.clone()).as_deref(), Some("wrong_tool"));
+            head(port, 3, 42);
+            assert_eq!(confirm(unmoved), None);
+            start_job();
+            std::fs::write(folder.join("working"), b"").unwrap();
+            // The test kills it here.
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            unreachable!("not killed");
+        }
+        "unknown" => {
+            assert_eq!(states(), ["done", "unknown", "to_do"]);
+            assert_eq!(steps()["phase"], "stopped");
+            online();
+            // The machine still works on it.
+            let unmoved = json!({"step":2,"material_unmoved":true});
+            assert_eq!(confirm(unmoved).as_deref(), Some("job_not_confirmed"));
+            operator(port, json!({"action":"advance","ms":3_600_000}));
+            wait("idle report", || {
+                h.action("refresh_device_runtime", json!({}), false);
+                idle(&h);
+                (h.device().lost_job.as_ref()).is_none_or(|job| job.settled())
+            });
+            // An idle machine does not say that the step was finished.
+            assert_eq!(states(), ["done", "unknown", "to_do"]);
+            edit(
+                &h,
+                "choose_process_step",
+                json!({"step":2,"seen_done":true}),
+            );
+            assert_eq!(states(), ["done", "seen_done", "to_do"]);
+            head(port, 3, 43);
+            measure();
+            assert_eq!(confirm(json!({"step":3,"material_unmoved":true})), None);
+            start_job();
+            finish_job();
+            assert_eq!(steps()["phase"], "finished");
+        }
+        "over" => {
+            assert_eq!(states(), ["to_do", "to_do", "to_do"]);
+            assert_eq!(steps()["recalled"], Value::Null);
+        }
+        _ => unreachable!("{phase}"),
+    }
+}
+
+/// The app is closed after a step, killed during the next one and started
+/// again each time, while the machine stays on.
+#[test]
+fn finished_steps_outlive_the_app_and_a_step_it_was_killed_in_is_unknown() {
+    if let Ok(phase) = std::env::var(APP) {
+        return run_app(&phase);
+    }
+    let (_peer, port, out) = simulator("steps-restart");
+    calibrate(port);
+    head(port, 3, 43);
+    let _bridge = unverified_device::UnverifiedDevice::start().unwrap();
+    let folder = out.join("app");
+    std::fs::create_dir_all(&folder).unwrap();
+    let transfers = || transfers(&out);
+    assert!(app("first", &folder, port).wait().unwrap().success());
+    assert_eq!(transfers(), 1);
+
+    // The same record, as if another machine had made step 1.
+    let database = rusqlite::Connection::open(folder.join("lasercraft/library.sqlite3")).unwrap();
+    let write = |record: &[u8]| {
+        let set = "UPDATE settings SET value=?1 WHERE key GLOB 'step_run:*'";
+        assert_eq!(database.execute(set, [record]).unwrap(), 1);
+    };
+    let read = "SELECT value FROM settings WHERE key GLOB 'step_run:*'";
+    let record: Vec<u8> = database.query_row(read, [], |row| row.get(0)).unwrap();
+    let mut other: Value = serde_json::from_slice(&record[64..]).unwrap();
+    other["machine"] = json!("ab".repeat(32));
+    let other = other.to_string();
+    write(format!("{:x}{other}", Sha256::digest(&other)).as_bytes());
+    assert!(app("elsewhere", &folder, port).wait().unwrap().success());
+    write(&record);
+    drop(database);
+
+    let mut killed = app("killed", &folder, port);
+    wait("step 2 working", || {
+        folder.join("working").exists() || killed.try_wait().unwrap().is_some()
+    });
+    assert_eq!(killed.try_wait().unwrap(), None, "the app ended by itself");
+    killed.kill().unwrap();
+    killed.wait().unwrap();
+    assert_eq!(transfers(), 2);
+
+    assert!(app("unknown", &folder, port).wait().unwrap().success());
+    assert!(app("over", &folder, port).wait().unwrap().success());
+    // Step 2 was never sent again, and nothing started by itself.
+    assert_eq!(transfers(), 3);
 }

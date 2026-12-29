@@ -173,6 +173,12 @@ impl DeviceService {
         Ok(())
     }
 
+    /// The certificate pin of the chosen machine: which one it is, without its
+    /// serial number or address.
+    pub(crate) fn machine_pin(&self) -> Option<String> {
+        self.lock_state().pin().map(str::to_owned)
+    }
+
     /// Whether the machine must first report that it is idle.
     pub fn awaits_idle_report(&self) -> bool {
         self.lock_state().require_no_lost_job().is_err()

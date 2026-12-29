@@ -81,6 +81,24 @@ impl SessionState {
             .collect()
     }
 
+    /// A step is about to be made from the open project. Copy its unsaved
+    /// changes now, so that a crash does not part the design from its steps.
+    pub(super) fn copy_for_recovery(&self) {
+        let Some(store) = &self.library.recovery else {
+            return;
+        };
+        if !self.library.preferences.snapshot().autosave.enabled {
+            return;
+        }
+        for (info, bytes) in
+            self.recovery_documents(std::slice::from_ref(&self.document.document_id))
+        {
+            if let Err(error) = store.write(&info, &bytes) {
+                eprintln!("Could not write a recovery copy: {error}");
+            }
+        }
+    }
+
     pub(super) fn recovery_action(&mut self, command: Command) -> Result<Value, ActionError> {
         let store = self.recovery()?;
         match command {
@@ -152,7 +170,8 @@ impl SessionState {
     }
 
     /// The reopened copy now belongs to the active project.
-    pub(super) fn adopt_recovered(&self, info: &SnapshotInfo) {
+    pub(super) fn adopt_recovered(&mut self, info: &SnapshotInfo) {
+        self.steps_follow(info.path.as_deref(), &info.id);
         if let Some(store) = &self.library.recovery
             && let Err(error) = store.adopt(info, &self.document.document_id)
         {

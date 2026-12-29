@@ -1907,7 +1907,8 @@ impl Studio {
         true
     }
     pub(super) fn start_process(&mut self, cx: &mut Context<Self>) {
-        if self.active_process_intent.is_some() || self.open_lost_job() {
+        if self.active_process_intent.is_some() || self.open_lost_job() || self.open_waiting_steps()
+        {
             return;
         }
         if !self.process_preflight() {

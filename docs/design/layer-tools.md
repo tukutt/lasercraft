@@ -61,6 +61,31 @@ done or begun is only made again when the person asks for it.
 Automation has `process_steps`, `confirm_process_step` and
 `choose_process_step`.
 
+## Closing the app between steps
+
+What is known of each step is kept in the application's database, never in the
+project file: `application_storage/step_runs.rs`, one row for each sheet of a
+project. The row is filed under a digest of the file's path, or of the project's
+id while it was never saved. Saving under a name moves it, recovering an unsaved
+project after a crash too, and a copy of the file has no row. It holds the
+machine's certificate pin, not its serial number or address.
+
+The row is written as `unknown` before a step's job is sent, and as `done` only
+after the machine has reported its end. A crash can lose a finish, never invent
+one. A step whose beginning can't be stored is not sent. The row goes when the
+last step is done or a person starts over.
+
+A row belongs to one design: a digest of the sheet with its settings and of the
+way it is split into steps. The prepared program is not part of it, because each
+step reads the calibration again and so differs by it. Another design is refused
+like one edited while open, and so is another machine.
+
+After reopening, the window says what is done, and Process shows the steps.
+Going on needs a person's word that the material has not moved, then every check
+of a change of tool. A step with an unknown end is made again, or a person says
+that the piece shows it (`seen_done`), which is never shown as reported by the
+machine. A row that can't be read leaves every step unknown.
+
 ## Checks
 
 - Every tool of a task is read from the machine before anything is sent.

@@ -4,10 +4,12 @@ mod firmware;
 pub mod firmware_receipt;
 mod job_times;
 pub mod lease;
+mod step_runs;
 pub use firmware::{CachedFirmware, load_firmware, save_firmware};
 pub use job_times::{
     JobTimeRecord, JobTimeRecorder, MAX_JOB_TIMES, job_time_history, record_job_time,
 };
+pub(crate) use step_runs::{move_step_runs, save_step_run, step_run, step_run_key};
 
 use crate::material_catalogue::{Catalogue, MaterialRecord};
 use crate::recipe_library::RecipeLibrary;
