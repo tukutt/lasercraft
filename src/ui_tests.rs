@@ -1637,6 +1637,145 @@ fn the_window_stops_between_steps_and_goes_on_only_with_the_right_tool(cx: &mut 
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// A project whose first step was made before the app closed: the window says
+/// so, shows the steps, and goes on only after the word about the material.
+/// Killed during the second step, it asks what the piece shows.
+#[gpui::test]
+fn reopening_a_project_shows_its_finished_steps_and_starts_nothing(cx: &mut TestAppContext) {
+    use lasercraft::session::{StepState, StepsPhase};
+    let dir = recovery_folder();
+    let project = dir.join("box.lcraft");
+    let database = dir.join("library.sqlite3");
+    let phase = |s: &Studio| s.process_steps.as_ref().map(|steps| steps.phase);
+    let state = |s: &Studio, step: usize| s.process_steps.as_ref().unwrap().steps[step - 1].state;
+    // The app started again, with the machine connected and `tool` fitted.
+    let start = |tool: u64| {
+        let (simulator, owner, output) = connected_simulator(HarnessOptions {
+            studio_events: true,
+        });
+        simulator
+            .operator(json!({"action":"head","value":{"driving":3,"drived":tool,"drivingLock":1,"drivingError":0}}))
+            .unwrap();
+        owner.remember_steps(database.clone());
+        let handle = owner.client();
+        action(
+            &handle,
+            "set_preparation_distance",
+            json!({"value_mm":10.,"expected_preparation_revision":0}),
+        );
+        (simulator, owner, output)
+    };
+    {
+        let (simulator, owner, output) = start(43);
+        let handle = owner.client();
+        for (layer, tool) in [(1, "fine_blade"), (2, "pen")] {
+            let id = handle
+                .add_rectangle(20. + 40. * layer as f64, 20., 20., 20.)
+                .unwrap();
+            let targets = json!([{"kind":"shape","id":id}]);
+            action(
+                &handle,
+                "set_targets_layer",
+                json!({"targets":targets,"layer":layer}),
+            );
+            action(&handle, "set_tool", json!({"tool":tool,"layer":layer}));
+        }
+        action(&handle, "save_file", json!({"path":project}));
+        let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+        process_on_simulator(cx, &view, &simulator, &output);
+        simulator.operator(json!({"action":"start"})).unwrap();
+        settle(cx, &view, "working", |s| {
+            (s.processing_status.as_ref()).is_some_and(|status| status.state == "working")
+        });
+        simulator
+            .operator(json!({"action":"advance","ms":3_600_000}))
+            .unwrap();
+        settle(cx, &view, "stopped for the pen", |s| {
+            phase(s) == Some(StepsPhase::ChangeTool)
+        });
+        // Stored behind the window's back, which takes a moment.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !std::fs::read(&database)
+            .is_ok_and(|bytes| bytes.windows(14).any(|part| part == b"\"state\":\"done\""))
+        {
+            assert!(Instant::now() < deadline, "step 1 stored");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Closing the window ends the session with it.
+        cx.update(|window, _| window.remove_window());
+        drop(view);
+        let _ = std::fs::remove_dir_all(output);
+    }
+
+    let (simulator, owner, output) = start(42);
+    action(&owner.client(), "open_project", json!({"path":project}));
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    settle(cx, &view, "told", |s| {
+        s.message
+            .starts_with("Steps already made on this design: 1 of 2.")
+    });
+    view.read_with(cx, |s, _| {
+        assert_eq!((s.scene, state(s, 1)), (Scene::Editor, StepState::Done));
+    });
+    click(cx, "process");
+    cx.run_until_parked();
+    let window = cx.update(|window, _| window.viewport_size());
+    for part in ["process-step-1", "process-step-unmoved"] {
+        let bounds = bounds(cx, part);
+        assert!(bounds.right() <= window.width, "{part}: {bounds:?}");
+    }
+    // Not before the box is ticked.
+    view.update(cx, |s, cx| {
+        assert_eq!(s.scene, Scene::Process);
+        s.confirm_step(2, cx);
+    });
+    settle(cx, &view, "material asked", |s| {
+        (s.step_message.as_ref()).is_some_and(|(code, _)| code == "material_not_confirmed")
+    });
+    click(cx, "process-step-unmoved");
+    click(cx, "process-step-confirm");
+    settle(cx, &view, "step 2 prepared", |s| {
+        s.scene == Scene::Process && s.upload.candidate.is_some() && !s.upload.busy
+    });
+    assert!(
+        !output.join("last-transfer.bin").exists(),
+        "nothing is sent"
+    );
+    click(cx, "process-start");
+    settle(cx, &view, "step 2 with the machine", |s| {
+        phase(s) == Some(StepsPhase::Running) && s.processing_status.is_some()
+    });
+    // What a kill leaves behind is what the disk holds now.
+    std::fs::copy(&database, dir.join("killed.sqlite3")).unwrap();
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+
+    let (simulator, owner, output) = start(42);
+    owner.remember_steps(dir.join("killed.sqlite3"));
+    action(&owner.client(), "open_project", json!({"path":project}));
+    let cx = &mut cx.cx.clone();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    settle(cx, &view, "told about step 2", |s| {
+        s.message.starts_with("Step 2 of this design was begun")
+    });
+    click(cx, "process");
+    assert_eq!(view.read_with(cx, |s, _| state(s, 2)), StepState::Unknown);
+    // Starting over asks first.
+    click(cx, "process-steps-restart");
+    click(cx, "process-step-keep");
+    assert_eq!(view.read_with(cx, |s, _| state(s, 1)), StepState::Done);
+    click(cx, "process-step-seen");
+    settle(cx, &view, "every step made", |s| {
+        phase(s) == Some(StepsPhase::Finished) && state(s, 2) == StepState::SeenDone
+    });
+    assert!(!output.join("last-transfer.bin").exists());
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The library's settings for the blade on the sheet's material are offered
 /// in Properties, and one click takes them.
 #[gpui::test]

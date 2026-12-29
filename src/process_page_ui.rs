@@ -1438,12 +1438,22 @@ impl Studio {
             upload_admission_hint(admission).to_owned()
         } else if has_preview || settled_process_connection_notice(&self.upload.message, recovery) {
             String::new()
+        } else if self.upload.message.is_empty() && self.steps_waiting().is_some() {
+            // The steps themselves say what to do first.
+            String::new()
         } else if self.upload.message.is_empty() {
             "No prepared path".to_owned()
         } else {
             self.upload.message.clone()
         };
         let status = plain_summary(&status).to_owned();
+        // Steps that wait for an answer come before the details of the job.
+        let steps = self.steps_card(cx);
+        let (steps_first, steps_after) = if self.steps_waiting().is_some() {
+            (steps, None)
+        } else {
+            (None, steps)
+        };
         let operation_message = if let Some(notice) = processing.and_then(processing_command_notice)
         {
             Some(notice)
@@ -1547,6 +1557,7 @@ impl Studio {
                             .child(
                                 div()
                                     .id("process-info-scroll")
+                                    .debug_selector(|| "process-info-scroll".into())
                                     .flex_1()
                                     .min_h(px(0.))
                                     .overflow_y_scroll()
@@ -1555,6 +1566,7 @@ impl Studio {
                                     .flex_col()
                                     .gap(px(28.))
                                     .text_size(px(13.))
+                                    .children(steps_first)
                                     .child(
                                         div()
                                             .id("process-basic-information")
@@ -1570,7 +1582,7 @@ impl Studio {
                                             .when(!status.is_empty(),|panel|panel.child(tr(status.clone())))
                                             .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default())))),
                                     )
-                                    .children(self.steps_card(cx))
+                                    .children(steps_after)
                                     .children(self.job_layers("process-layers").map(|layers| {
                                         div()
                                             .flex()

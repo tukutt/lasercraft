@@ -206,7 +206,9 @@ mod sheets;
 mod steps;
 mod ui_bridge;
 pub use sheets::{SheetNavigationSnapshot, SheetOverviewSnapshot};
-pub use steps::{ProcessSteps, STEPS_DESIGN_CHANGED_TEXT, StepStatus, StepStop, StepsPhase};
+pub use steps::{
+    ProcessSteps, STEPS_DESIGN_CHANGED_TEXT, StepState, StepStatus, StepStop, StepsPhase,
+};
 pub use ui_bridge::UiRequest;
 mod recovery;
 mod workspace;
@@ -1124,10 +1126,15 @@ impl SessionState {
         } else if save_file {
             self.document.save_generation = self.document.save_generation.wrapping_add(1);
             let next_path = path;
+            let before_path = self.document.path.clone();
             if self.document.saved_json != after_json || self.document.path != next_path {
                 self.document.saved_json = after_json;
                 self.document.path = next_path;
                 self.document.revision += 1;
+            }
+            if self.document.path != before_path {
+                let id = self.document.document_id.clone();
+                self.steps_follow(before_path.as_deref(), &id);
             }
         } else if before_retained_history
             != self.document.controller.retained_edit_history_revision()
@@ -2488,10 +2495,15 @@ impl SessionHandle {
                     self.prepare_ordinary_process_again(&attempt)
                         .map(|value| json!(value))
                 } else if let Command::ConfirmProcessStep(args) = &request.command {
-                    self.confirm_process_step(document_id, revision, args.step)
-                        .map(|steps| json!({"steps":steps}))
+                    self.confirm_process_step(
+                        document_id,
+                        revision,
+                        args.step,
+                        args.material_unmoved,
+                    )
+                    .map(|steps| json!({"steps":steps}))
                 } else if let Command::ChooseProcessStep(args) = &request.command {
-                    self.choose_process_step(document_id, revision, args.step, args.repeat)
+                    self.choose_process_step(document_id, revision, args.clone())
                         .map(|steps| json!({"steps":steps}))
                 } else if let Command::ConfirmLaserOverMat(_) = &request.command {
                     self.confirm_laser_over_mat(document_id, revision)

@@ -1799,7 +1799,11 @@ struct Studio {
     /// The code and text of the last refused confirmation.
     step_message: Option<(String, String)>,
     /// The step the person picked and has not confirmed yet.
-    step_repeat: Option<usize>,
+    step_ask: Option<steps_ui::StepAsk>,
+    /// The design and step for which the material was checked.
+    step_unmoved: Option<(String, usize)>,
+    /// The sheet whose recalled steps were announced.
+    steps_told: Option<(String, u64)>,
     marking: MarkingUi,
     mark_area_open_ticket: Option<MarkAreaOpenTicket>,
     hardware_position: Option<lasercraft::hardware_position::HardwarePosition>,
@@ -2292,7 +2296,9 @@ impl Studio {
             process_steps: None,
             step_pending: false,
             step_message: None,
-            step_repeat: None,
+            step_ask: None,
+            step_unmoved: None,
+            steps_told: None,
             panels: Default::default(),
             applied_panels: Default::default(),
             panels_persist: false,

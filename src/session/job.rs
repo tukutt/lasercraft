@@ -16,7 +16,7 @@ pub(super) struct JobState {
     pub(super) upload_preparation_cancel: Option<(String, Arc<ProcessPreparationCancellation>)>,
     pub(super) candidate_publication_revision: u64,
     pub(super) ordinary_selection: Option<OrdinaryProcessSelection>,
-    pub(super) steps: Option<super::steps::StepSequence>,
+    pub(super) steps: super::steps::StepRuns,
     /// The design whose laser-over-mat warning was read.
     pub(super) laser_over_mat_confirmed: Option<String>,
     pub(super) ordinary_selection_revision: u64,
@@ -54,7 +54,7 @@ impl JobState {
             candidate_publication_revision: 0,
             ordinary_selection: None,
             laser_over_mat_confirmed: None,
-            steps: None,
+            steps: super::steps::StepRuns::default(),
             ordinary_selection_revision: 0,
             estimate_record: None,
             estimate_task: None,
@@ -2641,10 +2641,12 @@ impl SessionHandle {
                 .validate_placement_owner(setup)
                 .map_err(placement_error)?;
         }
+        let candidate = candidate.clone();
+        state.step_begins(self.device.machine_pin())?;
         let snapshot = self
             .device
             .begin_upload_with_review(
-                candidate.clone(),
+                candidate,
                 candidate_id,
                 document_id,
                 revision,
@@ -2653,6 +2655,7 @@ impl SessionHandle {
                 state.job.local_upload_review.as_deref(),
                 preparation_guard,
             )
+            .inspect_err(|_| state.step_not_begun())
             .map_err(|code| {
                 admission_error(
                     code,
@@ -2691,7 +2694,8 @@ impl SessionHandle {
     /// the laser is framed with the laser pointer.
     fn frame_tool(&self, epoch: u64) -> Result<FrameTool, ActionError> {
         let (other, carriage_blade) = {
-            let state = self.state();
+            let mut state = self.state();
+            state.load_steps();
             (
                 (state.current_step()).is_some_and(|step| !step.uses(crate::tool::Tool::Laser)),
                 state.step_blade(),

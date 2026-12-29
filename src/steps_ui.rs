@@ -1,7 +1,16 @@
 //! The steps of a design that needs a change of tool, on the Process pages:
 //! what is done, what to fit now, and the confirmation that reads the machine.
 use super::*;
-use lasercraft::session::{ProcessSteps, StepStatus, StepsPhase};
+use lasercraft::session::{ProcessSteps, StepState, StepStatus, StepsPhase};
+
+/// What a second click must confirm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StepAsk {
+    /// Make this step, again if it was made.
+    Repeat(usize),
+    /// Forget the finished steps.
+    StartOver,
+}
 
 /// "Laser + Fine blade", in the order they work.
 fn tools(names: &[SheetTool]) -> String {
@@ -49,6 +58,65 @@ impl Studio {
             return false;
         }
         self.process_steps = steps;
+        self.tell_recalled_steps();
+        true
+    }
+
+    /// Say once, when a project is opened, that a part of it is already made.
+    fn tell_recalled_steps(&mut self) {
+        let sheet = (
+            self.metadata.document_id.clone(),
+            self.metadata.active_sheet_id,
+        );
+        let Some(steps) = self.process_steps.as_ref().filter(|steps| steps.recalled) else {
+            return;
+        };
+        if self.steps_told.as_ref() == Some(&sheet) {
+            return;
+        }
+        let begun = (steps.steps.iter()).find(|step| step.state == StepState::Unknown);
+        self.message = if steps.unreadable {
+            Notice::warning(
+                "The record of the finished steps of this design can't be read. Look at the piece before you press Process.",
+            )
+        } else if let Some(step) = begun {
+            Notice::warning(message!(
+                "Step {number} of this design was begun before the app closed, and its end is not known. Look at the piece before you press Process.",
+                number = step.number
+            ))
+        } else {
+            Notice::warning(message!(
+                "Steps already made on this design: {done} of {total}. Press Process to go on or to start over.",
+                done = (steps.steps.iter())
+                    .filter(|step| step.state.complete())
+                    .count(),
+                total = steps.steps.len()
+            ))
+        };
+        self.steps_told = Some(sheet);
+    }
+
+    /// Whether a person has said that the material has not moved, for the step
+    /// that is shown.
+    fn material_unmoved(&self) -> bool {
+        (self.process_steps.as_ref()).is_some_and(|steps| {
+            self.step_unmoved.as_ref() == Some(&(self.metadata.document_id.clone(), steps.current))
+        })
+    }
+
+    /// Process on a design that waits between two steps shows the steps: there
+    /// is nothing to prepare before they are settled.
+    pub(super) fn open_waiting_steps(&mut self) -> bool {
+        if self.steps_waiting().is_none() {
+            return false;
+        }
+        self.step_message = None;
+        self.step_ask = None;
+        self.scene = Scene::Process;
+        self.upload.message.clear();
+        self.message.clear();
+        self.process_preview = None;
+        self.offline_process_preview = None;
         true
     }
 
@@ -79,7 +147,7 @@ impl Studio {
 
     /// Read the machine again and, if it holds the step's tools, prepare it.
     /// The job still waits for Start and for the machine's own button.
-    fn confirm_step(&mut self, number: usize, cx: &mut Context<Self>) {
+    pub(super) fn confirm_step(&mut self, number: usize, cx: &mut Context<Self>) {
         if self.step_pending || self.upload.busy {
             return;
         }
@@ -87,10 +155,11 @@ impl Studio {
         self.step_message = None;
         let handle = self.handle.clone();
         let (id, revision) = (self.metadata.document_id.clone(), self.metadata.revision);
+        let unmoved = self.material_unmoved();
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { handle.confirm_process_step(&id, revision, number) })
+                .spawn(async move { handle.confirm_process_step(&id, revision, number, unmoved) })
                 .await;
             let _ = view.update(cx, |studio, cx| {
                 studio.step_pending = false;
@@ -98,7 +167,14 @@ impl Studio {
                 match result {
                     Ok(steps) => {
                         studio.process_steps = Some(steps);
-                        studio.continue_process(cx);
+                        // What still misses, a Distance or a warning to read,
+                        // is asked in the editor.
+                        studio.scene = Scene::Editor;
+                        if studio.mat_warning_required() {
+                            studio.start_process(cx);
+                        } else {
+                            studio.continue_process(cx);
+                        }
                     }
                     Err(error) => {
                         studio.step_message = Some((error.code.to_string(), error.message));
@@ -110,15 +186,15 @@ impl Studio {
         .detach();
     }
 
-    fn choose_step(&mut self, number: usize, repeat: bool) {
+    fn choose_step(&mut self, choice: cmd::ChooseProcessStepArgs) {
         let result = self.handle.choose_process_step(
             &self.metadata.document_id,
             self.metadata.revision,
-            number,
-            repeat,
+            choice,
         );
         self.step_message = None;
-        self.step_repeat = None;
+        self.step_ask = None;
+        self.step_unmoved = None;
         match result {
             Ok(_) => self.invalidate_upload_candidate(),
             Err(error) => self.step_message = Some((error.code.to_string(), error.message)),
@@ -146,8 +222,28 @@ impl Studio {
             let number = step.number;
             let current = number == steps.current && steps.phase != StepsPhase::Finished;
             let choosable = !matches!(steps.phase, StepsPhase::Running | StepsPhase::DesignChanged)
-                && (!current || step.done);
+                && (!current || step.state.complete());
+            let mark = match step.state {
+                StepState::Done | StepState::SeenDone => "✓".to_owned(),
+                StepState::Unknown if steps.phase != StepsPhase::Running => "?".to_owned(),
+                _ => number.to_string(),
+            };
+            let note = match step.state {
+                StepState::SeenDone => Some("Made, as seen on the piece"),
+                StepState::Unknown if steps.phase != StepsPhase::Running => {
+                    Some("Begun, end not known")
+                }
+                StepState::Cancelled if !current => Some("Cancelled before its end"),
+                _ => None,
+            };
             let id = format!("process-step-{number}");
+            let title = div().flex_1().min_w_0().child(step_title(step));
+            let title = title.children(note.map(|note| {
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr(note))
+            }));
             card = card.child(
                 div()
                     .id(SharedString::from(id.clone()))
@@ -161,16 +257,12 @@ impl Studio {
                     }))
                     .flex()
                     .gap(px(8.))
-                    .child(div().flex_shrink_0().child(if step.done {
-                        "✓".to_owned()
-                    } else {
-                        number.to_string()
-                    }))
-                    .child(div().flex_1().min_w_0().child(step_title(step)))
+                    .child(div().flex_shrink_0().child(mark))
+                    .child(title)
                     .when(choosable, |row| {
                         row.cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.step_repeat = Some(number);
+                                this.step_ask = Some(StepAsk::Repeat(number));
                                 this.step_message = None;
                                 cx.notify();
                             }))
@@ -204,34 +296,76 @@ impl Studio {
                 .focus_visible(|s| s.border_color(rgb(palette().accent)))
                 .child(label)
         };
-        if let Some(number) = self.step_repeat {
-            return Some(
-                card.child(t!(
-                    "Do step {number} next? If it was already done, it is done again on the same material.",
-                    number = number
-                ))
-                .child(
-                    button(
-                        "process-step-repeat",
-                        t!("Do step {number}", number = number),
-                        true,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.choose_step(number, true);
-                        cx.notify();
-                    })),
-                )
-                .child(
-                    button("process-step-keep", tr("Not now").to_string(), true).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.step_repeat = None;
-                            cx.notify();
-                        }),
+        let restart = |cx: &mut Context<Self>| {
+            button(
+                "process-steps-restart",
+                tr("Start again from step 1").to_string(),
+                true,
+            )
+            // Going on is the expected answer; this one stands back.
+            .bg(rgb(palette().panel))
+            .text_color(rgb(palette().text))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.step_ask = Some(StepAsk::StartOver);
+                cx.notify();
+            }))
+        };
+        if let Some(ask) = self.step_ask {
+            let (question, answer, choice) = match ask {
+                StepAsk::Repeat(number) => (
+                    t!(
+                        "Do step {number} next? If it was already done, it is done again on the same material.",
+                        number = number
                     ),
+                    t!("Do step {number}", number = number),
+                    cmd::ChooseProcessStepArgs {
+                        step: number,
+                        repeat: true,
+                        seen_done: false,
+                        start_over: false,
+                    },
                 ),
+                StepAsk::StartOver => (
+                    tr("Start again from step 1? The app forgets the finished steps. Put new material in first.")
+                        .to_string(),
+                    tr("Forget the finished steps").to_string(),
+                    cmd::ChooseProcessStepArgs {
+                        step: 1,
+                        repeat: false,
+                        seen_done: false,
+                        start_over: true,
+                    },
+                ),
+            };
+            return Some(
+                card.child(question)
+                    .child(
+                        button("process-step-repeat", answer, true).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.choose_step(choice.clone());
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        button("process-step-keep", tr("Not now").to_string(), true).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.step_ask = None;
+                                cx.notify();
+                            }),
+                        ),
+                    ),
             );
         }
         let step = steps.step();
+        if steps.not_stored {
+            card = card.child(
+                div()
+                    .debug_selector(|| "process-steps-not-stored".into())
+                    .text_color(rgb(palette().danger))
+                    .child(tr("The finished steps could not be stored. Do not close the app before the last step.")),
+            );
+        }
         match steps.phase {
             StepsPhase::Ready | StepsPhase::Running | StepsPhase::Finished => return Some(card),
             StepsPhase::DesignChanged => {
@@ -239,19 +373,13 @@ impl Studio {
                     card.child(
                         div()
                             .text_color(rgb(palette().danger))
-                            .child(tr(lasercraft::session::STEPS_DESIGN_CHANGED_TEXT)),
+                            .child(tr(if steps.recalled {
+                                "The design or its settings changed since its first steps were made, so they can't be continued. Open the earlier version, or start again from step 1 with new material."
+                            } else {
+                                lasercraft::session::STEPS_DESIGN_CHANGED_TEXT
+                            })),
                     )
-                    .child(
-                        button(
-                            "process-steps-restart",
-                            tr("Start again from step 1").to_string(),
-                            true,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.step_repeat = Some(1);
-                            cx.notify();
-                        })),
-                    ),
+                    .child(restart(cx)),
                 );
             }
             StepsPhase::ChangeTool | StepsPhase::Stopped => {}
@@ -273,6 +401,35 @@ impl Studio {
             );
         }
         let number = step.number;
+        // Nobody knows what was taken out while the project was closed.
+        let fit = if steps.recalled {
+            &step.tools
+        } else {
+            &step.fit
+        };
+        if steps.unreadable {
+            card = card.child(tr(
+                "The record of the finished steps can't be read, so nothing is known about them. For each step, say whether the piece shows it.",
+            ));
+        }
+        if step.state == StepState::Unknown {
+            card = card.child(
+                button(
+                    "process-step-seen",
+                    t!("Step {number} is made: do not do it again", number = number),
+                    !self.step_pending,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.choose_step(cmd::ChooseProcessStepArgs {
+                        step: number,
+                        repeat: false,
+                        seen_done: true,
+                        start_over: false,
+                    });
+                    cx.notify();
+                })),
+            );
+        }
         card = card.child(
             div()
                 .debug_selector(|| "process-step-fit".into())
@@ -282,13 +439,13 @@ impl Studio {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .child(if step.fit.is_empty() {
+                .child(if fit.is_empty() {
                     t!("Step {number}: the tools stay as they are.", number = number)
                 } else {
                     t!(
                         "Step {number}, to fit: {a}",
                         number = number,
-                        a = tools(&step.fit)
+                        a = tools(fit)
                     )
                 })
                 .child(tr("Do not move the material."))
@@ -301,6 +458,26 @@ impl Studio {
                     },
                 ),
         );
+        let unmoved = !steps.recalled || self.material_unmoved();
+        if steps.recalled {
+            card = card.child(
+                div()
+                    .id("process-step-unmoved")
+                    .debug_selector(|| "process-step-unmoved".into())
+                    .flex()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .child(if unmoved { "☑" } else { "☐" })
+                    .child(div().flex_1().min_w_0().child(tr(
+                        "I have checked: the material has not moved since the last step.",
+                    )))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.step_unmoved =
+                            (!unmoved).then(|| (this.metadata.document_id.clone(), number));
+                        cx.notify();
+                    })),
+            );
+        }
         if let Some((_, message)) = &self.step_message {
             card = card.child(
                 div()
@@ -345,6 +522,8 @@ impl Studio {
         }
         let label = if self.step_pending {
             tr("Reading the machine…").to_string()
+        } else if step.state != StepState::ToDo {
+            t!("Fitted: do step {number} again", number = number)
         } else {
             t!("Fitted: go on with step {number}", number = number)
         };
@@ -353,13 +532,16 @@ impl Studio {
                 button(
                     "process-step-confirm",
                     label,
-                    !self.step_pending && !self.upload.busy,
+                    unmoved && !self.step_pending && !self.upload.busy,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.confirm_step(number, cx);
-                    cx.notify();
-                })),
-            ),
+                .when(unmoved, |button| {
+                    button.on_click(cx.listener(move |this, _, _, cx| {
+                        this.confirm_step(number, cx);
+                        cx.notify();
+                    }))
+                }),
+            )
+            .child(restart(cx)),
         )
     }
 }

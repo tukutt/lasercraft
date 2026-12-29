@@ -1651,14 +1651,16 @@ commands! {
     PrepareOrdinaryProcess(PrepareOrdinaryProcessArgs) = DEVICE.guarded().attached(),
     /// The steps of a design whose layers need a change of tool, each one ordinary job: the current
     /// step, its phase, the tools to fit, its layers, and what is done. null when one job does it
-    /// all. A finished job moves on to the next step; nothing starts by itself.
+    /// all. A finished job moves on to the next step; nothing starts by itself. The finished steps
+    /// are remembered when the app is closed: recalled then says that they were begun before.
     ProcessSteps(NoArgs) = READ.attached(),
     /// Say that a person has fitted the tools of the current step without moving the material. The
     /// machine is read again: another tool, one that is not locked or a fault is refused. Then
     /// prepare_ordinary_process makes that step. Never confirm it for them.
     ConfirmProcessStep(ConfirmProcessStepArgs) = DEVICE.guarded().attached(),
     /// Go to a step by hand. A step already done or begun needs repeat true. Step 1 of a changed
-    /// design starts everything again.
+    /// design starts everything again. seen_done is the word of a person who has looked at the
+    /// piece: never say it for them.
     ChooseProcessStep(ChooseProcessStepArgs) = EDIT.guarded().attached(),
     /// Say that a person has read the warning about using the laser over a blade's cutting mat,
     /// which it can burn. A design with laser and blade layers is not sent before. It holds for
@@ -2961,6 +2963,10 @@ pub struct ConfirmProcessStepArgs {
     /// The current step, 1 first.
     #[schemars(range(min = 1))]
     pub step: usize,
+    /// A person has checked that the material has not moved since the last step. Needed when
+    /// process_steps says recalled; never say it for them.
+    #[serde(default)]
+    pub material_unmoved: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2971,6 +2977,12 @@ pub struct ChooseProcessStepArgs {
     /// Do it again although it was done or begun.
     #[serde(default)]
     pub repeat: bool,
+    /// The end of this step is not known, but the piece shows that it is made: do not do it again.
+    #[serde(default)]
+    pub seen_done: bool,
+    /// Forget every finished step and start again from step 1.
+    #[serde(default)]
+    pub start_over: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

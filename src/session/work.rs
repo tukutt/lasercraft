@@ -242,6 +242,8 @@ pub(super) struct Services {
     pub(super) discovery: Service,
     /// Copies unsaved projects for crash recovery once recovery is enabled.
     pub(super) autosave: Service,
+    /// Reads and writes the finished steps of a design for the window.
+    pub(super) steps: Service,
     pub(super) workspace_save: super::workspace_save::WorkspaceSaves,
 }
 impl Services {
@@ -256,10 +258,11 @@ impl Services {
             library: service(),
             discovery: service(),
             autosave: service(),
+            steps: service(),
             workspace_save: super::workspace_save::WorkspaceSaves::new(service()),
         }
     }
-    pub(super) fn all(&self) -> [&Service; 8] {
+    pub(super) fn all(&self) -> [&Service; 9] {
         [
             &self.estimate,
             &self.cancellation,
@@ -268,6 +271,7 @@ impl Services {
             &self.library,
             &self.discovery,
             &self.autosave,
+            &self.steps,
             &self.workspace_save.service,
         ]
     }
