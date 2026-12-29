@@ -12810,6 +12810,36 @@ fn template_browser_searches_adds_and_opens_generators(cx: &mut TestAppContext) 
     });
 }
 
+/// In French, the search finds a template by its French words as well as its
+/// English ones.
+#[gpui::test]
+fn template_search_reads_the_words_on_screen(cx: &mut TestAppContext) {
+    let path = std::env::temp_dir().join(format!(
+        "lc-ui-template-search-{}-{:016x}.json",
+        std::process::id(),
+        rand::random::<u64>()
+    ));
+    let owner = SessionOwner::new_with_preferences(path.clone()).unwrap();
+    let (view, cx) = open(cx, Studio::new_with_handle(false, owner));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let reply = handle.action("set_language", json!({"language": "french"}), false);
+    assert!(reply.ok, "{:?}", reply.error);
+    settle(cx, &view, "French chosen", |studio| {
+        studio.language == lasercraft::app_preferences::Language::French
+    });
+    click(cx, "rail-8");
+    settle(cx, &view, "templates open", |studio| studio.templates_open);
+    click(cx, "template-search");
+    for word in ["maille", "stitch"] {
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(word);
+        cx.run_until_parked();
+        bounds(cx, "template-stitch-marker-bunny");
+        assert!(cx.debug_bounds("template-placemat").is_none(), "{word}");
+    }
+    let _ = std::fs::remove_file(path);
+}
+
 /// The joint fit test tile opens its generator's options, and the recently
 /// used row comes back after a restart.
 #[gpui::test]

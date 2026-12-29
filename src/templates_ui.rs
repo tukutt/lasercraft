@@ -334,7 +334,11 @@ impl Studio {
                 && (query.is_empty()
                     || [t.name, t.description, t.category.label()]
                         .iter()
-                        .any(|text| text.to_lowercase().contains(&query)))
+                        .any(|&text| {
+                            // Either the words on screen or the English ones.
+                            text.to_lowercase().contains(&query)
+                                || tr(text).to_lowercase().contains(&query)
+                        }))
         };
         let mut tiles = div().flex().flex_wrap().gap(px(8.));
         let mut any = false;
