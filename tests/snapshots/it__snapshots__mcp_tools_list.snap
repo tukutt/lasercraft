@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-200 tools (* marks a required argument), full list sha256 6a5af0187a1270c3dc177c94b5c2d5e7cc4850999042914202aac2693e3ea5aa
+200 tools (* marks a required argument), full list sha256 05f285e3e399a5a1395142a19111106f19294ac9385c6afca17a1eea23307e81
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -305,10 +305,10 @@ annotations: none
 schema sha256: 5bb7620b687c561c
 
 ## import_bitmap_file
-Import a PNG, JPEG, WebP, BMP, GIF (first frame) or TIFF image as retained editable artwork with one undo step; returns bounded asset metadata.
-arguments: path*, width_mm
+Import a PNG, JPEG, WebP, BMP, GIF (first frame) or TIFF image as retained editable artwork with one undo step; returns bounded asset metadata. An SVG is opened as one picture with its own colours, for printing; what it lost is listed in `warnings`. Import its outlines for the laser and the blades with import_design_file.
+arguments: path*, width_mm, unit_profile
 annotations: none
-schema sha256: d22ceb9a3110eed2
+schema sha256: c477d7695869c502
 
 ## set_engrave_settings
 Set retained Engrave settings for bitmap targets atomically. This does not generate or run a job.

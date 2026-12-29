@@ -1282,6 +1282,19 @@ impl FontRegistry {
     pub fn inventory_diagnostics(&self) -> Option<&crate::font_inventory::InventoryDiagnostics> {
         self.inventory.as_ref()
     }
+    /// The faces whose files are ordinary fonts, each file once.
+    pub(crate) fn outline_font_files(&self) -> Vec<usize> {
+        let mut seen = std::collections::HashSet::new();
+        (0..self.faces.len())
+            .filter(|at| {
+                let face = &self.faces[*at];
+                face.stroke.is_none() && seen.insert(face.font.sha256.as_str())
+            })
+            .collect()
+    }
+    pub(crate) fn font_file(&self, face: usize) -> &[u8] {
+        &self.faces[face].bytes
+    }
 
     pub fn from_faces(faces: Vec<FontFaceInput>) -> Result<Self, TextError> {
         if faces.len() > MAX_FACES {

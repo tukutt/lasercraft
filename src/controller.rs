@@ -7060,6 +7060,9 @@ pub struct BitmapImportResult {
     pub id: u64,
     pub asset: crate::raster::RasterAssetInfo,
     pub bounds: TargetBounds,
+    /// What an SVG lost on its way to a picture.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 impl Controller {
     pub fn metadata_for_comparison(&self) -> Result<Vec<u8>, crate::design::DesignError> {
@@ -7165,11 +7168,26 @@ impl Controller {
         png: &[u8],
         options: crate::raster::BitmapImportOptions,
     ) -> Result<BitmapImportResult, crate::raster::RasterError> {
+        self.import_picture(png, options, Default::default())
+    }
+    /// The same, with the pixel size of an SVG that gives none.
+    pub fn import_picture(
+        &mut self,
+        png: &[u8],
+        options: crate::raster::BitmapImportOptions,
+        profile: crate::svg_import::SvgUnitProfile,
+    ) -> Result<BitmapImportResult, crate::raster::RasterError> {
         use crate::raster::{self, EngraveSettings, RasterAssetRef, RasterError};
         if self.vector.is_some() || self.document.shapes.len() >= MAX_SHAPES {
             return Err(RasterError::Invalid);
         }
-        let canonical = raster::canonical_import_png(png)?;
+        // An SVG becomes a picture that carries its drawing, for printing.
+        let svg = if crate::svg_picture::is_svg(png) {
+            Some(crate::svg_picture::open(png, profile, &self.fonts)?)
+        } else {
+            None
+        };
+        let canonical = raster::canonical_import_png(svg.as_ref().map_or(png, |svg| &svg.png))?;
         let png = canonical.as_ref();
         let (w, h) = raster::inspect_png(png)?;
         let hash = raster::sha256(png);
@@ -7209,7 +7227,8 @@ impl Controller {
                 return Err(RasterError::ResourceLimit);
             }
         }
-        let scale = match options.width_mm {
+        let own_width = svg.as_ref().map(|svg| svg.width_mm);
+        let scale = match options.width_mm.or(own_width) {
             Some(width) if width.is_finite() && width > 0.0 => width / f64::from(w),
             Some(_) => return Err(RasterError::Invalid),
             None => 25.4 / 72.0,
@@ -7260,6 +7279,7 @@ impl Controller {
             id,
             asset: info,
             bounds,
+            warnings: svg.map(|svg| svg.warnings).unwrap_or_default(),
         })
     }
     pub fn common_engrave_settings(
@@ -7373,6 +7393,35 @@ mod raster_atomic_tests {
         );
         assert_eq!(c.metadata_for_comparison().unwrap(), before);
         assert!(!c.can_undo());
+    }
+
+    #[test]
+    fn an_svg_opened_as_a_picture_keeps_its_drawing_in_the_project() {
+        use crate::print_style::PrintStyle;
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="20" height="20" fill="#ff8000"/><image width="5" height="5" href="other.png"/></svg>"##;
+        let mut c = Controller::new();
+        let done = c.import_bitmap(svg, Default::default()).unwrap();
+        assert!((done.bounds.width - 40.).abs() < 1e-6);
+        assert!((done.bounds.height - 20.).abs() < 1e-6);
+        assert_eq!(done.warnings.len(), 1);
+        // Saved and opened again, it still prints from its vectors.
+        let mut document = c.document().clone();
+        let style = PrintStyle {
+            shape_id: done.id,
+            layer: Some(1),
+            paint: None,
+        };
+        document.set_print_style(&[done.id], Some(style));
+        let previous = c.document().clone();
+        document.sync_layers(&previous);
+        let saved = crate::project::encode_project(&document).unwrap();
+        let opened = crate::project::decode_project(&saved, &FontRegistry::bundled()).unwrap();
+        let page = opened.print_page(&[1], 1270., 1212.).unwrap().unwrap();
+        assert_eq!((page.width, page.height), (2000, 955));
+        let row = &page.bands().next().unwrap().unwrap().rgba[80_000..88_000];
+        let row = row.as_chunks::<4>().0;
+        assert_eq!((row[999], row[1000][3]), ([255, 128, 0, 255], 0));
+        assert!(c.undo() && c.document().shapes.is_empty());
     }
 }
 

@@ -703,8 +703,9 @@ commands! {
     /// Import one supported SVG rectangle from a bounded local file into the current document.
     ImportSvgFile(FileArgs) = NONE.guarded(),
     /// Import a PNG, JPEG, WebP, BMP, GIF (first frame) or TIFF image as retained editable artwork
-    /// with one undo step; returns
-    /// bounded asset metadata.
+    /// with one undo step; returns bounded asset metadata. An SVG is opened as one picture with its
+    /// own colours, for printing; what it lost is listed in `warnings`. Import its outlines for the
+    /// laser and the blades with import_design_file.
     ImportBitmapFile(BitmapFileArgs) = NONE.guarded(),
     /// Set retained Engrave settings for bitmap targets atomically. This does not generate or run a
     /// job.
@@ -2135,11 +2136,19 @@ pub struct SvgArgs {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BitmapFileArgs {
-    /// Local PNG, JPEG, WebP, BMP, GIF or TIFF path; maximum 4096 UTF-8 bytes.
+    /// Local PNG, JPEG, WebP, BMP, GIF, TIFF or SVG path; maximum 4096 UTF-8 bytes.
     #[schemars(length(min = 1, max = 4096))]
     pub path: String,
     #[schemars(range(max = 300), extend("exclusiveMinimum" = 0))]
     pub width_mm: Option<f64>,
+    /// The pixel size of an SVG: studio72 (default) or svg96.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "crate::svg_import::SvgUnitProfile")]
+    pub unit_profile: Option<crate::svg_import::SvgUnitProfile>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

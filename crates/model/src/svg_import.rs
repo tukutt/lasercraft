@@ -397,6 +397,30 @@ fn root_geometry_with_profile(
     })
 }
 
+/// The millimetres one unit of the drawing takes when an SVG is imported, and its
+/// viewBox if it has one.
+pub(crate) fn drawing_scale(
+    text: &str,
+    profile: SvgUnitProfile,
+) -> Result<(f64, Option<[f64; 4]>), SvgImportError> {
+    let mut reader = NsReader::from_str(text);
+    loop {
+        match reader.read_event().map_err(|_| SvgImportError::Invalid)? {
+            Event::Start(root) | Event::Empty(root) => {
+                let attrs = design_attributes(&root, reader.resolver())?;
+                let scale = root_geometry_with_profile(&attrs, profile)?.scale_mm_per_unit;
+                let view_box = attrs
+                    .get("viewBox")
+                    .map(|v| parse_view_box(v))
+                    .transpose()?;
+                return Ok((scale, view_box));
+            }
+            Event::Eof => return Err(SvgImportError::Invalid),
+            _ => {}
+        }
+    }
+}
+
 fn parse_view_box(view_box: &str) -> Result<[f64; 4], SvgImportError> {
     let mut values = Vec::new();
     for component in view_box.split(',') {

@@ -23,6 +23,37 @@ An image has no layer of its own and is laser work. One that was put on a layer
 goes out with it only while that layer's tool prints (`Tool::prints`), and is
 engraved as before otherwise.
 
+## SVG files
+
+Importing an SVG keeps its outlines, which is what the laser and the blades
+follow. That import is unchanged. For printing, `import_bitmap_file` opens the
+same file as one image with its own colours (`svg_picture.rs`).
+
+It is an ordinary image: a PNG of 20 pixels per mm, at most 4096 a side, that is
+shown, cropped and engraved like any other. The PNG also carries the drawing in
+a private chunk, `svGC`, which `print_page` draws again at the density of the
+print. So the project format is unchanged, an older version still opens the
+file, and an edit of the pixels (Crop, Trace) drops the drawing, which then
+prints from the pixels.
+
+`resvg` reads and draws it (Apache-2.0 or MIT). The desktop app already built it
+for its icons; the command line programs grow by 1.8 MB.
+
+- The stored drawing is simplified: text is outlines, so no font is needed to
+  open the project elsewhere. Text uses the fonts of the text tool. A missing
+  one is replaced and named in a warning.
+- Embedded images are decoded under the limits of imported ones and stored as
+  PNG. A path or an address in the file is never followed.
+- `usvg` converts a mask, clip, pattern, filter or marker again for each object
+  that uses it, so masks of masks can fill the memory from a few hundred bytes.
+  `svg_weight.rs` counts what a file grows to before `usvg` reads it, embedded
+  drawings included, and refuses more than an estimated 1 GiB. At that limit,
+  files of each kind took less than 1 GB in all.
+- What the layers of the drawing take is counted before it is drawn. A file that
+  needs too much is refused.
+- A drawing with a blur, a shadow or another filter is drawn once as a whole, at
+  most 4096 pixels a side, since a filter needs what lies around the band.
+
 ## The picture
 
 `Document::print_page` takes the layers and two densities, across and down, and
