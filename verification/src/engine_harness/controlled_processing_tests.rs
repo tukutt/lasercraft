@@ -208,6 +208,14 @@ impl Fixture {
                 self.s.upload_status(),
                 self.status()
             );
+            // Nothing after a failed upload can prepare it: say why at once.
+            if let Some(upload) = self.s.upload_status() {
+                assert!(
+                    upload.error.is_none(),
+                    "upload failed before it was prepared: {upload:?}; {:?}",
+                    self.status()
+                );
+            }
             let r = match registrations.recv_timeout(Duration::from_millis(10)) {
                 Ok(r) => r,
                 Err(flume::RecvTimeoutError::Timeout) => continue,
@@ -246,8 +254,6 @@ impl Fixture {
         flume::Receiver<super::time::TimerReceipt>,
     ) {
         let c = self.prepare();
-        // The owner sees Begin only after its idle read returns. Advancing
-        // before that read is armed leaves it waiting on a later deadline.
         let _ = self.idle_read();
         let rs = self.h.clock().unwrap().observe_registrations().unwrap();
         let a = self
@@ -260,7 +266,7 @@ impl Fixture {
                 CompletionPolicy::SimulatedCut,
             )
             .unwrap();
-        self.h.advance(Duration::from_millis(100)).unwrap();
+        self.hand_over();
         self.drive_prepared(&rs);
         let state = self.status().unwrap();
         assert_eq!(state.attempt_id, a.attempt_id);
@@ -321,11 +327,26 @@ impl Fixture {
         });
         found.unwrap()
     }
+    /// Ends the engine's current read, or else its next one, without a message
+    /// and without moving the clock.
+    fn end_idle_read(&self) {
+        let wake = self.h.connector.workers.lock().unwrap()[0]
+            .client_wake
+            .clone();
+        // Full means that one is already waiting to be seen.
+        let _ = wake.try_send(());
+    }
+    /// Lets the owner see what was just queued for it, whatever it is doing.
+    /// The clock stays put: a step meant for the idle read would miss a read
+    /// not started yet, or expire the first write of the queued work.
+    fn hand_over(&self) {
+        self.end_idle_read();
+    }
     fn next_settings(&self, old: u64) {
         assert_eq!(self.epoch(), old);
         let _ = self.idle_read();
         self.s.refresh_device_settings_connected(old).unwrap();
-        self.h.advance(Duration::from_millis(100)).unwrap();
+        self.hand_over();
         wait(|| self.s.device_settings_snapshot().state == IdentityState::Succeeded);
         assert_eq!(self.epoch(), old);
     }
@@ -774,6 +795,9 @@ mod processing_adversarial_tests;
 
 #[path = "processing_handoff_tests.rs"]
 mod processing_handoff_tests;
+
+#[path = "processing_order_tests.rs"]
+mod processing_order_tests;
 
 #[path = "processing_sequences.rs"]
 mod processing_sequences;

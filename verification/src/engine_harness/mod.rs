@@ -236,6 +236,8 @@ struct Worker {
     client_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     client_read_probe: Arc<byte_pipe::ReadProbe>,
+    #[cfg(test)]
+    client_wake: Sender<()>,
 }
 
 /// Independent simulator features enabled for a harness instance.
@@ -740,6 +742,8 @@ impl HarnessConnector {
         let client_reads = client.control.waiting_reads.clone();
         #[cfg(test)]
         let client_read_probe = client.control.read_probe.clone();
+        #[cfg(test)]
+        let client_wake = client.control.read_wake.clone();
         let control = client.handle();
         let server_wake = server.control.read_wake.clone();
         let (reply, response) = flume::bounded(1);
@@ -771,7 +775,9 @@ impl HarnessConnector {
             })
             .wait()?;
         let backend = flume::Selector::new()
-            .recv(&response, |result| result.map_err(channel_error))
+            .recv(&response, |result| {
+                sent_before_hangup(result, &response).map_err(channel_error)
+            })
             .recv(&product.expired, |_| Err(TransportError::Timeout))
             .recv(&infrastructure.expired, |_| {
                 Err(TransportError::InvalidConfiguration(
@@ -835,12 +841,24 @@ impl HarnessConnector {
             client_reads,
             #[cfg(test)]
             client_read_probe,
+            #[cfg(test)]
+            client_wake,
         });
         Ok(Box::new(PendingPipe {
             stream: client,
             time,
         }))
     }
+}
+
+/// flume's `Selector` looks for a message first and for a hang-up second. A
+/// sender that does both in between is reported as gone while its message
+/// waits in the channel. Nothing can follow a hang-up, so one look settles it.
+fn sent_before_hangup<T>(
+    selected: Result<T, flume::RecvError>,
+    receiver: &Receiver<T>,
+) -> Result<T, flume::RecvError> {
+    selected.or_else(|gone| receiver.try_recv().map_err(|_| gone))
 }
 
 fn channel_error(error: impl std::fmt::Display) -> TransportError {
@@ -1702,6 +1720,17 @@ mod tests {
         drop(session);
         assert_eq!(harness.close_connections().unwrap().len(), 1);
         harness.shutdown().unwrap();
+    }
+
+    #[test]
+    fn a_reply_sent_just_before_the_hangup_is_not_lost() {
+        let (reply, response) = flume::bounded(1);
+        reply.send(7).unwrap();
+        drop(reply);
+        // What the selector reports when both happen between its two looks.
+        let missed = Err(flume::RecvError::Disconnected);
+        assert_eq!(sent_before_hangup(missed, &response), Ok(7));
+        assert_eq!(sent_before_hangup(missed, &response), missed);
     }
 
     /// A clock on which 30 ms pass between any two looks, as on a computer

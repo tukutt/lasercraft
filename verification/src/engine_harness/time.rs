@@ -58,7 +58,12 @@ pub struct ControlledTime {
     tasks: Arc<Mutex<HashMap<u64, JoinHandle<()>>>>,
     receipts: Mutex<Option<flume::Sender<TimerReceipt>>>,
     failures: Arc<Mutex<FailureLog>>,
+    /// Runs after each look at the clock, on the thread that looked.
+    #[cfg(test)]
+    pub(super) after_now: Mutex<Option<NowHook>>,
 }
+#[cfg(test)]
+pub(super) type NowHook = Arc<dyn Fn() + Send + Sync>;
 
 impl ControlledTime {
     pub(super) fn new() -> Arc<Self> {
@@ -71,6 +76,8 @@ impl ControlledTime {
             tasks: Arc::new(Mutex::new(HashMap::new())),
             receipts: Mutex::new(None),
             failures: Arc::new(Mutex::new(FailureLog::default())),
+            #[cfg(test)]
+            after_now: Mutex::new(None),
         })
     }
     pub fn active_timers(&self) -> usize {
@@ -158,8 +165,18 @@ impl Drop for Completion {
 
 impl TransportTime for ControlledTime {
     fn now(&self) -> Instant {
-        let _entered = self.handle.enter();
-        tokio::time::Instant::now().into_std()
+        let now = {
+            let _entered = self.handle.enter();
+            tokio::time::Instant::now().into_std()
+        };
+        #[cfg(test)]
+        {
+            let hook = self.after_now.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+        now
     }
     fn is_system(&self) -> bool {
         false
