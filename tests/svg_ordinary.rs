@@ -99,8 +99,15 @@ fn explicit_pixel_profile_survives_history_and_reload() {
 }
 
 #[test]
-fn degenerate_contours_refuse_and_effects_are_ignored() {
-    assert!(parse_svg_design(SUBPATHS).is_err()); // Its second contour is a two-vertex retrace.
+fn retraced_contours_become_one_line_and_effects_are_ignored() {
+    // Its second contour is a two-vertex retrace.
+    let subpaths = parse_svg_design(SUBPATHS).unwrap();
+    let [SvgGeometry::Outline { outline }] = &subpaths.leaves[..] else {
+        panic!("expected one outline");
+    };
+    assert_eq!(outline.contours.len(), 2);
+    assert!(outline.contours[0].closed && !outline.contours[1].closed);
+    assert_eq!(outline.contours[1].segments.len(), 1);
     let effect = parse_svg_design(EFFECT).unwrap();
     assert_eq!(effect.leaves.len(), 2);
     assert!(effect.warnings.is_empty());

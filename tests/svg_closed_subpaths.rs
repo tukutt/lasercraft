@@ -121,9 +121,9 @@ fn late_invalid_subpath_preserves_atomic_controller_state_and_ids() {
     );
     for data in [
         "M1 1 L2 1 M3 3 L4 3 A1 1 0 2 0 5 5",
-        "M1 1 L2 1 M3 3 L4 3 Z",
+        "M1 1 L2 1 M3 3 L4 3 Z 5",
         "M1 1 L2 1 M3 3 Q4 4",
-        "M1 1 L2 1 M3 3 L4 3 M5 5",
+        "M1 1 L2 1 M3 3 L4 3 M5",
     ] {
         let input = svg(&format!(r#"<path d="{data}"/>"#));
         assert!(controller.import_svg_design(&input).is_err());
