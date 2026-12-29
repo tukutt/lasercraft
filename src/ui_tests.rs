@@ -8663,6 +8663,7 @@ fn the_design_and_run_workspaces_keep_their_own_panels(cx: &mut TestAppContext) 
         error: None,
         simulated: true,
         elapsed: None,
+        mat_unchecked: false,
     };
     let before = (handle.document(), handle.metadata());
 

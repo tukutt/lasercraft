@@ -2503,6 +2503,7 @@ fn upload_retention_requires_current_settled_simulator_processing() {
                     error: None,
                     simulated: true,
                     elapsed: None,
+                    mat_unchecked: false,
                 },
             ));
             match scenario {

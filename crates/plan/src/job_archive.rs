@@ -57,6 +57,10 @@ impl TaskTool {
     fn beside_carriage(self) -> bool {
         matches!(self, Self::HotPen | Self::FineBlade | Self::Pen)
     }
+    /// Whether it cuts, and so works on a mat of known height.
+    pub fn is_blade(self) -> bool {
+        matches!(self, Self::FineBlade) || self.carriage_blade().is_some()
+    }
     pub fn tool_type(self) -> &'static str {
         match self {
             Self::Laser => "Laser",
@@ -147,6 +151,8 @@ pub struct PreparedTaskArchive {
     pub description: LaserTaskDescription,
     /// The tools it needs, in the order they work.
     pub tools: Vec<TaskTool>,
+    /// Whether a blade's heights were made for the electrostatic mat.
+    pub electrostatic_mat: bool,
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
 }
@@ -249,6 +255,7 @@ pub fn build_task_archive(
         zip_bytes,
         description,
         tools,
+        electrostatic_mat: false,
         machine_sequence_verified: false,
         device_acceptance_verified: false,
     })

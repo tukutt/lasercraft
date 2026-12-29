@@ -412,6 +412,7 @@ fn processing_elapsed_observation_repaints_without_resetting_continue() {
             estimated_remaining_ms: None,
             basis: ProcessingElapsedBasis::HostMonotonicSinceFirstWorkingIncludingPauses,
         }),
+        mat_unchecked: false,
     };
     studio.processing_status = Some(status.clone());
     studio.processing_continue = Some((7, 9));
@@ -461,6 +462,7 @@ fn processing_elapsed_ticks_preserve_feedback_until_semantic_status_changes() {
             estimated_remaining_ms: None,
             basis: ProcessingElapsedBasis::HostMonotonicSinceFirstWorkingIncludingPauses,
         }),
+        mat_unchecked: false,
     };
     studio.processing_status = Some(status.clone());
     let feedback = Some((7, 9, "Pause was refused"));
@@ -506,6 +508,7 @@ fn settled_command_status_requires_repaint_even_when_callback_ticket_is_obsolete
         command: None,
         error: None,
         simulated: true,
+        mat_unchecked: false,
     };
     studio.processing_status = Some(status.clone());
     studio.processing_command_pending = Some(ticket);
@@ -591,6 +594,7 @@ fn pending_process_command_settles_only_for_matching_lifecycle_and_fences_late_r
         command: None,
         error: None,
         simulated: true,
+        mat_unchecked: false,
     };
     assert!(pending.waiting_on(Some(&status)));
     status.command_acknowledged = Some("pause".into());
@@ -658,6 +662,7 @@ fn continue_acknowledgment_is_local_and_expires_with_attempt_or_state() {
         command: None,
         error: None,
         simulated: true,
+        mat_unchecked: false,
     };
     studio.observe_processing_status(Some(status.clone()));
     studio.acknowledge_processing_continue();
@@ -1558,6 +1563,7 @@ fn queued_processing_command_text_expires_when_machine_state_moves() {
         command: None,
         error: None,
         simulated: true,
+        mat_unchecked: false,
     };
     assert!(super::current_process_operation(
         "pause requested; waiting for machine state",
@@ -2411,6 +2417,7 @@ fn process_and_framing_suppress_passive_getters_but_editor_can_resume() {
             error: None,
             elapsed: None,
             simulated: true,
+            mat_unchecked: false,
         });
         assert_eq!(
             studio.passive_position_poll_allowed(),
@@ -3118,6 +3125,7 @@ fn retired_distance_preserves_only_current_admitted_lifecycle() {
             error: None,
             simulated: true,
             elapsed: None,
+            mat_unchecked: false,
         });
         let preserve = matches!(
             case,

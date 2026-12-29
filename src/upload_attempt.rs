@@ -236,6 +236,8 @@ impl PreparedUpload {
         document: &Document,
         processing: &PreparedDocument,
     ) -> Self {
+        // Every document's job passes here; the machine says if this is true.
+        self.archive.electrostatic_mat = document.electrostatic_mat;
         // The settings shown are those burned: each power scale applied, and
         // each operation of a layer with its own.
         let Ok(document) = document.for_output() else {

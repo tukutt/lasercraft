@@ -659,7 +659,10 @@ impl Machine {
                 self.state["air_pump_v2_firmware"] = o["firmware"].clone();
             }
             "adsorption_mat" => {
-                if !keys(o, &["action", "present"]) || !o["present"].is_boolean() {
+                // `null` is firmware that does not know the question.
+                if !keys(o, &["action", "present"])
+                    || !(o["present"].is_boolean() || o["present"].is_null())
+                {
                     return Err(err("adsorption mat model presence"));
                 }
                 self.state["adsorption_mat_present"] = o["present"].clone();
@@ -1567,6 +1570,9 @@ impl Machine {
                             );
                         }
                         "adsorption_mat" if *p == json!({"type":"adsorption_mat"}) => {
+                            if self.state["adsorption_mat_present"].is_null() {
+                                return Err(err("adsorption mat is not supported"));
+                            }
                             return Ok(
                                 json!({"state":if truth(&self.state["adsorption_mat_present"]){"on"}else{"off"}}),
                             );

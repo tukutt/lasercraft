@@ -123,6 +123,7 @@ pub(super) fn monitor_processing(
         error: None,
         simulated,
         elapsed: None,
+        mat_unchecked: control.mat_unchecked.load(Ordering::Acquire),
     };
     control.update_processing(|processing| *processing = Some(snapshot.clone()));
     let result = (|| {

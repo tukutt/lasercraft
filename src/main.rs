@@ -902,6 +902,18 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             "PreflightRefused(\"rotary_blade_not_fitted\")" => {
                 Some(lasercraft::session::ROTARY_BLADE_REQUIRED_TEXT)
             }
+            "PreflightRefused(\"electrostatic_mat_under_laser\")" => Some(
+                "The electrostatic mat is in the machine and the laser would burn it. Take the mat out, then prepare the job again.",
+            ),
+            "PreflightRefused(\"electrostatic_mat_under_pen\")" => Some(
+                "The electrostatic mat is in the machine and the pen would press too hard on it. Take the mat out, then prepare the job again.",
+            ),
+            "PreflightRefused(\"electrostatic_mat_not_chosen\")" => Some(
+                "The electrostatic mat is in the machine, but Electrostatic mat is off, so the blade would cut at the wrong height. Turn it on in the Machine tab, or take the mat out.",
+            ),
+            "PreflightRefused(\"electrostatic_mat_not_fitted\")" => Some(
+                "Electrostatic mat is on, but the machine reports no mat, so the blade would cut at the wrong height. Turn it off in the Machine tab, or put the mat in.",
+            ),
             "PreflightRefused(\"baseplate_required\")" => Some(
                 "The blades need the baseplate under the material. Take the riser out and put the baseplate in, then prepare the job again.",
             ),

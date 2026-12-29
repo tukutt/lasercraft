@@ -96,6 +96,7 @@ mod tests {
                 estimated_remaining_ms: None,
                 basis: ProcessingElapsedBasis::HostMonotonicSinceFirstWorkingIncludingPauses,
             }),
+            mat_unchecked: false,
         }
     }
 

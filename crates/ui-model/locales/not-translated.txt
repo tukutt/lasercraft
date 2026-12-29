@@ -35,6 +35,10 @@ Identity
 Pair
 Deadline
 Noto Sans
+PreflightRefused("electrostatic_mat_under_pen")
+PreflightRefused("electrostatic_mat_under_laser")
+PreflightRefused("electrostatic_mat_not_fitted")
+PreflightRefused("electrostatic_mat_not_chosen")
 PreflightRefused("interlock_not_ready")
 PreflightRefused("device_not_idle")
 PreflightRefused("laser_module_required")

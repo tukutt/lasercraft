@@ -1385,6 +1385,7 @@ mod tests {
                     basis: ProcessingElapsedBasis::HostMonotonicSinceFirstWorkingIncludingPauses,
                     estimated_remaining_ms: Some(5_500u64.saturating_sub(active_ms).max(1)),
                 }),
+                mat_unchecked: false,
             })
         };
         let prepared = at("prepared", None);
@@ -1451,6 +1452,7 @@ mod tests {
                     basis: ProcessingElapsedBasis::HostMonotonicSinceFirstWorkingIncludingPauses,
                     estimated_remaining_ms: None,
                 }),
+                mat_unchecked: false,
             })
         };
         // Refocusing at the start of the cut: nothing of it is done yet.
