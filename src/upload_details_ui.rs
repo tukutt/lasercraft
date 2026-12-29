@@ -395,6 +395,7 @@ impl Studio {
                         air_pump_v2: false,
                         hot_pen: None,
                         carriage_blade: None,
+                        inkjet: None,
                     })
                 });
             }

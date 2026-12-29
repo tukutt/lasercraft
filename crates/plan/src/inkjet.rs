@@ -1,8 +1,10 @@
 //! Print jobs of the inkjet module: ink amounts, dots, dot files and the
 //! program that plays them. The format and the machine's order of work were
 //! observed, not guessed; `docs/design/inkjet.md` says what was compared.
+use crate::job::{PlanarJobContext, PlanarJobError, PreparedPlanarJob};
 use lasercraft_model::ink::InkSettings;
-use lasercraft_model::model::DocumentError;
+use lasercraft_model::model::{Document, DocumentError};
+use lasercraft_model::output::OutputScope;
 use lasercraft_model::print_render::PrintPage;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -135,16 +137,27 @@ impl PrintSupport {
 }
 
 /// The module's two calibration points in the machine: X, Y and Z of each.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields)]
 pub struct InkCalibration {
-    pub points: [[f64; 3]; 2],
+    pub points_um: [[i32; 3]; 2],
 }
 impl InkCalibration {
+    /// From the machine's two replies; one that can't be read counts as zero.
+    pub fn from_values(one: Option<&str>, two: Option<&str>) -> Self {
+        let point = |value: Option<&str>| {
+            crate::foil::studio_xyz(value.unwrap_or("")).map(|mm| (mm * 1000.).round() as i32)
+        };
+        Self {
+            points_um: [point(one), point(two)],
+        }
+    }
     /// From the head's coordinates to the bed's, for material at `distance_mm`.
     /// `None` when the stored points make no sense.
     pub fn offset_mm(&self, distance_mm: f64) -> Option<[f64; 2]> {
-        let [low, high] = self.points;
+        let [low, high] = (self.points_um).map(|point| point.map(|um| f64::from(um) / 1000.));
         let span = high[2] - low[2];
         let mut offset = [0.; 2];
         if span != 0. {
@@ -165,7 +178,7 @@ impl InkCalibration {
 }
 
 /// What the module needs to know of the machine for one print.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InkjetSetup {
     pub support: PrintSupport,
@@ -449,6 +462,151 @@ fn options() -> Result<SimpleFileOptions, PrintError> {
         .system(zip::System::Unix))
 }
 
+/// The print of `layers`, which share their settings: one picture.
+pub(crate) fn prepare_print_job(
+    document: &Document,
+    layers: &[u8],
+    context: &PlanarJobContext,
+) -> Result<PreparedPlanarJob, PlanarJobError> {
+    // The page ends at the bed, so what goes past it would be cut off unseen.
+    for shape in document.output_shapes(OutputScope::PRIMARY) {
+        let masked = (document.clip_masks.iter())
+            .any(|clip| clip.mask == shape.id() || clip.members.contains(&shape.id()));
+        let (x, y, w, h) = shape.bounds();
+        let spare = 0.05;
+        if !masked
+            && (x < PRINT_AREA_MM[0] - spare
+                || y < PRINT_AREA_MM[1] - spare
+                || x + w > PRINT_AREA_MM[2] + spare
+                || y + h > PRINT_AREA_MM[3] + spare)
+        {
+            return Err(PrintError::OutsideArea.into());
+        }
+    }
+    let page = (document.print_page(layers, PRINT_DPI_X, PRINT_DPI_Y))
+        .map_err(PrintError::from)?
+        .ok_or(PrintError::Blank)?;
+    let first = layers.first().ok_or(PlanarJobError::EmptyDocument)?;
+    // A preview without a machine takes the plain support, uncalibrated.
+    let setup = context.profile.inkjet().unwrap_or(InkjetSetup {
+        support: PrintSupport::Baseplate,
+        calibration: InkCalibration::default(),
+    });
+    let print = prepare_print(
+        &page,
+        document.layer_ink(*first),
+        setup,
+        context.manual_distance_mm,
+    )?;
+    let mut context = *context;
+    context.profile = context.profile.with_inkjet(setup)?;
+    let mut job = crate::foil::accessory_job(
+        document,
+        &context,
+        print.program.clone(),
+        Vec::new(),
+        print.printed_mm,
+    );
+    job.print = Some(std::sync::Arc::new(print));
+    Ok(job)
+}
+
+/// What a print is likely to look like, in place on the bed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InkPreview {
+    pub bounds_mm: [f64; 4],
+    pub width: u32,
+    pub height: u32,
+    /// Straight alpha; clear where no ink falls.
+    pub rgba: Vec<u8>,
+}
+
+/// The longest side of a preview, in pixels.
+const PREVIEW_PIXELS: f64 = 1600.;
+/// White paper fully covered by no ink, by each ink and by their mixes, as
+/// common dye inks look. The paper and the light change them.
+const COVERED: [[f32; 3]; 8] = [
+    [1., 1., 1.],
+    [0., 0.62, 0.87],
+    [0.85, 0.05, 0.50],
+    [0.20, 0.20, 0.53],
+    [1., 0.92, 0.05],
+    [0., 0.60, 0.32],
+    [0.86, 0.14, 0.15],
+    [0.20, 0.18, 0.18],
+];
+
+/// The likely colour of `inks` spread over white paper. A drop wets more than
+/// its own pixel, and each pass adds to the one before.
+fn paper_colour(inks: [f32; 3], passes: u8) -> [f32; 3] {
+    let covered = inks.map(|ink| 1. - (1. - ink).powi(2 * i32::from(passes)));
+    let mut colour = [0.; 3];
+    for (which, paint) in COVERED.iter().enumerate() {
+        let share: f32 = (covered.iter().enumerate())
+            .map(|(ink, part)| {
+                if which & (1 << ink) != 0 {
+                    *part
+                } else {
+                    1. - part
+                }
+            })
+            .product();
+        for (sum, part) in colour.iter_mut().zip(paint) {
+            *sum += share * part;
+        }
+    }
+    colour
+}
+
+/// The print of `layers` as it should look, or `None` when it is blank.
+pub fn preview(document: &Document, layers: &[u8]) -> Result<Option<InkPreview>, PrintError> {
+    let coarse = 25.4;
+    let Some(page) = document.print_page(layers, coarse, coarse)? else {
+        return Ok(None);
+    };
+    let longest = page.width_mm().max(page.height_mm()).max(1.);
+    let dpi = (PREVIEW_PIXELS / longest * 25.4).clamp(10., 600.);
+    let Some(page) = document.print_page(layers, dpi, dpi)? else {
+        return Ok(None);
+    };
+    let settings =
+        (layers.first()).map_or_else(InkSettings::default, |layer| document.layer_ink(*layer));
+    let separation = Separation::new(settings)?;
+    let mut rgba = page.rgba()?;
+    let mut last = ([0u8; 4], [0u8; 4]);
+    let mut blank = true;
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        if *pixel != last.0 {
+            let inks = separation.inks(*pixel);
+            let seen = if inks.iter().all(|ink| *ink <= 0.) {
+                [255, 255, 255, 0]
+            } else {
+                let [r, g, b] =
+                    paper_colour(inks, settings.passes).map(|v| (v * 255.).round() as u8);
+                [r, g, b, 255]
+            };
+            last = (*pixel, seen);
+        }
+        *pixel = last.1;
+        blank &= pixel[3] == 0;
+    }
+    Ok((!blank).then_some(InkPreview {
+        bounds_mm: [page.x_mm, page.y_mm, page.width_mm(), page.height_mm()],
+        width: page.width,
+        height: page.height,
+        rgba,
+    }))
+}
+
+/// The middle of what these layers print, where the Distance is measured.
+pub fn picture_centre(document: &Document, layers: &[u8]) -> Result<[f64; 2], PrintError> {
+    let page = (document.print_page(layers, 25.4, 25.4))?.ok_or(PrintError::Blank)?;
+    Ok([
+        page.x_mm + page.width_mm() / 2.,
+        page.y_mm + page.height_mm() / 2.,
+    ])
+}
+
 /// Print one page: a single program, and one dot file for each band.
 pub fn prepare_print(
     page: &PrintPage,
@@ -603,7 +761,7 @@ mod tests {
     const SETUP: InkjetSetup = InkjetSetup {
         support: PrintSupport::Baseplate,
         calibration: InkCalibration {
-            points: [[35.5, -6.5, 2.], [36.5, -7.5, 22.]],
+            points_um: [[35_500, -6_500, 2_000], [36_500, -7_500, 22_000]],
         },
     };
 
@@ -698,6 +856,23 @@ mod tests {
             }
         }
         sum.map(|sum| sum / count)
+    }
+
+    #[test]
+    fn a_preview_shows_the_printed_colours_and_leaves_white_clear() {
+        let white = paper_colour([0.; 3], 1);
+        assert_eq!(white, [1.; 3]);
+        // More ink is never lighter.
+        let grey = |ink: f32, passes| paper_colour([ink; 3], passes).iter().sum::<f32>();
+        assert!(grey(0.6, 1) < grey(0.3, 1) && grey(0.3, 2) < grey(0.3, 1));
+        let separation = Separation::new(settings(100, 1)).unwrap();
+        let seen = |rgb: [u8; 3]| paper_colour(separation.inks([rgb[0], rgb[1], rgb[2], 255]), 1);
+        let [r, g, b] = seen([255, 0, 0]);
+        assert!(r > 0.7 && g < 0.3 && b < 0.3);
+        let [r, g, b] = seen([0, 255, 255]);
+        assert!(r < 0.1 && g > 0.5 && b > 0.7);
+        // Black is a dark mix, not black ink.
+        assert!(seen([0, 0, 0]).iter().all(|v| (0.1..0.3).contains(v)));
     }
 
     #[test]
@@ -913,7 +1088,7 @@ mod tests {
         );
         let odd = InkjetSetup {
             calibration: InkCalibration {
-                points: [[36., -7., 2.], [20., -7., 22.]],
+                points_um: [[36_000, -7_000, 2_000], [20_000, -7_000, 22_000]],
             },
             ..SETUP
         };

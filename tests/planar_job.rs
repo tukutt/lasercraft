@@ -781,6 +781,7 @@ fn birch_head_matches_independent_text_reconstruction() {
             air_pump_v2: false,
             hot_pen: None,
             carriage_blade: None,
+            inkjet: None,
         }),
         material_category: MaterialCategory::Wood,
         translation: PlanarTranslation::explicit_offline(2., 3.),

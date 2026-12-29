@@ -1098,7 +1098,12 @@ impl Machine {
             if !attempt.is_null() || !self.idle_for_preparation(owner) {
                 return Err(err("vendor Distance busy"));
             }
-            json!({"X":model_fixed(num(&self.state["position"]["X"]).unwrap_or(0.0)-16.5,3),"Y":model_fixed(num(&self.state["position"]["Y"]).unwrap_or(0.0),3)})
+            if inkjet_ready(&self.state["head"]) {
+                // It measures over the picture, wherever the head stands.
+                json!({"X":num(&d["x"]),"Y":num(&d["y"])})
+            } else {
+                json!({"X":model_fixed(num(&self.state["position"]["X"]).unwrap_or(0.0)-16.5,3),"Y":model_fixed(num(&self.state["position"]["Y"]).unwrap_or(0.0),3)})
+            }
         } else {
             if attempt.is_null()
                 || attempt["adapter"] != "vendor"
@@ -1139,12 +1144,12 @@ impl Machine {
             }
             "probe" => {
                 let result = self.state["auto_probe"].clone();
-                let reach = if inkjet_ready(&self.state["head"]) {
-                    0.0
-                } else {
-                    6.83
-                };
-                let corrected = model_fixed(num(&result["value"]).unwrap_or(0.0) / 10.0 - reach, 1);
+                if inkjet_ready(&self.state["head"]) {
+                    // The head stays over the picture; the print moves it on.
+                    self.state["automatic_distance"] = Value::Null;
+                    return Ok(result);
+                }
+                let corrected = model_fixed(num(&result["value"]).unwrap_or(0.0) / 10.0 - 6.83, 1);
                 let next = if result["error"] == 6 {
                     "status"
                 } else if result["error"] == 4 || result["error"] == 7 || corrected < -1.0 {

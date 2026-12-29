@@ -35,6 +35,7 @@ fn explicit_accessory_changes_replace_the_shared_prepared_candidate() {
         air_pump_v2: false,
         hot_pen: None,
         carriage_blade: None,
+        inkjet: None,
     };
     setup.profile = PlanarSetupProfile::M1Ultra20WExplicitPlanar(accessories);
     let snapshot = handle

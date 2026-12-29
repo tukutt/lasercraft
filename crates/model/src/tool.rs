@@ -26,16 +26,19 @@ pub enum Tool {
     CuttingBlade,
     /// The round blade, in the same carriage.
     RotaryBlade,
+    /// Prints in colour. A module of its own in the place of the laser.
+    Inkjet,
 }
 
 impl Tool {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Laser,
         Self::Pen,
         Self::HotFoilPen,
         Self::FineBlade,
         Self::CuttingBlade,
         Self::RotaryBlade,
+        Self::Inkjet,
     ];
 
     pub fn label(self) -> &'static str {
@@ -46,6 +49,7 @@ impl Tool {
             Self::Pen => "Drawing pen",
             Self::CuttingBlade => "Cutting blade",
             Self::RotaryBlade => "Rotary blade",
+            Self::Inkjet => "Inkjet module",
         }
     }
     /// For the Tool row, where three of them share a line.
@@ -57,6 +61,7 @@ impl Tool {
             Self::FineBlade => "Fine blade",
             Self::CuttingBlade => "Cutting blade",
             Self::RotaryBlade => "Rotary blade",
+            Self::Inkjet => "Inkjet",
         }
     }
     pub fn is_blade(self) -> bool {
@@ -75,9 +80,9 @@ impl Tool {
         matches!(self, Self::Pen | Self::HotFoilPen | Self::FineBlade)
     }
     /// Whether it prints: images on its layers go out with them, and every
-    /// object in its print colours. No tool does yet.
+    /// object in its print colours.
     pub fn prints(self) -> bool {
-        false
+        self == Self::Inkjet
     }
     /// The operation as this tool sees it: the laser's own, or one for every
     /// output object (Score stands for it).
@@ -98,6 +103,7 @@ impl Tool {
             Self::HotFoilPen if operation.is_output() => "Foil",
             _ if self.is_blade() && operation.is_output() => "Cut",
             Self::Pen if operation.is_output() => "Draw",
+            Self::Inkjet if operation.is_output() => "Print",
             _ => operation.label(),
         }
     }
@@ -130,6 +136,12 @@ impl ToolStep {
     /// The blade this step needs in the multi-function carriage.
     pub fn carriage_tool(&self) -> Option<Tool> {
         (self.runs.iter().map(|run| run.tool)).find(|tool| tool.in_carriage())
+    }
+    /// What this step needs where the laser usually is.
+    pub fn main_tool(&self) -> Tool {
+        (self.runs.iter().map(|run| run.tool))
+            .find(|tool| !tool.beside_carriage())
+            .unwrap_or(Tool::Laser)
     }
 }
 
@@ -283,7 +295,17 @@ impl Document {
             let tool = self.layer_tool(*layer);
             match runs.last_mut() {
                 Some(run) if run.layers.contains(layer) => {}
-                Some(run) if run.tool == tool => run.layers.push(*layer),
+                // Layers printed together are one picture, so with one setting.
+                Some(run)
+                    if run.tool == tool
+                        && (!tool.prints()
+                            || run
+                                .layers
+                                .iter()
+                                .all(|other| self.layer_ink(*other) == self.layer_ink(*layer))) =>
+                {
+                    run.layers.push(*layer);
+                }
                 _ => runs.push(ToolRun {
                     tool,
                     images: false,
@@ -294,12 +316,15 @@ impl Document {
         runs
     }
     /// The job as the machine can do it, without changing the layers' order.
-    /// A step holds at most one run on each side of the head.
+    /// A step holds at most one run on each side of the head, and a print is a
+    /// step of its own.
     pub fn tool_steps(&self) -> Vec<ToolStep> {
         let mut steps: Vec<ToolStep> = Vec::new();
         for run in self.tool_runs() {
             let joins = steps.last().is_some_and(|step| {
                 step.runs.len() == 1
+                    && !run.tool.prints()
+                    && !step.uses(Tool::Inkjet)
                     && step.runs[0].tool.beside_carriage() != run.tool.beside_carriage()
             });
             if joins {

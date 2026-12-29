@@ -425,6 +425,7 @@ fn generated_program(
     let mut feed = [None, None];
     let mut model_position = [0.0_f64; 2];
     let mut absolute = false;
+    let mut printing = None;
     let mut total = 0.0;
     for (line_index, line) in program.lines().enumerate() {
         if matches!(
@@ -491,6 +492,14 @@ fn generated_program(
             }
             continue;
         }
+        // The print head draws from the start command to its next move; its
+        // own coordinates end with its block.
+        match line {
+            "# M1 LITE INK_JET START" => printing = Some(false),
+            "# M1 LITE INK_JET END" => (printing, use_offset) = (None, false),
+            "M450 S5" => printing = printing.map(|_| true),
+            _ => {}
+        }
         if !line.starts_with('G') {
             // Only generated setup/accessory commands are outside the motion model.
             let command = line.split_whitespace().next().unwrap_or("");
@@ -505,6 +514,8 @@ fn generated_program(
                         | "M19"
                         | "M109"
                         | "M204"
+                        | "M313"
+                        | "M450"
                         | "M4000"
                         | "M4010"
                         | "M4021"
@@ -546,8 +557,12 @@ fn generated_program(
             }
             continue;
         }
-        let travel = command == "0";
-        let feed_index = usize::from(!travel);
+        let feed_index = usize::from(command != "0");
+        let prints = printing == Some(true) && line.contains('X');
+        if prints {
+            printing = Some(false);
+        }
+        let travel = command == "0" && !prints;
         let mut has_xy = false;
         let mut cursor = end;
 
@@ -702,7 +717,9 @@ fn generated_program(
             position,
             line_number: line_index + 1,
             travel,
-            style_token: if pen_block {
+            style_token: if printing.is_some() {
+                if travel { 0.0 } else { 1_000.0 }
+            } else if pen_block {
                 if pen_down && !travel { 1_000.0 } else { 0.0 }
             } else {
                 power / if factor == 0.0 { 1.0 } else { factor }

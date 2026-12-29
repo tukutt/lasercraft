@@ -120,6 +120,8 @@ impl Studio {
                     a = leads(shortened)
                 ))
         });
+        // A print alone has no path to speak of.
+        let traced = playback.as_ref().is_some_and(|p| p.total_mm > 0.);
         let summary = playback.as_ref().map_or_else(String::new, |p| {
             t!(
                 "{a} path {b} · Moves between shapes {c}",
@@ -149,7 +151,7 @@ impl Studio {
                     .min_w(px(0.))
                     .text_size(px(12.))
                     .text_color(rgb(palette().text_muted))
-                    .children((!self.piece_view.shown).then(|| tr(summary))),
+                    .children((!self.piece_view.shown && traced).then(|| tr(summary))),
             )
             .children(crossing_note)
             .children(shortened_note)
@@ -173,6 +175,17 @@ impl Studio {
                     })),
             );
         let drawing = playback.clone();
+        let prints: Vec<_> = (self.preview_geometry.iter())
+            .flat_map(|geometry| &geometry.outlines)
+            .filter_map(|outline| Some((outline.image.clone()?, outline.bounds)))
+            .collect();
+        let print_note = self.prints_something().then(|| {
+            div()
+                .debug_selector(|| "preview-print-note".into())
+                .text_size(px(12.))
+                .text_color(rgb(palette().text_muted))
+                .child(tr("Printed colours are approximate: the material changes them. White is not printed, and black is a dark mix of the three inks."))
+        });
         let picture = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
@@ -208,6 +221,20 @@ impl Studio {
                     rgb(palette().bed_border),
                     BorderStyle::default(),
                 ));
+                for (image, (x, y, w, h)) in &prints {
+                    let place = Bounds::new(
+                        at(lasercraft::model::Point { x: *x, y: *y }),
+                        size(px(*w as f32 * scale), px(*h as f32 * scale)),
+                    );
+                    let _ = window.paint_image(
+                        bounds,
+                        place,
+                        Corners::default(),
+                        image.clone(),
+                        0,
+                        false,
+                    );
+                }
                 let (done, head) = playback.progress();
                 let mut stroke = |color: u32,
                                   width: f32,
@@ -320,6 +347,11 @@ impl Studio {
             .child(header)
             .children(
                 self.past_edge_note()
+                    .map(|note| note.mx(px(20.)).my(px(8.))),
+            )
+            .children(
+                print_note
+                    .filter(|_| !self.piece_view.shown)
                     .map(|note| note.mx(px(20.)).my(px(8.))),
             )
             .when(self.piece_view.shown, |page| {

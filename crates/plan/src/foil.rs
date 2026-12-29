@@ -612,6 +612,7 @@ pub(crate) fn accessory_job(
         },
         gcode,
         motion_line_metadata,
+        print: None,
         shared_edges_mm: 0.0,
         lead_crossings: Vec::new(),
         machine_sequence_verified: false,

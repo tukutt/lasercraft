@@ -887,6 +887,10 @@ impl Studio {
                             .flat_map(|outline| &outline.contours),
                     ));
                     self.preview_geometry = Some(geometry);
+                    // The 3D side has no printed colours.
+                    if self.prints_something() {
+                        self.piece_view.shown = false;
+                    }
                     self.scene = Scene::Preview;
                 }
             }

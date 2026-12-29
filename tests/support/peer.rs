@@ -1,6 +1,7 @@
 //! A simulator process reached through a bridge without simulator authority, so
 //! the app treats it like a real machine.
 #[path = "../../verification/src/support/unverified_device.rs"]
+#[allow(dead_code)] // Not every test reads its counters.
 pub(crate) mod unverified_device;
 use lasercraft::{
     device::ConnectionState, device_discovery::DiscoveryPhase, session::SessionHandle,

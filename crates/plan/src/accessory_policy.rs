@@ -68,6 +68,7 @@ impl ProcessAccessoryPolicy {
                     air_pump_v2: false,
                     hot_pen: None,
                     carriage_blade: None,
+                    inkjet: None,
                 };
                 accessories.validate()?;
                 Ok(PlanarSetupProfile::M1Ultra20WExplicitPlanar(accessories))

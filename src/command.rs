@@ -1667,6 +1667,16 @@ commands! {
     /// which it can burn. A design with laser and blade layers is not sent before. It holds for
     /// this design while it is open. Never confirm it for them.
     ConfirmLaserOverMat(NoArgs) = EDIT.guarded().attached(),
+    /// Say that a person has taken the magnetic cap off the print head and put it in its place on the
+    /// support. A prepared print is not sent before, and each print asks again. Never confirm it for
+    /// them.
+    ConfirmCapOff(NoArgs) = EDIT.guarded().attached(),
+    /// Say that a person has put the cap back on the print head after a print or an ink test. Never
+    /// confirm it for them.
+    ConfirmCapBack(NoArgs) = EDIT.guarded().attached(),
+    /// Whether the cap of the print head is off since the last print or ink test, and what to tell
+    /// the person at the machine. null when it is back on.
+    InkCapStatus(NoArgs) = READ.attached(),
     /// Prepare a fresh review from the unchanged terminal attempt, refreshing connected physical
     /// calibration when applicable. Exact attempt, connection epoch, document, selection and
     /// accepted Distance remain guarded. This does not upload, configure or start a device.

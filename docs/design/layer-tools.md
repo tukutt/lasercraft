@@ -1,7 +1,8 @@
 # A tool for each layer
 
 A layer has one tool: the laser, the drawing pen, the hot foil pen, the
-fine-point blade, the cutting blade or the rotary blade. A laser layer can hold
+fine-point blade, the cutting blade, the rotary blade or the [inkjet
+module](inkjet.md). A laser layer can hold
 several laser operations ([layer operations](layer-operations.md)). One design
 can use every tool.
 
@@ -22,7 +23,8 @@ layer.
 
 `Document::tool_runs` splits the layers that go out wherever the tool changes in
 the cut list. `Document::tool_steps` groups the runs that can go in one job. The
-head holds one tool in the carriage (the laser or the multi-function module) and
+head holds one tool in the carriage (the laser, the multi-function module or the
+inkjet module) and
 one beside it (a pen or the fine-point blade), so a step has at most one run for
 each side. The order of the layers is the owner's and is never changed to save a
 change of tool.

@@ -47,6 +47,10 @@ pub enum PlacementRead {
     CarriagePosition,
     CarriageHeight,
     CarriageAngle,
+    InkjetPointOne,
+    InkjetPointTwo,
+    /// Whether the baseplate is in, which says where the test papers are.
+    Drawer,
 }
 
 pub fn start_placement_read(
@@ -65,6 +69,9 @@ pub fn start_placement_read(
         PlacementRead::CarriagePosition => FixedGet::CarriagePosition,
         PlacementRead::CarriageHeight => FixedGet::CarriageHeight,
         PlacementRead::CarriageAngle => FixedGet::CarriageAngle,
+        PlacementRead::InkjetPointOne => FixedGet::InkjetPointOne,
+        PlacementRead::InkjetPointTwo => FixedGet::InkjetPointTwo,
+        PlacementRead::Drawer => FixedGet::Drawer,
     };
     let (frame, pending) = identity::start_fixed_get(getter, timestamp_ms, transaction_id)?;
     Ok((frame, PendingPlacementRead(pending)))

@@ -76,6 +76,10 @@ path = "tests/mixed_tools.rs"
 name = "carriage_blades"
 path = "tests/carriage_blades.rs"
 
+[[test]]
+name = "inkjet"
+path = "tests/inkjet.rs"
+
 [dependencies]
 lasercraft-model = { workspace = true }
 lasercraft-plan = { workspace = true }

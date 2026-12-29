@@ -559,6 +559,9 @@ impl AutomaticDistanceUi {
                 "Homing could not be confirmed. Check the device and reconnect before trying Home again."
             }
             Some("homing_active") => "The laser head is already homing. Wait for it to finish.",
+            Some(code) if lasercraft::session::inkjet_refusal(code).is_some() => {
+                return lasercraft::session::inkjet_refusal(code);
+            }
             Some("usb_key_unavailable") => "Insert the safety key before measuring",
             Some("gap_unavailable") => "Close the cover before measuring",
             Some("support_unavailable") => "Check the baseplate or riser door before measuring",

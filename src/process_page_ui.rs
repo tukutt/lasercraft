@@ -1214,6 +1214,7 @@ impl Studio {
                             .child(div().p(px(12.)).rounded(px(4.)).bg(rgb(palette().warning_soft)).flex().flex_col().gap(px(16.))
                                 .child(tr("▾  Safety reminder")).child(tr("Do not leave the device unattended when it is working.")))
                             .child(div().p(px(10.)).rounded(px(4.)).bg(rgb(palette().accent_soft)).child(tr("Safety")))))
+                        .children(self.cap_reminder(cx))
                         .children(self.steps_card(cx))
                         .when(status.mat_unchecked && phase == "prepared", |panel| panel.child(
                             div().debug_selector(|| "process-mat-unchecked".into()).p(px(10.)).rounded(px(4.)).bg(rgb(palette().warning_soft))
@@ -1577,11 +1578,12 @@ impl Studio {
                                             .child(div().h(px(36.)).px(px(8.)).rounded(px(4.)).bg(rgb(palette().window)).flex().items_center().gap(px(8.))
                                                 .child(div().text_color(rgb(palette().text_muted)).child(tr(if self.process_steps.is_some() { "This step:" } else { "Estimated time:" })))
                                                 .child(div().text_size(px(14.)).child(tr(ordinary_process_estimate_ui::label(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate).strip_prefix("Estimated time: ").unwrap_or("Unavailable").to_string()))))
-                                            .when(self.needs_distance(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label()))))
+                                            .when(self.needs_distance() && !self.step_prints(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label()))))
                                             .children(self.lead_crossing_note())
                                             .when(!status.is_empty(),|panel|panel.child(tr(status.clone())))
                                             .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default())))),
                                     )
+                                    .children(self.cap_reminder(cx))
                                     .children(steps_after)
                                     .children(self.job_layers("process-layers").map(|layers| {
                                         div()
@@ -1601,13 +1603,17 @@ impl Studio {
                                             .child(div().p(px(8.)).rounded(px(4.)).bg(rgb(palette().window))
                                                 .flex().flex_col().gap(px(8.))
                                                 .child(tr("• Baseplate/Riser base"))
-                                                .child(tr(if !self.needs_distance() {
+                                                .child(tr(if self.step_prints() {
+                                                    "Lasercraft checks that the baseplate, or the riser with its front closed, is in. The test papers are on it, so do not change it after preparing."
+                                                } else if !self.needs_distance() {
                                                     "Lasercraft checks that the baseplate is in. Check that the material lies flat and holds to its mat."
                                                 } else {
                                                     "Lasercraft can't detect this. Check that the right base is fitted."
                                                 }))
                                                 .child(tr("• Module ⓘ"))
-                                                .child(tr(if !self.needs_distance() {
+                                                .child(tr(if self.step_prints() {
+                                                    "Lasercraft checks that the inkjet module is in, locked, without a fault and with its cable connected."
+                                                } else if !self.needs_distance() {
                                                     "Lasercraft checks that this blade is in the multi-function module."
                                                 } else {
                                                     "Lasercraft can't detect this. Check that the right laser module is fitted."
@@ -1741,6 +1747,7 @@ impl Studio {
                     ),
             )
             .children(self.hover_hint_tooltip(window_size))
+            .when(self.ink_cap_question, |page| page.child(self.cap_question_overlay(cx)))
     }
     pub(super) fn planning_start_ready(&self) -> bool {
         self.upload.mode == PreparationMode::Offline

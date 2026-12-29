@@ -321,7 +321,8 @@ fn work(document: &Document) -> Result<Work, FinishedPieceError> {
                 ))) if runs.len() > 1 => {}
                 done => done?,
             }
-        } else {
+        } else if !run.tool.prints() {
+            // A print is drawn on the face, not made in the piece.
             tool_work(run.tool, &only, &mut work)?;
         }
     }

@@ -1,7 +1,7 @@
 //! Offline-only immutable M1 Ultra planar frame G-code rendering from a prepared plan.
 //! This does not qualify firmware behavior or machine readiness.
 use crate::framing::PreparedFramePlan;
-use lasercraft_plan::carriage_blade::CarriageBlade;
+use lasercraft_plan::job_archive::LaserPlace;
 use sha2::{Digest, Sha256};
 
 const BED_WIDTH_MM: f64 = 300.0;
@@ -40,12 +40,12 @@ pub struct PreparedFrameJob {
     power: u8,
     cycle_count: u8,
     max_coordinate_error_micromm: u16,
-    carriage_blade: Option<CarriageBlade>,
+    place: LaserPlace,
 }
 impl PreparedFrameJob {
-    /// The blade in the carriage this frame moves around the outline.
-    pub fn carriage_blade(&self) -> Option<CarriageBlade> {
-        self.carriage_blade
+    /// What has to be where the laser usually is while this frame runs.
+    pub fn place(&self) -> LaserPlace {
+        self.place
     }
     pub fn gcode_bytes(&self) -> &[u8] {
         &self.gcode_bytes
@@ -79,7 +79,7 @@ pub fn prepare_frame_job(plan: &PreparedFramePlan) -> Result<PreparedFrameJob, F
 pub struct FrameTool {
     /// Machine X/Y = design X/Y − offset.
     pub offset_mm: [f64; 2],
-    pub carriage_blade: Option<CarriageBlade>,
+    pub place: LaserPlace,
 }
 
 /// The frame for another tool: its block carries the tool's offset, so the
@@ -201,7 +201,7 @@ pub fn prepare_frame_job_for_tool(
         power: 0,
         cycle_count: 1,
         max_coordinate_error_micromm: 500,
-        carriage_blade: tool.carriage_blade,
+        place: tool.place,
     })
 }
 

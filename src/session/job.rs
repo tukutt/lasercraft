@@ -1,8 +1,10 @@
 //! Job service state: prepared upload and frame candidates, ordinary process
 //! selection and estimates, placement, marking, mark area and Distance.
 use super::*;
+use crate::automatic_distance::MeasureAt;
 use crate::carriage_blade::{CarriageBlade, CarriageBladeSetup};
 use crate::frame_job::FrameTool;
+use crate::job_archive::LaserPlace;
 
 /// A preparation waits this long for one of the app's own reads; each ends
 /// within its 8 s transport limit.
@@ -19,6 +21,7 @@ pub(super) struct JobState {
     pub(super) steps: super::steps::StepRuns,
     /// The design whose laser-over-mat warning was read.
     pub(super) laser_over_mat_confirmed: Option<String>,
+    pub(super) ink_cap: super::ink::InkCap,
     pub(super) ordinary_selection_revision: u64,
     pub(super) estimate_record: Option<EstimateRecord>,
     pub(super) estimate_task: Option<EstimateTask>,
@@ -54,6 +57,7 @@ impl JobState {
             candidate_publication_revision: 0,
             ordinary_selection: None,
             laser_over_mat_confirmed: None,
+            ink_cap: Default::default(),
             steps: super::steps::StepRuns::default(),
             ordinary_selection_revision: 0,
             estimate_record: None,
@@ -292,7 +296,8 @@ fn check_every_step(
     mut context: crate::job::PlanarJobContext,
 ) -> Result<(), ActionError> {
     // Measured again before a later laser step; any height will do here.
-    if first_blade(design).is_some() {
+    // It is another one for each module, so it says nothing about the others.
+    if design.tool_steps().len() > 1 {
         context.manual_distance_mm = Some(10.0);
     }
     for (index, step) in design.tool_steps().iter().enumerate() {
@@ -308,15 +313,26 @@ fn check_every_step(
 }
 
 impl SessionState {
-    /// The blade the current step needs in the carriage.
-    pub(super) fn step_blade(&self) -> Option<CarriageBlade> {
-        CarriageBlade::of(self.current_step()?.carriage_tool()?)
+    /// What the current step needs where the laser usually is.
+    pub(super) fn step_place(&self) -> LaserPlace {
+        (self.current_step()).map_or(LaserPlace::Laser, |step| LaserPlace::of(step.main_tool()))
+    }
+
+    /// The middle of what the current step prints.
+    fn print_centre(&self) -> Result<[f64; 2], ActionError> {
+        let layers: Vec<u8> = (self.current_step().iter())
+            .flat_map(|step| &step.runs)
+            .filter(|run| run.tool.prints())
+            .flat_map(|run| run.layers.clone())
+            .collect();
+        crate::inkjet::picture_centre(self.document.controller.document(), &layers)
+            .map_err(|error| ActionError::from(crate::job::PlanarJobError::from(error)))
     }
 
     /// Whether the current step needs the measured Distance: every one but
     /// those with a blade in the carriage, which is where the laser would be.
     pub(super) fn needs_distance(&self) -> bool {
-        self.step_blade().is_none()
+        !matches!(self.step_place(), LaserPlace::Blade(_))
     }
 }
 
@@ -1547,17 +1563,13 @@ impl SessionHandle {
         })?;
         // Before the binding below, whose lease holds the device lock.
         let power_w = self.device.module_power_w();
-        let blade = {
+        let place = {
             let state = self.state();
-            state.step_blade()
+            state.step_place()
         };
         // Refuse here with the module's own message, before any other read.
-        self.device.require_module(blade).map_err(placement_error)?;
-        let reviewed_head = if blade.is_some() {
-            ReviewedInstalledHead::carriage()
-        } else {
-            ReviewedInstalledHead::laser(power_w)
-        };
+        self.device.require_module(place).map_err(placement_error)?;
+        let reviewed_head = ReviewedInstalledHead::of(place, power_w);
         let (lease, record) = self.after_short_reads(short_read_deadline(), &validate, || {
             self.device
                 .bind_current_placement(&observed.observation_id, epoch)
@@ -1570,7 +1582,8 @@ impl SessionHandle {
         let expected = verified.association().expected_identity();
         if expected.machine_type != machine.machine_type
             || !(crate::device::supports_module(expected.laser_power)
-                || (blade.is_some() && expected.laser_power == crate::identity::NO_LASER_W))
+                || (place != LaserPlace::Laser
+                    && expected.laser_power == crate::identity::NO_LASER_W))
         {
             return Err(placement_error(Refused("unsupported_device")));
         }
@@ -1998,16 +2011,17 @@ impl SessionHandle {
             Some(runs) => Arc::new(design.for_runs(runs).into_owned()),
             None => Arc::clone(&design),
         };
+        let prints = (source.tool_runs().iter()).any(|run| run.tool.prints());
         // An accessory-side job needs the tool's offset and height, read fresh like
         // Studio does; offline previews use Studio's uncalibrated values.
         let hot_pen = match observed_head_air.as_ref() {
-            Some(air) if crate::foil::uses_accessory(&source) => {
+            Some(air) if crate::foil::uses_accessory(&source) || prints => {
                 Some(self.read_hot_pen_calibration(air.connection_epoch, cancellation)?)
             }
             _ => None,
         };
         if hot_pen.is_none()
-            && crate::foil::uses_accessory(&source)
+            && (crate::foil::uses_accessory(&source) || prints)
             && self.device.connection_snapshot().state == ConnectionState::Connected
         {
             return Err(ActionError::new(
@@ -2032,7 +2046,16 @@ impl SessionHandle {
         if step_runs.is_some() {
             check_every_step(&design, resolved.context)?;
         }
-        if let Some(calibration) = hot_pen {
+        if let Some(calibration) = hot_pen.filter(|_| prints) {
+            let setup = calibration.inkjet.ok_or_else(|| {
+                ActionError::new(
+                    "inkjet_calibration_unavailable",
+                    "The machine did not say where its test papers are. Check that the baseplate or the riser is in, connect again, then prepare the job again.",
+                )
+            })?;
+            resolved.context.profile = (resolved.context.profile.with_inkjet(setup))
+                .map_err(|error| ActionError::new(error.code(), "Invalid process accessories"))?;
+        } else if let Some(calibration) = hot_pen {
             let profile = resolved.context.profile.with_hot_pen(calibration.accessory);
             resolved.context.profile = match first_blade(&source) {
                 Some(blade) => profile.and_then(|profile| {
@@ -2134,12 +2157,13 @@ impl SessionHandle {
             })?,
             offline_connection,
         };
-        let candidate = PreparedUpload::new(
+        let candidate = PreparedUpload::with_print(
             id,
             document_id.to_owned(),
             revision,
             job.context,
             job.gcode.as_bytes(),
+            job.print.as_deref(),
         )
         .map_err(|code| ActionError::new(code.code(), "Could not package the prepared upload"))?
         .with_recipe_attribution(&source, &job.processing)
@@ -2583,6 +2607,8 @@ impl SessionHandle {
                 "The prepared upload candidate has changed",
             ));
         }
+        state.check_ink_cap(candidate)?;
+        let place = candidate.place();
         if let Some((id, cancellation)) = state.job.upload_preparation_cancel.as_ref()
             && id == candidate_id
         {
@@ -2664,6 +2690,7 @@ impl SessionHandle {
             })?;
         state.job.upload_candidate = None;
         state.step_sent(snapshot.attempt_id, snapshot.connection_epoch);
+        state.ink_sent(place, snapshot.attempt_id, snapshot.connection_epoch);
         state.clear_estimate();
         Ok(snapshot)
     }
@@ -2693,29 +2720,36 @@ impl SessionHandle {
     /// carries the tool offset read from the machine. A step that also uses
     /// the laser is framed with the laser pointer.
     fn frame_tool(&self, epoch: u64) -> Result<FrameTool, ActionError> {
-        let (other, carriage_blade) = {
+        let (other, place) = {
             let mut state = self.state();
             state.load_steps();
             (
                 (state.current_step()).is_some_and(|step| !step.uses(crate::tool::Tool::Laser)),
-                state.step_blade(),
+                state.step_place(),
             )
         };
         if !other {
             return Ok(FrameTool::default());
         }
         self.device
-            .require_module(carriage_blade)
+            .require_module(place)
             .map_err(|error| admission_error(error, "This frame can't be prepared"))?;
+        // The inkjet module has the laser's pointer, in the same place.
+        if place == LaserPlace::Inkjet {
+            return Ok(FrameTool {
+                place,
+                ..FrameTool::default()
+            });
+        }
         let calibration = self.read_hot_pen_calibration(epoch, None)?;
-        let (x, y) = if carriage_blade.is_some() {
-            calibration.carriage.offset_mm()
-        } else {
+        let (x, y) = if place == LaserPlace::Laser {
             calibration.accessory.offset_mm()
+        } else {
+            calibration.carriage.offset_mm()
         };
         Ok(FrameTool {
             offset_mm: [x, y],
-            carriage_blade,
+            place,
         })
     }
 
@@ -4203,6 +4237,17 @@ impl SessionHandle {
                 "Finish preparation, marking or processing before moving the head or measuring Distance",
             ));
         }
+        state.load_steps();
+        // The inkjet module is measured over what it prints.
+        let measure = match state.step_place() {
+            LaserPlace::Inkjet
+                if jog.is_none() && !matches!(request.command, Command::HomeDevice(_)) =>
+            {
+                let [x_mm, y_mm] = state.print_centre()?;
+                MeasureAt::PictureCentre { x_mm, y_mm }
+            }
+            _ => MeasureAt::Head,
+        };
         let id = random_id()
             .map_err(|_| ActionError::new("internal_error", "Cannot allocate measurement ID"))?;
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -4257,6 +4302,7 @@ impl SessionHandle {
             source,
             matches!(request.command, Command::HomeDevice(_)),
             jog,
+            measure,
         ) {
             Ok(wire) => {
                 if let Some(attempt) = state
