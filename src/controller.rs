@@ -5112,6 +5112,7 @@ mod tests {
             hidden_shape_ids: Vec::new(),
             locked_shape_ids: Vec::new(),
             power_scales: Vec::new(),
+            print_styles: Vec::new(),
             clip_masks: Vec::new(),
             warped_shapes: Vec::new(),
             arrays: Vec::new(),
@@ -6907,6 +6908,8 @@ fn replace_shape(next: &mut Document, id: u64, shapes: Vec<Shape>) -> Vec<u64> {
     next.set_object_state(&ids, hidden.then_some(true), locked.then_some(true));
     let scale = next.power_scale(id);
     next.set_power_scale(&ids, scale);
+    let style = next.print_style(id).copied();
+    next.set_print_style(&ids, style);
     next.remove_shape_state(&[id]);
     for group in &mut next.groups {
         if let Some(at) = group

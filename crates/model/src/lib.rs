@@ -51,6 +51,8 @@ pub mod picture;
 pub mod power_scale;
 pub mod primitives;
 pub mod print_and_cut;
+pub mod print_render;
+pub mod print_style;
 pub mod project;
 pub mod raster;
 pub mod raster_preprocess;

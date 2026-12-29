@@ -8,6 +8,7 @@ use crate::{
     material_context::VectorOperation,
     model::{Document, DocumentError, Point, Shape},
     path_ops::{world_curves, world_path},
+    print_render::{picture, skia_path, skia_transform},
     raster::{MAX_PIXELS, RasterAssetRef},
 };
 use kurbo::{BezPath, PathEl, Shape as _};
@@ -465,7 +466,7 @@ fn png(
     dpi: u32,
 ) -> Result<Vec<u8>, DocumentError> {
     use tiny_skia::{
-        Color, FillRule, FilterQuality, IntSize, Paint, Pixmap, PixmapPaint, Stroke, Transform,
+        Color, FillRule, FilterQuality, Paint, Pixmap, PixmapPaint, Stroke, Transform,
     };
     let scale = f64::from(dpi) / MM_PER_INCH;
     let size = |mm: f64| (mm * scale).round().max(1.);
@@ -495,22 +496,7 @@ fn png(
     for item in art.iter().chain([&marks]) {
         match item {
             Art::Vector { path, filled } => {
-                let mut builder = tiny_skia::PathBuilder::new();
-                let xy = |p: kurbo::Point| (p.x as f32, p.y as f32);
-                for element in to_pixels * path {
-                    match element {
-                        PathEl::MoveTo(p) => builder.move_to(xy(p).0, xy(p).1),
-                        PathEl::LineTo(p) => builder.line_to(xy(p).0, xy(p).1),
-                        PathEl::QuadTo(q, p) => {
-                            builder.quad_to(xy(q).0, xy(q).1, xy(p).0, xy(p).1);
-                        }
-                        PathEl::CurveTo(a, b, p) => {
-                            builder.cubic_to(xy(a).0, xy(a).1, xy(b).0, xy(b).1, xy(p).0, xy(p).1);
-                        }
-                        PathEl::ClosePath => builder.close(),
-                    }
-                }
-                let Some(path) = builder.finish() else {
+                let Some(path) = skia_path(&(to_pixels * path)) else {
                     continue;
                 };
                 let still = Transform::identity();
@@ -521,50 +507,22 @@ fn png(
                 }
             }
             Art::Image(asset, transform) => {
-                let (w, h) = (asset.info.pixel_width, asset.info.pixel_height);
-                let mut rgba = asset.asset()?.rgba_bytes().to_vec();
-                for pixel in rgba.as_chunks_mut::<4>().0 {
-                    let alpha = u16::from(pixel[3]);
-                    for channel in &mut pixel[..3] {
-                        *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
-                    }
-                }
-                let mut placed = to_pixels * transform.affine();
-                let mut picture = image::RgbaImage::from_raw(w, h, rgba)
-                    .ok_or(crate::raster::RasterError::Invalid)?;
-                // Average the pixels of a picture shrunk by more than half.
-                let shrink = placed.determinant().abs().sqrt();
-                if shrink < 0.5 {
-                    let small = |n: u32| ((f64::from(n) * shrink).ceil() as u32).max(1);
-                    let (sw, sh) = (small(w), small(h));
-                    picture = image::imageops::resize(
-                        &picture,
-                        sw,
-                        sh,
-                        image::imageops::FilterType::Triangle,
-                    );
-                    placed *= kurbo::Affine::scale_non_uniform(
-                        f64::from(w) / f64::from(sw),
-                        f64::from(h) / f64::from(sh),
-                    );
-                }
-                let picture = IntSize::from_wh(picture.width(), picture.height())
-                    .and_then(|size| Pixmap::from_vec(picture.into_raw(), size))
-                    .ok_or(crate::raster::RasterError::Invalid)?;
-                let [a, b, c, d, e, f] = placed.as_coeffs().map(|n| n as f32);
+                let whole = to_pixels * transform.affine();
+                let shrunk = whole.determinant().abs() < 1.;
+                let (picture, placed) = picture(asset.asset()?, whole)?;
                 pixmap.draw_pixmap(
                     0,
                     0,
                     picture.as_ref(),
                     &PixmapPaint {
-                        quality: if shrink < 1. {
+                        quality: if shrunk {
                             FilterQuality::Bilinear
                         } else {
                             FilterQuality::Nearest
                         },
                         ..Default::default()
                     },
-                    Transform::from_row(a, b, c, d, e, f),
+                    skia_transform(placed),
                     None,
                 );
             }

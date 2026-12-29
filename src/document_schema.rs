@@ -120,6 +120,7 @@ fn load_document_schema(s: &Schemas) -> Value {
         ),
     ];
     let int32 = json!({"type":"integer","minimum":-2147483648i64,"maximum":2147483647});
+    let print_colour = json!({"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"});
     let ids = json!({"type":"array","maxItems":crate::model::MAX_SHAPES,"uniqueItems":true,"items":{"type":"integer","minimum":1}});
     json!({"type":"object","properties":{
         "version":{"const":crate::model::DOCUMENT_VERSION},
@@ -134,6 +135,7 @@ fn load_document_schema(s: &Schemas) -> Value {
         "hidden_shape_ids":ids.clone(),
         "locked_shape_ids":ids.clone(),
         "power_scales":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"shape_id":{"type":"integer","minimum":1},"percent":{"type":"number","minimum":1,"maximum":200}},"required":["shape_id","percent"],"additionalProperties":false},"description":"Objects whose laser power is scaled, in percent of their settings' power, sorted by id; objects at 100% are left out."},
+        "print_styles":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"shape_id":{"type":"integer","minimum":1},"layer":{"type":"integer","minimum":1,"maximum":16},"paint":{"type":"object","properties":{"fill":print_colour,"line":print_colour,"line_width_mm":{"type":"number","minimum":crate::print_style::MIN_LINE_MM,"maximum":crate::print_style::MAX_LINE_MM}},"additionalProperties":false}},"required":["shape_id"],"additionalProperties":false},"description":"How objects are printed, sorted by id: the colours of a shape or text (paint), or the layer an image is printed with (layer). Shapes left out print black."},
         "clip_masks":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"mask":{"type":"integer","minimum":1},"outside":{"type":"boolean"},"members":{"type":"array","minItems":1,"maxItems":crate::model::MAX_SHAPES,"uniqueItems":true,"items":{"type":"integer","minimum":1}}},"required":["mask","members"],"additionalProperties":false},"description":"Clipping masks: a closed vector shape that clips images and closed shapes. A shape is in at most one; validated by the controller."},
         "warped_shapes":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object"},"description":"The originals of warped objects, written by warp_targets; validated by the controller."},
         "arrays":{"type":"array","items":{"type":"object"},"description":"Arrays whose copies follow their source, written by array_targets and edit_array; validated by the controller."},

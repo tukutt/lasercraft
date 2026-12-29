@@ -1,6 +1,7 @@
 //! The tool each layer is made with, and the steps a job needs for them. A
 //! layer has one tool. Objects keep their laser operation and every tool's
-//! settings, so choosing another tool loses nothing. Images are laser work.
+//! settings, so choosing another tool loses nothing. Images are laser work
+//! unless they were put on a layer that prints.
 use crate::material_context::{VectorAssignment, VectorOperation};
 use crate::model::{Document, DocumentError, Shape};
 use crate::output::OutputScope;
@@ -73,6 +74,11 @@ impl Tool {
     pub fn beside_carriage(self) -> bool {
         matches!(self, Self::Pen | Self::HotFoilPen | Self::FineBlade)
     }
+    /// Whether it prints: images on its layers go out with them, and every
+    /// object in its print colours. No tool does yet.
+    pub fn prints(self) -> bool {
+        false
+    }
     /// The operation as this tool sees it: the laser's own, or one for every
     /// output object (Score stands for it).
     pub fn operation(self, operation: VectorOperation) -> VectorOperation {
@@ -139,10 +145,12 @@ impl Document {
     pub fn binding_tool(&self, binding: &VectorAssignment) -> Tool {
         self.layer_tool(binding.layer)
     }
-    /// The same by id; images are laser work.
+    /// The same by id; images are laser work unless their layer prints.
     pub fn shape_tool(&self, id: u64) -> Tool {
-        self.vector_assignment(id)
-            .map_or(Tool::Laser, |binding| self.binding_tool(binding))
+        (self.vector_assignment(id).ok())
+            .map(|binding| binding.layer)
+            .or_else(|| self.image_print_layer(id))
+            .map_or(Tool::Laser, |layer| self.layer_tool(layer))
     }
     /// The tool of all of `ids`, if they share one.
     pub fn common_tool(&self, ids: &[u64]) -> Option<Tool> {
@@ -341,9 +349,11 @@ impl Document {
             entry.output &= runs.iter().any(|run| run.layers.contains(&entry.layer));
         }
         if !runs.iter().any(|run| run.images) {
+            // Printed images follow their layer.
             let images: Vec<u64> = (next.shapes.iter())
                 .filter(|shape| matches!(shape, Shape::Bitmap { .. }))
                 .map(Shape::id)
+                .filter(|id| next.image_print_layer(*id).is_none())
                 .collect();
             next.set_output_ids(OutputScope::PRIMARY, &images, false);
         }

@@ -128,10 +128,11 @@ fn counts(shape: &Shape) -> bool {
             && crate::text_variables::TextVariables::counts(&spec.text))
 }
 
-/// Whether shape `id` has the same settings and power in both.
+/// Whether shape `id` has the same settings, power and print colours in both.
 fn same_settings(before: &Document, after: &Document, id: u64) -> bool {
     before.vector_assignment(id).ok() == after.vector_assignment(id).ok()
         && before.power_scale(id) == after.power_scale(id)
+        && before.print_style(id) == after.print_style(id)
 }
 
 /// Whether anything changed that the copies of `source` take over.
@@ -526,6 +527,7 @@ impl Controller {
                 next.processing_settings.push(own);
             }
             next.set_power_scale(&[copy], now.power_scale(source));
+            next.set_print_style(&[copy], now.print_style(source).copied());
             // Switching a copy off or hiding it lasts until that changes for
             // the source.
             let before = self.document();
