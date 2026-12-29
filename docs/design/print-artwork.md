@@ -37,7 +37,7 @@ file, and an edit of the pixels (Crop, Trace) drops the drawing, which then
 prints from the pixels.
 
 `resvg` reads and draws it (Apache-2.0 or MIT). The desktop app already built it
-for its icons; the command line programs grow from 25 to 34 MB.
+for its icons; the command line programs grow by 1.8 MB.
 
 - The stored drawing is simplified: text is outlines, so no font is needed to
   open the project elsewhere. Text uses the fonts of the text tool. A missing
