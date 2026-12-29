@@ -92,6 +92,9 @@ fn failure_message(error: Option<&str>) -> &'static str {
         Some("HomingInterrupted") => {
             "The laser needs homing before it can mark an area, so nothing was sent. Home it, then mark the area again."
         }
+        Some("LaserModuleRequired") => {
+            "The laser module is not in the machine, so nothing was sent. Fit it, connect again, then mark the area again."
+        }
         Some("Timeout" | "CommandTimeout") => {
             "The device did not respond in time. Marking stopped before completion"
         }

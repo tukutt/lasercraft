@@ -903,7 +903,7 @@ fn admit_network_simulator_for_test(
         state.in_flight = Some(flight);
         flight
     };
-    assert!(controller.connected_admitted(flight, identity, 123));
+    assert!(controller.connected_admitted(flight, identity, None, 123));
     receiver
 }
 
@@ -3712,7 +3712,7 @@ fn cancelled_admission_cannot_publish_late_identity() {
         state.plant_owner(1, sender);
     }
     controller.disconnect().unwrap();
-    assert!(!controller.connected_admitted(flight, public_identity(), 789));
+    assert!(!controller.connected_admitted(flight, public_identity(), None, 789));
     controller.connect_failed(flight, PublicFailure::internal("late_error"));
     controller.owner_stopped(1);
     assert_eq!(
@@ -4853,13 +4853,13 @@ fn detected_module_keeps_model_firmware_and_supported_power_checks() {
     };
     // An explicit guest profile keeps its configured module.
     let fixed = profile
-        .with_detected_module(&observed("M1 Ultra", "v1", Some(10.0)))
+        .with_detected_module(&observed("M1 Ultra", "v1", Some(10.0)), None)
         .unwrap();
     assert_eq!(fixed.expected_identity.unwrap().laser_power, 20.0);
     profile.detect_module = true;
     assert!(
         profile
-            .with_detected_module(&observed("M1 Ultra", "v1", Some(10.0)))
+            .with_detected_module(&observed("M1 Ultra", "v1", Some(10.0)), None)
             .is_ok()
     );
     for wrong in [
@@ -4869,7 +4869,11 @@ fn detected_module_keeps_model_firmware_and_supported_power_checks() {
         observed("M1 Ultra", "v1", None),
     ] {
         assert_eq!(
-            profile.with_detected_module(&wrong).err().unwrap().kind,
+            profile
+                .with_detected_module(&wrong, None)
+                .err()
+                .unwrap()
+                .kind,
             "identity_mismatch"
         );
     }

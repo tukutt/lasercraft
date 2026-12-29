@@ -10,12 +10,17 @@ pub use lost_job::LostJob;
 
 use crate::ErrorCode;
 use crate::automatic_distance::AutomaticDistancePhase;
-use crate::device_error::DeviceError::{self, Refused};
+use crate::device_error::{
+    DeviceError::{self, Refused},
+    LASER_MODULE_REQUIRED,
+};
 use crate::frame_attempt::{FrameAttemptSnapshot, FrameAttemptStage, PreparedFrameCandidate};
 use crate::frame_position::{
     FramePositionContext, FramePositionRecord, FramePositionSnapshot, FramePositionState,
 };
-use crate::identity::{ExpectedIdentity, PublicIdentity, project_public_identity};
+use crate::identity::{
+    ExpectedIdentity, HeadModule, NO_LASER_W, PublicIdentity, project_public_identity,
+};
 use crate::machine::{Capabilities, Machine};
 use crate::parity::Credentials;
 use crate::placement_evidence::{
@@ -187,18 +192,27 @@ impl PrivateIdentityProfile {
 
     /// This profile bound to the module the device reported. Unchanged unless
     /// the module is detected; refuses another model, firmware or an
-    /// unsupported module.
-    fn with_detected_module(&self, observed: &PublicIdentity) -> Result<Self, PublicFailure> {
+    /// unsupported module. The multi-function carriage binds to no laser,
+    /// whatever power the identity then gives.
+    fn with_detected_module(
+        &self,
+        observed: &PublicIdentity,
+        module: Option<HeadModule>,
+    ) -> Result<Self, PublicFailure> {
         let mut profile = self.clone();
         if let Some(expected) = profile
             .expected_identity
             .as_mut()
             .filter(|_| self.detect_module)
         {
-            expected.laser_power = observed
-                .laser_power
-                .filter(|power| SUPPORTED_MODULES_W.contains(power))
-                .ok_or_else(|| failure("identity", StageFailure::IdentityMismatch))?;
+            expected.laser_power = if module.is_some_and(|module| !module.is_laser()) {
+                NO_LASER_W
+            } else {
+                observed
+                    .laser_power
+                    .filter(|power| SUPPORTED_MODULES_W.contains(power))
+                    .ok_or_else(|| failure("identity", StageFailure::IdentityMismatch))?
+            };
             if !expected.matches(observed) {
                 return Err(failure("identity", StageFailure::IdentityMismatch));
             }
@@ -639,6 +653,17 @@ struct State {
     automatic_distance: Option<AutomaticDistanceWireSnapshot>,
     firmware: Option<firmware::FirmwareState>,
     lost_jobs: lost_job::LostJobs,
+}
+
+impl State {
+    /// Refuses laser work while another module is on the head. A module
+    /// swapped in later is caught by the reads before each operation.
+    fn require_laser_module(&self) -> Result<(), DeviceError> {
+        match self.connection.module {
+            Some(module) if !module.is_laser() => Err(Refused(LASER_MODULE_REQUIRED)),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Private owner tuple captured under the device lock. No endpoint or bearer
@@ -1176,10 +1201,12 @@ impl DevicePublisher {
     /// State is locked: publishes a new snapshot if anything in it changed.
     fn publish(&self, state: &State, synthetic_loopback: Option<SyntheticLoopbackCapability>) {
         self.dirty.store(false, Ordering::Release);
-        self.laser_module
-            .set(crate::material_context::LaserModule::from_power_w(
-                DeviceService::module_power_in(state),
-            ));
+        // Without a laser the recipes stay those of the last one.
+        let power = DeviceService::module_power_in(state);
+        if power != NO_LASER_W {
+            self.laser_module
+                .set(crate::material_context::LaserModule::from_power_w(power));
+        }
         let pending = self.work.upgrade().and_then(|work| work.pending_kind());
         let mut next = DeviceSnapshot {
             sequence: 0,
@@ -1633,7 +1660,8 @@ impl DeviceService {
     pub fn address(&self) -> Option<std::net::IpAddr> {
         self.lock_state().profile.as_ref().map(|profile| profile.ip)
     }
-    /// The power of the module this connection is pinned to. Takes the device
+    /// The power of the module this connection is pinned to, zero without a
+    /// laser. Takes the device
     /// lock: never call it while holding a placement lease.
     pub fn module_power_w(&self) -> f64 {
         Self::module_power_in(&self.lock_state())
@@ -1892,6 +1920,7 @@ impl DeviceService {
             snapshot.state = ConnectionState::Disconnecting;
             snapshot.pending_operation = Some(PendingOperation::Disconnect);
             snapshot.connected_at_ms = None;
+            snapshot.module = None;
         } else if state.owner.is_none() {
             if let Some(kind) = Self::one_shot(pending) {
                 // A disconnected read or firmware probe has no retained owner to disconnect.
@@ -1900,6 +1929,7 @@ impl DeviceService {
                 snapshot.state = ConnectionState::Disconnecting;
                 snapshot.pending_operation = Some(PendingOperation::Disconnect);
                 snapshot.connected_at_ms = None;
+                snapshot.module = None;
             }
         }
         snapshot
@@ -2238,6 +2268,7 @@ impl DeviceService {
             return Err(Refused("device_shutting_down"));
         }
         state.require_no_lost_job()?;
+        state.require_laser_module()?;
         if state.connection.state != ConnectionState::Connected
             || state.connection.epoch != expected_epoch
         {
@@ -2404,6 +2435,7 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
+            state.require_laser_module()?;
             if state.connection.state != ConnectionState::Connected
                 || state.connection.epoch != expected_connection_epoch
                 || summary.connection_epoch != expected_connection_epoch
@@ -3083,6 +3115,7 @@ impl DeviceService {
             return Err(Refused("device_shutting_down"));
         }
         state.require_no_lost_job()?;
+        state.require_laser_module()?;
         if state.connection.state != ConnectionState::Connected
             || state.connection.epoch != expected_connection_epoch
         {
@@ -3260,6 +3293,7 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
+            state.require_laser_module()?;
             if state.connection.epoch != expected_connection_epoch
                 || state.connection.state != ConnectionState::Connected
             {
@@ -3511,6 +3545,7 @@ impl DeviceService {
                                     crate::upload::FrameOutcome::StopAcknowledgedIdleObserved
                                     | crate::upload::FrameOutcome::DeviceNotIdle
                                     | crate::upload::FrameOutcome::HomingInterrupted
+                                    | crate::upload::FrameOutcome::LaserModuleRequired
                                     | crate::upload::FrameOutcome::PositionChanged
                                     | crate::upload::FrameOutcome::PreflightRefused
                                     | crate::upload::FrameOutcome::CancelledBeforeSend))
@@ -3537,6 +3572,7 @@ impl DeviceService {
                                     crate::upload::FrameOutcome::StopAcknowledgedIdleObserved
                                         | crate::upload::FrameOutcome::DeviceNotIdle
                                         | crate::upload::FrameOutcome::HomingInterrupted
+                                        | crate::upload::FrameOutcome::LaserModuleRequired
                                         | crate::upload::FrameOutcome::PositionChanged
                                         | crate::upload::FrameOutcome::PreflightRefused
                                         | crate::upload::FrameOutcome::CancelledBeforeSend
@@ -3571,6 +3607,7 @@ impl DeviceService {
             state.retiring_owner = flight.owner_token;
             state.connection.state = ConnectionState::Disconnecting;
             state.connection.connected_at_ms = None;
+            state.connection.module = None;
             state.owner.as_ref().map(|owner| owner.interrupt.clone())
         };
         if let Some(interrupt) = interrupt {
@@ -3711,6 +3748,7 @@ impl DeviceService {
         state.retiring_owner = flight.owner_token;
         state.connection.state = ConnectionState::Disconnecting;
         state.connection.connected_at_ms = None;
+        state.connection.module = None;
         if let Some(owner) = state.owner.as_ref() {
             owner.interrupt.cancel();
         }
@@ -3920,6 +3958,7 @@ impl DeviceService {
             epoch,
             attempt_id: None,
             connected_at_ms: None,
+            module: None,
             last_error: None,
             pending_operation: None,
         };
@@ -4002,6 +4041,7 @@ impl DeviceService {
             state.connection.state = ConnectionState::Connecting;
             state.connection.attempt_id = Some(attempt);
             state.connection.connected_at_ms = None;
+            state.connection.module = None;
             state.connection.last_error = None;
             state.connection.pending_operation = Some(PendingOperation::Connect);
             state.identity.state = IdentityState::Pending;
@@ -4101,6 +4141,7 @@ impl DeviceService {
         state.clear_frame_position();
         state.connection.state = ConnectionState::Disconnecting;
         state.connection.connected_at_ms = None;
+        state.connection.module = None;
         state.connection.last_error = None;
         state.connection.pending_operation = Some(PendingOperation::Disconnect);
         state.retiring_owner = Some(token);
@@ -4155,13 +4196,23 @@ impl DeviceService {
             Ok((mut session, reply)) => {
                 let identity = project_public_identity(&reply)
                     .ok_or_else(|| PublicFailure::internal("invalid_response"))
-                    .and_then(|value| Ok((profile.with_detected_module(&value)?, value)));
+                    .and_then(|value| {
+                        let module = if profile.detect_module {
+                            session
+                                .read_head_module(&AtomicBool::new(false))
+                                .map_err(|error| failure("identity", error.failure))?
+                        } else {
+                            None
+                        };
+                        let profile = profile.with_detected_module(&value, module)?;
+                        Ok((profile, value, module))
+                    });
                 match identity.and_then(|value| now_ms().map(|time| (value, time))) {
-                    Ok(((profile, value), time)) => {
+                    Ok(((profile, value, module), time)) => {
                         if let Some(expected) = &profile.expected_identity {
                             session.pin_identity(expected.clone());
                         }
-                        if self.connected_admitted(flight, value, time) {
+                        if self.connected_admitted(flight, value, module, time) {
                             let capture = self.run_connected_reads(
                                 token, session, &profile, receiver, &interrupt,
                             );
@@ -4183,6 +4234,7 @@ impl DeviceService {
         &self,
         flight: InFlight,
         identity: PublicIdentity,
+        module: Option<HeadModule>,
         observed_at_ms: u64,
     ) -> bool {
         let mut state = self.lock_state();
@@ -4197,7 +4249,7 @@ impl DeviceService {
         let Some(detected) = state
             .profile
             .as_ref()
-            .map(|profile| profile.with_detected_module(&identity))
+            .map(|profile| profile.with_detected_module(&identity, module))
             .transpose()
             .ok()
         else {
@@ -4231,6 +4283,17 @@ impl DeviceService {
                     })
             });
         state.connection.connected_at_ms = Some(observed_at_ms);
+        // The power the identity gives decides between two lasers, as for the
+        // recipes and the job checks.
+        state.connection.module = module.filter(|module| !module.is_laser()).or_else(|| {
+            identity.laser_power.and_then(|power| {
+                if power == M1_ULTRA_20W.laser_power_w {
+                    Some(HeadModule::Laser20W)
+                } else {
+                    (power == 10.0).then_some(HeadModule::Laser10W)
+                }
+            })
+        });
         state.connection.last_error = None;
         state.connection.pending_operation = None;
         state.identity.state = IdentityState::Succeeded;
@@ -4255,7 +4318,12 @@ impl DeviceService {
                         .as_ref()
                         .filter(|p| p.mode == ProfileMode::Guest)
                         .and_then(|p| {
-                            p.expected_identity.clone().map(|expected_identity| {
+                            p.expected_identity.clone().map(|mut expected_identity| {
+                                // The module is read again at every connection;
+                                // a remembered machine keeps a laser's power.
+                                if expected_identity.laser_power == NO_LASER_W {
+                                    expected_identity.laser_power = M1_ULTRA_20W.laser_power_w;
+                                }
                                 crate::application_storage::TrustedDevice {
                                     address: SocketAddr::new(p.ip, p.port),
                                     leaf_sha256: p.leaf_sha256.clone(),
@@ -4303,6 +4371,7 @@ impl DeviceService {
             state.network_simulator_authority = None;
             state.clear_frame_position();
             state.connection.connected_at_ms = None;
+            state.connection.module = None;
             state.connection.last_error = Some(error.clone());
             state.connection.pending_operation = None;
             state.identity.state = IdentityState::Failed;
@@ -4343,6 +4412,7 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
+            state.require_laser_module()?;
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
             let endpoint = prepare_read(profile)
                 .map_err(|_| Refused("invalid_endpoint"))?
@@ -4449,6 +4519,7 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
+            state.require_laser_module()?;
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
             let endpoint = prepare_read(profile)
                 .map_err(|_| Refused("invalid_endpoint"))?
@@ -4845,6 +4916,7 @@ impl DeviceService {
                 state.retiring_owner = flight.owner_token;
                 state.connection.state = ConnectionState::Disconnecting;
                 state.connection.connected_at_ms = None;
+                state.connection.module = None;
                 state.owner.as_ref().map(|owner| owner.interrupt.clone())
             } else {
                 None
@@ -4969,6 +5041,7 @@ impl DeviceService {
                 state.retiring_owner = flight.owner_token;
                 state.connection.state = ConnectionState::Disconnecting;
                 state.connection.connected_at_ms = None;
+                state.connection.module = None;
                 state.owner.as_ref().map(|owner| owner.interrupt.clone())
             } else {
                 None
@@ -4999,6 +5072,9 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
+            if !home_only && jog.is_none() {
+                state.require_laser_module()?;
+            }
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
             let endpoint = prepare_read(profile)
                 .map_err(|_| Refused("invalid_endpoint"))?
@@ -5019,10 +5095,7 @@ impl DeviceService {
                             state.identity.state == IdentityState::Succeeded
                                 && observed.identity.machine_type.as_deref()
                                     == Some(M1_ULTRA_20W.machine_type)
-                                && observed
-                                    .identity
-                                    .laser_power
-                                    .is_some_and(|power| SUPPORTED_MODULES_W.contains(&power))
+                                && state.connection.module.is_some()
                         }))
             {
                 return Err(Refused("measurement_identity_required"));
@@ -5211,6 +5284,7 @@ impl DeviceService {
                 state.retiring_owner = flight.owner_token;
                 state.connection.state = ConnectionState::Disconnecting;
                 state.connection.connected_at_ms = None;
+                state.connection.module = None;
                 state.owner.as_ref().map(|owner| owner.interrupt.clone())
             } else {
                 None
@@ -6416,6 +6490,7 @@ impl DeviceService {
             };
             state.connection.state = ConnectionState::Failed;
             state.connection.connected_at_ms = None;
+            state.connection.module = None;
             if let Some(error) = &error {
                 log_connection_failure(error);
             }
@@ -6449,6 +6524,7 @@ impl DeviceService {
             state.runtime.pending_operation = None;
             state.connection.state = ConnectionState::Failed;
             state.connection.connected_at_ms = None;
+            state.connection.module = None;
             state.connection.last_error = Some(error);
             state.connection.pending_operation = None;
             state.invalidate_frame_position_on_retirement();
@@ -6508,6 +6584,7 @@ impl DeviceService {
             | ConnectionState::Failed => {}
         }
         state.connection.connected_at_ms = None;
+        state.connection.module = None;
         drop(state);
         if let Some(hook) = &self.retirement_hook {
             hook();
@@ -7053,6 +7130,7 @@ impl DeviceService {
             }
             state.connection.state = ConnectionState::Failed;
             state.connection.connected_at_ms = None;
+            state.connection.module = None;
             state.connection.last_error = state.frame_position.last_error.clone();
             state.retiring_owner = flight.owner_token;
             state.owner.as_ref().map(|owner| owner.interrupt.clone())
@@ -7647,6 +7725,7 @@ fn failure(phase: &'static str, cause: StageFailure) -> PublicFailure {
         StageFailure::InvalidFrame => ("invalid_frame", None),
         StageFailure::DeviceNotIdle => ("device_not_idle", None),
         StageFailure::HomingInterrupted => ("homing_interrupted", None),
+        StageFailure::LaserModuleRequired => (LASER_MODULE_REQUIRED, None),
     };
     PublicFailure {
         phase,

@@ -308,6 +308,52 @@ pub fn laser_module_power_w(driving: i64) -> Option<f64> {
     }
 }
 
+/// The multi-function carriage as the head read names it, whatever it holds;
+/// a second read (`knife_head`) names the tool.
+pub const CARRIAGE_HEAD: i64 = 29;
+
+/// The module on the driving side of the head, as the machine reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeadModule {
+    #[serde(rename = "laser_20w")]
+    Laser20W,
+    #[serde(rename = "laser_10w")]
+    Laser10W,
+    FoilTransferTip,
+    CuttingBlade,
+    RotaryBlade,
+    /// The multi-function carriage, empty or with a tool it does not name.
+    Carriage,
+}
+impl HeadModule {
+    /// The module behind a head code or a carriage tool code; `None` for no
+    /// module or one this app does not use.
+    pub fn from_code(code: i64) -> Option<Self> {
+        match code {
+            22 => Some(Self::FoilTransferTip),
+            23 => Some(Self::CuttingBlade),
+            24 => Some(Self::RotaryBlade),
+            CARRIAGE_HEAD => Some(Self::Carriage),
+            _ => laser_module_power_w(code).map(|power| {
+                if power == 10.0 {
+                    Self::Laser10W
+                } else {
+                    Self::Laser20W
+                }
+            }),
+        }
+    }
+    pub fn is_laser(self) -> bool {
+        matches!(self, Self::Laser20W | Self::Laser10W)
+    }
+}
+
+/// The laser power pinned for a machine without a laser module. What its
+/// identity then says about power is not known, so it is not compared; the
+/// head read decides before every job.
+pub const NO_LASER_W: f64 = 0.0;
+
 /// Explicit bounded expectations; a model/power match is not a unique serial identity.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -334,7 +380,7 @@ impl ExpectedIdentity {
     pub fn matches(&self, identity: &PublicIdentity) -> bool {
         self.validate()
             && identity.machine_type.as_ref() == Some(&self.machine_type)
-            && identity.laser_power == Some(self.laser_power)
+            && (self.laser_power == NO_LASER_W || identity.laser_power == Some(self.laser_power))
             && self
                 .firmware
                 .as_ref()

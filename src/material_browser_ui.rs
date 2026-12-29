@@ -111,7 +111,7 @@ impl Studio {
     fn material_module(&self) -> lasercraft::material_context::LaserModule {
         use lasercraft::material_context::{LaserModule, ProfileOrigin, VectorOperation};
         if self.handle.device().connection.configured {
-            return LaserModule::from_power_w(self.handle.module_power_w());
+            return self.handle.laser_module();
         }
         self.document
             .material_contexts

@@ -177,6 +177,9 @@ impl FrameUi {
                             false,
                         );
                     }
+                    Some(FrameOutcome::LaserModuleRequired) => {
+                        "The laser module is not in the machine. No frame was sent. Fit it, connect again, then prepare again."
+                    }
                     Some(FrameOutcome::PreflightRefused) => {
                         "The prepared frame is no longer current. No frame was sent; go back and prepare again."
                     }
@@ -457,6 +460,7 @@ impl FrameUi {
                                     FrameOutcome::StopAcknowledgedIdleObserved
                                         | FrameOutcome::DeviceNotIdle
                                         | FrameOutcome::HomingInterrupted
+                                        | FrameOutcome::LaserModuleRequired
                                         | FrameOutcome::PositionChanged
                                         | FrameOutcome::PreflightRefused
                                         | FrameOutcome::CancelledBeforeSend
@@ -990,6 +994,7 @@ impl FrameUi {
         let state = match outcome {
             Some(FrameOutcome::DeviceNotIdle) => "Device busy; no frame sent",
             Some(FrameOutcome::HomingInterrupted) => "Needs homing; no frame sent",
+            Some(FrameOutcome::LaserModuleRequired) => "No laser module; no frame sent",
             Some(FrameOutcome::PositionChanged) => "Head position changed; no frame sent",
             Some(FrameOutcome::PreflightRefused) => "Frame needs preparation; no frame sent",
             Some(FrameOutcome::StopAcknowledgedIdleObserved) if self.device_finished() => {

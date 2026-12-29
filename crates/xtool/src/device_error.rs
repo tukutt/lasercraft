@@ -31,3 +31,6 @@ impl crate::ErrorCode for DeviceError {
 
 /// The refusal of new work after a connection was lost during a job.
 pub const JOB_NOT_CONFIRMED: &str = "job_not_confirmed";
+
+/// The refusal of laser work while another module is on the head.
+pub const LASER_MODULE_REQUIRED: &str = "laser_module_required";

@@ -32,6 +32,8 @@ pub enum FrameOutcome {
     StopAcknowledgedIdleObserved,
     DeviceNotIdle,
     HomingInterrupted,
+    /// Another module is on the head; the guide light is on the laser.
+    LaserModuleRequired,
     PositionChanged,
     PeerRejected,
     FailedBeforeConfiguration,

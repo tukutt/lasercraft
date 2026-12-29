@@ -72,7 +72,14 @@ impl SessionHandle {
         self.device.address()
     }
 
-    /// The power of the connected laser module; 20 W before a connection.
+    /// The laser module recipes are chosen for: the fitted one, or the last one
+    /// while another module is on the head.
+    pub fn laser_module(&self) -> crate::material_context::LaserModule {
+        self.device.fitted_module().get()
+    }
+
+    /// The power of the connected laser module; 20 W before a connection and
+    /// zero while another module is on the head.
     pub fn module_power_w(&self) -> f64 {
         self.device.module_power_w()
     }

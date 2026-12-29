@@ -291,6 +291,7 @@ mod tests {
             epoch: 7,
             attempt_id: Some(1),
             connected_at_ms: Some(10_000),
+            module: None,
             last_error: None,
             pending_operation: None,
         }

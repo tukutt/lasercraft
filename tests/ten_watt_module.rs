@@ -1,11 +1,12 @@
 //! An enrolled M1 Ultra with the 10 W module connects, reads, jogs, homes and
 //! measures Distance and changes settings; swapping modules needs no new
-//! enrollment. Marking, frames and jobs are in `device_enrollment.rs`.
+//! enrollment, and with the multi-function carriage only Home and movement
+//! remain. Marking, frames and jobs are in `device_enrollment.rs`.
 #[path = "../verification/src/support/unverified_device.rs"]
 mod unverified_device;
 use lasercraft::{
     device::ConnectionState, device_discovery::DiscoveryPhase, device_settings::DeviceSettingEdit,
-    session::SessionHandle,
+    identity::HeadModule, material_context::LaserModule, session::SessionHandle,
 };
 use serde_json::{Value, json};
 use std::{
@@ -217,6 +218,92 @@ fn ten_watt_module_moves_measures_and_swaps() {
     head(3);
     connect(&h);
     assert_eq!(power(&h), Some(20.0));
+
+    // A carriage swapped in while connected is noticed before anything is sent.
+    head(24);
+    let epoch = h.device_connection_snapshot().epoch;
+    let sent = trace().len();
+    let marking = |epoch: u64| {
+        h.action(
+            "mark_area_open",
+            json!({"shape":"rectangle","expected_connection_epoch":epoch}),
+            false,
+        )
+    };
+    assert!(marking(epoch).ok);
+    let wire = || {
+        h.action("mark_area_status", json!({}), false)
+            .result
+            .unwrap()["wire"]
+            .clone()
+    };
+    wait("refused marking", || wire()["phase"] == "failed");
+    assert_eq!(wire()["error"], "LaserModuleRequired");
+    assert!(!trace()[sent..].contains("calibrate_area"));
+    idle(&h);
+
+    // Connected with it, the app names the blade and refuses laser work itself.
+    for (code, module) in [
+        (24, HeadModule::RotaryBlade),
+        (23, HeadModule::CuttingBlade),
+        (29, HeadModule::Carriage),
+    ] {
+        assert!(h.action("disconnect_device", json!({}), false).ok);
+        wait("disconnect", || {
+            h.device_connection_snapshot().state == ConnectionState::Disconnected
+        });
+        head(code);
+        connect(&h);
+        assert_eq!(h.device_connection_snapshot().module, Some(module));
+        // The recipes stay those of the last laser.
+        assert_eq!(h.laser_module(), LaserModule::W20);
+    }
+    let epoch = h.device_connection_snapshot().epoch;
+    let sent = trace().len();
+    let refused = |reply: lasercraft::session::LiveReply| {
+        assert_eq!(reply.code.as_deref(), Some("laser_module_required"));
+    };
+    refused(marking(epoch));
+    let revision = || status()["revision"].clone();
+    refused(h.action(
+        "automatic_distance_begin",
+        json!({"expected_connection_epoch":epoch,"expected_preparation_revision":revision()}),
+        false,
+    ));
+    assert_eq!(trace().len(), sent);
+    for (action, extra) in [
+        ("home_device", json!({})),
+        ("jog_device", json!({"dx_mm":1.0,"dy_mm":0.0})),
+    ] {
+        let mut arguments = json!({"expected_connection_epoch":epoch,
+            "expected_preparation_revision":revision()});
+        for (key, value) in extra.as_object().unwrap() {
+            arguments[key] = value.clone();
+        }
+        let reply = h.action(action, arguments, false);
+        assert!(reply.ok, "{action}: {reply:?}");
+        wait(action, || {
+            matches!(
+                status()["attempt"]["phase"].as_str(),
+                Some("complete" | "failed")
+            )
+        });
+        idle(&h);
+        assert_eq!(status()["attempt"]["phase"], "complete", "{}", status());
+    }
+
+    // The remembered machine takes the laser back without a new review.
+    assert!(h.action("disconnect_device", json!({}), false).ok);
+    wait("disconnect", || {
+        h.device_connection_snapshot().state == ConnectionState::Disconnected
+    });
+    assert_eq!(h.device_connection_snapshot().module, None);
+    head(3);
+    connect(&h);
+    assert_eq!(
+        h.device_connection_snapshot().module,
+        Some(HeadModule::Laser20W)
+    );
     assert!(bridge.stats().tls_connections >= 3);
     drop(peer);
     let _ = std::fs::remove_dir_all(out);

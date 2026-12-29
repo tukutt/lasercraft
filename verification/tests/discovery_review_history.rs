@@ -292,7 +292,7 @@ fn captured_search_and_review_are_obsolete_after_real_refresh_without_consuming_
         .iter()
         .filter(|(row, _)| row["direction"] == "client → simulator")
         .collect();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     let routes: Vec<_> = requests
         .iter()
         .map(|(_, message)| message["url"].as_str().unwrap())
@@ -302,6 +302,7 @@ fn captured_search_and_review_are_obsolete_after_real_refresh_without_consuming_
         [
             "/v1/user/parity",
             "/v1/device/machineInfo",
+            "/v1/peripheral/param",
             "/v1/device/machineInfo"
         ]
     );

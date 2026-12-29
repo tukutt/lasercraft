@@ -1662,6 +1662,11 @@ fn process_refusal_feedback_explains_recovery_without_claiming_completion() {
     use lasercraft::upload_attempt::UploadAttemptOutcome;
     for (reason, expected) in [
         ("interlock_not_ready", "Check the cover"),
+        (
+            "laser_module_required",
+            "laser module is not in the machine",
+        ),
+        ("module_changed", "changed since the connection"),
         ("foil_pen_not_fitted", "Fit the hot foil pen"),
         ("fine_blade_not_fitted", "Fit the fine-point blade"),
         ("pen_not_fitted", "Fit the drawing pen"),
@@ -3836,10 +3841,15 @@ fn device_header_projects_configuration_and_connection_without_inventing_head_id
         epoch: 0,
         attempt_id: None,
         connected_at_ms: None,
+        module: None,
         last_error: None,
         pending_operation: None,
     };
     assert_eq!(device_connection_label(&connection), "No device configured");
+    let module = super::device_connection_ui::fitted_module_label;
+    assert_eq!(module(&connection), None);
+    connection.module = Some(lasercraft::identity::HeadModule::RotaryBlade);
+    assert_eq!(module(&connection).as_deref(), Some("Rotary blade"));
     // Inconsistent or stale state alone cannot manufacture configuration.
     connection.state = ConnectionState::Connected;
     connection.profile_mode = ProfileMode::Private;

@@ -246,6 +246,7 @@ impl DeviceService {
             return Err(Refused("connection_changed"));
         }
         state.require_no_lost_job()?;
+        state.require_laser_module()?;
         if state.firmware_blocks() || state.in_flight.is_some() || state.retiring_owner.is_some() {
             return Err(DeviceError::Busy);
         }

@@ -863,6 +863,9 @@ fn frame_admitted_guest_inner(
                 let outcome = match reason {
                     "device_not_idle" => upload::FrameOutcome::DeviceNotIdle,
                     "homing_interrupted" => upload::FrameOutcome::HomingInterrupted,
+                    crate::device_error::LASER_MODULE_REQUIRED => {
+                        upload::FrameOutcome::LaserModuleRequired
+                    }
                     _ if control.cancelled() => upload::FrameOutcome::CancelledBeforeSend,
                     _ => upload::FrameOutcome::PreflightRefused,
                 };
@@ -1582,6 +1585,7 @@ mod attended_first_write_tests {
             "source_between",
             "busy",
             "homing",
+            "carriage",
             "position",
             "malformed",
             "inflight_cancel",
@@ -1662,8 +1666,16 @@ mod attended_first_write_tests {
                             }
                             json!({"resetinterrupt": fault == "homing"})
                         }
+                        "/v1/peripheral/param" if req["params"]["type"] == "workhead_ID" => {
+                            if fault == "carriage" {
+                                refused = true;
+                            }
+                            json!({"driving":if fault == "carriage" { 29 } else { 3 },
+                                "drived":41,"drivingLock":1,"drivingError":0})
+                        }
                         "/v1/peripheral/param" => {
                             assert_eq!(req["params"]["type"], "position");
+                            assert_ne!(fault, "carriage");
                             refused = true;
                             json!({"X":99,"Y":23})
                         }
@@ -1785,6 +1797,7 @@ mod attended_first_write_tests {
                         upload::FrameOutcome::PreflightRefused,
                     "busy" => upload::FrameOutcome::DeviceNotIdle,
                     "homing" => upload::FrameOutcome::HomingInterrupted,
+                    "carriage" => upload::FrameOutcome::LaserModuleRequired,
                     _ => upload::FrameOutcome::PositionChanged,
                 })
             );
@@ -1802,6 +1815,8 @@ mod attended_first_write_tests {
             "homing",
             "key",
             "cover",
+            "carriage",
+            "other_laser",
             "cancel",
             "expired",
             "source",
@@ -1878,7 +1893,12 @@ mod attended_first_write_tests {
                             "drawer" => json!({"state":"on"}),
                             "heighten" => json!({"state":"off","door":"off"}),
                             "workhead_ID" => {
-                                json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0})
+                                let driving = match fault {
+                                    "carriage" => 29,
+                                    "other_laser" => 15,
+                                    _ => 3,
+                                };
+                                json!({"driving":driving,"drived":41,"drivingLock":1,"drivingError":0})
                             }
                             "smoking_fan" => {
                                 refused = true;
@@ -1984,6 +2004,21 @@ mod attended_first_write_tests {
                     completion.result,
                     Err(UploadSessionError::PreflightRefused(_) | UploadSessionError::Cancelled)
                 ));
+                // A module swapped in since the connection is named.
+                if let (
+                    "carriage" | "other_laser",
+                    Err(UploadSessionError::PreflightRefused(why)),
+                ) = (fault, &completion.result)
+                {
+                    assert_eq!(
+                        *why,
+                        if fault == "carriage" {
+                            "laser_module_required"
+                        } else {
+                            "module_changed"
+                        }
+                    );
+                }
                 let mut owner = completion.retained.expect("clean refusal retains owner");
                 owner.read_identity(100, Instant::now()).unwrap();
             }

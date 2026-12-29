@@ -500,10 +500,11 @@ fn observed_client_hello_stalls_then_same_candidate_review_and_trust_recovers() 
         .iter()
         .filter(|(row, _)| row["direction"] == "client → simulator")
         .collect();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     for ((request, message), route) in requests.iter().zip([
         "/v1/user/parity",
         "/v1/device/machineInfo",
+        "/v1/peripheral/param",
         "/v1/device/machineInfo",
     ]) {
         assert_eq!(message["url"], route);

@@ -120,7 +120,9 @@ fn await_boundary_decision(
 pub fn preflight_refused(error: &RetainedError) -> bool {
     matches!(
         error.failure,
-        StageFailure::DeviceNotIdle | StageFailure::HomingInterrupted
+        StageFailure::DeviceNotIdle
+            | StageFailure::HomingInterrupted
+            | StageFailure::LaserModuleRequired
     )
 }
 
