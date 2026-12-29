@@ -317,6 +317,7 @@ impl Studio {
             FileAction::ImportBitmap => cmd::Command::ImportBitmapFile(cmd::BitmapFileArgs {
                 path,
                 width_mm: None,
+                unit_profile: None,
             }),
             FileAction::ImportBedPhoto => cmd::Command::ImportBedPhoto(cmd::FileArgs { path }),
             FileAction::Open => cmd::Command::OpenProject(cmd::FileArgs { path }),
@@ -447,7 +448,7 @@ impl Studio {
             } else {
                 match action {
                     FileAction::Import => import_notice(reply.result.as_ref(), "Artwork"),
-                    FileAction::ImportBitmap => Notice::done("Image imported"),
+                    FileAction::ImportBitmap => import_notice(reply.result.as_ref(), "Image"),
                     FileAction::ImportBedPhoto => self.place_new_bed_photo(reply.result.as_ref()),
                     FileAction::Open if self.foreign_project.is_some() => {
                         Notice::warning(foreign_project_ui::CHECK)

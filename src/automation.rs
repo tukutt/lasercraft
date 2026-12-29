@@ -1250,11 +1250,12 @@ fn run_labelled_command(
             bitmap_path(&args.path)?;
             require_finished_vector(controller)?;
             let bytes = file_io::read_bitmap(&args.path)?;
-            Ok(json!(controller.import_bitmap(
+            Ok(json!(controller.import_picture(
                 &bytes,
                 crate::raster::BitmapImportOptions {
                     width_mm: args.width_mm
-                }
+                },
+                args.unit_profile.unwrap_or_default()
             )?))
         }
         Command::CommonEngraveSettings(args) => {

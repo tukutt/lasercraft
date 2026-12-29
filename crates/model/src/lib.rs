@@ -66,6 +66,8 @@ pub mod slots;
 pub mod snapping;
 pub mod stencil;
 pub mod svg_import;
+pub mod svg_picture;
+mod svg_weight;
 pub mod text;
 pub mod text_variables;
 pub mod tool;

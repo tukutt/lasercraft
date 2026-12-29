@@ -1058,7 +1058,8 @@ impl SessionState {
         let save_file = matches!(request.command, Command::SaveFile(_));
         let mut command = request.command;
         if let Command::ImportSvgDesign(SvgDesignArgs { unit_profile, .. })
-        | Command::ImportDesignFile(DesignFileArgs { unit_profile, .. }) = &mut command
+        | Command::ImportDesignFile(DesignFileArgs { unit_profile, .. })
+        | Command::ImportBitmapFile(BitmapFileArgs { unit_profile, .. }) = &mut command
         {
             unit_profile.get_or_insert(self.library.preferences.snapshot().svg_import_profile);
         }

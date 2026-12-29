@@ -33,6 +33,10 @@ pub enum RasterError {
     TooSlow,
     #[error("Raster processing is not implemented")]
     RasterProcessingNotImplemented,
+    #[error("This SVG could not be opened as a picture")]
+    InvalidSvg,
+    #[error("This SVG draws nothing on its page")]
+    EmptySvg,
 }
 impl crate::ErrorCode for RasterError {
     fn code(&self) -> &'static str {
@@ -45,6 +49,8 @@ impl crate::ErrorCode for RasterError {
             Self::HalftoneTooFine => "halftone_too_fine",
             Self::TooSlow => "laser_speed_too_slow",
             Self::RasterProcessingNotImplemented => "raster_processing_not_implemented",
+            Self::InvalidSvg => "invalid_svg_picture",
+            Self::EmptySvg => "empty_svg_picture",
         }
     }
 }
@@ -695,12 +701,26 @@ pub(crate) fn decode_still(
 }
 /// 8-bit RGBA pixels as a bounded PNG.
 pub(crate) fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, RasterError> {
+    encode_png_with(width, height, rgba, None)
+}
+/// The same with one more chunk, by its name.
+pub(crate) fn encode_png_with(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    chunk: Option<([u8; 4], &[u8])>,
+) -> Result<Vec<u8>, RasterError> {
     let mut output = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut output, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().map_err(|_| RasterError::Invalid)?;
+        if let Some((name, data)) = chunk {
+            writer
+                .write_chunk(png::chunk::ChunkType(name), data)
+                .map_err(|_| RasterError::Invalid)?;
+        }
         writer
             .write_image_data(rgba)
             .map_err(|_| RasterError::Invalid)?;
@@ -709,6 +729,30 @@ pub(crate) fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>
         return Err(RasterError::ResourceLimit);
     }
     Ok(output)
+}
+/// The data of the first chunk of this name in a PNG that was admitted.
+pub(crate) fn png_chunk(bytes: &[u8], name: [u8; 4]) -> Option<&[u8]> {
+    let mut rest = bytes.get(8..)?;
+    loop {
+        let length = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize;
+        let data = rest.get(8..length.checked_add(8)?)?;
+        if rest[4..8] == name {
+            return Some(data);
+        }
+        // The checksum follows the data.
+        rest = rest.get(length.checked_add(12)?..)?;
+    }
+}
+/// Undo the multiplication of the colours by their alpha.
+pub(crate) fn straighten_alpha(rgba: &mut [u8]) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        let alpha = u16::from(pixel[3]);
+        if alpha != 0 && alpha != 255 {
+            for channel in &mut pixel[..3] {
+                *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+            }
+        }
+    }
 }
 /// Bound every RIFF chunk before constructing a decoder. The WebP decoder's
 /// metadata reader can allocate from an EXIF chunk's declared length independently

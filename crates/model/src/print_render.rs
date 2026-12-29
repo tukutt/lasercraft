@@ -5,7 +5,8 @@ use crate::model::{Document, DocumentError, Shape};
 use crate::output::OutputScope;
 use crate::path_ops::{world_curves, world_path};
 use crate::print_style::PrintColour;
-use crate::raster::{MAX_PIXELS, RasterAsset, RasterError};
+use crate::raster::{self, MAX_PIXELS, RasterAsset, RasterError};
+use crate::svg_picture::{self, Drawing};
 use kurbo::{Affine, BezPath, Rect, Shape as _};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,6 +16,7 @@ const MM_PER_INCH: f64 = 25.4;
 pub const PRINT_DPI: std::ops::RangeInclusive<f64> = 10.0..=2400.0;
 /// The pixels of one band take about this much, whatever the page's width.
 const BAND_BYTES: usize = 64 * 1024 * 1024;
+const MIN_ROWS: u32 = 256;
 
 /// What some layers print and where. It keeps no borrow of the document.
 pub struct PrintPage {
@@ -52,6 +54,8 @@ enum Art {
     Path(tiny_skia::Path, FillRule, PrintColour),
     /// Pixels and their place in mm.
     Picture(Pixmap, Affine),
+    /// An SVG's own drawing, and the place of its units in mm.
+    Drawing(Box<Drawing>, Affine),
 }
 struct Clip {
     path: tiny_skia::Path,
@@ -220,6 +224,33 @@ impl Document {
         Ok(clips)
     }
 
+    /// An SVG's drawing in place of the `pixels` it is shown with, which
+    /// `placed` puts on the bed.
+    fn print_drawing(
+        &self,
+        drawing: Drawing,
+        placed: Affine,
+        pixels: (f64, f64),
+        scale: [f64; 2],
+    ) -> Result<Art, DocumentError> {
+        let size = drawing.tree.size();
+        let units = |w: f64, h: f64| placed * Affine::scale_non_uniform(pixels.0 / w, pixels.1 / h);
+        let place = units(size.width().into(), size.height().into());
+        let output = Affine::scale_non_uniform(scale[0], scale[1]) * place;
+        let columns = (self.width_mm * scale[0]).ceil() as u32;
+        if drawing.in_bands(skia_transform(output), columns, MIN_ROWS) {
+            return Ok(Art::Drawing(Box::new(drawing), place));
+        }
+        // Drawn once, as finely as the memory allows.
+        let [a, b, c, d, ..] = output.as_coeffs();
+        let whole = drawing.whole(
+            f64::from(size.width()) * a.hypot(b),
+            f64::from(size.height()) * c.hypot(d),
+        )?;
+        let place = units(whole.width().into(), whole.height().into());
+        Ok(Art::Picture(whole, place))
+    }
+
     fn print_items(
         &self,
         shape: &Shape,
@@ -246,8 +277,17 @@ impl Document {
         {
             let (x, y, w, h) = asset.bounds(*transform)?;
             let output = Affine::scale_non_uniform(scale[0], scale[1]);
-            let (pixels, placed) = picture(asset.asset()?, output * transform.affine())?;
-            let art = Art::Picture(pixels, output.inverse() * placed);
+            let art = match svg_picture::drawing(asset.asset()?)? {
+                Some(drawing) => {
+                    let info = &asset.info;
+                    let pixels = (f64::from(info.pixel_width), f64::from(info.pixel_height));
+                    self.print_drawing(drawing, transform.affine(), pixels, scale)?
+                }
+                None => {
+                    let (pixels, placed) = picture(asset.asset()?, output * transform.affine())?;
+                    Art::Picture(pixels, output.inverse() * placed)
+                }
+            };
             add(art, Rect::new(x, y, x + w, y + h));
             return Ok(());
         }
@@ -299,8 +339,18 @@ impl PrintPage {
 
     /// The page from its top row down, a band at a time.
     pub fn bands(&self) -> impl Iterator<Item = Result<PrintBand, DocumentError>> + '_ {
-        let rows = (BAND_BYTES / (self.width as usize * 4)).clamp(256, 4096);
-        self.bands_of(rows as u32)
+        let mut rows =
+            (BAND_BYTES / (self.width as usize * 4)).clamp(MIN_ROWS as usize, 4096) as u32;
+        // The layers of a drawing grow with the band; they fit at the least rows.
+        for item in &self.items {
+            if let Art::Drawing(drawing, placed) = &item.art {
+                let at = skia_transform(self.to_pixels(0) * *placed);
+                while rows > MIN_ROWS && !drawing.fits(at, self.width, rows) {
+                    rows = (rows / 2).max(MIN_ROWS);
+                }
+            }
+        }
+        self.bands_of(rows)
     }
     fn bands_of(&self, rows: u32) -> impl Iterator<Item = Result<PrintBand, DocumentError>> + '_ {
         (0..self.height)
@@ -312,16 +362,24 @@ impl PrintPage {
         if self.width as usize * self.height as usize > MAX_PIXELS {
             return Err(RasterError::ResourceLimit.into());
         }
-        Ok(self.band(0, self.height)?.rgba)
+        let mut rgba = Vec::with_capacity(self.width as usize * self.height as usize * 4);
+        for band in self.bands() {
+            rgba.append(&mut band?.rgba);
+        }
+        Ok(rgba)
+    }
+
+    /// From mm on the bed to the pixels of the band that starts at `top`.
+    fn to_pixels(&self, top: u32) -> Affine {
+        let (scale_x, scale_y) = (self.dpi_x / MM_PER_INCH, self.dpi_y / MM_PER_INCH);
+        Affine::translate((-self.x_mm * scale_x, -self.y_mm * scale_y - f64::from(top)))
+            * Affine::scale_non_uniform(scale_x, scale_y)
     }
 
     fn band(&self, top: u32, rows: u32) -> Result<PrintBand, DocumentError> {
         let limit = || DocumentError::from(RasterError::ResourceLimit);
         let mut pixmap = Pixmap::new(self.width, rows).ok_or_else(limit)?;
-        let (scale_x, scale_y) = (self.dpi_x / MM_PER_INCH, self.dpi_y / MM_PER_INCH);
-        let to_pixels =
-            Affine::translate((-self.x_mm * scale_x, -self.y_mm * scale_y - f64::from(top)))
-                * Affine::scale_non_uniform(scale_x, scale_y);
+        let to_pixels = self.to_pixels(top);
         let place = skia_transform(to_pixels);
         // A pixel around the band, for the soft edge of what ends beside it.
         let shown = (to_pixels.inverse()).transform_rect_bbox(Rect::new(
@@ -355,6 +413,29 @@ impl PrintPage {
                     ink.set_color_rgba8(r, g, b, 255);
                     pixmap.fill_path(path, &ink, *rule, place, mask);
                 }
+                Art::Drawing(drawing, placed) => {
+                    let place = to_pixels * *placed;
+                    // On its own, so its blend modes stay within it, then
+                    // through its page: what lies outside isn't shown.
+                    let mut own = Pixmap::new(self.width, rows).ok_or_else(limit)?;
+                    resvg::render(&drawing.tree, skia_transform(place), &mut own.as_mut());
+                    let size = drawing.tree.size();
+                    let page = Rect::new(0., 0., size.width().into(), size.height().into());
+                    if let Some(page) = skia_path(&(place * page.to_path(0.1))) {
+                        let ink = Paint {
+                            shader: tiny_skia::Pattern::new(
+                                own.as_ref(),
+                                tiny_skia::SpreadMode::Pad,
+                                FilterQuality::Nearest,
+                                1.,
+                                Transform::identity(),
+                            ),
+                            ..Default::default()
+                        };
+                        let whole = Transform::identity();
+                        pixmap.fill_path(&page, &ink, FillRule::Winding, whole, mask);
+                    }
+                }
                 Art::Picture(pixels, placed) => pixmap.draw_pixmap(
                     0,
                     0,
@@ -369,14 +450,7 @@ impl PrintPage {
             }
         }
         let mut rgba = pixmap.take();
-        for pixel in rgba.as_chunks_mut::<4>().0 {
-            let alpha = u16::from(pixel[3]);
-            if alpha != 0 && alpha != 255 {
-                for channel in &mut pixel[..3] {
-                    *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
-                }
-            }
-        }
+        raster::straighten_alpha(&mut rgba);
         Ok(PrintBand { top, rows, rgba })
     }
 }
@@ -630,6 +704,77 @@ mod tests {
             "{worst:?}"
         );
         assert!(moved * 1000 < whole.len(), "{moved} of {}", whole.len());
+    }
+
+    /// An SVG of 100 x 100 units as an image of `side` mm at 10, 10.
+    fn svg(body: &str, side: f64) -> Document {
+        use crate::svg_import::SvgUnitProfile;
+        let text = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}mm" height="{side}mm" viewBox="0 0 100 100">{body}</svg>"#
+        );
+        let fonts = crate::text::FontRegistry::bundled();
+        let opened = svg_picture::open(text.as_bytes(), SvgUnitProfile::Studio72, &fonts).unwrap();
+        let asset = decode_png(&raster::canonical_import_png(&opened.png).unwrap()).unwrap();
+        let scale = opened.width_mm / f64::from(asset.info().pixel_width);
+        let mut d = document(vec![Shape::Bitmap {
+            id: 1,
+            asset: RasterAssetRef::new(asset),
+            transform: CurveTransform {
+                scale_x: scale,
+                scale_y: scale,
+                translate_x: 10.,
+                translate_y: 10.,
+                ..Default::default()
+            },
+            engrave: EngraveSettings::default(),
+        }]);
+        d.set_print_style(&[1], on_layer(1));
+        d
+    }
+
+    #[test]
+    fn an_svg_is_drawn_again_at_the_density_of_the_print() {
+        fn shared<T: Send + Sync>(_: &T) {}
+        // A line 0.02 mm wide on a page of 200 mm, shown at 20 pixels per mm.
+        let d = svg(
+            r##"<path d="M50 -50v200" stroke="#0000ff" stroke-width="0.01"/>"##,
+            200.,
+        );
+        let p = d.print_page(&[1], 1270., 1270.).unwrap().unwrap();
+        shared(&p);
+        assert_eq!((p.width, p.height), (10000, 10000), "cut to its page");
+        assert!(matches!(p.items[0].art, Art::Drawing(..)));
+        let band = p.bands().next().unwrap().unwrap();
+        let row = &band.rgba.as_chunks::<4>().0[..10000];
+        let inked: Vec<_> = row.iter().filter(|p| p[3] != 0).collect();
+        assert!(inked.len() <= 2, "{inked:?}");
+        assert!(inked.iter().map(|p| u32::from(p[3])).sum::<u32>() > 240);
+        assert!(inked.iter().all(|p| p[..3] == [0, 0, 255]));
+    }
+
+    #[test]
+    fn an_svg_keeps_its_layers_and_shadows_across_bands_and_under_a_mask() {
+        let layers = r##"<g opacity="0.5"><circle cx="50" cy="50" r="45" fill="red"/>
+            <g style="mix-blend-mode:multiply"><rect x="20" y="20" width="60" height="60" fill="lime"/></g></g>"##;
+        let shadow = r##"<filter id="f"><feGaussianBlur stdDeviation="8"/></filter>
+            <rect x="30" y="30" width="40" height="40" fill="blue" filter="url(#f)"/>"##;
+        for (body, flat) in [(layers, false), (shadow, true)] {
+            let d = svg(body, 30.);
+            let p = page(&d, &[1]);
+            assert_eq!(matches!(p.items[0].art, Art::Picture(..)), flat);
+            let whole = p.rgba().unwrap();
+            let bands = p.bands_of(41).flat_map(|b| b.unwrap().rgba);
+            let off = bands.zip(&whole).filter(|(a, b)| a.abs_diff(**b) > 24);
+            assert!(off.count() * 200 < whole.len(), "no seams");
+        }
+        let mut d = svg(layers, 30.);
+        assert_eq!(at(&page(&d, &[1]), 25., 25.), [0, 0, 0, 128]);
+        d.shapes.push(square(2, 25., 25., 5.));
+        d.processing_settings.push(VectorAssignment::defaults(2));
+        d.make_clip_mask(2, vec![1], true).unwrap();
+        let p = page(&d, &[1]);
+        assert_eq!(at(&p, 27., 27.)[3], 0);
+        assert_eq!(at(&p, 23., 23.), [0, 0, 0, 128]);
     }
 
     #[test]
