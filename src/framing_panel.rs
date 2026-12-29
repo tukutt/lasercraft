@@ -115,6 +115,9 @@ impl Studio {
     }
 
     pub(super) fn open_framing(&mut self) {
+        if self.open_lost_job() {
+            return;
+        }
         // The design may have changed since the last preview.
         self.frame_last_preview.clear();
         self.frame_last_summary.clear();

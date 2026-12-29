@@ -1207,6 +1207,9 @@ impl Studio {
         include_existing: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.open_lost_job() {
+            return;
+        }
         self.marking.flag_menu_open = false;
         self.marking.clear_confirmation = false;
         self.open_marking();

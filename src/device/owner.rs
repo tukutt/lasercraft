@@ -285,6 +285,7 @@ impl DeviceOwner {
             vendor_marking_control: None,
             automatic_distance: None,
             firmware: None,
+            lost_jobs: Default::default(),
         };
         let client = DeviceService {
             publisher: Arc::new(DevicePublisher::new(&state, Arc::downgrade(&runtime))),
@@ -296,6 +297,7 @@ impl DeviceOwner {
             synthetic_loopback: None,
             retirement_hook: None,
             discovery: crate::device_discovery::udp_network(),
+            unconfirmed_jobs: Default::default(),
         };
         let owner = Self {
             client,

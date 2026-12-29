@@ -3169,7 +3169,9 @@ fn work_finished_report(event: &serde_json::Value) -> bool {
             || event["data"]["info"]["mode"] == "P_WORK_DONE")
 }
 
-fn processing_state(mode: Option<&str>, sub_mode: Option<&str>) -> &'static str {
+/// A job state from a runtime read: `prepared`, `working`, `paused`,
+/// `finished`, `idle`, or `unknown` for anything else.
+pub fn processing_state(mode: Option<&str>, sub_mode: Option<&str>) -> &'static str {
     match (mode, sub_mode) {
         (Some("Work"), Some("workReady")) => "prepared",
         (Some("Work"), Some("working")) => "working",

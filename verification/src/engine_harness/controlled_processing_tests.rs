@@ -350,6 +350,13 @@ impl Fixture {
         wait(|| self.s.device_settings_snapshot().state == IdentityState::Succeeded);
         assert_eq!(self.epoch(), old);
     }
+    /// What the machine reports now, read as the window or CLI does.
+    fn next_runtime(&self, epoch: u64) {
+        let _ = self.idle_read();
+        self.s.refresh_runtime_connected(epoch).unwrap();
+        self.hand_over();
+        wait(|| self.s.device_runtime_snapshot().state == IdentityState::Succeeded);
+    }
     fn retire_next(&mut self, old: u64) {
         wait(|| self.s.device_connection_snapshot().state == ConnectionState::Disconnected);
         let joined = self.h.close_connections().unwrap();

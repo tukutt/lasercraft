@@ -217,6 +217,28 @@ pub(crate) fn last_device_is_simulator(path: &Path) -> Result<bool, StorageError
     }
 }
 
+/// Machines, by certificate pin, that were sent a job whose end is not known.
+pub(crate) fn unconfirmed_jobs(path: &Path) -> Result<Vec<String>, StorageError> {
+    let value: Option<Vec<u8>> = open(path)?
+        .query_row(
+            "SELECT value FROM settings WHERE key='unconfirmed_jobs' AND length(value)<=4096",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(value
+        .map(|bytes| serde_json::from_slice(&bytes))
+        .transpose()?
+        .unwrap_or_default())
+}
+pub(crate) fn save_unconfirmed_jobs(path: &Path, pins: &[String]) -> Result<(), StorageError> {
+    open(path)?.execute(
+        "INSERT OR REPLACE INTO settings(key,value) VALUES('unconfirmed_jobs',?1)",
+        [serde_json::to_vec(pins)?],
+    )?;
+    Ok(())
+}
+
 /// Persisted guest trust contains no credentials or operation authority.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

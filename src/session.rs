@@ -2304,12 +2304,7 @@ impl SessionHandle {
                     "stale_revision",
                     "Clipboard document identity or revision changed",
                 ))
-            } else if processing.as_ref().is_some_and(|p| {
-                !matches!(
-                    p.state.as_str(),
-                    "finished" | "stopped" | "interrupted" | "idle"
-                )
-            }) {
+            } else if processing.as_ref().is_some_and(|p| !processing_ended(p)) {
                 Some(ActionError::new(
                     "processing_busy",
                     "Clipboard commands are unavailable during processing",
@@ -2365,12 +2360,7 @@ impl SessionHandle {
     ) -> Option<LiveReply> {
         let processing = self.device.try_processing_status()?;
         self.try_with_state(|state| {
-            let result = if processing.as_ref().is_some_and(|p| {
-                !matches!(
-                    p.state.as_str(),
-                    "finished" | "stopped" | "interrupted" | "idle"
-                )
-            }) {
+            let result = if processing.as_ref().is_some_and(|p| !processing_ended(p)) {
                 Err(ActionError::new(
                     "processing_busy",
                     "Clipboard commands are unavailable during processing",
@@ -3021,11 +3011,27 @@ impl SessionHandle {
     }
 }
 
+/// Whether nothing is followed any more: the job ended, or its connection did.
+fn processing_ended(status: &crate::transport::upload_session::ProcessingSnapshot) -> bool {
+    matches!(
+        status.state.as_str(),
+        "finished" | "stopped" | "interrupted" | "idle"
+    ) || status.state == "unknown" && status.error.is_some()
+}
+
+/// A refused start of device work, in words where the reason has its own.
+fn admission_error(error: DeviceError, message: impl Into<String>) -> ActionError {
+    if error.code() == crate::device_error::JOB_NOT_CONFIRMED {
+        return ActionError::new(error.code(), JOB_NOT_CONFIRMED_TEXT);
+    }
+    ActionError::new(error.code(), message)
+}
+
+/// Why new work is refused after a connection was lost during a job.
+pub const JOB_NOT_CONFIRMED_TEXT: &str = "The connection was lost during a job, so the laser may still be running. Check the machine itself, then reconnect. New work can start once it reports that it is idle.";
+
 fn placement_error(error: DeviceError) -> ActionError {
-    ActionError::new(
-        error.code(),
-        "Placement setup is unavailable or has changed",
-    )
+    admission_error(error, "Placement setup is unavailable or has changed")
 }
 
 fn random_id() -> std::io::Result<String> {
@@ -3076,17 +3082,10 @@ impl SessionHandle {
                 "session_busy",
                 "The device is busy; try the clipboard again",
             )),
-            Some(Some(p))
-                if !matches!(
-                    p.state.as_str(),
-                    "finished" | "stopped" | "interrupted" | "idle"
-                ) =>
-            {
-                Some(ActionError::new(
-                    "processing_busy",
-                    "Clipboard commands are unavailable during processing",
-                ))
-            }
+            Some(Some(p)) if !processing_ended(&p) => Some(ActionError::new(
+                "processing_busy",
+                "Clipboard commands are unavailable during processing",
+            )),
             Some(_) => None,
         }
     }
