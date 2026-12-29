@@ -251,7 +251,31 @@ fn both_blades_frame_and_cut_and_the_wrong_one_is_refused() {
         json!({"value_mm":12.0,"expected_preparation_revision":distance(&h)["revision"]}),
     );
     assert_eq!(prepare(&h).err().unwrap().code, "laser_module_required");
+
+    // The inkjet module: the machine connects and names it, and nothing runs.
+    reconnect(&h, port, 31);
+    assert_eq!(
+        h.device_connection_snapshot().module,
+        Some(lasercraft::identity::HeadModule::Inkjet)
+    );
+    let sent = trace().len();
+    assert_eq!(prepare(&h).err().unwrap().code, "laser_module_required");
+    for (name, refusal) in [
+        ("cutting_blade", "cutting_blade_not_fitted"),
+        ("rotary_blade", "rotary_blade_not_fitted"),
+    ] {
+        tool(name);
+        assert_eq!(prepare(&h).err().unwrap().code, refusal);
+    }
+    tool("laser");
+    assert!(!trace()[sent..].contains("/v1/filetransfer/"));
+
     reconnect(&h, port, 3);
+    edit(
+        &h,
+        "set_preparation_distance",
+        json!({"value_mm":12.0,"expected_preparation_revision":distance(&h)["revision"]}),
+    );
     assert!(prepare(&h).is_ok());
     assert!(bridge.stats().tls_connections >= 6);
     drop(peer);

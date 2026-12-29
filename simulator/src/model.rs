@@ -22,6 +22,7 @@ const TEN_WATT_HEAD: u64 = 15;
 /// blade and rotary blade.
 const CARRIAGE_HEAD: u64 = 29;
 const CARRIAGE_TOOLS: std::ops::RangeInclusive<u64> = 22..=24;
+const INKJET_HEAD: u64 = 31;
 
 fn err(s: &str) -> String {
     s.to_owned()
@@ -1979,10 +1980,10 @@ fn carriage_ready(head: &Value) -> bool {
     is_carriage(head) && head["drivingLock"] == 1 && head["drivingError"] == 0
 }
 
-/// The power the machine gives with its identity. Zero with the carriage
-/// fitted is a model: a real machine was not read in that state.
+/// The power the machine gives with its identity. Zero with the carriage or
+/// the inkjet module fitted is a model: a real machine was not read then.
 fn laser_power_w(head: &Value) -> f64 {
-    if is_carriage(head) {
+    if is_carriage(head) || head["driving"] == INKJET_HEAD {
         0.0
     } else if head["driving"] == TEN_WATT_HEAD {
         10.0

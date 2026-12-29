@@ -193,8 +193,8 @@ impl PrivateIdentityProfile {
 
     /// This profile bound to the module the device reported. Unchanged unless
     /// the module is detected; refuses another model, firmware or an
-    /// unsupported module. The multi-function carriage binds to no laser,
-    /// whatever power the identity then gives.
+    /// unsupported module. The multi-function carriage and the inkjet module
+    /// bind to no laser, whatever power the identity then gives.
     fn with_detected_module(
         &self,
         observed: &PublicIdentity,
