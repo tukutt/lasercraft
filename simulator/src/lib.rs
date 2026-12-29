@@ -2,6 +2,7 @@
 pub mod cli;
 pub mod discovery;
 pub mod host;
+pub mod inkjet;
 pub mod memory;
 pub mod model;
 pub mod observer;

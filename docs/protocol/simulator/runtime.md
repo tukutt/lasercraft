@@ -113,6 +113,8 @@ The [main firmware lifecycle](studio-firmware.md) supports source-derived Ready,
 
 The [adsorption-mat read](studio-mat.md) adds exact operator `{ "action": "adsorption_mat", "present": true }` (or false), a query `adsorption_mat_present` boolean and default absent/off on reset. Vendor setters remain refused. Sanitized startup trace entries use their own versioned diagnostic schema and do not change default notifications or protocol replies.
 
+The [inkjet module](inkjet.md) adds the cable, the ink test and print jobs.
+
 The [startup homing/calibration read adapter](studio-homing-calibration.md) adds exact `startup_homing`, `laser_serial` and `calibration_point` operator commands with strict atomic validation. The corresponding vendor GET tuples are source-derived; their state/defaults are explicitly modelled. Homing/calibration commands and vendor writes remain refused.
 
 The [machine-lock read](studio-machine-lock.md) adds exact boolean operator `{ "action": "machine_lock", "locked": false }`, snapshot `machine_lock_locked`, and model default/reset true. It is independent of `auto_guards.usb_key`; it changes no automatic-Distance guard or vendor actuation.
