@@ -422,7 +422,12 @@ impl Geometry {
             all.shared_edges.extend(next.shared_edges);
             all.crossing_leads.extend(next.crossing_leads);
             all.shortened_leads += next.shortened_leads;
-            all.error = all.error.or(next.error);
+            // Any other reason counts more than a picture the laser engraves.
+            let pictures = all.error.as_deref() == Some(PICTURES_ERROR);
+            all.error = match (all.error, next.error) {
+                (Some(_), Some(other)) if pictures => Some(other),
+                (one, other) => one.or(other),
+            };
         }
         all
     }
