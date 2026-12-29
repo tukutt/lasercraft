@@ -1018,6 +1018,7 @@ mod tests {
             epoch: 1,
             attempt_id: None,
             connected_at_ms: None,
+            module: None,
             last_error: None,
             pending_operation: None,
         }

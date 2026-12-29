@@ -3596,7 +3596,7 @@ impl SessionHandle {
         if current.phase == VendorMarkingPhase::Failed
             && matches!(
                 current.error.as_deref(),
-                Some("DeviceNotIdle" | "HomingInterrupted")
+                Some("DeviceNotIdle" | "HomingInterrupted" | "LaserModuleRequired")
             )
             && connection.pending_operation.is_none()
         {

@@ -37,6 +37,8 @@ Deadline
 Noto Sans
 PreflightRefused("interlock_not_ready")
 PreflightRefused("device_not_idle")
+PreflightRefused("laser_module_required")
+PreflightRefused("module_changed")
 PreflightRefused("foil_pen_not_fitted")
 PreflightRefused("pen_not_fitted")
 PreflightRefused("fine_blade_not_fitted")

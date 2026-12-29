@@ -158,7 +158,7 @@ fn jog_failure(current: &Preparation) -> &'static str {
         Some("usb_key_unavailable") => "Insert the safety key before moving the head.",
         Some("gap_unavailable") => "Close the cover before moving the head.",
         Some("support_unavailable") => "Check the baseplate or riser door before moving the head.",
-        Some("head_incompatible") => "Install and lock the 10W or 20W laser head before moving it.",
+        Some("head_incompatible") => "Install and lock a module before moving the head.",
         Some("homing_active") => "The laser head is homing. Wait for it to finish.",
         Some("reset_interrupted") => "The laser head needs homing. Use Home, then move it.",
         Some("target_out_of_bed") => {
@@ -494,9 +494,7 @@ impl AutomaticDistanceUi {
                 Some("support_unavailable") => {
                     Some("Check the baseplate or riser door before homing.")
                 }
-                Some("head_incompatible") => {
-                    Some("Install and lock the 10W or 20W laser head before homing.")
-                }
+                Some("head_incompatible") => Some("Install and lock a module before homing."),
                 _ => None,
             };
             if guard.is_some() {
@@ -746,6 +744,7 @@ mod tests {
             epoch: 3,
             attempt_id: None,
             connected_at_ms: None,
+            module: None,
             last_error: None,
             pending_operation: Some(PendingOperation::HardwarePosition),
         };

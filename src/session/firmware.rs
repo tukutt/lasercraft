@@ -495,7 +495,8 @@ impl SessionHandle {
         self.device
             .begin_firmware(image, expected_epoch)
             .map_err(|error| match error.code() {
-                crate::device_error::JOB_NOT_CONFIRMED => admission_error(error, ""),
+                crate::device_error::JOB_NOT_CONFIRMED
+                | crate::device_error::LASER_MODULE_REQUIRED => admission_error(error, ""),
                 _ => ActionError::new("firmware_refused", error.to_string()),
             })
     }

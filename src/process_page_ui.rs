@@ -1631,7 +1631,7 @@ impl Studio {
                                     })
                                     .when_some(
                                         (self.handle.device().connection.state == lasercraft::device::ConnectionState::Connected)
-                                            .then(|| lasercraft::material_context::LaserModule::from_power_w(self.handle.module_power_w()))
+                                            .then(|| self.handle.laser_module())
                                             .and_then(|module| self.document.recipe_for_other_module(module).map(|recipe| (module, recipe))),
                                         |panel, (module, recipe)| panel.child(
                                             div().id("process-module-note").debug_selector(|| "process-module-note".into())

@@ -363,6 +363,21 @@ pub(super) fn connection_problem(kind: &str) -> String {
     }
 }
 
+/// The module of the current connection, with the tool the carriage holds.
+pub(super) fn fitted_module_label(
+    connection: &lasercraft::device::ConnectionSnapshot,
+) -> Option<String> {
+    use lasercraft::identity::HeadModule;
+    connection.module.map(|module| match module {
+        HeadModule::Laser20W => tr("20 W laser").to_string(),
+        HeadModule::Laser10W => tr("10 W laser").to_string(),
+        HeadModule::FoilTransferTip => tr("Foil transfer tip").to_string(),
+        HeadModule::CuttingBlade => tr("Cutting blade").to_string(),
+        HeadModule::RotaryBlade => tr("Rotary blade").to_string(),
+        HeadModule::Carriage => tr("Multi-function module").to_string(),
+    })
+}
+
 fn module_label(power_w: f64) -> String {
     t!("{power_w} W laser", power_w = power_w)
 }
@@ -2113,12 +2128,12 @@ impl Studio {
                     known(self.handle.device_address().map(|ip| ip.to_string())),
                 ),
                 (
-                    "Laser module",
-                    known(
+                    "Module",
+                    known(fitted_module_label(connection).or_else(|| {
                         identity
                             .and_then(|value| value.laser_power)
-                            .map(module_label),
-                    ),
+                            .map(module_label)
+                    })),
                 ),
                 (
                     "Firmware",
@@ -2347,9 +2362,13 @@ impl Studio {
                 .child(settings_row("Device name", name))
                 .child(settings_row(
                     "Processing module",
-                    observed
-                        .and_then(|value| value.laser_power)
-                        .map_or_else(|| "Not available".into(), module_label),
+                    fitted_module_label(&connection)
+                        .or_else(|| {
+                            observed
+                                .and_then(|value| value.laser_power)
+                                .map(module_label)
+                        })
+                        .unwrap_or_else(|| "Not available".into()),
                 ))
                 .child(settings_row(
                     "Serial number",

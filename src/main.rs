@@ -888,6 +888,12 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             "PreflightRefused(\"device_not_idle\")" => {
                 Some("The device is busy. Wait for it to finish, then try again.")
             }
+            "PreflightRefused(\"laser_module_required\")" => Some(
+                "The laser module is not in the machine. Fit it, connect again, then prepare the job again.",
+            ),
+            "PreflightRefused(\"module_changed\")" => Some(
+                "The laser module was changed since the connection. Disconnect, connect again, choose the material again, then prepare the job again.",
+            ),
             "PreflightRefused(\"foil_pen_not_fitted\")" => {
                 Some("Fit the hot foil pen, then try again.")
             }

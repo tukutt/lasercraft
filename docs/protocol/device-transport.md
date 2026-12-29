@@ -56,7 +56,11 @@ The normal device picker supports M1 Ultra first-use enrollment. The 20 W
 1.9.36 uses one G-code, one set of offsets and one set of limits for both. A job
 runs only while the module read at connection is still fitted. Discovery does not report the
 module, so its power is read from the device at each connection and then pinned
-for that connection. UDP
+for that connection. The head is read right after the identity: with the
+multi-function carriage (code 29) a second read names its tool, and the
+connection is pinned to no laser. Laser jobs, frames, marking and automatic
+Distance are then refused with `laser_module_required`; Home and movement stay
+available. Frames and marking also read the head again before they start. UDP
 names, serials and firmware remain unverified metadata. Selecting a new physical
 endpoint performs a bounded TLS certificate observation (3-second connect/I/O,
 5-second overall deadline) whose verifier deliberately rejects the certificate:

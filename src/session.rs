@@ -2249,9 +2249,7 @@ impl SessionHandle {
         if let Command::PreviewCanvasMaterial(args) | Command::ApplyCanvasMaterial(args) = command
             && self.device.connection_snapshot().configured
         {
-            args.laser_power_code = Some(crate::material_context::LaserModule::from_power_w(
-                self.module_power_w(),
-            ));
+            args.laser_power_code = Some(self.device.fitted_module().get());
         }
     }
 
@@ -3024,8 +3022,14 @@ fn admission_error(error: DeviceError, message: impl Into<String>) -> ActionErro
     if error.code() == crate::device_error::JOB_NOT_CONFIRMED {
         return ActionError::new(error.code(), JOB_NOT_CONFIRMED_TEXT);
     }
+    if error.code() == crate::device_error::LASER_MODULE_REQUIRED {
+        return ActionError::new(error.code(), LASER_MODULE_REQUIRED_TEXT);
+    }
     ActionError::new(error.code(), message)
 }
+
+/// Why laser work is refused while another module is on the head.
+pub const LASER_MODULE_REQUIRED_TEXT: &str = "This needs the laser, but another module is in the machine. Fit the laser module, then connect again.";
 
 /// Why new work is refused after a connection was lost during a job.
 pub const JOB_NOT_CONFIRMED_TEXT: &str = "The connection was lost during a job, so the laser may still be running. Check the machine itself, then reconnect. New work can start once it reports that it is idle.";

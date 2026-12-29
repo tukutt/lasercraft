@@ -7,7 +7,8 @@ use crate::automatic_distance::{
     AutomaticDistancePhase, DistanceDiagnostics, DistanceExchangeObservation,
     DistanceReturnObservation, JogStep, MAX_DISTANCE_MM, corrected_distance, to_fixed_number,
 };
-use crate::device_error::DeviceError;
+use crate::device_error::{DeviceError, LASER_MODULE_REQUIRED};
+use crate::identity::HeadModule;
 use crate::job_archive::TaskTool;
 use crate::upload_protocol;
 use serde_json::{Value, json};
@@ -43,6 +44,7 @@ enum Command {
     Drawer,
     Heighten,
     InstalledHead,
+    CarriageTool,
     Homing,
     Home,
     SmokingFan,
@@ -137,6 +139,13 @@ impl Command {
                 json!({"type":"workhead_ID"}),
                 json!({"action":"get"}),
                 Duration::from_secs(8),
+            ),
+            Self::CarriageTool => (
+                "GET",
+                PERIPHERAL,
+                json!({"type":"knife_head"}),
+                json!({"action":"get_sync"}),
+                Duration::from_secs(20),
             ),
             Self::Position => (
                 "GET",
@@ -413,10 +422,25 @@ fn ready_laser_power_w(data: &Value) -> Result<Option<f64>, RetainedError> {
         .filter(|_| values[2] == 1 && values[3] == 0))
 }
 
-/// Any supported laser may home, jog and measure Distance: Studio 1.9.36 gives
-/// every module the same touch offset (-16.5 mm) and measure offset (6.83 mm).
-fn motion_head(data: &Value) -> Result<bool, RetainedError> {
+/// Any supported laser may measure Distance: every module has the same touch
+/// offset (-16.5 mm) and measure offset (6.83 mm). The multi-function carriage
+/// has no probe.
+fn measuring_head(data: &Value) -> Result<bool, RetainedError> {
     Ok(ready_laser_power_w(data)?.is_some())
+}
+
+/// Home and jog also run with the multi-function carriage in place.
+fn motion_head(data: &Value) -> Result<bool, RetainedError> {
+    Ok(measuring_head(data)?
+        || (carriage(data)? && data["drivingLock"] == 1 && data["drivingError"] == 0))
+}
+
+/// Whether the multi-function carriage is in place of the laser module.
+fn carriage(data: &Value) -> Result<bool, RetainedError> {
+    let code = data["driving"]
+        .as_i64()
+        .ok_or_else(|| failure(StageFailure::InvalidFrame))?;
+    Ok(HeadModule::from_code(code).is_some_and(|module| !module.is_laser()))
 }
 
 /// A job needs the very module this connection was opened with: settings are
@@ -502,6 +526,37 @@ impl From<RetainedError> for ProcessPreflightError {
 }
 
 impl RetainedInstructionSession {
+    /// The module on the head, and for the carriage the tool it holds. `None`
+    /// when nothing this app uses is fitted or the machine refuses to say.
+    pub fn read_head_module(
+        &mut self,
+        revoked: &AtomicBool,
+    ) -> Result<Option<HeadModule>, RetainedError> {
+        let mut read = |command, stage| match self.vendor_preflight_read(
+            command,
+            stage,
+            revoked,
+            &|| Ok(()),
+        ) {
+            Ok(data) => Ok(data["driving"].as_i64().and_then(HeadModule::from_code)),
+            Err(ProcessPreflightError::Read(error))
+                if matches!(error.failure, StageFailure::DeviceCode(_)) =>
+            {
+                Ok(None)
+            }
+            Err(ProcessPreflightError::Read(error)) => Err(error),
+            Err(ProcessPreflightError::Refused(_)) => Err(failure(StageFailure::Cancelled)),
+        };
+        let module = read(Command::InstalledHead, "head_module")?;
+        if module != Some(HeadModule::Carriage) {
+            return Ok(module);
+        }
+        // A tool this app does not know leaves the bare carriage.
+        Ok(read(Command::CarriageTool, "carriage_tool")?
+            .filter(|tool| !tool.is_laser())
+            .or(module))
+    }
+
     /// Home has no attempt token on the wire. A command ACK alone is never
     /// completion: require the source-consumed event and fresh guarded reads.
     fn vendor_home_exchange(
@@ -1001,6 +1056,12 @@ impl RetainedInstructionSession {
         )?)? {
             return Err(ProcessPreflightError::Refused("homing_interrupted"));
         }
+        // The light that traces the outline is on the laser module.
+        let head =
+            self.vendor_preflight_read(Command::InstalledHead, "frame_head", revoked, authorize)?;
+        if carriage(&head)? {
+            return Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED));
+        }
         Ok(())
     }
 
@@ -1046,6 +1107,13 @@ impl RetainedInstructionSession {
         let gap_on = on(&gap, "state")?;
         let supported = support(&drawer, &riser)?;
         let head_ok = compatible_head(&head, power_w)?;
+        if carriage(&head)? {
+            return Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED));
+        }
+        // The other laser, swapped in since the connection.
+        if !head_ok && ready_laser_power_w(&head)?.is_some() {
+            return Err(ProcessPreflightError::Refused("module_changed"));
+        }
         if head_ok && !tool_fitted(&head, tool)? {
             return Err(ProcessPreflightError::Refused(match tool {
                 TaskTool::FineBlade => "fine_blade_not_fitted",
@@ -1093,6 +1161,16 @@ impl RetainedInstructionSession {
         )?;
         if !reset_clear(&reset)? {
             return Err(failure(StageFailure::HomingInterrupted));
+        }
+        let head = self.vendor_distance_exchange(
+            Command::InstalledHead,
+            "head",
+            revoked,
+            &mut guarded,
+            &mut diagnostics,
+        )?;
+        if carriage(&head)? {
+            return Err(failure(StageFailure::LaserModuleRequired));
         }
         Ok(())
     }
@@ -1169,7 +1247,7 @@ impl RetainedInstructionSession {
             &mut send,
             diagnostics,
         )?;
-        if !motion_head(&head)? {
+        if !measuring_head(&head)? {
             return Ok(outcome("head_incompatible", None, None, true, false));
         }
         if interrupted {
@@ -1557,7 +1635,14 @@ mod tests {
             (31, None),
         ] {
             let head = json!({"driving":driving,"drived":41,"drivingLock":1,"drivingError":0});
-            assert_eq!(motion_head(&head), Ok(power_w.is_some()), "{driving}");
+            assert_eq!(measuring_head(&head), Ok(power_w.is_some()), "{driving}");
+            // Home and jog also run with the multi-function carriage.
+            assert_eq!(
+                motion_head(&head),
+                Ok(power_w.is_some() || driving == 29),
+                "{driving}"
+            );
+            assert_eq!(carriage(&head), Ok(driving == 29), "{driving}");
             for module in [10.0, 20.0] {
                 assert_eq!(
                     compatible_head(&head, module),
@@ -1566,10 +1651,10 @@ mod tests {
                 );
             }
         }
-        assert_eq!(
-            motion_head(&json!({"driving":15,"drived":41,"drivingLock":0,"drivingError":0})),
-            Ok(false)
-        );
+        for driving in [15, 29] {
+            let loose = json!({"driving":driving,"drived":41,"drivingLock":0,"drivingError":0});
+            assert_eq!(motion_head(&loose), Ok(false));
+        }
         let pen = json!({"driving":3,"drived":44,"drivingLock":1,"drivingError":0});
         let bare = json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0});
         assert_eq!(tool_fitted(&pen, TaskTool::HotPen), Ok(true));

@@ -145,6 +145,7 @@ pub enum StageFailure {
     IdentityMismatch,
     DeviceNotIdle,
     HomingInterrupted,
+    LaserModuleRequired,
 }
 
 /// Out-of-band controls for one I/O connection. Protocol/session logic never
@@ -2713,6 +2714,7 @@ pub fn identity_failure_label(failure: StageFailure) -> &'static str {
         StageFailure::IdentityMismatch => "identity_mismatch",
         StageFailure::DeviceNotIdle => "device_not_idle",
         StageFailure::HomingInterrupted => "homing_interrupted",
+        StageFailure::LaserModuleRequired => crate::device_error::LASER_MODULE_REQUIRED,
     }
 }
 
@@ -5223,6 +5225,7 @@ pub mod tests {
         for (case, expected) in [
             ("busy", StageFailure::DeviceNotIdle),
             ("reset", StageFailure::HomingInterrupted),
+            ("carriage", StageFailure::LaserModuleRequired),
             ("bad_runtime", StageFailure::InvalidFrame),
             ("bad_reset", StageFailure::InvalidFrame),
         ] {
@@ -5264,8 +5267,12 @@ pub mod tests {
                             if case == "bad_reset" {
                                 json!({"resetinterrupt":"false"})
                             } else {
-                                json!({"resetinterrupt":true})
+                                json!({"resetinterrupt":case != "carriage"})
                             }
+                        }
+                        "/v1/peripheral/param" => {
+                            assert_eq!(request["params"]["type"], "workhead_ID");
+                            json!({"driving":29,"drived":41,"drivingLock":1,"drivingError":0})
                         }
                         other => panic!("unexpected route {other}"),
                     };
@@ -5398,6 +5405,9 @@ pub mod tests {
                         let xy = [[84.8, -1.32], [-1.0, 62.92], [301.0, 300.2]][positions];
                         positions += 1;
                         json!({"X":xy[0],"Y":xy[1]})
+                    }
+                    "/v1/peripheral/param" if request["params"]["type"] == "workhead_ID" => {
+                        json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0})
                     }
                     "/v1/peripheral/param" => {
                         assert_eq!(request["params"]["type"], "calibrate_area");

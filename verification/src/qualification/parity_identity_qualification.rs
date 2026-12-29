@@ -217,6 +217,7 @@ mod unix {
             StageFailure::IdentityMismatch => "identity_mismatch",
             StageFailure::DeviceNotIdle => "device_not_idle",
             StageFailure::HomingInterrupted => "homing_interrupted",
+            StageFailure::LaserModuleRequired => "laser_module_required",
             StageFailure::Timeout => "timeout",
             StageFailure::Cancelled => "cancelled",
             StageFailure::WireIdExhausted => "wire_id_exhausted",

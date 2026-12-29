@@ -1,5 +1,5 @@
 //! What the device owner publishes about its connection, for every front end.
-use crate::identity::PublicIdentity;
+use crate::identity::{HeadModule, PublicIdentity};
 use crate::runtime::PublicRuntime;
 use serde::Serialize;
 
@@ -95,6 +95,9 @@ pub struct ConnectionSnapshot {
     pub epoch: u64,
     pub attempt_id: Option<u64>,
     pub connected_at_ms: Option<u64>,
+    /// The module on the head when this connection was made; `None` while
+    /// there is no connection.
+    pub module: Option<HeadModule>,
     pub last_error: Option<PublicFailure>,
     pub pending_operation: Option<PendingOperation>,
 }
