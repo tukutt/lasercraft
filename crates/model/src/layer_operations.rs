@@ -103,6 +103,10 @@ impl Layer {
             && (self.more.iter().zip(&other.more))
                 .all(|(a, b)| a.settings.same_settings(&b.settings))
     }
+    /// With every operation off, the layer is off as a whole, whatever its tool.
+    pub(crate) fn any_operation_on(&self) -> bool {
+        self.first_output || self.more.iter().any(|o| o.output)
+    }
     fn index(&self, number: usize) -> Result<usize, DocumentError> {
         (1..=self.operation_count())
             .contains(&number)
@@ -390,14 +394,13 @@ impl Document {
             .map(|(at, shape)| (shape.id(), at))
             .collect();
         for entry in &mut next.layers {
+            entry.output &= entry.any_operation_on();
             if !self.layer_tool(entry.layer).is_laser() {
                 // Kept in the project for when the layer is lasered again.
                 entry.more.clear();
                 entry.first_output = true;
                 continue;
             }
-            // With every operation off, the layer is off as a whole.
-            entry.output &= entry.first_output || entry.more.iter().any(|o| o.output);
             let more = std::mem::take(&mut entry.more);
             let first_output = std::mem::replace(&mut entry.first_output, true);
             if more.is_empty() {

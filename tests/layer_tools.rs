@@ -138,6 +138,52 @@ fn laser_operations_waiting_under_another_tool_leave_the_job_alone() {
     assert_eq!(c.document().layers[1].more.len(), 1);
 }
 
+/// The laser operations a pen layer keeps have their own switches. They must
+/// not turn the layer back on in the job once it is off in the list.
+#[test]
+fn a_layer_of_another_tool_has_one_switch_for_the_list_and_the_job() {
+    let mut c = design(&["laser", "laser"]);
+    run(
+        &mut c,
+        "add_layer_operation",
+        json!({"layer":2,"operation":"cut"}),
+    );
+    run(&mut c, "set_tool", json!({"tool":"pen","layer":2}));
+    let agree = |c: &Controller, on: bool| {
+        let document = c.document();
+        assert_eq!(document.layer_output(2), on);
+        assert_eq!(document.layer(2).unwrap().output, on);
+        let output = document.for_output().unwrap();
+        assert_eq!(output.layer_output(2), on);
+        assert_eq!(output.tool_runs(), document.tool_runs());
+        assert_eq!(program(c).unwrap().contains("M4010 S7"), on);
+    };
+    agree(&c, true);
+    for number in [json!(1), Value::Null] {
+        for on in [false, true] {
+            run(
+                &mut c,
+                "set_layer",
+                json!({"layer":2,"number":number,"output":on}),
+            );
+            agree(&c, on);
+        }
+    }
+    // Every laser operation off: the pen starts off, and can be turned on.
+    run(&mut c, "set_tool", json!({"tool":"laser","layer":2}));
+    for number in [1, 2] {
+        run(
+            &mut c,
+            "set_layer",
+            json!({"layer":2,"number":number,"output":false}),
+        );
+    }
+    run(&mut c, "set_tool", json!({"tool":"pen","layer":2}));
+    agree(&c, false);
+    run(&mut c, "set_layer", json!({"layer":2,"output":true}));
+    agree(&c, true);
+}
+
 #[test]
 fn an_older_project_opens_with_its_tool_on_every_layer_and_the_same_job() {
     for tool in [

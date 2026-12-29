@@ -247,6 +247,7 @@ impl LayerEdit {
     /// Apply to the layer; the following objects then take its settings.
     pub fn apply(&self, document: &mut Document) -> Result<(), DocumentError> {
         let layer = self.layer;
+        let laser = document.layer_tool(layer).is_laser();
         if self.name.is_none()
             && self.output.is_none()
             && self.operation.is_none()
@@ -269,7 +270,9 @@ impl LayerEdit {
         if let Some(name) = &self.name {
             entry.name = normalize_layer_name(name)?;
         }
-        let several = !entry.more.is_empty();
+        // Only the laser runs the operations one by one; a layer of another
+        // tool is on or off as a whole.
+        let several = laser && !entry.more.is_empty();
         let index = match self.number {
             Some(number) if number == 0 || number > entry.operation_count() => {
                 return Err("The layer has no operation with that number".into());
@@ -283,6 +286,9 @@ impl LayerEdit {
                 (Some(_), None) if several => &mut entry.first_output,
                 _ => &mut entry.output,
             } = output;
+            if !laser && index == 0 && output && !entry.any_operation_on() {
+                entry.first_output = true;
+            }
         }
         let s = match index.checked_sub(1) {
             Some(later) => &mut entry.more[later].settings,
@@ -410,10 +416,8 @@ impl Document {
             .unwrap_or_else(|| format!("Layer {layer}"))
     }
     pub fn layer_output(&self, layer: u8) -> bool {
-        self.layer(layer).is_none_or(|entry| {
-            let more = || self.layer_tool(layer).is_laser() && entry.more.iter().any(|o| o.output);
-            entry.output && (entry.first_output || more())
-        })
+        self.layer(layer)
+            .is_none_or(|entry| entry.output && entry.any_operation_on())
     }
     /// The layer of each vector shape.
     pub fn shape_layers(&self) -> HashMap<u64, u8> {
