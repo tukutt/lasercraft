@@ -10,9 +10,10 @@ pub use lost_job::LostJob;
 
 use crate::ErrorCode;
 use crate::automatic_distance::AutomaticDistancePhase;
+use crate::carriage_blade::CarriageBlade;
 use crate::device_error::{
     DeviceError::{self, Refused},
-    LASER_MODULE_REQUIRED,
+    LASER_MODULE_REQUIRED, blade_not_fitted,
 };
 use crate::frame_attempt::{FrameAttemptSnapshot, FrameAttemptStage, PreparedFrameCandidate};
 use crate::frame_position::{
@@ -589,7 +590,7 @@ struct NetworkSimulatorAuthority {
 pub struct HotPenCalibrationRead {
     pub attempt_id: u64,
     pub connection_epoch: u64,
-    pub result: Option<Result<lasercraft_plan::foil::HotPenCalibration, &'static str>>,
+    pub result: Option<Result<crate::transport::ToolCalibration, &'static str>>,
 }
 
 /// One details read and, once finished, its result. Held for the app window
@@ -659,8 +660,15 @@ impl State {
     /// Refuses laser work while another module is on the head. A module
     /// swapped in later is caught by the reads before each operation.
     fn require_laser_module(&self) -> Result<(), DeviceError> {
-        match self.connection.module {
-            Some(module) if !module.is_laser() => Err(Refused(LASER_MODULE_REQUIRED)),
+        self.require_module(None)
+    }
+    /// The same for a job that may need a blade in the carriage.
+    fn require_module(&self, blade: Option<CarriageBlade>) -> Result<(), DeviceError> {
+        match (blade, self.connection.module) {
+            (Some(blade), module) if !module.is_some_and(|module| module.is_blade(blade)) => {
+                Err(Refused(blade_not_fitted(blade)))
+            }
+            (None, Some(module)) if !module.is_laser() => Err(Refused(LASER_MODULE_REQUIRED)),
             _ => Ok(()),
         }
     }
@@ -770,12 +778,17 @@ impl RetainedPlacementRecord {
                 .and_then(|r| r.successful_reply())
                 .ok_or_else(|| PublicFailure::internal("invalid_response"))
         };
+        // Not read while the carriage is in the laser's place.
+        let laser_point = |phase| match read(phase) {
+            Err(_) if evidence.carriage_fitted() => Ok(&serde_json::Value::Null),
+            reply => reply,
+        };
         // Versioned canonical parsed-JSON digest, not a wire-byte transcript.
         // Preserve every parsed field and the actual dynamic transaction IDs.
         let packet = serde_json::json!({"format":"retained_placement_bundle_v1", "replies":[
             &identity_reply.reply, read(PlacementPhase::InstalledHead)?,
-            read(PlacementPhase::AbsoluteHeadPosition)?, read(PlacementPhase::LaserPointOne)?,
-            read(PlacementPhase::LaserPointTwo)?]});
+            read(PlacementPhase::AbsoluteHeadPosition)?, laser_point(PlacementPhase::LaserPointOne)?,
+            laser_point(PlacementPhase::LaserPointTwo)?]});
         let bytes =
             serde_json::to_vec(&packet).map_err(|_| PublicFailure::internal("invalid_response"))?;
         let digest: [u8; 32] = Sha256::digest(bytes).into();
@@ -1625,6 +1638,17 @@ impl DeviceService {
         state: &State,
         endpoint: &QualificationEndpoint,
     ) -> bool {
+        self.ordinary_endpoint_authorized(state, endpoint, None)
+    }
+
+    /// The same for a job, which may need `blade` in the carriage instead of
+    /// a laser module.
+    fn ordinary_endpoint_authorized(
+        &self,
+        state: &State,
+        endpoint: &QualificationEndpoint,
+        blade: Option<CarriageBlade>,
+    ) -> bool {
         let Some(profile) = state.profile.as_ref() else {
             return false;
         };
@@ -1633,7 +1657,10 @@ impl DeviceService {
         };
         if state.identity.state != IdentityState::Succeeded
             || observed.identity.machine_type.as_deref() != Some(M1_ULTRA_20W.machine_type)
-            || !observed.identity.laser_power.is_some_and(supports_module)
+            || !match blade {
+                Some(_) => state.require_module(blade).is_ok(),
+                None => observed.identity.laser_power.is_some_and(supports_module),
+            }
             || state.connection.state != ConnectionState::Connected
             || state.owner.is_none()
         {
@@ -2268,7 +2295,7 @@ impl DeviceService {
             return Err(Refused("device_shutting_down"));
         }
         state.require_no_lost_job()?;
-        state.require_laser_module()?;
+        state.require_module(candidate.job().carriage_blade())?;
         if state.connection.state != ConnectionState::Connected
             || state.connection.epoch != expected_epoch
         {
@@ -2435,7 +2462,7 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
-            state.require_laser_module()?;
+            state.require_module(candidate.job().carriage_blade())?;
             if state.connection.state != ConnectionState::Connected
                 || state.connection.epoch != expected_connection_epoch
                 || summary.connection_epoch != expected_connection_epoch
@@ -2499,7 +2526,9 @@ impl DeviceService {
                     .is_none_or(|current| current.summary() != observed.summary())
                     || profile.expected_identity.as_ref().is_none_or(|expected| {
                         expected.machine_type != M1_ULTRA_20W.machine_type
-                            || !supports_module(expected.laser_power)
+                            || !(supports_module(expected.laser_power)
+                                || (candidate.job().carriage_blade().is_some()
+                                    && expected.laser_power == crate::identity::NO_LASER_W))
                     })
                 {
                     return Err(Refused("frame_not_qualified"));
@@ -2959,7 +2988,13 @@ impl DeviceService {
             .recv_timeout(Duration::from_secs(3))
             .unwrap();
         assert_eq!(command.flight.kind, PendingOperation::HotPenCalibration);
-        assert!(self.hot_pen_calibration_complete(command.flight, Ok(calibration)));
+        assert!(self.hot_pen_calibration_complete(
+            command.flight,
+            Ok(crate::transport::ToolCalibration {
+                accessory: calibration,
+                ..Default::default()
+            })
+        ));
     }
 
     /// Semantic unit fixture: completes the admitted queued read, not transport proof.
@@ -3115,7 +3150,7 @@ impl DeviceService {
             return Err(Refused("device_shutting_down"));
         }
         state.require_no_lost_job()?;
-        state.require_laser_module()?;
+        state.require_module(candidate.carriage_blade())?;
         if state.connection.state != ConnectionState::Connected
             || state.connection.epoch != expected_connection_epoch
         {
@@ -3293,7 +3328,7 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
-            state.require_laser_module()?;
+            state.require_module(candidate.carriage_blade())?;
             if state.connection.epoch != expected_connection_epoch
                 || state.connection.state != ConnectionState::Connected
             {
@@ -3343,7 +3378,8 @@ impl DeviceService {
             };
             let expected = profile.expected_identity.as_ref().expect("checked above");
             let authority = if ordinary {
-                if !self.vendor_marking_endpoint_authorized(&state, &endpoint) {
+                if !self.ordinary_endpoint_authorized(&state, &endpoint, candidate.carriage_blade())
+                {
                     return Err(Refused("upload_not_qualified"));
                 }
                 let setup = candidate
@@ -3546,6 +3582,7 @@ impl DeviceService {
                                     | crate::upload::FrameOutcome::DeviceNotIdle
                                     | crate::upload::FrameOutcome::HomingInterrupted
                                     | crate::upload::FrameOutcome::LaserModuleRequired
+                                    | crate::upload::FrameOutcome::BladeNotFitted
                                     | crate::upload::FrameOutcome::PositionChanged
                                     | crate::upload::FrameOutcome::PreflightRefused
                                     | crate::upload::FrameOutcome::CancelledBeforeSend))
@@ -3573,6 +3610,7 @@ impl DeviceService {
                                         | crate::upload::FrameOutcome::DeviceNotIdle
                                         | crate::upload::FrameOutcome::HomingInterrupted
                                         | crate::upload::FrameOutcome::LaserModuleRequired
+                                        | crate::upload::FrameOutcome::BladeNotFitted
                                         | crate::upload::FrameOutcome::PositionChanged
                                         | crate::upload::FrameOutcome::PreflightRefused
                                         | crate::upload::FrameOutcome::CancelledBeforeSend
@@ -5693,8 +5731,11 @@ impl DeviceService {
                                 UploadAuthority::OrdinaryPhysical { expires_at } => {
                                     if Instant::now() >= *expires_at
                                         || !self.current_connected_flight(command.flight, token)
-                                        || !self
-                                            .current_vendor_marking_endpoint_authorized(&endpoint)
+                                        || !self.ordinary_endpoint_authorized(
+                                            &self.lock_state(),
+                                            &endpoint,
+                                            candidate.carriage_blade(),
+                                        )
                                     {
                                         return Err(Refused("upload_owner_changed"));
                                     }
@@ -5906,10 +5947,13 @@ impl DeviceService {
                         continue;
                     }
                     if command.kind == PendingOperation::HotPenCalibration {
+                        let carriage = (self.lock_state().connection.module)
+                            .is_some_and(|module| !module.is_laser());
                         let result = session
                             .as_mut()
                             .expect("retained owner")
-                            .read_hot_pen_calibration(
+                            .read_tool_calibration(
+                                carriage,
                                 command.accepted_wall_ms.expect("timestamp"),
                                 command.accepted_at,
                             )
@@ -6758,6 +6802,12 @@ impl DeviceService {
         Ok(flight.attempt_id)
     }
 
+    /// Refuses work for a module that is not on the head: `blade` in the
+    /// carriage, or the laser side without the carriage.
+    pub fn require_module(&self, blade: Option<CarriageBlade>) -> Result<(), DeviceError> {
+        self.lock_state().require_module(blade)
+    }
+
     /// The latest hot foil pen calibration read, pending or finished.
     pub fn hot_pen_calibration_status(&self) -> Option<HotPenCalibrationRead> {
         self.lock_state().hot_pen_calibration
@@ -6766,7 +6816,7 @@ impl DeviceService {
     fn hot_pen_calibration_complete(
         &self,
         flight: InFlight,
-        result: Result<lasercraft_plan::foil::HotPenCalibration, PublicFailure>,
+        result: Result<crate::transport::ToolCalibration, PublicFailure>,
     ) -> bool {
         let mut state = self.lock_state();
         if state.in_flight != Some(flight)

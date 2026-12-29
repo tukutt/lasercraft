@@ -41,9 +41,7 @@ struct Heights {
 impl Heights {
     fn new(calibration: HotPenCalibration, pressure_g: u16, on_mat: bool) -> Self {
         let mat = if on_mat {
-            Some(f64::from(calibration.mat_height_um) / 1000.)
-                .filter(|height| *height >= LOWEST_MAT_HEIGHT_MM)
-                .unwrap_or(DEFAULT_MAT_HEIGHT_MM)
+            mat_height_mm(calibration)
         } else {
             0.
         };
@@ -56,7 +54,14 @@ impl Heights {
     }
 }
 
-fn distance(a: Point, b: Point) -> f64 {
+/// How much the electrostatic mat raises the material.
+pub(crate) fn mat_height_mm(calibration: HotPenCalibration) -> f64 {
+    Some(f64::from(calibration.mat_height_um) / 1000.)
+        .filter(|height| *height >= LOWEST_MAT_HEIGHT_MM)
+        .unwrap_or(DEFAULT_MAT_HEIGHT_MM)
+}
+
+pub(crate) fn distance(a: Point, b: Point) -> f64 {
     (b.x - a.x).hypot(b.y - a.y)
 }
 
@@ -68,7 +73,7 @@ fn ahead(point: Point, angle: f64) -> Point {
 }
 
 /// Without repeated points, and `None` when nothing is left to cut.
-fn clean(outline: &[Point]) -> Option<Vec<Point>> {
+pub(crate) fn clean(outline: &[Point]) -> Option<Vec<Point>> {
     let mut points: Vec<Point> = Vec::with_capacity(outline.len());
     for &point in outline {
         if points
@@ -81,11 +86,11 @@ fn clean(outline: &[Point]) -> Option<Vec<Point>> {
     (points.len() >= 2).then_some(points)
 }
 
-fn is_closed(points: &[Point]) -> bool {
+pub(crate) fn is_closed(points: &[Point]) -> bool {
     points.len() > 3 && distance(points[0], points[points.len() - 1]) <= SAME_POINT_MM
 }
 
-fn heading(from: Point, to: Point) -> f64 {
+pub(crate) fn heading(from: Point, to: Point) -> f64 {
     (to.y - from.y).atan2(to.x - from.x)
 }
 
@@ -154,7 +159,7 @@ fn area(points: &[Point]) -> f64 {
         .abs()
 }
 
-fn inner_first(outlines: &mut [Vec<Point>]) {
+pub(crate) fn inner_first(outlines: &mut [Vec<Point>]) {
     outlines.sort_by(|a, b| area(a).total_cmp(&area(b)));
 }
 
@@ -224,7 +229,7 @@ pub(crate) fn prepare_blade_job(
             .blade
             .settings;
         settings
-            .validate()
+            .validate(Tool::FineBlade)
             .map_err(|_| PlanarJobError::Blade { object_id })?;
         let outlines = shape_outlines(shape).ok_or(PlanarJobError::Blade { object_id })?;
         for &point in outlines.iter().flatten() {

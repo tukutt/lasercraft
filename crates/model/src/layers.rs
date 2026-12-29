@@ -8,6 +8,7 @@ use crate::material_context::{
     FillSettingsPatch, ProfileOrigin, VectorAssignment, VectorOperation,
 };
 use crate::model::{Document, DocumentError, ProcessSettingsPatch};
+use crate::tool::Tool;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -225,6 +226,12 @@ pub struct LayerEdit {
     /// Fine-point blade settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blade: Option<crate::material_context::BladeSettingsPatch>,
+    /// Cutting blade settings: 45 to 500 g, 1 to 100 mm/s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutting_blade: Option<crate::material_context::BladeSettingsPatch>,
+    /// Rotary blade settings: 45 to 2800 g, 1 to 100 mm/s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotary_blade: Option<crate::material_context::BladeSettingsPatch>,
     /// Drawing pen settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pen: Option<crate::material_context::PenSettingsPatch>,
@@ -242,6 +249,8 @@ impl LayerEdit {
             && self.fill.is_none()
             && self.foil.is_none()
             && self.blade.is_none()
+            && self.cutting_blade.is_none()
+            && self.rotary_blade.is_none()
             && self.pen.is_none()
         {
             return Err("Nothing to change on the layer".into());
@@ -299,11 +308,18 @@ impl LayerEdit {
                 s.pen.origin = ProfileOrigin::Custom;
             }
         }
-        if let Some(patch) = &self.blade {
-            let settings = patch.apply(s.blade.settings)?;
-            if settings != s.blade.settings {
-                s.blade.settings = settings;
-                s.blade.origin = ProfileOrigin::Custom;
+        for (tool, patch) in [
+            (Tool::FineBlade, &self.blade),
+            (Tool::CuttingBlade, &self.cutting_blade),
+            (Tool::RotaryBlade, &self.rotary_blade),
+        ] {
+            if let Some(patch) = patch {
+                let profile = s.blade_mut(tool);
+                let settings = patch.apply(tool, profile.settings)?;
+                if settings != profile.settings {
+                    profile.settings = settings;
+                    profile.origin = ProfileOrigin::Custom;
+                }
             }
         }
         if let Some(patch) = &self.foil {
@@ -353,6 +369,8 @@ impl VectorAssignment {
             && self.cut == other.cut
             && self.foil == other.foil
             && self.blade == other.blade
+            && self.cutting_blade == other.cutting_blade
+            && self.rotary_blade == other.rotary_blade
             && self.pen == other.pen
     }
     pub fn take_settings(&mut self, from: &Self) {
@@ -362,6 +380,8 @@ impl VectorAssignment {
         self.cut = from.cut.clone();
         self.foil = from.foil.clone();
         self.blade = from.blade.clone();
+        self.cutting_blade = from.cutting_blade.clone();
+        self.rotary_blade = from.rotary_blade.clone();
         self.pen = from.pen.clone();
     }
 }

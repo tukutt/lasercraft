@@ -42,6 +42,8 @@ pub struct EditorSnapshot {
     pub layer_defaults: Vec<u8>,
     /// Whether each linked layer's material still has the settings it gave.
     pub layer_materials: Vec<(u8, crate::layer_material::MaterialState)>,
+    /// What the library gives for the sheet's blade on its material.
+    pub blade_settings: Vec<crate::material_context::BladeSettings>,
     pub laser_module: crate::material_context::LaserModule,
 }
 
@@ -86,6 +88,7 @@ struct EditorKey {
     new_object_layer: u8,
     layer_defaults: Vec<u8>,
     layer_materials: Vec<(u8, crate::layer_material::MaterialState)>,
+    blade_settings: Vec<crate::material_context::BladeSettings>,
     laser_module: crate::material_context::LaserModule,
 }
 
@@ -113,6 +116,7 @@ impl EditorPublisher {
             new_object_layer: crate::layers::DEFAULT_LAYER,
             layer_defaults: Vec::new(),
             layer_materials: Vec::new(),
+            blade_settings: Vec::new(),
             laser_module: Default::default(),
         };
         Self {
@@ -152,6 +156,7 @@ impl SessionState {
             new_object_layer: document.controller.new_object_layer(),
             layer_defaults: document.controller.layers_with_defaults(),
             layer_materials: document.controller.layer_material_states(),
+            blade_settings: document.controller.material_blade_settings(),
             laser_module: document.controller.laser_module(),
         };
         let shared = document.controller.shared_document();
@@ -183,6 +188,7 @@ impl SessionState {
             new_object_layer: key.new_object_layer,
             layer_defaults: key.layer_defaults.clone(),
             layer_materials: key.layer_materials.clone(),
+            blade_settings: key.blade_settings.clone(),
             laser_module: key.laser_module,
         };
         self.document.editor.key = Some(key);

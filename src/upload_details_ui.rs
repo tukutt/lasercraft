@@ -394,6 +394,7 @@ impl Studio {
                         head_air_assist: HeadAirAssist::Off,
                         air_pump_v2: false,
                         hot_pen: None,
+                        carriage_blade: None,
                     })
                 });
             }

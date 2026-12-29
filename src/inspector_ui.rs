@@ -383,9 +383,7 @@ impl Studio {
             .flex_col()
             .child(self.device_card(cx))
             .child(self.tool_row(cx))
-            .when(self.document.tool == SheetTool::FineBlade, |panel| {
-                panel.child(self.mat_row(cx))
-            });
+            .when(self.shows_mat_row(), |panel| panel.child(self.mat_row(cx)));
         p = p.child(
             div()
                 .h(px(34.))
@@ -458,6 +456,24 @@ impl Studio {
                                 cx.notify();
                             })),
                     ),
+            );
+        }
+        if self.document.tool.in_carriage() {
+            return p.child(
+                div()
+                    .debug_selector(|| "distance-not-needed".into())
+                    .h(px(34.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_size(px(11.))
+                    .child(
+                        div()
+                            .text_color(rgb(palette().text_muted))
+                            .child(tr("Distance")),
+                    )
+                    .child(tr("Not needed for this blade")),
             );
         }
         p = p.child(

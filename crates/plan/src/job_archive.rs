@@ -1,4 +1,5 @@
 //! Offline single-laser serialization. Packaging does not verify machine setup or device acceptance.
+use crate::carriage_blade::CarriageBlade;
 use serde::Serialize;
 use std::io::{self, Seek, SeekFrom, Write};
 use zip::{CompressionMethod, DateTime, ZipWriter, write::SimpleFileOptions};
@@ -11,24 +12,45 @@ pub enum TaskTool {
     HotPen,
     FineBlade,
     Pen,
+    CuttingBlade,
+    RotaryBlade,
+}
+impl From<CarriageBlade> for TaskTool {
+    fn from(blade: CarriageBlade) -> Self {
+        match blade {
+            CarriageBlade::Cutting => Self::CuttingBlade,
+            CarriageBlade::Rotary => Self::RotaryBlade,
+        }
+    }
 }
 impl TaskTool {
     /// On the accessory side a job selects tool 7 for both pens, which their
     /// block markers tell apart, and tool 4 for the fine-point blade. A job uses
     /// one tool, so the first selection is enough; tasks can be very large.
-    pub fn of(task: &[u8]) -> Self {
+    /// Tool 5 is either blade of the carriage: the bytes don't say which, so
+    /// that is `None`.
+    pub fn of(task: &[u8]) -> Option<Self> {
         let mut previous: &[u8] = b"";
         for line in task.split(|byte| *byte == b'\n') {
             match line {
-                b"M4010 S7" if previous == b"# M1 LITE PEN START" => return Self::Pen,
-                b"M4010 S7" => return Self::HotPen,
-                b"M4010 S4" => return Self::FineBlade,
-                _ if line.starts_with(b"M4010 ") => return Self::Laser,
+                b"M4010 S7" if previous == b"# M1 LITE PEN START" => return Some(Self::Pen),
+                b"M4010 S7" => return Some(Self::HotPen),
+                b"M4010 S4" => return Some(Self::FineBlade),
+                b"M4010 S5" => return None,
+                _ if line.starts_with(b"M4010 ") => return Some(Self::Laser),
                 _ => {}
             }
             previous = line;
         }
-        Self::Laser
+        Some(Self::Laser)
+    }
+    /// The carriage blade the task needs, if it is one.
+    pub fn carriage_blade(self) -> Option<CarriageBlade> {
+        match self {
+            Self::CuttingBlade => Some(CarriageBlade::Cutting),
+            Self::RotaryBlade => Some(CarriageBlade::Rotary),
+            _ => None,
+        }
     }
     pub fn tool_type(self) -> &'static str {
         match self {
@@ -36,6 +58,7 @@ impl TaskTool {
             Self::HotPen => "Hot_Pen",
             Self::FineBlade => "Knife_Drived",
             Self::Pen => "Brush",
+            Self::CuttingBlade | Self::RotaryBlade => "Knife_Driving",
         }
     }
     /// Studio's entry name: `1-laser_gcode.txt`, or for the pen layer 1 and
@@ -45,6 +68,8 @@ impl TaskTool {
             Self::Laser => LASER_TASK_FILENAME,
             Self::FineBlade => "1-passive_knife_gcode.txt",
             Self::Pen => "1-Office brush 1 black-brush_gcode.txt",
+            Self::CuttingBlade => "1-active_cut_gcode.txt",
+            Self::RotaryBlade => "1-active_disc_gcode.txt",
             Self::HotPen => {
                 let width = |w: &[u8]| {
                     let mut needle = b"\"lineWidth\":".to_vec();
@@ -61,11 +86,6 @@ impl TaskTool {
                 }
             }
         }
-    }
-    pub fn from_tool_type(tool_type: &str) -> Option<Self> {
-        [Self::Laser, Self::HotPen, Self::FineBlade, Self::Pen]
-            .into_iter()
-            .find(|tool| tool.tool_type() == tool_type)
     }
 }
 pub const DESCRIPTION_FILENAME: &str = "describe.json";
@@ -92,6 +112,7 @@ pub struct LaserTaskDescription {
 pub struct PreparedTaskArchive {
     pub zip_bytes: Vec<u8>,
     pub description: LaserTaskDescription,
+    pub tool: TaskTool,
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
 }
@@ -100,6 +121,8 @@ pub struct PreparedTaskArchive {
 pub enum TaskArchiveError {
     #[error("laser task is empty")]
     EmptyTask,
+    #[error("the task does not say which blade it needs")]
+    UnknownTool,
     #[error("laser task has {size} bytes; local limit is {maximum}")]
     TaskTooLarge { size: usize, maximum: usize },
     #[error("archive exceeds the local output limit")]
@@ -114,6 +137,15 @@ pub enum TaskArchiveError {
 /// task's tool (laser or hot foil pen) names its entry.
 /// The fixed timestamp/permissions are a local deterministic policy, not Studio metadata parity.
 pub fn build_single_task_archive(task: &[u8]) -> Result<PreparedTaskArchive, TaskArchiveError> {
+    build_task_archive(task, None)
+}
+
+/// The same for a job that may use a blade in the carriage: both blades make
+/// the same kind of task, so `blade` names it.
+pub fn build_task_archive(
+    task: &[u8],
+    blade: Option<CarriageBlade>,
+) -> Result<PreparedTaskArchive, TaskArchiveError> {
     if task.is_empty() {
         return Err(TaskArchiveError::EmptyTask);
     }
@@ -123,7 +155,11 @@ pub fn build_single_task_archive(task: &[u8]) -> Result<PreparedTaskArchive, Tas
             maximum: MAX_LASER_TASK_BYTES,
         });
     }
-    let tool = TaskTool::of(task);
+    let tool = match (TaskTool::of(task), blade) {
+        (Some(tool), None) => tool,
+        (None, Some(blade)) => blade.into(),
+        _ => return Err(TaskArchiveError::UnknownTool),
+    };
     let description = LaserTaskDescription {
         task_total: 1,
         task_list: ["t_0"],
@@ -156,6 +192,7 @@ pub fn build_single_task_archive(task: &[u8]) -> Result<PreparedTaskArchive, Tas
     Ok(PreparedTaskArchive {
         zip_bytes,
         description,
+        tool,
         machine_sequence_verified: false,
         device_acceptance_verified: false,
     })

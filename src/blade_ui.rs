@@ -1,14 +1,12 @@
-//! Fine-point blade settings in Properties: cut pressure, speed, passes and
+//! Settings of the sheet's blade in Properties: cut pressure, speed, passes and
 //! whether the material lies on the electrostatic mat.
 use super::*;
-use lasercraft::material_context::{
-    BLADE_PRESSURE_RANGE_G, BLADE_SPEED_RANGE_MM_S, BladeSettings, BladeSettingsPatch,
-};
+use lasercraft::material_context::{BladeSettings, BladeSettingsPatch, blade_ranges};
 
 impl Studio {
     /// The selection's blade settings when the blade cuts every selected object.
     pub(super) fn active_blade(&self) -> Option<BladeSettings> {
-        if self.document.tool != SheetTool::FineBlade {
+        if !self.document.tool.is_blade() {
             return None;
         }
         let ids = lasercraft::controller::resolve_target_leaf_ids(
@@ -23,7 +21,7 @@ impl Studio {
                 .vector_assignment(id)
                 .ok()
                 .filter(|b| b.active_operation.is_output())?;
-            first = first.or(Some(binding.blade.settings));
+            first = first.or(Some(binding.blade_of(self.document.tool).settings));
         }
         first
     }
@@ -38,22 +36,26 @@ impl Studio {
     }
 
     pub(super) fn blade_controls(&self, blade: BladeSettings, cx: &mut Context<Self>) -> Div {
+        let tool = self.document.tool;
+        let (pressures, speeds) = blade_ranges(tool);
+        // The rotary blade presses up to 2800 g.
+        let step = if tool == SheetTool::RotaryBlade {
+            50
+        } else {
+            5
+        };
         // The last step stops at the end of the range.
         let pressure = |delta: i32| {
-            let next = (i32::from(blade.pressure_g) + delta).clamp(
-                i32::from(*BLADE_PRESSURE_RANGE_G.start()),
-                i32::from(*BLADE_PRESSURE_RANGE_G.end()),
-            ) as u16;
+            let next = (i32::from(blade.pressure_g) + delta)
+                .clamp(i32::from(*pressures.start()), i32::from(*pressures.end()))
+                as u16;
             (next != blade.pressure_g).then(|| BladeSettingsPatch {
                 pressure_g: Some(next),
                 ..Default::default()
             })
         };
         let speed = |delta: f64| {
-            let next = (blade.speed_mm_s + delta).clamp(
-                *BLADE_SPEED_RANGE_MM_S.start(),
-                *BLADE_SPEED_RANGE_MM_S.end(),
-            );
+            let next = (blade.speed_mm_s + delta).clamp(*speeds.start(), *speeds.end());
             (next != blade.speed_mm_s).then(|| BladeSettingsPatch {
                 speed_mm_s: Some(next),
                 ..Default::default()
@@ -81,8 +83,8 @@ impl Studio {
                 "blade-pressure",
                 "Pressure (g)",
                 blade.pressure_g.to_string(),
-                pressure(-5),
-                pressure(5),
+                pressure(-step),
+                pressure(step),
                 Self::patch_blade,
                 cx,
             ))
@@ -104,13 +106,86 @@ impl Studio {
                 Self::patch_blade,
                 cx,
             ))
-            .child(div().text_color(rgb(palette().text_muted)).child(tr(
-                if self.document.electrostatic_mat {
-                    "Fit the fine-point blade and lay the material flat on the electrostatic mat."
-                } else {
-                    "Fit the fine-point blade and stick the material to a cutting mat."
-                },
-            )))
+            .children(self.material_blade_rows(blade, cx))
+            .child(
+                div()
+                    .debug_selector(|| "blade-hint".into())
+                    .text_color(rgb(
+                        if tool == SheetTool::RotaryBlade && self.document.electrostatic_mat {
+                            palette().danger
+                        } else {
+                            palette().text_muted
+                        },
+                    ))
+                    .child(tr(match (tool, self.document.electrostatic_mat) {
+                        (SheetTool::CuttingBlade, true) => {
+                            "Fit the cutting blade in the multi-function module and lay the material flat on the electrostatic mat."
+                        }
+                        (SheetTool::CuttingBlade, false) => {
+                            "Fit the cutting blade in the multi-function module and stick the material to a cutting mat."
+                        }
+                        (SheetTool::RotaryBlade, true) => {
+                            "The rotary blade would cut into the electrostatic mat. Turn the mat off and use a cutting mat."
+                        }
+                        (SheetTool::RotaryBlade, false) => {
+                            "Fit the rotary blade in the multi-function module and stick the material to a cutting mat."
+                        }
+                        (_, true) => {
+                            "Fit the fine-point blade and lay the material flat on the electrostatic mat."
+                        }
+                        (_, false) => {
+                            "Fit the fine-point blade and stick the material to a cutting mat."
+                        }
+                    })),
+            )
+    }
+
+    /// What the library gives for this blade on the sheet's material.
+    fn material_blade_rows(&self, blade: BladeSettings, cx: &mut Context<Self>) -> Option<Div> {
+        let offered = self.handle.editor().blade_settings.clone();
+        if offered.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(tr("From the material"))
+                .children(offered.into_iter().enumerate().map(|(i, settings)| {
+                    let label = t!(
+                        "{a} g · {b} mm/s · passes: {c}",
+                        a = settings.pressure_g,
+                        b = settings.speed_mm_s,
+                        c = settings.passes
+                    );
+                    let id = format!("blade-material-{i}");
+                    text_options_ui::text_button(
+                        SharedString::from(id.clone()),
+                        label,
+                        settings == blade,
+                    )
+                    .debug_selector(move || id.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.patch_blade(BladeSettingsPatch {
+                            pressure_g: Some(settings.pressure_g),
+                            speed_mm_s: Some(settings.speed_mm_s),
+                            passes: Some(settings.passes),
+                        });
+                        cx.notify();
+                    }))
+                })),
+        )
+    }
+
+    /// The rotary blade is refused on the mat, so its row only shows to turn
+    /// the mat off.
+    pub(super) fn shows_mat_row(&self) -> bool {
+        match self.document.tool {
+            SheetTool::FineBlade | SheetTool::CuttingBlade => true,
+            SheetTool::RotaryBlade => self.document.electrostatic_mat,
+            _ => false,
+        }
     }
 
     /// Whether the sheet's material lies on the electrostatic mat.
@@ -147,7 +222,7 @@ impl Studio {
                     .cursor_pointer()
                     .child(tr(if on { "On" } else { "Off" }))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_sheet_tool(SheetTool::FineBlade, Some(!on));
+                        this.set_sheet_tool(this.document.tool, Some(!on));
                         cx.notify();
                     })),
             )

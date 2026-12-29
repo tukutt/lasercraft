@@ -68,6 +68,10 @@ path = "tests/trusted_devices.rs"
 name = "ten_watt_module"
 path = "tests/ten_watt_module.rs"
 
+[[test]]
+name = "carriage_blades"
+path = "tests/carriage_blades.rs"
+
 [dependencies]
 lasercraft-model = { workspace = true }
 lasercraft-plan = { workspace = true }

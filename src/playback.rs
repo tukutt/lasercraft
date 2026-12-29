@@ -166,6 +166,22 @@ pub struct LocalPlaybackView {
     pub summary: JobPreparationSummary,
 }
 
+/// Where the job's tool works from the head's own coordinates.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ToolPlacement {
+    /// Offset of a tool on the accessory side.
+    pen_mm: [f64; 2],
+    carriage: Option<crate::carriage_blade::CarriageBladeSetup>,
+}
+impl ToolPlacement {
+    pub(crate) fn of(context: &crate::job::PlanarJobContext) -> Self {
+        Self {
+            pen_mm: crate::foil::pen_offset_mm(context),
+            carriage: context.profile.carriage_blade(),
+        }
+    }
+}
+
 // Private parser input can only be supplied by the supported pure builder.
 // No files, arbitrary imports, evaluation or transport exist in this module.
 fn timeline(job: &PreparedPlanarJob) -> Result<PlaybackTimeline, PlaybackError> {
@@ -173,7 +189,7 @@ fn timeline(job: &PreparedPlanarJob) -> Result<PlaybackTimeline, PlaybackError> 
         &job.gcode,
         &job.motion_line_metadata,
         motion::PROGRAMMED_FEEDS,
-        crate::foil::pen_offset_mm(&job.context),
+        ToolPlacement::of(&job.context),
     )
     .map(|(timeline, _)| timeline)
 }
@@ -194,12 +210,12 @@ pub(crate) fn progress_track(program: &[u8]) -> Option<ProgressTrack> {
     progress_track_with(program, motion::M1_ULTRA)
 }
 
-/// The same, for a job whose hot foil pen blocks carry `pen_offset_mm`.
-pub(crate) fn progress_track_for_pen(
+/// The same, for a job whose tool blocks are placed as `placement`.
+pub(crate) fn progress_track_for(
     program: &[u8],
-    pen_offset_mm: [f64; 2],
+    placement: ToolPlacement,
 ) -> Option<ProgressTrack> {
-    progress_track_at(program, motion::M1_ULTRA, pen_offset_mm)
+    progress_track_at(program, motion::M1_ULTRA, placement)
 }
 
 #[cfg(test)]
@@ -209,28 +225,22 @@ fn modelled_duration_ms_with(program: &[u8], model: motion::MotionModel) -> Opti
 
 #[cfg(test)]
 fn progress_track_with(program: &[u8], model: motion::MotionModel) -> Option<ProgressTrack> {
-    progress_track_at(program, model, [0.0; 2])
+    progress_track_at(program, model, ToolPlacement::default())
 }
 
 fn progress_track_at(
     program: &[u8],
     model: motion::MotionModel,
-    pen_offset_mm: [f64; 2],
+    placement: ToolPlacement,
 ) -> Option<ProgressTrack> {
     if program.len() > crate::job::MAX_PLANAR_JOB_BYTES {
         return None;
     }
-    let (timeline, (duration_ms, times)) = match generated_program(
-        std::str::from_utf8(program).ok()?,
-        &[],
-        model,
-        pen_offset_mm,
-    )
-    .ok()?
-    {
-        (timeline, Some(modelled)) => (timeline, modelled),
-        _ => return None,
-    };
+    let (timeline, (duration_ms, times)) =
+        match generated_program(std::str::from_utf8(program).ok()?, &[], model, placement).ok()? {
+            (timeline, Some(modelled)) => (timeline, modelled),
+            _ => return None,
+        };
     Some(ProgressTrack {
         points: timeline
             .vertices
@@ -387,7 +397,7 @@ fn generated_program(
     program: &str,
     motion_metadata: &[crate::job::MotionLineMetadata],
     model: motion::MotionModel,
-    pen_offset_mm: [f64; 2],
+    placement: ToolPlacement,
 ) -> Result<(PlaybackTimeline, Option<ModelledTimes>), PlaybackError> {
     // Hot foil pen blocks: their X/Y include the pen offset, and the pen
     // presses whenever its V height is below the rest height.
@@ -395,6 +405,13 @@ fn generated_program(
     let mut pen_down = false;
     // The blade's rest height varies; it cuts on every G1.
     let mut blade_block = false;
+    // A blade in the carriage is placed by its heading, which follows the
+    // move to its start; that vertex waits until the blade goes down.
+    let mut turning = None;
+    let mut waiting = false;
+    let (mut w, mut v) = (0.0_f64, 0.0_f64);
+    let mut lead = 0.0_f64;
+    let mut tool_mm = placement.pen_mm;
     let mut vertices: Vec<PlaybackVertex> = Vec::new();
     // Accepted model moves before each vertex, to place it in modelled time.
     let mut vertex_moves: Vec<usize> = Vec::new();
@@ -412,17 +429,35 @@ fn generated_program(
     for (line_index, line) in program.lines().enumerate() {
         if matches!(
             line,
-            "# M1 LITE HOT GOLD PEN START" | "# M1 LITE PEN START" | "# M1 LITE KNIFE VECTOR START"
+            "# M1 LITE HOT GOLD PEN START"
+                | "# M1 LITE PEN START"
+                | "# M1 LITE KNIFE VECTOR START"
+                | "# M1 LITE ACTIVE KNIFE VECTOR START"
         ) {
             pen_block = true;
-            blade_block = line == "# M1 LITE KNIFE VECTOR START";
+            blade_block = !line.contains(" PEN ");
+            turning = (line == "# M1 LITE ACTIVE KNIFE VECTOR START")
+                .then(|| {
+                    placement
+                        .carriage
+                        .ok_or_else(|| PlaybackError::invalid("Unknown blade"))
+                })
+                .transpose()?;
+            tool_mm = turning.map_or(placement.pen_mm, |setup| {
+                let (x, y) = setup.calibration.offset_mm();
+                [x, y]
+            });
             continue;
         }
         if matches!(
             line,
-            "# M1 LITE HOT GOLD PEN END" | "# M1 LITE PEN END" | "# M1 LITE KNIFE VECTOR TAIL"
+            "# M1 LITE HOT GOLD PEN END"
+                | "# M1 LITE PEN END"
+                | "# M1 LITE KNIFE VECTOR TAIL"
+                | "# M1 LITE ACTIVE KNIFE VECTOR TAIL"
         ) {
             pen_block = false;
+            turning = None;
             pen_down = false;
             continue;
         }
@@ -470,6 +505,7 @@ fn generated_program(
                         | "M19"
                         | "M109"
                         | "M204"
+                        | "M4000"
                         | "M4010"
                         | "M4021"
                         | "M9039"
@@ -547,7 +583,7 @@ fn generated_program(
                     x = Some(
                         value
                             + if use_offset { offsets[0] } else { 0.0 }
-                            + if pen_block { pen_offset_mm[0] } else { 0.0 },
+                            + if pen_block { tool_mm[0] } else { 0.0 },
                     );
                 }
                 b'Y' => {
@@ -555,7 +591,7 @@ fn generated_program(
                     y = Some(
                         value
                             + if use_offset { offsets[1] } else { 0.0 }
-                            + if pen_block { pen_offset_mm[1] } else { 0.0 },
+                            + if pen_block { tool_mm[1] } else { 0.0 },
                     );
                 }
                 b'S' => power = value,
@@ -565,6 +601,22 @@ fn generated_program(
                         timer.focus(value - z);
                     }
                     z = value;
+                }
+                // The carriage turns and lifts its blade between the moves,
+                // taken here at the feed the job gives.
+                b'W' | b'V' if turning.is_some() => {
+                    let axis = if letter == b'W' { &mut w } else { &mut v };
+                    let by = (value - *axis).abs();
+                    *axis = value;
+                    if !line.contains('X')
+                        && let (Some(timer), Some(feed)) = (modelled.as_mut(), feed[feed_index])
+                    {
+                        timer.dwell(by / (feed / 60.0));
+                    }
+                    if letter == b'V' && waiting {
+                        lead = turning.map_or(0.0, |setup| setup.lead_at(value));
+                    }
+                    pen_down = true;
                 }
                 b'U' | b'W' => {} // accessory axes run alongside XY
                 b'V' if pen_block => {
@@ -591,9 +643,22 @@ fn generated_program(
             });
             model_position = destination;
         }
-        let (Some(px), Some(py)) = (x, y) else {
+        if turning.is_some() && travel {
+            let down = waiting && line.starts_with("G0 V");
+            waiting = !down && (waiting || has_xy);
+            if !down {
+                continue;
+            }
+        }
+        let (Some(mut px), Some(mut py)) = (x, y) else {
             continue;
         };
+        // Show the cut, not the axis that runs ahead of it.
+        if let Some(setup) = turning {
+            let angle = (w - f64::from(setup.calibration.w_mdeg) / 1000.0).to_radians();
+            px -= lead * angle.cos();
+            py -= lead * angle.sin();
+        }
         if vertices
             .last()
             .is_some_and(|last| last.position.x == px && last.position.y == py)
@@ -1653,11 +1718,8 @@ mod tests {
         }
         assert!(pressed.iter().all(|vertex| vertex.object_id == Some(1)));
         // Modelled progress follows the same positions.
-        let track = progress_track_for_pen(
-            job.gcode.as_bytes(),
-            crate::foil::pen_offset_mm(&job.context),
-        )
-        .unwrap();
+        let track =
+            progress_track_for(job.gcode.as_bytes(), ToolPlacement::of(&job.context)).unwrap();
         assert!(track.duration_ms > 0);
     }
 }

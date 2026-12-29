@@ -46,6 +46,7 @@ fn accessories() -> PlanarAccessories {
         head_air_assist: HeadAirAssist::Levels(HeadAirAssistLevels { cut: 4, score: 1 }),
         air_pump_v2: false,
         hot_pen: None,
+        carriage_blade: None,
     }
 }
 fn context(profile: PlanarSetupProfile) -> PlanarJobContext {

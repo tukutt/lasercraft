@@ -82,8 +82,8 @@ pub fn summary(tool: Tool, s: &VectorAssignment) -> String {
         let pen = &s.pen.settings;
         return format!("{} g · {:.0} mm/s", pen.pressure_g, pen.speed_mm_s);
     }
-    if tool == Tool::FineBlade && s.active_operation.is_output() {
-        let blade = &s.blade.settings;
+    if tool.is_blade() && s.active_operation.is_output() {
+        let blade = &s.blade_of(tool).settings;
         return format!("{} g · {:.0} mm/s", blade.pressure_g, blade.speed_mm_s);
     }
     let (power, speed) = match s.active_operation {

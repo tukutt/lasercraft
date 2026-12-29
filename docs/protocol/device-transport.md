@@ -58,9 +58,15 @@ runs only while the module read at connection is still fitted. Discovery does no
 module, so its power is read from the device at each connection and then pinned
 for that connection. The head is read right after the identity: with the
 multi-function carriage (code 29) a second read names its tool, and the
-connection is pinned to no laser. Laser jobs, frames, marking and automatic
+connection is pinned to no laser. Laser jobs, laser frames, marking and automatic
 Distance are then refused with `laser_module_required`; Home and movement stay
-available. Frames and marking also read the head again before they start. UDP
+available. A sheet made with the cutting or the rotary blade is framed and cut
+with the carriage: its position, height and angle are read
+(`crossred_Offset`, `drivingCut`, points 1, 3 and 4) when the job is prepared,
+and the head, the carriage's tool and the baseplate are read again before
+anything is sent. Another tool is refused with `cutting_blade_not_fitted` or
+`rotary_blade_not_fitted`. Frames and marking also read the head again before
+they start. UDP
 names, serials and firmware remain unverified metadata. Selecting a new physical
 endpoint performs a bounded TLS certificate observation (3-second connect/I/O,
 5-second overall deadline) whose verifier deliberately rejects the certificate:

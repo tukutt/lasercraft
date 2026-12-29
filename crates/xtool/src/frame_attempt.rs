@@ -2,7 +2,7 @@
 use crate::frame_position::FramePositionRecord;
 use crate::upload::FrameSnapshot;
 use crate::{
-    frame_job::{FrameJobError, PreparedFrameJob, prepare_frame_job},
+    frame_job::{FrameJobError, FrameTool, PreparedFrameJob, prepare_frame_job},
     framing::{FrameBounds, PreparedFramePlan},
 };
 use serde::Serialize;
@@ -86,15 +86,15 @@ impl PreparedFrameCandidate {
         plan: PreparedFramePlan,
         record: FramePositionRecord,
     ) -> Result<Self, FrameCandidateError> {
-        Self::new_observed_with_tool_offset(candidate_id, plan, record, [0.0; 2])
+        Self::new_observed_for_tool(candidate_id, plan, record, FrameTool::default())
     }
 
-    /// An observed frame for a tool on the accessory side (the hot foil pen).
-    pub fn new_observed_with_tool_offset(
+    /// An observed frame for another tool than the laser.
+    pub fn new_observed_for_tool(
         candidate_id: String,
         plan: PreparedFramePlan,
         record: FramePositionRecord,
-        tool_offset_mm: [f64; 2],
+        tool: FrameTool,
     ) -> Result<Self, FrameCandidateError> {
         if plan.return_xy_mm() != record.summary().xy_mm
             || plan.position_observation_sha256() != record.summary().parsed_response_sha256
@@ -106,7 +106,7 @@ impl PreparedFrameCandidate {
         if candidate_id.is_empty() || candidate_id.len() > 128 {
             return Err(FrameCandidateError::InvalidCandidateId);
         }
-        let job = crate::frame_job::prepare_frame_job_with_tool_offset(&plan, tool_offset_mm)
+        let job = crate::frame_job::prepare_frame_job_for_tool(&plan, tool)
             .map_err(FrameCandidateError::Render)?;
         Ok(Self {
             candidate_id,

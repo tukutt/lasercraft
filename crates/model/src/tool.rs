@@ -18,10 +18,22 @@ pub enum Tool {
     FineBlade,
     /// The drawing pen; its colour is whichever pen is fitted.
     Pen,
+    /// In the multi-function carriage, which takes the place of the laser and
+    /// turns the blade itself.
+    CuttingBlade,
+    /// The round blade, in the same carriage.
+    RotaryBlade,
 }
 
 impl Tool {
-    pub const ALL: [Self; 4] = [Self::Laser, Self::Pen, Self::HotFoilPen, Self::FineBlade];
+    pub const ALL: [Self; 6] = [
+        Self::Laser,
+        Self::Pen,
+        Self::HotFoilPen,
+        Self::FineBlade,
+        Self::CuttingBlade,
+        Self::RotaryBlade,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -29,16 +41,31 @@ impl Tool {
             Self::HotFoilPen => "Hot foil pen",
             Self::FineBlade => "Fine-point blade",
             Self::Pen => "Drawing pen",
+            Self::CuttingBlade => "Cutting blade",
+            Self::RotaryBlade => "Rotary blade",
         }
     }
-    /// For the Tool row, where all of them share one line.
+    /// For the Tool row, where three of them share a line.
     pub fn short_label(self) -> &'static str {
         match self {
             Self::Laser => "Laser",
             Self::Pen => "Pen",
             Self::HotFoilPen => "Foil pen",
-            Self::FineBlade => "Blade",
+            Self::FineBlade => "Fine blade",
+            Self::CuttingBlade => "Cutting blade",
+            Self::RotaryBlade => "Rotary blade",
         }
+    }
+    pub fn is_blade(self) -> bool {
+        matches!(
+            self,
+            Self::FineBlade | Self::CuttingBlade | Self::RotaryBlade
+        )
+    }
+    /// Whether the tool is held by the multi-function carriage, so the machine
+    /// has no laser while it is fitted.
+    pub fn in_carriage(self) -> bool {
+        matches!(self, Self::CuttingBlade | Self::RotaryBlade)
     }
     pub fn is_laser(&self) -> bool {
         *self == Self::Laser
@@ -48,7 +75,7 @@ impl Tool {
     pub fn operation_label(self, operation: VectorOperation) -> &'static str {
         match self {
             Self::HotFoilPen if operation.is_output() => "Foil",
-            Self::FineBlade if operation.is_output() => "Cut",
+            _ if self.is_blade() && operation.is_output() => "Cut",
             Self::Pen if operation.is_output() => "Draw",
             _ => operation.label(),
         }

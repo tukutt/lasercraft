@@ -102,6 +102,8 @@ fn fixture(fonts: Arc<FontRegistry>) -> (Document, BTreeMap<u64, Expected>, u64)
             },
             foil: VectorAssignment::defaults(id).foil,
             blade: VectorAssignment::defaults(id).blade,
+            cutting_blade: VectorAssignment::defaults(id).cutting_blade,
+            rotary_blade: VectorAssignment::defaults(id).rotary_blade,
             pen: VectorAssignment::defaults(id).pen,
             hand_tabs: Vec::new(),
             start_points: Vec::new(),

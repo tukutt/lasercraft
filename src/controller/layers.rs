@@ -30,6 +30,21 @@ impl Controller {
         link.now(&recipes, self.material_catalogue(), self.laser_module())
     }
 
+    /// The library's settings for the sheet's blade on the sheet's material.
+    pub fn material_blade_settings(&self) -> Vec<crate::material_context::BladeSettings> {
+        let document = self.document();
+        if !document.tool.is_blade() {
+            return Vec::new();
+        }
+        let material = (document.material_contexts.first())
+            .and_then(|context| context.material.as_ref())
+            .map(|material| material.id);
+        match (material, self.material_catalogue()) {
+            (Some(id), Some((catalogue, _))) => catalogue.blade_settings(id, document.tool),
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether each linked layer's material still has the settings it gave.
     pub fn layer_material_states(&self) -> Vec<(u8, MaterialState)> {
         (self.document().layers.iter())

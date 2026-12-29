@@ -780,6 +780,7 @@ fn birch_head_matches_independent_text_reconstruction() {
             head_air_assist: HeadAirAssist::Levels(HeadAirAssistLevels { cut: 4, score: 1 }),
             air_pump_v2: false,
             hot_pen: None,
+            carriage_blade: None,
         }),
         material_category: MaterialCategory::Wood,
         translation: PlanarTranslation::explicit_offline(2., 3.),

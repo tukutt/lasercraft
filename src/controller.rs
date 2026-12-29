@@ -7831,7 +7831,8 @@ impl Controller {
         self.check_composition_selection(targets, expected_selection_epoch)?;
         let ids = composition::resolve_targets(self.document(), targets)?;
         let mut next = self.document().clone();
-        if ids.is_empty() || next.tool != crate::tool::Tool::FineBlade {
+        let tool = next.tool;
+        if ids.is_empty() || !tool.is_blade() {
             return Err(CompositionError::validation(
                 "Select objects the blade cuts",
             ));
@@ -7844,10 +7845,11 @@ impl Controller {
                 .ok_or_else(|| {
                     CompositionError::validation("Select only objects the blade cuts")
                 })?;
-            let settings = patch.apply(binding.blade.settings)?;
-            if settings != binding.blade.settings {
-                binding.blade.settings = settings;
-                binding.blade.origin = crate::material_context::ProfileOrigin::Custom;
+            let profile = binding.blade_mut(tool);
+            let settings = patch.apply(tool, profile.settings)?;
+            if settings != profile.settings {
+                profile.settings = settings;
+                profile.origin = crate::material_context::ProfileOrigin::Custom;
             }
         }
         if next == *self.document() {

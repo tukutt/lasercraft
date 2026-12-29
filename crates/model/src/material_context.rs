@@ -5,6 +5,7 @@ use crate::model::{
     Document, DocumentError, MaterialAssignment, ProcessSettings, ProcessingMode, Shape,
 };
 use crate::output::OutputScope;
+use crate::tool::Tool;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -513,13 +514,33 @@ impl FoilSettingsPatch {
 /// Ranges for the fine-point blade.
 pub const BLADE_PRESSURE_RANGE_G: std::ops::RangeInclusive<u16> = 35..=600;
 pub const BLADE_SPEED_RANGE_MM_S: std::ops::RangeInclusive<f64> = 1.0..=400.0;
-/// Fine-point blade settings.
+/// Ranges for the two blades of the multi-function carriage.
+pub const CUTTING_BLADE_PRESSURE_RANGE_G: std::ops::RangeInclusive<u16> = 45..=500;
+pub const ROTARY_BLADE_PRESSURE_RANGE_G: std::ops::RangeInclusive<u16> = 45..=2800;
+pub const CARRIAGE_BLADE_SPEED_RANGE_MM_S: std::ops::RangeInclusive<f64> = 1.0..=100.0;
+/// The pressures and speeds a blade takes.
+pub fn blade_ranges(tool: Tool) -> (std::ops::RangeInclusive<u16>, std::ops::RangeInclusive<f64>) {
+    match tool {
+        Tool::CuttingBlade => (
+            CUTTING_BLADE_PRESSURE_RANGE_G,
+            CARRIAGE_BLADE_SPEED_RANGE_MM_S,
+        ),
+        Tool::RotaryBlade => (
+            ROTARY_BLADE_PRESSURE_RANGE_G,
+            CARRIAGE_BLADE_SPEED_RANGE_MM_S,
+        ),
+        _ => (BLADE_PRESSURE_RANGE_G, BLADE_SPEED_RANGE_MM_S),
+    }
+}
+/// Settings of one blade; each blade has its own limits.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BladeSettings {
-    /// Cut pressure in grams.
-    #[schemars(range(min = 35, max = 600))]
+    /// Cut pressure in grams: 35 to 600 for the fine-point blade, 45 to 500
+    /// for the cutting blade, 45 to 2800 for the rotary blade.
+    #[schemars(range(min = 35, max = 2800))]
     pub pressure_g: u16,
+    /// Up to 400 mm/s for the fine-point blade, 100 for the two others.
     #[schemars(range(min = 1, max = 400))]
     pub speed_mm_s: f64,
     #[schemars(range(min = 1, max = 10))]
@@ -535,9 +556,10 @@ impl Default for BladeSettings {
     }
 }
 impl BladeSettings {
-    pub fn validate(&self) -> Result<(), DocumentError> {
-        if !BLADE_PRESSURE_RANGE_G.contains(&self.pressure_g)
-            || !BLADE_SPEED_RANGE_MM_S.contains(&self.speed_mm_s)
+    pub fn validate(&self, tool: Tool) -> Result<(), DocumentError> {
+        let (pressures, speeds) = blade_ranges(tool);
+        if !pressures.contains(&self.pressure_g)
+            || !speeds.contains(&self.speed_mm_s)
             || !(1..=10).contains(&self.passes)
         {
             return Err("Invalid blade settings".into());
@@ -549,8 +571,10 @@ impl BladeSettings {
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BladeSettingsPatch {
+    /// 35 to 600 g for the fine-point blade, 45 to 500 for the cutting blade,
+    /// 45 to 2800 for the rotary blade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(range(min = 35, max = 600))]
+    #[schemars(range(min = 35, max = 2800))]
     pub pressure_g: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 400))]
@@ -560,13 +584,17 @@ pub struct BladeSettingsPatch {
     pub passes: Option<u8>,
 }
 impl BladeSettingsPatch {
-    pub fn apply(&self, settings: BladeSettings) -> Result<BladeSettings, DocumentError> {
+    pub fn apply(
+        &self,
+        tool: Tool,
+        settings: BladeSettings,
+    ) -> Result<BladeSettings, DocumentError> {
         let settings = BladeSettings {
             pressure_g: self.pressure_g.unwrap_or(settings.pressure_g),
             speed_mm_s: self.speed_mm_s.unwrap_or(settings.speed_mm_s),
             passes: self.passes.unwrap_or(settings.passes),
         };
-        settings.validate()?;
+        settings.validate(tool)?;
         Ok(settings)
     }
 }
@@ -663,6 +691,32 @@ fn default_blade_profile() -> RetainedProfile<BladeSettings> {
 fn is_default_blade_profile(profile: &RetainedProfile<BladeSettings>) -> bool {
     *profile == default_blade_profile()
 }
+fn default_cutting_blade_profile() -> RetainedProfile<BladeSettings> {
+    RetainedProfile {
+        settings: BladeSettings {
+            pressure_g: 100,
+            speed_mm_s: 10.,
+            passes: 1,
+        },
+        origin: ProfileOrigin::SoftwareDefault,
+    }
+}
+fn is_default_cutting_blade_profile(profile: &RetainedProfile<BladeSettings>) -> bool {
+    *profile == default_cutting_blade_profile()
+}
+fn default_rotary_blade_profile() -> RetainedProfile<BladeSettings> {
+    RetainedProfile {
+        settings: BladeSettings {
+            pressure_g: 200,
+            speed_mm_s: 10.,
+            passes: 1,
+        },
+        origin: ProfileOrigin::SoftwareDefault,
+    }
+}
+fn is_default_rotary_blade_profile(profile: &RetainedProfile<BladeSettings>) -> bool {
+    *profile == default_rotary_blade_profile()
+}
 fn default_foil_profile() -> RetainedProfile<FoilSettings> {
     RetainedProfile {
         settings: FoilSettings::default(),
@@ -743,6 +797,18 @@ pub struct VectorAssignment {
         skip_serializing_if = "is_default_blade_profile"
     )]
     pub blade: RetainedProfile<BladeSettings>,
+    /// Cutting blade settings, kept while the sheet uses another tool.
+    #[serde(
+        default = "default_cutting_blade_profile",
+        skip_serializing_if = "is_default_cutting_blade_profile"
+    )]
+    pub cutting_blade: RetainedProfile<BladeSettings>,
+    /// Rotary blade settings, kept while the sheet uses another tool.
+    #[serde(
+        default = "default_rotary_blade_profile",
+        skip_serializing_if = "is_default_rotary_blade_profile"
+    )]
+    pub rotary_blade: RetainedProfile<BladeSettings>,
     /// Drawing pen settings, kept while the sheet uses another tool.
     #[serde(
         default = "default_pen_profile",
@@ -779,9 +845,26 @@ impl VectorAssignment {
             },
             foil: default_foil_profile(),
             blade: default_blade_profile(),
+            cutting_blade: default_cutting_blade_profile(),
+            rotary_blade: default_rotary_blade_profile(),
             pen: default_pen_profile(),
             hand_tabs: Vec::new(),
             start_points: Vec::new(),
+        }
+    }
+    /// The settings of a blade; the fine-point blade's for any other tool.
+    pub fn blade_of(&self, tool: Tool) -> &RetainedProfile<BladeSettings> {
+        match tool {
+            Tool::CuttingBlade => &self.cutting_blade,
+            Tool::RotaryBlade => &self.rotary_blade,
+            _ => &self.blade,
+        }
+    }
+    pub fn blade_mut(&mut self, tool: Tool) -> &mut RetainedProfile<BladeSettings> {
+        match tool {
+            Tool::CuttingBlade => &mut self.cutting_blade,
+            Tool::RotaryBlade => &mut self.rotary_blade,
+            _ => &mut self.blade,
         }
     }
     pub fn origin(&self, operation: VectorOperation) -> &ProfileOrigin {
@@ -809,13 +892,21 @@ impl VectorAssignment {
         self.cut.settings.validate()?;
         self.fill.settings.validate()?;
         self.foil.settings.validate()?;
-        self.blade.settings.validate()?;
+        for tool in [Tool::FineBlade, Tool::CuttingBlade, Tool::RotaryBlade] {
+            self.blade_of(tool).settings.validate(tool)?;
+        }
         self.pen.settings.validate()?;
         crate::hand_tabs::validate(&self.hand_tabs)?;
         crate::hand_tabs::validate(&self.start_points)?;
-        if [&self.foil.origin, &self.blade.origin, &self.pen.origin]
-            .iter()
-            .any(|origin| matches!(origin, ProfileOrigin::OfficialRecipe { .. }))
+        if [
+            &self.foil.origin,
+            &self.blade.origin,
+            &self.cutting_blade.origin,
+            &self.rotary_blade.origin,
+            &self.pen.origin,
+        ]
+        .iter()
+        .any(|origin| matches!(origin, ProfileOrigin::OfficialRecipe { .. }))
         {
             return Err("Only laser settings have recipes".into());
         }

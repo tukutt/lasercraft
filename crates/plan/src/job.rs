@@ -59,6 +59,10 @@ pub struct PlanarAccessories {
     /// from the connected laser. Absent offline: Studio's uncalibrated values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hot_pen: Option<crate::foil::HotPenCalibration>,
+    /// The blade in the multi-function carriage and the carriage's own
+    /// calibration, for a job that uses one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carriage_blade: Option<crate::carriage_blade::CarriageBladeSetup>,
 }
 /// Air Assist requested in each job element head as `M15 S<level>`: the firmware's
 /// original (non-V2) air path, with separate Cut and Score levels 0–4.
@@ -87,6 +91,7 @@ impl PlanarAccessories {
             head_air_assist: HeadAirAssist::Off,
             air_pump_v2: false,
             hot_pen: None,
+            carriage_blade: None,
         }
     }
     pub fn validate(self) -> Result<(), PlanarJobError> {
@@ -136,6 +141,18 @@ impl PlanarSetupProfile {
         let mut accessories = self.resolved_accessories()?;
         accessories.hot_pen = Some(calibration);
         Ok(Self::M1Ultra20WExplicitPlanar(accessories))
+    }
+    /// The same profile for a job with this blade in the carriage.
+    pub fn with_carriage_blade(
+        self,
+        setup: crate::carriage_blade::CarriageBladeSetup,
+    ) -> Result<Self, PlanarJobError> {
+        let mut accessories = self.resolved_accessories()?;
+        accessories.carriage_blade = Some(setup);
+        Ok(Self::M1Ultra20WExplicitPlanar(accessories))
+    }
+    pub fn carriage_blade(self) -> Option<crate::carriage_blade::CarriageBladeSetup> {
+        self.resolved_accessories().ok()?.carriage_blade
     }
     /// The pen calibration this profile carries, if any.
     pub fn hot_pen(self) -> Option<crate::foil::HotPenCalibration> {
@@ -259,6 +276,14 @@ pub enum PlanarJobError {
     },
     #[error("The blade can't cut object #{object_id}. Check that it has an outline.")]
     Blade { object_id: u64 },
+    #[error(
+        "The rotary blade would cut into the electrostatic mat. Take the material off the mat and turn the mat off, or use another blade."
+    )]
+    RotaryBladeOnMat,
+    #[error(
+        "The blade calibration read from the machine makes no sense, so nothing was prepared. Calibrate the multi-function module, then connect again."
+    )]
+    CarriageCalibration,
 }
 fn foil_message(object_id: u64, cause: crate::foil::FoilError) -> String {
     use crate::foil::FoilError;
@@ -598,6 +623,9 @@ fn prepare_expanded_job(
     if let Some(job) = crate::blade::prepare_blade_job(document, &context)? {
         return Ok(job);
     }
+    if let Some(job) = crate::carriage_blade::prepare_carriage_blade_job(document, &context)? {
+        return Ok(job);
+    }
     if document.processing_ordering == crate::model::ProcessingDocumentOrdering::AutoContainedNearby
         && automatic.is_none()
     {
@@ -664,6 +692,7 @@ fn prepare_expanded_job(
         head_air_assist: HeadAirAssist::Off,
         air_pump_v2: false,
         hot_pen: None,
+        carriage_blade: None,
         ..accessories
     };
     if raster_accessories != PlanarAccessories::neutral()

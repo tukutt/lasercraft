@@ -7,10 +7,11 @@ use crate::automatic_distance::{
     AutomaticDistancePhase, DistanceDiagnostics, DistanceExchangeObservation,
     DistanceReturnObservation, JogStep, MAX_DISTANCE_MM, corrected_distance, to_fixed_number,
 };
-use crate::device_error::{DeviceError, LASER_MODULE_REQUIRED};
+use crate::device_error::{DeviceError, LASER_MODULE_REQUIRED, blade_not_fitted};
 use crate::identity::HeadModule;
 use crate::job_archive::TaskTool;
 use crate::upload_protocol;
+use lasercraft_plan::carriage_blade::CarriageBlade;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -465,6 +466,8 @@ fn tool_fitted(data: &Value, tool: TaskTool) -> Result<bool, RetainedError> {
         TaskTool::HotPen => drived == HOT_PEN_DRIVED,
         TaskTool::FineBlade => drived == FINE_BLADE_DRIVED,
         TaskTool::Pen => drived == PEN_DRIVED,
+        // Read from the carriage instead, see `require_module`.
+        TaskTool::CuttingBlade | TaskTool::RotaryBlade => true,
     })
 }
 
@@ -1040,8 +1043,10 @@ impl RetainedInstructionSession {
         }
     }
 
+    /// `blade` is the carriage blade whose path the frame follows, if any.
     pub(super) fn vendor_frame_preflight(
         &mut self,
+        blade: Option<CarriageBlade>,
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
     ) -> Result<(), ProcessPreflightError> {
@@ -1056,13 +1061,47 @@ impl RetainedInstructionSession {
         )?)? {
             return Err(ProcessPreflightError::Refused("homing_interrupted"));
         }
-        // The light that traces the outline is on the laser module.
+        // The light that traces the outline is on the laser module; a blade's
+        // frame moves its raised holder instead.
         let head =
             self.vendor_preflight_read(Command::InstalledHead, "frame_head", revoked, authorize)?;
-        if carriage(&head)? {
-            return Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED));
+        self.require_module(&head, blade, revoked, authorize)
+    }
+
+    /// Refuses unless the module on the head is the one a job needs: the
+    /// carriage with `blade`, or anything else than the carriage.
+    fn require_module(
+        &mut self,
+        head: &Value,
+        blade: Option<CarriageBlade>,
+        revoked: &AtomicBool,
+        authorize: &dyn Fn() -> Result<(), DeviceError>,
+    ) -> Result<(), ProcessPreflightError> {
+        let in_carriage = carriage(head)?;
+        let Some(blade) = blade else {
+            return if in_carriage {
+                Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED))
+            } else {
+                Ok(())
+            };
+        };
+        let fitted = in_carriage && motion_head(head)? && {
+            let tool = self.vendor_preflight_read(
+                Command::CarriageTool,
+                "carriage_tool",
+                revoked,
+                authorize,
+            )?;
+            tool["driving"]
+                .as_i64()
+                .and_then(HeadModule::from_code)
+                .is_some_and(|module| module.is_blade(blade))
+        };
+        if fitted {
+            Ok(())
+        } else {
+            Err(ProcessPreflightError::Refused(blade_not_fitted(blade)))
         }
-        Ok(())
     }
 
     pub(super) fn vendor_process_preflight(
@@ -1105,11 +1144,15 @@ impl RetainedInstructionSession {
         let extraction = get(Command::SmokingFan, "smoking_fan")?;
         let key_on = on(&key, "state")?;
         let gap_on = on(&gap, "state")?;
-        let supported = support(&drawer, &riser)?;
-        let head_ok = compatible_head(&head, power_w)?;
-        if carriage(&head)? {
-            return Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED));
+        let blade = tool.carriage_blade();
+        self.require_module(&head, blade, revoked, authorize)?;
+        // The blades need the baseplate under the material; on the riser it
+        // would lie out of their reach.
+        if blade.is_some() && !on(&drawer, "state")? {
+            return Err(ProcessPreflightError::Refused("baseplate_required"));
         }
+        let supported = support(&drawer, &riser)?;
+        let head_ok = blade.is_some() || compatible_head(&head, power_w)?;
         // The other laser, swapped in since the connection.
         if !head_ok && ready_laser_power_w(&head)?.is_some() {
             return Err(ProcessPreflightError::Refused("module_changed"));
