@@ -425,3 +425,22 @@ fn every_translation_is_used_and_keeps_its_values() {
     }
     assert!(unused.is_empty(), "no longer in the sources: {unused:#?}");
 }
+
+/// Score fires the laser and Mark area does not, and French uses "marquer"
+/// for both, so every text about Score says "contour" too.
+#[test]
+fn french_never_confuses_score_with_mark_area() {
+    let texts: BTreeMap<String, String> = serde_json::from_str(FRENCH_JSON).unwrap();
+    let mut scored = 0;
+    for (english, french) in &texts {
+        let mut words = english.split(|c: char| !c.is_alphabetic());
+        if words.any(|word| matches!(word, "Score" | "score" | "scored")) {
+            scored += 1;
+            assert!(french.contains("contour"), "{english:?}: {french:?}");
+        }
+        if english.contains("Mark area") {
+            assert!(!french.contains("contour"), "{english:?}: {french:?}");
+        }
+    }
+    assert!(scored > 20, "{scored}");
+}
