@@ -999,6 +999,8 @@ fn validate_archive(raw: &[u8]) -> Result<(), String> {
         "1-medium-hot_pan_gcode.txt",
         "1-bold-hot_pan_gcode.txt",
         "1-passive_knife_gcode.txt",
+        "1-active_cut_gcode.txt",
+        "1-active_disc_gcode.txt",
         "1-Office brush 1 black-brush_gcode.txt",
     ];
     if names.len() != 2
@@ -1228,6 +1230,7 @@ fn startup_trace(r: &Value) -> Option<Value> {
                         "drawer",
                         "airassist",
                         "workhead_ID",
+                        "knife_head",
                         "adsorption_mat",
                         "position",
                         "crossred_Offset",

@@ -40,9 +40,13 @@ The operator CLI also has `pause`, `resume`, `stop`, `reset`, `shutdown` and
 numeric XY and focused arrow-key movement (1 mm, Shift 10 mm), material
 Distance, physical Start/Pause/Resume/Stop, clock advance and a communications
 log. It displays confirmed model state; refused moves do not move the marker.
-Laser module (10 W or 20 W) and Accessory (none, drawing pen, fine-point blade or
-hot foil pen) choose what the machine reports as fitted; they cannot change during
-a job, and a connected app reads the laser's power again only when it reconnects.
+Module (10 W or 20 W laser, or the multi-function carriage with a cutting or rotary
+blade) and Accessory (none, drawing pen, fine-point blade or hot foil pen) choose
+what the machine reports as fitted; they cannot change during a job, and a connected
+app reads the module again only when it reconnects. The `workhead_ID` read gives code
+29 for the carriage whatever it holds; `knife_head` with `get_sync` gives the blade's
+own code. With the carriage, Home and movement work and automatic Distance is
+refused. The zero laser power in its identity is a model, not an observation.
 Movement is refused while automatic Distance owns the carriage. Start requires
 an appropriately prepared job. Controls do not simulate physical laser output.
 

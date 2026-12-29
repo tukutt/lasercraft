@@ -134,7 +134,12 @@ impl Render for ButtonHint {
 }
 
 /// Codes the machine reports for what is fitted on each side of the head.
-const LASER_MODULES: [(u64, &str); 2] = [(15, "10 W"), (3, "20 W")];
+const MODULES: [(u64, &str); 4] = [
+    (15, "10 W laser"),
+    (3, "20 W laser"),
+    (23, "Cutting blade"),
+    (24, "Rotary blade"),
+];
 const ACCESSORIES: [(u64, &str); 4] = [
     (41, "None"),
     (42, "Drawing pen"),
@@ -1856,7 +1861,7 @@ impl Render for OperatorUi {
                     .gap_x(px(20.))
                     .gap_y(px(6.))
                     .pb(px(6.))
-                    .child(self.head_choices("Laser module", "driving", &LASER_MODULES, cx))
+                    .child(self.head_choices("Module", "driving", &MODULES, cx))
                     .child(self.head_choices("Accessory", "drived", &ACCESSORIES, cx)),
             )
             .child(

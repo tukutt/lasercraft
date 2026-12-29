@@ -17,6 +17,11 @@ const CIRCLE_SCHEMA: &str = "lasercraft.simulator.marking.v2";
 const CIRCLE_ROUTE: &str = "/simulator/marking/v2";
 /// The head code of the 10 W laser module; the 20 W module reports 3.
 const TEN_WATT_HEAD: u64 = 15;
+/// The multi-function carriage as the head read names it, whatever tool it
+/// holds, and the tools a second read tells apart: foil transfer tip, cutting
+/// blade and rotary blade.
+const CARRIAGE_HEAD: u64 = 29;
+const CARRIAGE_TOOLS: std::ops::RangeInclusive<u64> = 22..=24;
 
 fn err(s: &str) -> String {
     s.to_owned()
@@ -228,7 +233,7 @@ impl Machine {
             "machine_lock_locked":true,"photo_calibration_value":"",
             "process_accessories":{"gap_closed":true,"drawer_closed":true,"heighten_present":false,"heighten_door_closed":false,"smoking_fan_present":true},
             "startup_homing":{"interrupted":false,"active":false},"home":null,"laser_serial":"SIMULATOR-LASER-20W",
-            "calibration_points":{"Zcontrol":{"1":{"X":0.0,"Y":0.0,"Z":0.0},"2":{"X":0.0,"Y":0.0,"Z":0.0},"3":{"X":0.0,"Y":0.0,"Z":0.0},"4":{"X":0.0,"Y":0.0,"Z":0.0}},"drivingLaser":{"1":{"X":1.0,"Y":2.0,"Z":5.0},"2":{"X":3.0,"Y":4.0,"Z":15.0}}},
+            "calibration_points":{"Zcontrol":{"1":{"X":0.0,"Y":0.0,"Z":0.0},"2":{"X":0.0,"Y":0.0,"Z":0.0},"3":{"X":0.0,"Y":0.0,"Z":0.0},"4":{"X":0.0,"Y":0.0,"Z":0.0}},"drivingLaser":{"1":{"X":1.0,"Y":2.0,"Z":5.0},"2":{"X":3.0,"Y":4.0,"Z":15.0}},"drivingCut":{"1":{"X":0.0,"Y":0.0,"Z":0.0},"3":{"X":0.0,"Y":0.0,"Z":0.0},"4":{"X":0.0,"Y":0.0,"Z":0.0}}},
             "interlock":true,"transfer":null,"frame_preflight":null,"finish_at":null,"remaining":null,"fault":null,"marking":null,"point_event":null,
             "automatic_distance":null,"auto_guards":{"idle":true,"homed":true,"usb_key":true,"gap_allowed":true,"support_allowed":true},
             "auto_attitude":0,"auto_probe":{"value":298.3,"error":0},"auto_fault":null,"auto_probe_hold":false,"auto_probe_released":false
@@ -384,7 +389,7 @@ impl Machine {
             && (accessories["drawer_closed"] == true
                 || accessories["heighten_present"] == true
                     && accessories["heighten_door_closed"] == true)
-            && laser_head_ready(&self.state["head"])
+            && (laser_head_ready(&self.state["head"]) || carriage_ready(&self.state["head"]))
     }
     pub fn firmware_busy(&self) -> bool {
         let s = &self.state;
@@ -1455,7 +1460,7 @@ impl Machine {
             }
             if route == "/v1/device/machineInfo" && *p == json!({}) && *d == json!({}) {
                 return Ok(
-                    json!({"machineType":"M1 Ultra","laserPower":if self.state["head"]["driving"]==TEN_WATT_HEAD{10.0}else{20.0},"laserType":"ACTIVE_LASER","deviceCode":"ZH009","deviceName":"Lasercraft M1 Ultra simulator","deviceId":"lasercraft-simulator","sn":"SIMULATOR-M1-ULTRA-0001","uuid":"","machineSubType":"","mac":"","ip":{"wlan0-ip":self.advertise_address,"usb0-ip":"","eth0-0-ip":""},"firmware":{"package_version":self.state["installed_firmware"],"version":{},"buildTime":"","modules":[],"accessories":{"airassistV2_app":self.state["air_pump_v2_firmware"],"airassist_app":""}}}),
+                    json!({"machineType":"M1 Ultra","laserPower":laser_power_w(&self.state["head"]),"laserType":"ACTIVE_LASER","deviceCode":"ZH009","deviceName":"Lasercraft M1 Ultra simulator","deviceId":"lasercraft-simulator","sn":"SIMULATOR-M1-ULTRA-0001","uuid":"","machineSubType":"","mac":"","ip":{"wlan0-ip":self.advertise_address,"usb0-ip":"","eth0-0-ip":""},"firmware":{"package_version":self.state["installed_firmware"],"version":{},"buildTime":"","modules":[],"accessories":{"airassistV2_app":self.state["air_pump_v2_firmware"],"airassist_app":""}}}),
                 );
             }
             if route == "/v1/device/runtime-infos" && *p == json!({}) && *d == json!({}) {
@@ -1566,10 +1571,20 @@ impl Machine {
                             );
                         }
                         "workhead_ID" if *p == json!({"type":"workhead_ID"}) => {
-                            return Ok(self.state["head"].clone());
+                            let mut head = self.state["head"].clone();
+                            if is_carriage(&head) {
+                                head["driving"] = json!(CARRIAGE_HEAD);
+                            }
+                            return Ok(head);
                         }
                         _ => {}
                     }
+                }
+                if *p == json!({"type":"knife_head"}) && *d == json!({"action":"get_sync"}) {
+                    if !is_carriage(&self.state["head"]) {
+                        return Err(err("no multi-function carriage"));
+                    }
+                    return Ok(json!({"driving":self.state["head"]["driving"]}));
                 }
                 if *p == json!({"type":"airassist"}) && *d == json!({}) {
                     return Ok(json!({"state":self.state["air_assist"]["state"]}));
@@ -1953,6 +1968,29 @@ fn laser_head_ready(head: &Value) -> bool {
         && (41..=44).contains(&head["drived"].as_i64().unwrap_or_default())
 }
 
+/// The multi-function carriage in place of the laser module.
+fn is_carriage(head: &Value) -> bool {
+    head["driving"]
+        .as_u64()
+        .is_some_and(|code| code == CARRIAGE_HEAD || CARRIAGE_TOOLS.contains(&code))
+}
+
+fn carriage_ready(head: &Value) -> bool {
+    is_carriage(head) && head["drivingLock"] == 1 && head["drivingError"] == 0
+}
+
+/// The power the machine gives with its identity. Zero with the carriage
+/// fitted is a model: a real machine was not read in that state.
+fn laser_power_w(head: &Value) -> f64 {
+    if is_carriage(head) {
+        0.0
+    } else if head["driving"] == TEN_WATT_HEAD {
+        10.0
+    } else {
+        20.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2279,6 +2317,50 @@ mod tests {
                 .unwrap_err(),
             "vendor Distance order/owner"
         );
+    }
+
+    #[test]
+    fn the_carriage_is_named_by_its_own_read_and_moves_but_does_not_measure() {
+        let owner = ("client".to_owned(), 1);
+        let mut machine = Machine::new("127.0.0.1");
+        let read = |machine: &mut Machine, kind: &str, action: &str| {
+            let r = request(
+                "GET",
+                "/v1/peripheral/param",
+                json!({"type":kind}),
+                json!({"action":action}),
+            );
+            machine.instruction(&r, true, &owner, false)
+        };
+        assert!(read(&mut machine, "knife_head", "get_sync").is_err());
+        machine
+            .operator(&json!({"action":"move","units":"mm","x":30,"y":20}))
+            .unwrap();
+        for tool in [23, 24] {
+            let head = json!({"driving":tool,"drived":41,"drivingLock":1,"drivingError":0});
+            machine
+                .operator(&json!({"action":"head","value":head}))
+                .unwrap();
+            let fitted = read(&mut machine, "workhead_ID", "get").unwrap();
+            assert_eq!(fitted["driving"], CARRIAGE_HEAD);
+            assert_eq!(
+                read(&mut machine, "knife_head", "get_sync"),
+                Ok(json!({"driving":tool}))
+            );
+        }
+        let go_to = |params, wait: u64, x: f64| {
+            request(
+                "PUT",
+                "/v1/laser-head/parameter",
+                params,
+                json!({"action":"go_to","waitTime":wait,"f":8400,"x":x,"y":20}),
+            )
+        };
+        let touch = go_to(json!({"canOpenGap":false}), 2000, 13.5);
+        assert!(machine.instruction(&touch, true, &owner, false).is_err());
+        let jog = go_to(json!({}), 1000, 40.0);
+        machine.instruction(&jog, true, &owner, false).unwrap();
+        assert_eq!(machine.state["position"]["X"], 40.0);
     }
 
     #[test]
