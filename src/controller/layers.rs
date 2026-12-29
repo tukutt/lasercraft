@@ -154,7 +154,13 @@ impl Controller {
                 }
             }
         }
-        if !ids.iter().any(|id| next.vector_operation(*id).is_some()) {
+        let shapes = ids.iter().any(|id| next.vector_operation(*id).is_some());
+        let printed: Vec<u64> = (ids.iter().copied())
+            .filter(|id| next.image_print_layer(*id).is_some())
+            .collect();
+        if !printed.is_empty() && (!shapes || next.layer_tool(layer).prints()) {
+            next.print_images(&printed, Some(layer))?;
+        } else if !shapes {
             return Err(CompositionError::validation("Select vector objects"));
         }
         // A new colour that keeps the object's settings keeps their material.

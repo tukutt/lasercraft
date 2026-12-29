@@ -37,6 +37,8 @@ pub enum RasterError {
     InvalidSvg,
     #[error("This SVG draws nothing on its page")]
     EmptySvg,
+    #[error("Every colour is in use: free one for a print layer")]
+    NoPrintLayer,
 }
 impl crate::ErrorCode for RasterError {
     fn code(&self) -> &'static str {
@@ -51,6 +53,7 @@ impl crate::ErrorCode for RasterError {
             Self::RasterProcessingNotImplemented => "raster_processing_not_implemented",
             Self::InvalidSvg => "invalid_svg_picture",
             Self::EmptySvg => "empty_svg_picture",
+            Self::NoPrintLayer => "no_print_layer",
         }
     }
 }

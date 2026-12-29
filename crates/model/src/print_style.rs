@@ -1,8 +1,9 @@
 //! How an object is printed: the colours of a shape or a text, and the colour
 //! layer an image is printed with. It belongs to the object and is kept apart
 //! from the layer's colour, which only says which tool makes the layer.
-use crate::layers::validate_layer_number;
+use crate::layers::{DEFAULT_LAYER, LAYER_COUNT, Layer, validate_layer_number};
 use crate::model::{Document, DocumentError, Shape};
+use crate::tool::Tool;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -49,6 +50,60 @@ impl schemars::JsonSchema for PrintColour {
     fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"})
     }
+}
+
+/// A colour, or `none` to print nothing there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum PrintChoice {
+    None,
+    Colour(PrintColour),
+}
+impl From<Option<PrintColour>> for PrintChoice {
+    fn from(colour: Option<PrintColour>) -> Self {
+        colour.map_or(Self::None, Self::Colour)
+    }
+}
+impl From<PrintChoice> for Option<PrintColour> {
+    fn from(choice: PrintChoice) -> Self {
+        match choice {
+            PrintChoice::None => None,
+            PrintChoice::Colour(colour) => Some(colour),
+        }
+    }
+}
+impl From<PrintChoice> for String {
+    fn from(choice: PrintChoice) -> Self {
+        Option::from(choice).map_or_else(|| "none".into(), PrintColour::into)
+    }
+}
+impl TryFrom<String> for PrintChoice {
+    type Error = &'static str;
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        if text == "none" {
+            return Ok(Self::None);
+        }
+        PrintColour::try_from(text).map(Self::Colour)
+    }
+}
+impl schemars::JsonSchema for PrintChoice {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "PrintChoice".into()
+    }
+    fn inline_schema() -> bool {
+        true
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({"type": "string", "pattern": "^(none|#[0-9A-Fa-f]{6})$"})
+    }
+}
+
+/// A change of print colours; what is left out stays as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PrintColoursEdit {
+    pub fill: Option<PrintChoice>,
+    pub line: Option<PrintChoice>,
+    pub line_width_mm: Option<f64>,
 }
 
 pub const MIN_LINE_MM: f64 = 0.05;
@@ -127,6 +182,105 @@ impl Document {
             .and_then(|style| style.paint)
             .unwrap_or_else(|| PrintPaint::default_for(shape))
     }
+    /// Change the colours the shapes and texts among `ids` print in.
+    pub fn edit_print_colours(
+        &mut self,
+        ids: &[u64],
+        edit: &PrintColoursEdit,
+    ) -> Result<(), DocumentError> {
+        let mut found = false;
+        for at in 0..self.shapes.len() {
+            let shape = &self.shapes[at];
+            let id = shape.id();
+            if !ids.contains(&id) || matches!(shape, Shape::Bitmap { .. }) {
+                continue;
+            }
+            found = true;
+            let mut paint = self.print_paint(shape);
+            if let Some(fill) = edit.fill {
+                paint.fill = fill.into();
+            }
+            if let Some(line) = edit.line {
+                paint.line = line.into();
+            }
+            if let Some(width) = edit.line_width_mm {
+                paint.line_width_mm = width;
+            }
+            paint.validate()?;
+            let style = (paint != PrintPaint::default_for(shape)).then_some(PrintStyle {
+                shape_id: id,
+                layer: None,
+                paint: Some(paint),
+            });
+            self.set_print_style(&[id], style);
+        }
+        if found {
+            Ok(())
+        } else {
+            Err("Select a shape or a text to choose its print colours".into())
+        }
+    }
+
+    fn images_in(&self, ids: &[u64]) -> Result<Vec<u64>, DocumentError> {
+        let images: Vec<u64> = (self.shapes.iter())
+            .filter(|shape| matches!(shape, Shape::Bitmap { .. }) && ids.contains(&shape.id()))
+            .map(Shape::id)
+            .collect();
+        if images.is_empty() {
+            return Err("Select an image".into());
+        }
+        Ok(images)
+    }
+
+    /// Put the images among `ids` on a layer that prints: `layer`, or the first
+    /// one there is. A colour not in use yet becomes an Inkjet layer, first in
+    /// the list, since a print has to come before the cut that frees it. It is
+    /// not the first colour while another is free: new shapes go there, and an
+    /// outline to cut would be printed.
+    pub fn print_images(&mut self, ids: &[u64], layer: Option<u8>) -> Result<(), DocumentError> {
+        let images = self.images_in(ids)?;
+        self.list_layers();
+        let prints = |entry: &&Layer| entry.tool.prints();
+        let used = |layer: u8| self.layers.iter().any(|entry| entry.layer == layer);
+        let layer = match layer {
+            Some(layer) => layer,
+            None => (self.layers.iter().find(prints).map(|entry| entry.layer))
+                .or_else(|| {
+                    (1..=LAYER_COUNT)
+                        .filter(|layer| *layer != DEFAULT_LAYER)
+                        .chain([DEFAULT_LAYER])
+                        .find(|layer| !used(*layer))
+                })
+                .ok_or("No colour is free for a print layer")?,
+        };
+        validate_layer_number(layer)?;
+        let new = !used(layer);
+        if !new && !self.layer_tool(layer).prints() {
+            return Err("An image goes only on a layer with the Inkjet tool".into());
+        }
+        let style = PrintStyle {
+            shape_id: 0,
+            layer: Some(layer),
+            paint: None,
+        };
+        self.set_print_style(&images, Some(style));
+        self.list_layers();
+        if new && let Some(at) = self.layers.iter().position(|entry| entry.layer == layer) {
+            let mut entry = self.layers.remove(at);
+            entry.tool = Tool::Inkjet;
+            self.layers.insert(0, entry);
+        }
+        Ok(())
+    }
+
+    /// Give the images among `ids` back to the laser.
+    pub fn engrave_images(&mut self, ids: &[u64]) -> Result<(), DocumentError> {
+        let images = self.images_in(ids)?;
+        self.set_print_style(&images, None);
+        self.list_layers();
+        Ok(())
+    }
+
     /// The layer an image is on, if it was put on one.
     pub fn image_layer(&self, id: u64) -> Option<u8> {
         self.print_style(id).and_then(|style| style.layer)
@@ -286,6 +440,55 @@ mod tests {
         d.set_print_style(&[4], None);
         d.sync_layers(&prev);
         assert!(d.layer(7).is_none());
+        // Printed: on a new layer, first, and no longer laser work.
+        d.print_images(&[1, 4], None).unwrap();
+        let layer = d.image_print_layer(4).unwrap();
+        assert_eq!((d.layers[0].layer, d.layers[0].tool), (layer, Tool::Inkjet));
+        assert_eq!(d.tool_runs()[0].layers, [layer]);
+        assert!(!d.tool_runs().iter().any(|run| run.images));
+        assert!(d.print_images(&[4], Some(1)).is_err(), "a laser layer");
+        assert!(d.print_images(&[1], None).is_err(), "not an image");
+        // The next one joins it, and the laser takes them back.
+        d.print_images(&[4], None).unwrap();
+        assert_eq!(d.image_print_layer(4), Some(layer));
+        d.engrave_images(&[4]).unwrap();
+        assert_eq!(d.tool_runs(), before);
+        d.validate().unwrap();
+    }
+
+    #[test]
+    fn an_edit_changes_only_what_it_names_and_the_default_is_not_kept() {
+        let mut d = document();
+        let blue = PrintChoice::Colour(PrintColour::new(0x0000ff));
+        let line = PrintColoursEdit {
+            line: Some(blue),
+            line_width_mm: Some(1.),
+            ..Default::default()
+        };
+        d.edit_print_colours(&[1], &line).unwrap();
+        let paint = d.print_paint(&d.shapes[0]);
+        assert_eq!(
+            (paint.fill, paint.line_width_mm),
+            (Some(PrintColour::BLACK), 1.)
+        );
+        assert_eq!(PrintChoice::from(paint.line), blue);
+        let back = PrintColoursEdit {
+            line: Some(PrintChoice::None),
+            line_width_mm: Some(DEFAULT_LINE_MM),
+            ..Default::default()
+        };
+        d.edit_print_colours(&[1], &back).unwrap();
+        assert_eq!(d, document());
+        let wide = PrintColoursEdit {
+            line_width_mm: Some(50.),
+            ..Default::default()
+        };
+        assert!(d.edit_print_colours(&[1], &wide).is_err());
+        assert!(d.edit_print_colours(&[9], &line).is_err());
+        assert_eq!(
+            serde_json::to_string(&PrintChoice::None).unwrap(),
+            "\"none\""
+        );
     }
 
     #[test]

@@ -57,6 +57,31 @@ pub fn design_path(
     path.build().map_err(|error| error.to_string())
 }
 
+/// The printed outline of `contours`, `width` pixels wide.
+pub fn printed_line(
+    contours: &[Vec<Point>],
+    width: f32,
+    viewport: Viewport,
+    origin: gpui_kit::Point<gpui_kit::Pixels>,
+) -> Option<gpui_kit::Path> {
+    use gpui_kit::{PathBuilder, point, px};
+    let mut path = PathBuilder::stroke(px(width.max(0.5)));
+    for contour in contours {
+        for (at, corner) in contour.iter().enumerate() {
+            let corner = point(
+                origin.x + px(viewport.x(corner.x)),
+                origin.y + px(viewport.y(corner.y)),
+            );
+            if at == 0 {
+                path.move_to(corner);
+            } else {
+                path.line_to(corner);
+            }
+        }
+    }
+    path.build().ok()
+}
+
 #[derive(Clone, Debug)]
 pub struct Outline {
     pub image: Option<std::sync::Arc<gpui_kit::RenderImage>>,
@@ -103,7 +128,9 @@ impl Geometry {
         Self::build(document, |shape| {
             let id = shape.id();
             (shapes.get(&id) == Some(&shape)
-                && previous.vector_assignment(id).ok() == document.vector_assignment(id).ok())
+                && previous.vector_assignment(id).ok() == document.vector_assignment(id).ok()
+                && previous.image_print_layer(id).is_some()
+                    == document.image_print_layer(id).is_some())
             .then(|| outlines.get(&id).copied().cloned())
             .flatten()
         })
@@ -265,8 +292,10 @@ impl Geometry {
                         ..
                     } = shape
                     {
-                        if engrave.mode != lasercraft::raster::BitmapMode::Grayscale
-                            || engrave.adjust != Default::default()
+                        // A printed picture keeps its own colours.
+                        if document.image_print_layer(shape.id()).is_none()
+                            && (engrave.mode != lasercraft::raster::BitmapMode::Grayscale
+                                || engrave.adjust != Default::default())
                         {
                             // Show what will be engraved: the processed grid.
                             lasercraft::raster_preprocess::preprocess_affine(

@@ -231,6 +231,7 @@ mod prepared_archive;
 mod prepared_view;
 #[path = "primitive_authoring.rs"]
 mod primitive_authoring;
+mod print_choices;
 #[path = "process_preparation_conformance.rs"]
 mod process_preparation_conformance;
 #[path = "process_settings_patch.rs"]

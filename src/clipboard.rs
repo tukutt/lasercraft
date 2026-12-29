@@ -208,6 +208,7 @@ impl ClipboardFragment {
                 .processing_settings
                 .iter()
                 .any(|p| p.layer == entry.layer)
+                || (artwork.print_styles.iter()).any(|style| style.layer == Some(entry.layer))
         });
         let result = Self {
             content_id: uuid()?,

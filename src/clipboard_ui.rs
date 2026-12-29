@@ -192,6 +192,7 @@ impl Studio {
             .chain(self.sheets.input.iter())
             .chain(self.object_tree.input.iter())
             .chain(self.size_field.iter().map(|field| &field.input))
+            .chain(self.print_fields.iter().flat_map(|fields| fields.inputs()))
             .chain(
                 self.construction_panel
                     .iter()

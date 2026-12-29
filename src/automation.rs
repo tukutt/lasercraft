@@ -1101,6 +1101,25 @@ fn run_labelled_command(
                 json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
             )
         }
+        Command::SetPrintColours(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let edit = crate::print_style::PrintColoursEdit {
+                fill: args.fill,
+                line: args.line,
+                line_width_mm: args.line_width_mm,
+            };
+            let changed = controller.set_print_colours(&args.targets, &edit)?;
+            Ok(
+                json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
+            )
+        }
+        Command::SetImagesPrinted(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let changed = controller.set_images_printed(&args.targets, args.printed, args.layer)?;
+            Ok(
+                json!({"changed":changed,"document":controller.document(),"vector_state":controller.vector_state()}),
+            )
+        }
         Command::AlignToMarks(args) => {
             let (changed, fit) =
                 controller.align_to_marks(args.design, args.measured, args.scale)?;
@@ -1255,7 +1274,8 @@ fn run_labelled_command(
                 crate::raster::BitmapImportOptions {
                     width_mm: args.width_mm
                 },
-                args.unit_profile.unwrap_or_default()
+                args.unit_profile.unwrap_or_default(),
+                args.printed
             )?))
         }
         Command::CommonEngraveSettings(args) => {

@@ -931,6 +931,8 @@ impl SessionState {
                 | Command::PatchTargetsPenSettings(_)
                 | Command::SetObjectState(_)
                 | Command::SetPowerScale(_)
+                | Command::SetPrintColours(_)
+                | Command::SetImagesPrinted(_)
                 | Command::AlignToMarks(_)
                 | Command::CheckMarks(_)
                 | Command::SelectSame(_)

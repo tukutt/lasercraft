@@ -346,6 +346,11 @@ impl Studio {
                     self.file_action_blocker(FileAction::Import).is_none(),
                 ),
                 (
+                    "Import to print in colour…",
+                    "import-print",
+                    self.file_action_blocker(FileAction::ImportPrint).is_none(),
+                ),
+                (
                     "Export…",
                     "export",
                     self.file_action_blocker(FileAction::Export).is_none(),
@@ -776,6 +781,7 @@ impl Studio {
             "save" => self.file_request(FileAction::Save, cx),
             "save-as" => self.file_request_with_mode(FileAction::Save, true, cx),
             "import" => self.file_request(FileAction::Import, cx),
+            "import-print" => self.file_request(FileAction::ImportPrint, cx),
             "templates" => self.open_templates(window, cx),
             "export" => self.open_export_dialog(window, cx),
             "wood" => {

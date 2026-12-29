@@ -88,6 +88,7 @@ mod prepared_preview_ui;
 mod preview_ui;
 mod primitive_ui;
 mod print_cut_ui;
+mod print_ui;
 mod process_flow_ui;
 mod process_page_ui;
 mod process_scrub_ui;
@@ -1190,6 +1191,8 @@ enum Scene {
 enum FileAction {
     Import,
     ImportBitmap,
+    /// An SVG or an image with its own colours, on an Inkjet layer.
+    ImportPrint,
     ImportBedPhoto,
     Close,
     Open,
@@ -1598,6 +1601,7 @@ struct Studio {
     /// The selected line's length and direction.
     line_fields: Option<shape_options_ui::LineFields>,
     power_scale_field: Option<length_field_ui::LengthField>,
+    print_fields: Option<print_ui::PrintFields>,
     layer_names: layer_names_ui::LayerNames,
     /// The saved colour defaults, laser module and materials last shown.
     layer_facts: LayerFacts,
@@ -2147,6 +2151,7 @@ impl Studio {
             number_steps: Default::default(),
             line_fields: None,
             power_scale_field: None,
+            print_fields: None,
             layer_names: Default::default(),
             layer_facts: Default::default(),
             layer_operations: Default::default(),
@@ -3645,7 +3650,10 @@ impl Studio {
             self.message = Notice::info(reason);
             return;
         }
-        let guard = if matches!(action, FileAction::Import | FileAction::ImportBitmap) {
+        let guard = if matches!(
+            action,
+            FileAction::Import | FileAction::ImportBitmap | FileAction::ImportPrint
+        ) {
             self.import_guard()
         } else {
             self.guard()
@@ -4413,6 +4421,7 @@ impl Render for Studio {
         self.ensure_corner_input(window, cx);
         self.ensure_line_fields(window, cx);
         self.ensure_power_scale_field(window, cx);
+        self.ensure_print_fields(window, cx);
         self.ensure_layer_name(window, cx);
         self.ensure_operation_editor(window, cx);
         self.ensure_arc_fields(window, cx);

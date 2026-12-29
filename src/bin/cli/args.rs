@@ -161,6 +161,18 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "object",
+        "set-print-colours",
+        "set_print_colours",
+        "Choose the colours shapes and texts print in on an inkjet layer",
+    ),
+    (
+        "object",
+        "set-images-printed",
+        "set_images_printed",
+        "Print images in colour, or give them back to the laser",
+    ),
+    (
+        "object",
         "align-to-marks",
         "align_to_marks",
         "Print and Cut: move the design onto two points marked on the material",
