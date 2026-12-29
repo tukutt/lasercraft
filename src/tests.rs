@@ -901,7 +901,8 @@ fn message_area_clears_success_but_keeps_errors_until_dismissed_or_superseded() 
     assert!(studio.expire_message(serial));
     assert_eq!(studio.message_area_text(), None);
 
-    studio.message = Notice::error("Unsupported image: use a still PNG, JPEG or WebP image");
+    studio.message =
+        Notice::error("Unsupported image: use a PNG, JPEG, WebP, BMP, GIF or TIFF image");
     assert_eq!(studio.observe_message(), None, "errors persist");
     assert!(!studio.expire_message(serial));
     assert!(studio.message_area_text().is_some());

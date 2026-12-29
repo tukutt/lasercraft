@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-200 tools (* marks a required argument), full list sha256 50f45b349511139200fc995bfd6ffa039e32d945be14d48f1d32464ff1773072
+200 tools (* marks a required argument), full list sha256 6a5af0187a1270c3dc177c94b5c2d5e7cc4850999042914202aac2693e3ea5aa
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -305,10 +305,10 @@ annotations: none
 schema sha256: 5bb7620b687c561c
 
 ## import_bitmap_file
-Import a PNG, JPEG or WebP image as retained editable artwork with one undo step; returns bounded asset metadata.
+Import a PNG, JPEG, WebP, BMP, GIF (first frame) or TIFF image as retained editable artwork with one undo step; returns bounded asset metadata.
 arguments: path*, width_mm
 annotations: none
-schema sha256: 7e67092ab43b28b6
+schema sha256: d22ceb9a3110eed2
 
 ## set_engrave_settings
 Set retained Engrave settings for bitmap targets atomically. This does not generate or run a job.

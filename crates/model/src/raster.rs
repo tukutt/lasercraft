@@ -17,7 +17,7 @@ pub const MAX_RETAINED_BYTES: usize = 1024 * 1024 * 1024;
 pub enum RasterError {
     #[error("Invalid bitmap data or settings")]
     Invalid,
-    #[error("Unsupported image: use a still PNG, JPEG or WebP image")]
+    #[error("Unsupported image: use a PNG, JPEG, WebP, BMP, GIF or TIFF image")]
     Unsupported,
     #[error("Bitmap resource limit reached; reduce image size or retained history")]
     ResourceLimit,
@@ -651,21 +651,20 @@ pub fn canonical_import_png(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, 
         rgba.as_raw(),
     )?))
 }
-/// Decode a still PNG, JPEG or WebP of at most `max_pixels`, upright by its
-/// orientation tag, allocating at most `max_alloc` bytes.
+/// Decode a PNG, JPEG, WebP, BMP, GIF (its first frame) or TIFF (its first
+/// page) of at most `max_pixels`, upright by its orientation tag, allocating at
+/// most `max_alloc` bytes.
 pub(crate) fn decode_still(
     bytes: &[u8],
     max_pixels: usize,
     max_alloc: u64,
 ) -> Result<image::DynamicImage, RasterError> {
+    use image::ImageFormat::{Bmp, Gif, Jpeg, Png, Tiff, WebP};
     let format = image::guess_format(bytes).map_err(|_| RasterError::Unsupported)?;
-    if !matches!(
-        format,
-        image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP
-    ) {
+    if !matches!(format, Png | Jpeg | WebP | Bmp | Gif | Tiff) {
         return Err(RasterError::Unsupported);
     }
-    if format == image::ImageFormat::WebP {
+    if format == WebP {
         validate_webp_container(bytes)?;
         if image::codecs::webp::WebPDecoder::new(Cursor::new(bytes))
             .map_err(image_error)?
@@ -1034,6 +1033,74 @@ mod image_import_tests {
         let mut output = Cursor::new(Vec::new());
         image.write_to(&mut output, format).unwrap();
         output.into_inner()
+    }
+    #[test]
+    fn bmp_gif_and_tiff_open_with_the_same_colours_as_png() {
+        use image::ImageFormat::{Bmp, Gif, Png, Tiff};
+        for (format, alpha) in [(Bmp, 255), (Tiff, 90), (Tiff, 255), (Gif, 255)] {
+            let png = canonical_import_png(&encoded(format, alpha))
+                .unwrap()
+                .into_owned();
+            let asset = decode_png(&png).unwrap();
+            let same = decode_png(&encoded(Png, alpha)).unwrap();
+            assert_eq!(asset.rgba_bytes(), same.rgba_bytes(), "{format:?}");
+            assert_eq!((asset.info.pixel_width, asset.info.pixel_height), (12, 8));
+        }
+        assert_eq!(
+            canonical_import_png(b"farbfeld\0\0\0\x01\0\0\0\x01\0\0\0\0\0\0\0\0"),
+            Err(RasterError::Unsupported)
+        );
+    }
+    #[test]
+    fn a_moving_gif_gives_its_first_frame_with_clear_parts_clear() {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+            for red in [200, 10] {
+                let mut picture = image::RgbaImage::from_pixel(6, 4, image::Rgba([red, 0, 0, 255]));
+                picture.put_pixel(2, 1, image::Rgba([0, 0, 0, 0]));
+                encoder.encode_frame(image::Frame::new(picture)).unwrap();
+            }
+        }
+        let asset = decode_png(&canonical_import_png(&bytes).unwrap()).unwrap();
+        let pixels = asset.rgba_bytes().as_chunks::<4>().0;
+        assert_eq!(pixels[0], [200, 0, 0, 255]);
+        assert_eq!(pixels[6 + 2][3], 0);
+    }
+    #[test]
+    fn forged_bmp_gif_and_tiff_sizes_are_refused_before_decoding() {
+        use image::ImageFormat::{Bmp, Gif, Tiff};
+        // Side lengths of 65535 in otherwise valid small files.
+        let mut bmp = encoded(Bmp, 255);
+        bmp[18..22].copy_from_slice(&65535u32.to_le_bytes());
+        let mut gif = encoded(Gif, 255);
+        gif[6..8].copy_from_slice(&u16::MAX.to_le_bytes());
+        for bytes in [bmp, gif] {
+            assert_eq!(
+                canonical_import_png(&bytes),
+                Err(RasterError::ResourceLimit)
+            );
+        }
+        // A frame far larger than the GIF's own size.
+        let mut gif = encoded(Gif, 255);
+        let frame = gif
+            .windows(5)
+            .position(|w| w == [0x2c, 0, 0, 0, 0])
+            .unwrap();
+        for at in [frame + 5, frame + 7] {
+            gif[at..at + 2].copy_from_slice(&u16::MAX.to_le_bytes());
+        }
+        assert!(canonical_import_png(&gif).is_err());
+        // Cut short or damaged anywhere: refused or read, never a panic.
+        for format in [Bmp, Gif, Tiff] {
+            let whole = encoded(format, 255);
+            assert!(canonical_import_png(&whole[..whole.len() / 2]).is_err());
+            for at in 0..whole.len() {
+                let mut damaged = whole.clone();
+                damaged[at] ^= 0xff;
+                let _ = canonical_import_png(&damaged);
+            }
+        }
     }
     #[test]
     fn webp_chunk_declarations_are_bounded_before_metadata_decoding() {

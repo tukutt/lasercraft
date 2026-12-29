@@ -2,6 +2,22 @@
 use super::*;
 
 impl Studio {
+    /// Import the first of the files dropped on the design.
+    pub(super) fn import_dropped(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        let Some(path) = paths.paths().first().cloned() else {
+            return;
+        };
+        self.cancel_clipboard();
+        self.cancel_process_intent();
+        self.process_tip_open = None;
+        if let Some(reason) = self.file_action_blocker(FileAction::Import) {
+            self.message = Notice::info(reason);
+        } else {
+            let guard = self.import_guard();
+            self.accept_file_choice(FileAction::Import, guard, Some(path), cx);
+        }
+        cx.notify();
+    }
     pub(super) fn file_request_admitted(
         &mut self,
         action: FileAction,
@@ -82,46 +98,27 @@ impl Studio {
         if self.pending_file_choice.is_some() || self.file_busy {
             return;
         }
-        if matches!(action, FileAction::Import | FileAction::ImportBitmap)
-            && path.as_deref().is_some_and(|path| {
-                path.extension().is_none_or(|extension| {
-                    !file_dialog_ui::IMPORT_EXTENSIONS
-                        .iter()
-                        .any(|format| extension.eq_ignore_ascii_case(format))
-                })
-            })
-        {
-            self.message = Notice::info("Choose an SVG, DXF, PDF, AI, PNG, JPEG or WebP file");
-            return;
-        }
-        if action == FileAction::ImportBedPhoto
-            && path.as_deref().is_some_and(|path| {
-                path.extension().is_none_or(|extension| {
-                    !["png", "jpg", "jpeg", "webp"]
-                        .iter()
-                        .any(|format| extension.eq_ignore_ascii_case(format))
-                })
-            })
-        {
-            self.message = Notice::info("Choose a PNG, JPEG or WebP photo");
-            return;
-        }
+        use file_dialog_ui::{IMAGE_EXTENSIONS, VECTOR_EXTENSIONS, has_extension};
         // The portal permits all files: dispatch by the chosen format rather
         // than sending SVG bytes to the bitmap decoder (or vice versa).
-        let action = match (action, path.as_deref().and_then(std::path::Path::extension)) {
-            (FileAction::Import | FileAction::ImportBitmap, Some(extension))
-                if ["svg", "dxf", "pdf", "ai"]
-                    .iter()
-                    .any(|format| extension.eq_ignore_ascii_case(format)) =>
-            {
-                FileAction::Import
+        let action = match (action, path.as_deref()) {
+            (FileAction::Import | FileAction::ImportBitmap, Some(path)) => {
+                if has_extension(path, &VECTOR_EXTENSIONS) {
+                    FileAction::Import
+                } else if has_extension(path, &IMAGE_EXTENSIONS) {
+                    FileAction::ImportBitmap
+                } else {
+                    self.message = Notice::info(
+                        "Choose an SVG, DXF, PDF, AI, PNG, JPEG, WebP, BMP, GIF or TIFF file",
+                    );
+                    return;
+                }
             }
-            (FileAction::Import | FileAction::ImportBitmap, Some(extension))
-                if ["png", "jpg", "jpeg", "webp"]
-                    .iter()
-                    .any(|format| extension.eq_ignore_ascii_case(format)) =>
+            (FileAction::ImportBedPhoto, Some(path))
+                if !has_extension(path, &["png", "jpg", "jpeg", "webp"]) =>
             {
-                FileAction::ImportBitmap
+                self.message = Notice::info("Choose a PNG, JPEG or WebP photo");
+                return;
             }
             _ => action,
         };
