@@ -2711,7 +2711,13 @@ impl SessionMachine {
     fn overall_timeout(&self) -> Duration {
         // Local resource policy; firmware's 120s no-progress timer is enforced
         // independently by the reducer. This is not a measured flash duration.
-        Duration::from_secs(if self.is_firmware() { 30 * 60 } else { 63 })
+        match self {
+            Self::Normal(machine) if machine.is_firmware() => Duration::from_secs(30 * 60),
+            Self::Normal(machine) => {
+                Duration::from_secs(63) + Duration::from_millis(machine.extra_transfer_ms())
+            }
+            Self::Frame(_) => Duration::from_secs(63),
+        }
     }
     fn snapshot(&self) -> SessionSnapshot {
         match self {
@@ -4484,16 +4490,19 @@ impl Pump<'_, '_> {
         })
     }
     fn bump_unsolicited(&mut self) -> Result<(), UploadSessionError> {
-        if self.machine.is_firmware()
-            || matches!(
-                self.machine.snapshot(),
-                SessionSnapshot::Frame(snapshot)
-                    if matches!(snapshot.phase, FramePhase::ConfigurationAcknowledgedExecutionUnknown | FramePhase::SimulatedWorking)
-            )
-        {
-            // Firmware transfers and configured frame waits may be long.
-            // Bound notification bursts instead of exhausting a lifetime budget
-            // on ordinary status events. Job transfer/Stop keep their old bound.
+        let long = match self.machine.snapshot() {
+            SessionSnapshot::Normal(snapshot) => snapshot.phase == UploadPhase::Serving,
+            SessionSnapshot::Frame(snapshot) => matches!(
+                snapshot.phase,
+                FramePhase::ConfigurationAcknowledgedExecutionUnknown
+                    | FramePhase::SimulatedWorking
+            ),
+        };
+        if self.machine.is_firmware() || long {
+            // Sending firmware or a printed picture, and a configured frame,
+            // may take long. Bound notification bursts instead of exhausting a
+            // lifetime budget on ordinary status events. Everything else,
+            // Stop included, keeps the lifetime bound.
             let now = self.instant();
             if self
                 .notification_window

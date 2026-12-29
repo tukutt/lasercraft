@@ -512,3 +512,35 @@ fn a_stopped_ink_test_raises_the_head_and_leaves_the_test() {
     // The connection is still good, and the test can be done again.
     assert_eq!(bench.ink_test(), Value::Null);
 }
+
+/// A picture takes many seconds to send, while the machine keeps reporting
+/// its state.
+#[test]
+fn a_large_print_is_sent_whole_while_the_machine_reports_its_state() {
+    let bench = Bench::new("ink-large");
+    let shape = json!({"x":50.0,"y":50.0,"width":130.0,"height":130.0});
+    bench.edit("add_rectangle", shape);
+    bench.edit("set_tool", json!({"tool":"inkjet"}));
+    bench.measure();
+    let ready = bench.prepare().unwrap();
+    bench.edit("confirm_cap_off", json!({}));
+    let start = std::time::Instant::now();
+    bench.send(&ready).unwrap();
+    let upload = loop {
+        let upload = bench.edit("upload_status", json!({}));
+        if !upload["outcome"].is_null() {
+            break upload;
+        }
+        assert!(start.elapsed().as_secs() < 90, "{}", upload["sent_bytes"]);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let told = ["error", "phase", "sent_bytes", "covered_bytes"].map(|key| &upload[key]);
+    assert_eq!(
+        upload["outcome"],
+        "configured",
+        "{told:?} {:?}",
+        start.elapsed()
+    );
+    // Longer than the few seconds that 32 reports take.
+    assert!(upload["sent_bytes"].as_u64().unwrap() > 16 * 1024 * 1024);
+}

@@ -574,6 +574,14 @@ fn machine_from_transfer(transfer: TransferMachine, identity: UploadIdentity) ->
     }
 }
 impl UploadMachine {
+    /// More time to send a large picture: a minute is plenty for a laser job,
+    /// but not for tens of megabytes over a slow connection.
+    pub(crate) fn extra_transfer_ms(&self) -> u64 {
+        const SLOWEST_BYTES_PER_SECOND: u64 = 128 * 1024;
+        const INCLUDED_BYTES: u64 = 4 * 1024 * 1024;
+        (self.transfer.payload.len() as u64).saturating_sub(INCLUDED_BYTES) * 1_000
+            / SLOWEST_BYTES_PER_SECOND
+    }
     pub fn is_firmware(&self) -> bool {
         self.transfer.purpose == TransferPurpose::Firmware
     }
@@ -671,7 +679,9 @@ impl UploadMachine {
                     self.transfer.deadline = if self.is_firmware() {
                         now_ms.saturating_add(120_000)
                     } else {
-                        self.transfer.started.unwrap().saturating_add(60000)
+                        (self.transfer.started.unwrap())
+                            .saturating_add(60_000)
+                            .saturating_add(self.extra_transfer_ms())
                     };
                     None
                 } else {

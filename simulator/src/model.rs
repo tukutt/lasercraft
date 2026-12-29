@@ -7,7 +7,8 @@ pub type Owner = (String, u64);
 const VERSION: &str = "m1-ultra-workflow-1";
 const MAX_BODY: u64 = 1_048_576;
 /// A print job holds dot files. This is the model's limit, not a machine's.
-pub const MAX_JOB_BYTES: u64 = 64 * 1024 * 1024;
+/// A printed picture that fills the bed takes tens of megabytes.
+pub const MAX_JOB_BYTES: u64 = 256 * 1024 * 1024;
 // Independent model policy: accommodates retained official 47–69 MB packages.
 // Packet and ordinary job limits remain unchanged.
 pub(crate) const MAX_FIRMWARE_BYTES: u64 = 256 * 1024 * 1024;
