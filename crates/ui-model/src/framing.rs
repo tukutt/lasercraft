@@ -375,6 +375,7 @@ impl FrameUi {
                             | PendingOperation::Settings
                             | PendingOperation::FramePosition
                             | PendingOperation::HardwarePosition
+                            | PendingOperation::Accessories
                     )
                 })
         });

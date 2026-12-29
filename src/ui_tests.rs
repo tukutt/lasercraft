@@ -1626,6 +1626,11 @@ fn a_print_asks_for_the_cap_and_reminds_of_it_afterwards(cx: &mut TestAppContext
     settle(cx, &view, "printing", |studio| {
         (studio.processing_status.as_ref()).is_some_and(|status| status.state == "working")
     });
+    // A running job is not disturbed by the list of accessories.
+    view.read_with(cx, |studio, _| {
+        let epoch = studio.handle.device().connection.epoch;
+        assert!(studio.handle.refresh_accessories(epoch).is_err());
+    });
     peer::operator(port, json!({"action":"advance","ms":3_600_000}));
     settle(cx, &view, "printed", |studio| {
         studio.ink_cap == Some(CapStatus::PutBack)
@@ -1746,6 +1751,66 @@ fn an_ink_test_asks_for_the_cap_and_then_for_the_colours(cx: &mut TestAppContext
     settle(cx, &view, "the reminder", |studio| studio.ink_cap.is_some());
     cx.run_until_parked();
     bounds(cx, "ink-cap-reminder");
+    drop(view);
+    drop(bridge);
+    drop(machine);
+    let _ = std::fs::remove_dir_all(output);
+}
+
+/// The Machine tab lists what is connected with an empty sheet, follows the mat
+/// without reconnecting, and says when the mat and the sheet of a blade
+/// disagree, without touching the switch.
+#[gpui::test]
+fn the_machine_tab_lists_what_is_connected(cx: &mut TestAppContext) {
+    let (machine, port, output) = peer::simulator("ui-accessories");
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    let handle = owner.client();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    click(cx, "properties-tab-machine");
+    assert!(cx.debug_bounds("connected-accessories").is_none());
+    peer::connect(&handle);
+    let mat = |studio: &Studio| {
+        let device = studio.handle.device();
+        (device.accessories.as_ref()).and_then(|list| list.electrostatic_mat)
+    };
+    settle(cx, &view, "read", |studio| mat(studio) == Some(false));
+    bounds(cx, "connected-accessories");
+    let plug = |present: bool| {
+        peer::operator(port, json!({"action":"adsorption_mat","present":present}));
+    };
+    plug(true);
+    settle(cx, &view, "plugged in", |studio| mat(studio) == Some(true));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("mat-disagreement").is_none());
+
+    // On another tab nothing is asked.
+    click(cx, "properties-tab-layer");
+    let asked = view.update(cx, |studio, _| {
+        studio.accessories_read = None;
+        studio.request_accessories()
+    });
+    assert!(!asked);
+
+    draw_rectangle(cx, &view);
+    view.update(cx, |studio, _| {
+        let tool = json!({"tool":"fine_blade","layer":1});
+        assert!(studio.handle.action("set_tool", tool, false).ok);
+        studio.refresh();
+        assert!(studio.uses_blade());
+    });
+    bounds(cx, "mat-disagreement");
+    view.read_with(cx, |studio, _| assert!(!studio.document.electrostatic_mat));
+    plug(false);
+    settle(cx, &view, "unplugged", |studio| mat(studio) == Some(false));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("mat-disagreement").is_none());
+    action(&handle, "disconnect_device", json!({}));
+    settle(cx, &view, "disconnected", |studio| {
+        studio.handle.device().connection.state == ConnectionState::Disconnected
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("connected-accessories").is_none());
     drop(view);
     drop(bridge);
     drop(machine);

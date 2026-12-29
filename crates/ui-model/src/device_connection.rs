@@ -144,7 +144,9 @@ pub fn status_at(
             if connection.pending_operation.is_some_and(|operation| {
                 !matches!(
                     operation,
-                    PendingOperation::Runtime | PendingOperation::HardwarePosition
+                    PendingOperation::Runtime
+                        | PendingOperation::HardwarePosition
+                        | PendingOperation::Accessories
                 )
             }) {
                 return ("Busy", StatusTone::Warning);

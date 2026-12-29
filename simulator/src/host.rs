@@ -1513,6 +1513,11 @@ async fn instruction(
     if r["url"] == "/v1/peripheral/param" && r["params"] == json!({"type":"calibrate_area"}) {
         return vendor_mark_reply(shared, owner, c, &r).await;
     }
+    if r["params"] == json!({"type":"ext_purifier"})
+        && shared.state.lock().unwrap().machine.state["accessories"]["purifier"] == "silent"
+    {
+        return Ok(());
+    }
     let ink_test = shared.state.lock().unwrap().machine.is_ink_test(&r);
     if let Some(stage) = stage(&r).filter(|_| !ink_test) {
         return vendor_distance_reply(shared, owner, c, &r, stage).await;

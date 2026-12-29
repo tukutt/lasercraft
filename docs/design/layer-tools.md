@@ -101,6 +101,10 @@ machine. A row that can't be read leaves every step unknown.
   mat switch says otherwise, because its height would be wrong. Firmware that
   can't answer leaves the job allowed; the window then says that the mat was not
   checked, before the machine's button is pressed.
+- The Machine tab lists what is connected, the mat included, and says when the mat
+  and the switch of a sheet with a blade disagree. It is a report: it changes no
+  switch, and the check before a job reads the mat again. The list is read every
+  5 seconds while it is on screen and nothing runs.
 - A sticky cutting mat can't be detected. A design with laser and blade layers asks once, while it is open, that a
   person has read about burning a cutting mat and its fumes. The session checks
   this where every client's job is sent.

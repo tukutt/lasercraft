@@ -92,6 +92,9 @@ pub enum FixedGet {
     InkjetPointTwo,
     /// The blade in the multi-function carriage; only it answers.
     CarriageTool,
+    ElectrostaticMat,
+    Purifier,
+    ExhaustFan,
 }
 
 const MAX_TIMESTAMP_MS: u64 = 9_007_199_254_740_991;
@@ -236,6 +239,21 @@ pub fn start_fixed_get(
             r#"{"alias":"config","type":"user","kv":["airassistCut","airassistGrave"]}"#,
         ),
         FixedGet::AirAssistState => ("/v1/peripheral/param", r#"{"type":"airassist"}"#, "{}"),
+        FixedGet::ElectrostaticMat => (
+            "/v1/peripheral/param",
+            r#"{"type":"adsorption_mat"}"#,
+            r#"{"action":"get"}"#,
+        ),
+        FixedGet::Purifier => (
+            "/v1/peripheral/param",
+            r#"{"type":"ext_purifier"}"#,
+            r#"{"action":"get"}"#,
+        ),
+        FixedGet::ExhaustFan => (
+            "/v1/peripheral/param",
+            r#"{"type":"smoking_fan"}"#,
+            r#"{"action":"get"}"#,
+        ),
         FixedGet::DeviceConfigs => (
             "/v1/device/configs",
             "{}",
