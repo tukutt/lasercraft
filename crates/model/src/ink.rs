@@ -35,6 +35,30 @@ impl InkSettings {
     }
 }
 
+/// A change of some of the settings.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct InkSettingsPatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 10, max = 100), extend("multipleOf" = 10))]
+    pub intensity_percent: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 10))]
+    pub passes: Option<u8>,
+}
+impl InkSettingsPatch {
+    pub fn apply(&self, settings: InkSettings) -> Result<InkSettings, DocumentError> {
+        let next = InkSettings {
+            intensity_percent: self.intensity_percent.unwrap_or(settings.intensity_percent),
+            passes: self.passes.unwrap_or(settings.passes),
+        };
+        next.validate()?;
+        Ok(next)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

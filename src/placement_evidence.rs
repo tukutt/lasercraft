@@ -13,8 +13,8 @@ use std::{fmt, net::IpAddr};
 
 pub const MAX_OBSERVATION_AGE_MS: u64 = 300_000;
 
-/// Stands for the laser's calibration while the carriage is in its place. Jobs
-/// for the carriage are placed by its own calibration and never use this.
+/// Stands for the laser's calibration while another module is in its place.
+/// Jobs for that module are placed by its own calibration and never use this.
 const NO_LASER_POINTS: [[f64; 3]; 2] = [[0.0; 3], [0.0, 0.0, 33.0]];
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,10 +37,16 @@ impl ReviewedInstalledHead {
         }
     }
 
-    /// The multi-function carriage in the laser's place.
-    pub fn carriage() -> Self {
+    /// What a job needs, with a laser of `power_w` if it needs one.
+    pub fn of(place: crate::job_archive::LaserPlace, power_w: f64) -> Self {
+        use crate::job_archive::LaserPlace;
+        let driving = match place {
+            LaserPlace::Laser => return Self::laser(power_w),
+            LaserPlace::Blade(_) => crate::identity::CARRIAGE_HEAD,
+            LaserPlace::Inkjet => crate::identity::INKJET_HEAD,
+        };
         Self {
-            driving: crate::identity::CARRIAGE_HEAD,
+            driving,
             ..Self::laser(20.0)
         }
     }
@@ -201,7 +207,7 @@ pub(crate) fn from_retained_success(
             .and_then(|r| r.candidate_xyz)
             .ok_or(E::InvalidCalibration)
     };
-    let points = if evidence.carriage_fitted() {
+    let points = if evidence.laser_replaced() {
         NO_LASER_POINTS
     } else {
         [point(P::LaserPointOne)?, point(P::LaserPointTwo)?]

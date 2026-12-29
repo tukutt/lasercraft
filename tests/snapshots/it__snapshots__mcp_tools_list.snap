@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-200 tools (* marks a required argument), full list sha256 05f285e3e399a5a1395142a19111106f19294ac9385c6afca17a1eea23307e81
+200 tools (* marks a required argument), full list sha256 4a1d94428e561fab305891f744ce28dd3f136da7492588d7fdd39c1e52a6beb5
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -230,7 +230,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: e3ba5d5461961e27
+schema sha256: 2a0be8bc0fb27458
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -254,7 +254,7 @@ schema sha256: d141853cb58ff1e8
 Prepare an offline planar job from the current document and explicit fixture context; return bounded counts, size and SHA-256 only. No file write or device operation; machine qualification remains false.
 arguments: context*
 annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 1054ec7fcef5be66
+schema sha256: 7079fae9694180d4
 
 ## prepare_frame_plan
 Inspect an offline rectangular frame plan for explicit selected shapes and caller-declared position metadata. Returns corners, speed, zero commanded power, one cycle and digest; authenticates no device observation and generates no firmware commands or device traffic.
@@ -272,7 +272,7 @@ schema sha256: 5cf76f750b050a74
 Prepare and open the shared offline viewer with explicit manual setup. Replaces its transient playback state without changing the document or enabling hardware.
 arguments: context*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
-schema sha256: bbfb6dda6c2cc271
+schema sha256: de8a3a8afb9c2218
 
 ## get_prepared_preview
 Read the shared viewer's bounded playback state, or null when closed. Progress follows its visual clock, not machine execution time.
@@ -290,7 +290,7 @@ schema sha256: 57c789917bfdda5a
 Compile the current document with explicit fixture context and atomically replace the named local file with G-code or a single-task ZIP. Returns bounded hashes and sizes; never uploads or starts a device job.
 arguments: context*, format*, path*
 annotations: {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-schema sha256: e3ef776e89ec6e8a
+schema sha256: c36e7e11c871fd9a
 
 ## import_svg
 Import one supported SVG rectangle into the current document as one undoable edit.
@@ -684,9 +684,9 @@ schema sha256: 30579a51350afca0
 
 ## set_layer
 Change one layer: its name, output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
-arguments: layer*, name, output, number, operation, score, cut, fill, foil, blade, cutting_blade, rotary_blade, pen
+arguments: layer*, name, output, number, operation, score, cut, fill, foil, blade, cutting_blade, rotary_blade, pen, ink
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 2fbdab500afdadc5
+schema sha256: 17bf14627d03e709
 
 ## move_layer
 Move a layer to a position in the cut list (0 runs first). One undoable edit.
@@ -782,7 +782,7 @@ schema sha256: 6aea00628ea738ef
 Choose the tool a layer is made with: laser, pen, hot_foil_pen, fine_blade, cutting_blade or rotary_blade (the last two in the multi-function module, in place of the laser). Without layer, every layer in use gets it. Objects keep their laser operation and every tool's settings. A job is refused when a tool it needs is not fitted. electrostatic_mat says whether the material lies on that mat, which changes a blade's height; the rotary blade is refused on it. Omitted, it keeps its value. One undoable edit.
 arguments: tool, layer, electrostatic_mat
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 7ebcdc70a5d49309
+schema sha256: 70f542e9526c2230
 
 ## marquee_targets
 Find artwork intersecting a document-space marquee; returns logical targets without changing selection.

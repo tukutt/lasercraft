@@ -3,7 +3,7 @@
 //! nothing here starts one, and nothing waits inside a running program.
 use super::*;
 use crate::application_storage::{move_step_runs, save_step_run, step_run, step_run_key};
-use crate::carriage_blade::CarriageBlade;
+use crate::job_archive::LaserPlace;
 use crate::tool::{Tool, ToolRun, ToolStep};
 use crate::upload_attempt::UploadAttemptOutcome;
 use lasercraft_xtool::device_details::DeviceDetails;
@@ -334,7 +334,7 @@ impl StepSequence {
 /// pen or the fine-point blade is pushed home is not known.
 fn check_head(step: &ToolStep, head: &DeviceDetails) -> Result<(), ActionError> {
     let refuse = |code: &'static str, text: String| Err(ActionError::new(code, text));
-    let wanted = step.carriage_tool().unwrap_or(Tool::Laser);
+    let wanted = step.main_tool();
     let name = wanted.label().to_lowercase();
     let code = head.head_module.and_then(HeadModule::from_code);
     let found = match code {
@@ -345,7 +345,8 @@ fn check_head(step: &ToolStep, head: &DeviceDetails) -> Result<(), ActionError> 
     };
     let right = match (found, wanted) {
         (Some(HeadModule::CuttingBlade), Tool::CuttingBlade)
-        | (Some(HeadModule::RotaryBlade), Tool::RotaryBlade) => true,
+        | (Some(HeadModule::RotaryBlade), Tool::RotaryBlade)
+        | (Some(HeadModule::Inkjet), Tool::Inkjet) => true,
         (Some(found), Tool::Laser) => found.is_laser(),
         _ => false,
     };
@@ -916,7 +917,7 @@ impl SessionHandle {
         // The connection knows the module it was made with: its power, its
         // calibration and its limits. Another one needs a new connection.
         self.device
-            .require_module(step.carriage_tool().and_then(CarriageBlade::of))
+            .require_module(LaserPlace::of(step.main_tool()))
             .map_err(|_| {
                 ActionError::new(
                     "reconnect_needed",
@@ -934,8 +935,13 @@ impl SessionHandle {
             ));
         }
         // A laser taken out and put back does not sit where it was measured.
-        if number > 1 && step.fit.contains(&Tool::Laser) {
-            state.forget_laser_distance();
+        if number > 1
+            && step
+                .fit
+                .iter()
+                .any(|tool| matches!(tool, Tool::Laser | Tool::Inkjet))
+        {
+            state.forget_measured_distance();
         }
         if let Some(run) = state.run_mut() {
             run.confirmed = Some(connection.epoch);

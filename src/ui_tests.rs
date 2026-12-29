@@ -1,6 +1,8 @@
 //! In-process UI tests: the real `Studio` view in a GPUI test window, driven by
 //! simulated pointer, keyboard and resize input. Elements are found by their
 //! `debug_selector`; engine state is read back through the view's handle.
+#[path = "../tests/support/peer.rs"]
+mod peer;
 use super::{Scene, Studio, Tool, drawing_ui, init_app, theme};
 // `#[gpui::test]` expands to `gpui::` paths; GPUI comes in through gpui-kit.
 use gpui_kit::{
@@ -1420,6 +1422,115 @@ fn blade_settings_in_properties_reach_the_simulator_as_a_blade_task(cx: &mut Tes
     assert!(gcode.contains("G0 V4.000\n"), "{gcode}");
     drop(view);
     drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
+/// A print through the window: its settings, the preview of its colours, the
+/// cap taken off before it goes out, and the reminder once it is done.
+#[gpui::test]
+fn a_print_asks_for_the_cap_and_reminds_of_it_afterwards(cx: &mut TestAppContext) {
+    use lasercraft::session::CapStatus;
+    use lasercraft::tool::Tool;
+    // The module is only known on a connection made like the real one.
+    let (machine, port, output) = peer::simulator("ui-print");
+    let head = json!({"driving":31,"drived":41,"drivingLock":1,"drivingError":0});
+    peer::operator(port, json!({"action":"head","value":head}));
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    peer::connect(&owner.client());
+    peer::idle(&owner.client());
+    action(
+        &owner.client(),
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":0}),
+    );
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    cx.run_until_parked();
+    draw_rectangle(cx, &view);
+    let id = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
+    click(cx, "tool-6");
+    settle(cx, &view, "inkjet chosen", |studio| {
+        studio.document.shape_tool(id) == Tool::Inkjet
+    });
+    // The laser's Distance is not the module's.
+    settle(cx, &view, "its own Distance", |studio| {
+        studio
+            .automatic_distance
+            .current
+            .as_ref()
+            .is_some_and(|d| d.value_mm.is_none())
+    });
+    let ink = |studio: &Studio| studio.active_ink().unwrap().1;
+    for selector in ["ink-intensity-up", "ink-passes-up", "ink-intensity-down"] {
+        let before = view.read_with(cx, |studio, _| ink(studio));
+        click(cx, selector);
+        settle(cx, &view, selector, |studio| ink(studio) != before);
+    }
+    let set = view.read_with(cx, |studio, _| ink(studio));
+    assert_eq!((set.intensity_percent, set.passes), (60, 2));
+
+    view.update(cx, |studio, _| studio.enter_preview());
+    cx.run_until_parked();
+    bounds(cx, "preview-print-note");
+    view.read_with(cx, |studio, _| {
+        let geometry = studio.preview_geometry.as_ref().unwrap();
+        assert!(geometry.error.is_none(), "{:?}", geometry.error);
+        assert!(geometry.outlines[0].image.is_some());
+    });
+    view.update(cx, |studio, _| studio.close_preview());
+
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let revision =
+        action(&handle, "preparation_distance_status", json!({}))["preparation"]["revision"]
+            .clone();
+    action(
+        &handle,
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":revision}),
+    );
+    settle(cx, &view, "Distance accepted", |studio| {
+        (studio.automatic_distance).ready(studio.upload.setup.distance_mm().ok())
+    });
+    click(cx, "process");
+    settle(cx, &view, "print prepared", |studio| {
+        studio.scene == Scene::Process && studio.upload.candidate.is_some() && !studio.upload.busy
+    });
+    // Putting the question off sends nothing.
+    click(cx, "process-start");
+    cx.run_until_parked();
+    bounds(cx, "ink-cap-question");
+    click(cx, "ink-cap-later");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ink-cap-question").is_none());
+    assert!(!output.join("last-transfer.bin").exists());
+    click(cx, "process-start");
+    cx.run_until_parked();
+    click(cx, "ink-cap-off");
+    settle(cx, &view, "print sent", |studio| {
+        (studio.upload.attempt.as_ref()).is_some_and(|attempt| attempt.outcome.is_some())
+    });
+    settle(cx, &view, "waiting for its button", |studio| {
+        (studio.processing_status.as_ref()).is_some_and(|status| status.state == "prepared")
+    });
+    assert!(cx.debug_bounds("ink-cap-reminder").is_none());
+    peer::operator(port, json!({"action":"start"}));
+    settle(cx, &view, "printing", |studio| {
+        (studio.processing_status.as_ref()).is_some_and(|status| status.state == "working")
+    });
+    peer::operator(port, json!({"action":"advance","ms":3_600_000}));
+    settle(cx, &view, "printed", |studio| {
+        studio.ink_cap == Some(CapStatus::PutBack)
+    });
+    cx.run_until_parked();
+    bounds(cx, "ink-cap-reminder");
+    click(cx, "ink-cap-back");
+    settle(cx, &view, "cap back", |studio| studio.ink_cap.is_none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ink-cap-reminder").is_none());
+    drop(view);
+    drop(bridge);
+    drop(machine);
     let _ = std::fs::remove_dir_all(output);
 }
 

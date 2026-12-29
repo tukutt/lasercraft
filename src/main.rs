@@ -38,6 +38,7 @@ mod generator_ui;
 mod geometry;
 mod hand_tabs_ui;
 mod history_ui;
+mod ink_ui;
 mod inspector_ui;
 mod jog_ui;
 mod kerf_test_ui;
@@ -917,6 +918,13 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             "PreflightRefused(\"baseplate_required\")" => Some(
                 "The blades need the baseplate under the material. Take the riser out and put the baseplate in, then prepare the job again.",
             ),
+            refused
+                if (refused.split('"').nth(1))
+                    .and_then(lasercraft::session::inkjet_refusal)
+                    .is_some() =>
+            {
+                (refused.split('"').nth(1)).and_then(lasercraft::session::inkjet_refusal)
+            }
             "PreflightRefused(\"foil_pen_not_fitted\")" => {
                 Some("Fit the hot foil pen, then try again.")
             }
@@ -1792,6 +1800,10 @@ struct Studio {
     offline_process_preview: Option<(ProcessingDocumentPreview, String, u64)>,
     offline_preview_pending: bool,
     process_tip_open: Option<(String, u64)>,
+    /// Whether the print head is without its cap, as last seen.
+    ink_cap: Option<lasercraft::session::CapStatus>,
+    /// The person is asked to take the cap off before the print goes out.
+    ink_cap_question: bool,
     /// The steps of a design that needs a change of tool, as last seen.
     process_steps: Option<lasercraft::session::ProcessSteps>,
     /// The machine is being read for a confirmation.
@@ -2293,6 +2305,8 @@ impl Studio {
             offline_process_preview: None,
             offline_preview_pending: false,
             process_tip_open: None,
+            ink_cap: None,
+            ink_cap_question: false,
             process_steps: None,
             step_pending: false,
             step_message: None,
@@ -4163,6 +4177,7 @@ impl Render for Studio {
         }
         self.reconcile_hover_hint_scene();
         self.refresh_steps();
+        self.refresh_ink_cap();
         self.refresh_process_button_hint();
         self.anchor_hover_hint(window.mouse_position());
         self.schedule_message_auto_clear(cx);
@@ -4980,6 +4995,24 @@ impl Render for Studio {
             })
             .when(self.process_tip_open.is_some(), |root| {
                 root.child(self.process_tip_overlay(cx))
+            })
+            .when(self.scene == Scene::Editor, |root| {
+                root.children(self.cap_reminder(cx).map(|reminder| {
+                    div()
+                        .absolute()
+                        .bottom(px(48.))
+                        .left_0()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            reminder
+                                .w(px(460.))
+                                .occlude()
+                                .border_1()
+                                .border_color(rgb(palette().border)),
+                        )
+                }))
             })
             .when(self.trace_dialog.is_some(), |root| {
                 root.child(self.trace_overlay(cx))

@@ -431,6 +431,26 @@ pub fn corrected_distance(raw_value: f64) -> Result<f64, DeviceError> {
     Ok(rounded.max(0.0))
 }
 
+/// The same for the inkjet module, whose probe needs no correction.
+pub fn inkjet_distance(raw_value: f64) -> Result<f64, DeviceError> {
+    if !raw_value.is_finite() {
+        return Err(Refused("invalid_raw_measurement"));
+    }
+    if raw_value < 0.0 {
+        return Err(Refused("below_range"));
+    }
+    to_fixed_number(raw_value / 10.0, 1)
+}
+
+/// Where Distance is measured.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MeasureAt {
+    /// Under the laser, where the head stands, and back there.
+    Head,
+    /// The inkjet module, over the middle of its picture.
+    PictureCentre { x_mm: f64, y_mm: f64 },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

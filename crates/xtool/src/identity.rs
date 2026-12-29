@@ -87,6 +87,9 @@ pub enum FixedGet {
     CarriagePosition,
     CarriageHeight,
     CarriageAngle,
+    /// The inkjet module's two points.
+    InkjetPointOne,
+    InkjetPointTwo,
     /// The blade in the multi-function carriage; only it answers.
     CarriageTool,
 }
@@ -217,6 +220,16 @@ pub fn start_fixed_get(
             r#"{"type":"crossred_Offset"}"#,
             r#"{"action":"get","offset":"4","type":"drivingCut"}"#,
         ),
+        FixedGet::InkjetPointOne => (
+            "/v1/peripheral/param",
+            r#"{"type":"crossred_Offset"}"#,
+            r#"{"action":"get","offset":"1","type":"inkPrinter"}"#,
+        ),
+        FixedGet::InkjetPointTwo => (
+            "/v1/peripheral/param",
+            r#"{"type":"crossred_Offset"}"#,
+            r#"{"action":"get","offset":"2","type":"inkPrinter"}"#,
+        ),
         FixedGet::AirAssistConfigs => (
             "/v1/device/configs",
             "{}",
@@ -338,6 +351,7 @@ pub fn laser_module_power_w(driving: i64) -> Option<f64> {
 /// The multi-function carriage as the head read names it, whatever it holds;
 /// a second read (`knife_head`) names the tool.
 pub const CARRIAGE_HEAD: i64 = 29;
+pub const INKJET_HEAD: i64 = 31;
 
 /// The module on the driving side of the head, as the machine reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -352,7 +366,7 @@ pub enum HeadModule {
     RotaryBlade,
     /// The multi-function carriage, empty or with a tool it does not name.
     Carriage,
-    /// Recognised so that the machine still connects; no work uses it yet.
+    /// Prints; it has no laser and no carriage.
     Inkjet,
 }
 impl HeadModule {
@@ -364,7 +378,7 @@ impl HeadModule {
             23 => Some(Self::CuttingBlade),
             24 => Some(Self::RotaryBlade),
             CARRIAGE_HEAD => Some(Self::Carriage),
-            31 => Some(Self::Inkjet),
+            INKJET_HEAD => Some(Self::Inkjet),
             _ => laser_module_power_w(code).map(|power| {
                 if power == 10.0 {
                     Self::Laser10W
@@ -378,6 +392,15 @@ impl HeadModule {
         self == match blade {
             CarriageBlade::Cutting => Self::CuttingBlade,
             CarriageBlade::Rotary => Self::RotaryBlade,
+        }
+    }
+    /// Whether it is what a job needs where the laser usually is.
+    pub fn is_for(self, place: lasercraft_plan::job_archive::LaserPlace) -> bool {
+        use lasercraft_plan::job_archive::LaserPlace;
+        match place {
+            LaserPlace::Laser => self.is_laser(),
+            LaserPlace::Blade(blade) => self.is_blade(blade),
+            LaserPlace::Inkjet => self == Self::Inkjet,
         }
     }
     pub fn is_laser(self) -> bool {

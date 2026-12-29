@@ -874,6 +874,8 @@ impl Studio {
             p = p
                 .child(self.vector_operation_controls(cx))
                 .child(self.pen_controls(pen, cx));
+        } else if let Some((_, ink)) = self.active_ink() {
+            p = p.child(self.ink_controls(ink, cx));
         } else if let Some(blade) = self.active_blade() {
             p = p
                 .child(self.vector_operation_controls(cx))

@@ -102,7 +102,14 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
     };
     match d.roll(48) {
         45..=47 => {
-            let tools = ["laser", "laser", "fine_blade", "pen", "cutting_blade"];
+            let tools = [
+                "laser",
+                "laser",
+                "fine_blade",
+                "pen",
+                "cutting_blade",
+                "inkjet",
+            ];
             ("set_tool", json!({"tool":d.one(&tools),"layer":layer(d)}))
         }
         39 | 40 => ("apply_user_recipe", json!({"id":1})),

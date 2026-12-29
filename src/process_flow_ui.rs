@@ -1299,6 +1299,9 @@ impl Studio {
             return;
         }
         let candidate = self.upload.candidate.as_ref().unwrap().clone();
+        if self.ask_for_cap(&candidate.candidate_id) {
+            return;
+        }
         let reviewed_picture = self.upload.preview.clone();
         let epoch = self.handle.device().connection.epoch;
         if retained
@@ -1400,7 +1403,7 @@ impl Studio {
         &mut self,
         snapshot: Option<ProcessingSnapshot>,
     ) -> bool {
-        let steps_changed = self.refresh_steps();
+        let steps_changed = self.refresh_steps() | self.refresh_ink_cap();
         let settled_command = self
             .processing_command_pending
             .is_some_and(|pending| !pending.waiting_on(snapshot.as_ref()));

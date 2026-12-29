@@ -61,6 +61,31 @@ Known differences:
 - A nozzle never fires in two columns less than four apart. The reference
   sometimes does.
 
+## A print layer
+
+Inkjet is one more [tool of a layer](layer-tools.md). Layers that follow each other
+and have the same Intensity and Passes are printed as one picture; a print is
+always a step of its own, since the module takes the laser's place.
+
+- **Distance.** The module measures over the middle of its picture, with no
+  correction, and stays there. The laser's value is another one, so each keeps its
+  own, and both are measured again when the modules are changed.
+- **Before a print**, the machine is read for each of: the module fitted, locked,
+  without a fault, its cable connected, the key, the lid, the support and the
+  electrostatic mat. The mat has to agree with the design, as for a blade. Each has
+  its own message.
+- **The cap.** The machine does not report it. A prepared print is refused until a
+  person says that the cap is off, and every print asks again. Afterwards the app
+  says to put it back, with a stronger message when the print was cancelled, failed
+  or was lost, until a person says that it is on.
+- **Home and moves** stay refused with this module: no height is known to be safe
+  for the print head.
+- **Framing** uses the laser pointer of the module, without an offset.
+- **Preview** shows likely colours. The look of the covered paper is an assumption,
+  not a measurement, and the 3D side does not show prints.
+- **Time.** The estimate counts the moves of the program. How long the head takes to
+  spray and to load a band is not known, so it is a low guess.
+
 ## Limits
 
 - Print area: 4 to 300 mm across, 13 to 299 mm down.

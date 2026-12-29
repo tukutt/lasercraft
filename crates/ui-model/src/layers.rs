@@ -160,7 +160,15 @@ pub fn view(document: &Document, targets: &[SelectionTarget]) -> LayersView {
             title: document.layer_title(row.layer),
             tool: row.tool,
             operation: row.tool.operation(row.settings.active_operation),
-            summary: summary(row.tool, &row.settings),
+            summary: if row.tool.prints() {
+                let ink = document.layer_ink(row.layer);
+                match ink.passes {
+                    1 => format!("{}%", ink.intensity_percent),
+                    passes => format!("{}% ×{passes}", ink.intensity_percent),
+                }
+            } else {
+                summary(row.tool, &row.settings)
+            },
             output: row.output,
             operations: if row.more.is_empty() || !row.tool.is_laser() {
                 Vec::new()

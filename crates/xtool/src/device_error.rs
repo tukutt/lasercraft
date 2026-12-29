@@ -38,6 +38,20 @@ pub const LASER_MODULE_REQUIRED: &str = "laser_module_required";
 /// The refusal of a job while its blade is not in the carriage.
 pub const CUTTING_BLADE_NOT_FITTED: &str = "cutting_blade_not_fitted";
 pub const ROTARY_BLADE_NOT_FITTED: &str = "rotary_blade_not_fitted";
+/// The refusals of a print and of the ink test, one for each thing to put right.
+pub const INKJET_NOT_FITTED: &str = "inkjet_not_fitted";
+pub const INKJET_NOT_LOCKED: &str = "inkjet_not_locked";
+pub const INKJET_FAULT: &str = "inkjet_fault";
+pub const INKJET_CABLE: &str = "inkjet_cable";
+/// What to say when the head does not hold what a job needs.
+pub fn not_fitted(place: lasercraft_plan::job_archive::LaserPlace) -> &'static str {
+    use lasercraft_plan::job_archive::LaserPlace;
+    match place {
+        LaserPlace::Laser => LASER_MODULE_REQUIRED,
+        LaserPlace::Blade(blade) => blade_not_fitted(blade),
+        LaserPlace::Inkjet => INKJET_NOT_FITTED,
+    }
+}
 pub fn blade_not_fitted(blade: lasercraft_plan::carriage_blade::CarriageBlade) -> &'static str {
     use lasercraft_plan::carriage_blade::CarriageBlade;
     match blade {

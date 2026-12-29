@@ -803,7 +803,7 @@ fn frame_admitted_guest_inner(
         return Err(UploadSessionError::Admission);
     }
     let _guard = FrameAttemptGuard(control);
-    let job_blade = job.carriage_blade();
+    let place = job.place();
     let machine = upload::new_frame(job, identity).map_err(|_| UploadSessionError::Archive)?;
     let physical = matches!(retention, FrameRetention::Physical { .. });
     macro_rules! refuse {
@@ -864,8 +864,7 @@ fn frame_admitted_guest_inner(
                 Ok(())
             }
         };
-        match instruction.vendor_frame_preflight(job_blade, &control.transfer.cancelled, &authorize)
-        {
+        match instruction.vendor_frame_preflight(place, &control.transfer.cancelled, &authorize) {
             Ok(()) => (),
             Err(super::vendor_distance::ProcessPreflightError::Refused(reason)) => {
                 let outcome = match reason {
@@ -875,7 +874,8 @@ fn frame_admitted_guest_inner(
                         upload::FrameOutcome::LaserModuleRequired
                     }
                     crate::device_error::CUTTING_BLADE_NOT_FITTED
-                    | crate::device_error::ROTARY_BLADE_NOT_FITTED => {
+                    | crate::device_error::ROTARY_BLADE_NOT_FITTED
+                    | crate::device_error::INKJET_NOT_FITTED => {
                         upload::FrameOutcome::BladeNotFitted
                     }
                     _ if control.cancelled() => upload::FrameOutcome::CancelledBeforeSend,
@@ -1163,9 +1163,11 @@ pub fn upload_admitted_guest_captured_retained(
         refuse!(error);
     }
     let (tools, electrostatic_mat) = (archive.tools.clone(), archive.electrostatic_mat);
+    let print_support = archive.print_support;
     let needs = super::vendor_distance::TaskNeeds {
         tools: &tools,
         electrostatic_mat,
+        print_support,
     };
     let machine = upload::new_upload(archive, identity, upload::UploadLimits::default())
         .map_err(|_| UploadSessionError::Archive)?;

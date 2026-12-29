@@ -379,6 +379,8 @@ impl Geometry {
             let only = document.for_runs(std::slice::from_ref(&run));
             if run.tool.is_laser() {
                 Self::laser_paths(&only)
+            } else if run.tool.prints() {
+                Self::print_picture(document, &run.layers)
             } else {
                 Self::tool_paths(&only)
             }
@@ -394,6 +396,34 @@ impl Geometry {
             all.error = all.error.or(next.error);
         }
         all
+    }
+
+    /// A print has no path worth tracing: its likely look instead.
+    fn print_picture(document: &Document, layers: &[u8]) -> Self {
+        let (picture, error) = match lasercraft::inkjet::preview(document, layers) {
+            Ok(picture) => (picture, None),
+            Err(error) => (None, Some(error.to_string())),
+        };
+        let outlines = (picture.into_iter())
+            .filter_map(|picture| {
+                let [x, y, width, height] = picture.bounds_mm;
+                Some(Outline {
+                    image: Some(render_rgba(picture.width, picture.height, &picture.rgba)?),
+                    id: 0,
+                    filled: false,
+                    contours: Vec::new(),
+                    bounds: (x, y, width, height),
+                })
+            })
+            .collect();
+        Self {
+            outlines,
+            shared_edges: Vec::new(),
+            crossing_leads: Vec::new(),
+            shortened_leads: 0,
+            past_edge: 0,
+            error,
+        }
     }
 
     fn laser_paths(document: &Document) -> Self {

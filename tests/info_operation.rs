@@ -172,6 +172,7 @@ fn a_layer_set_to_info_takes_its_objects_off_the_laser() {
         cutting_blade: None,
         rotary_blade: None,
         pen: None,
+        ink: None,
     }
     .apply(&mut document)
     .unwrap();

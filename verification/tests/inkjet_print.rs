@@ -47,7 +47,7 @@ fn printed(squares: &[Square], distance_mm: f64) -> PreparedPrint {
     let setup = InkjetSetup {
         support: PrintSupport::Baseplate,
         calibration: InkCalibration {
-            points: [[35.5, -6.5, 2.], [36.5, -7.5, 22.]],
+            points_um: [[35_500, -6_500, 2_000], [36_500, -7_500, 22_000]],
         },
     };
     prepare_print(&page, InkSettings::default(), setup, Some(distance_mm)).unwrap()

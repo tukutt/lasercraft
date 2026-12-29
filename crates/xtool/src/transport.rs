@@ -670,10 +670,14 @@ impl std::fmt::Debug for PlacementEvidence {
     }
 }
 impl PlacementEvidence {
-    pub fn carriage_fitted(&self) -> bool {
+    /// Another module is in the laser's place, which has no laser points.
+    pub fn laser_replaced(&self) -> bool {
         self.read(PlacementPhase::InstalledHead)
             .and_then(|reply| reply.installed_head())
-            .is_some_and(|head| head.driving == Some(crate::identity::CARRIAGE_HEAD))
+            .and_then(|head| head.driving)
+            .is_some_and(|code| {
+                code == crate::identity::CARRIAGE_HEAD || code == crate::identity::INKJET_HEAD
+            })
     }
     pub fn identity(&self) -> Option<&IdentityResponse> {
         self.identity.as_ref()
@@ -699,6 +703,8 @@ pub struct ToolCalibration {
     pub accessory: lasercraft_plan::foil::HotPenCalibration,
     /// All zero unless the multi-function carriage is fitted.
     pub carriage: lasercraft_plan::carriage_blade::CarriageCalibration,
+    /// Only with the inkjet module: its calibration and what it lies over.
+    pub inkjet: Option<lasercraft_plan::inkjet::InkjetSetup>,
 }
 
 pub struct PlacementSuccess {
@@ -2330,8 +2336,8 @@ impl RetainedInstructionSession {
                 .map_err(|e| (P::Identity, e.failure))?,
         );
         for (index, (phase, (bytes, mut pending))) in prepared.into_iter().enumerate() {
-            // The laser's own calibration says nothing about the carriage.
-            if matches!(phase, P::LaserPointOne | P::LaserPointTwo) && evidence.carriage_fitted() {
+            // The laser's own calibration says nothing about another module.
+            if matches!(phase, P::LaserPointOne | P::LaserPointTwo) && evidence.laser_replaced() {
                 break;
             }
             self.send_fixed(bytes, deadline, RuntimePhase::Identity)
@@ -2432,10 +2438,11 @@ impl RetainedInstructionSession {
     /// The accessory-side calibration reads Studio makes at connect time
     /// (`Zcontrol` offsets 1, 3 and 4). Like Studio, a laser that answers with an
     /// error code counts as uncalibrated; transport failures still fail. With
-    /// `carriage`, its own three points are read too.
+    /// the carriage its own three points are read too, and with the inkjet
+    /// module its two.
     pub fn read_tool_calibration(
         &mut self,
-        carriage: bool,
+        module: Option<crate::identity::HeadModule>,
         timestamp: u64,
         accepted_at: Instant,
     ) -> Result<ToolCalibration, RetainedError> {
@@ -2450,11 +2457,24 @@ impl RetainedInstructionSession {
             PlacementRead::CarriageHeight,
             PlacementRead::CarriageAngle,
         ];
-        let reads = if carriage { &reads[..] } else { &reads[..3] };
+        let inkjet = module == Some(crate::identity::HeadModule::Inkjet);
+        let points = [
+            PlacementRead::InkjetPointOne,
+            PlacementRead::InkjetPointTwo,
+            PlacementRead::Drawer,
+        ];
+        let reads = if inkjet {
+            &points[..]
+        } else if module.is_some_and(|module| !module.is_laser()) {
+            &reads[..]
+        } else {
+            &reads[..3]
+        };
         let first = self.reserve_ids(reads.len() as u64, phase)?;
         let _guard = self.operation_guard(deadline, phase)?;
         let mut unsolicited = 0;
         let mut values: [Option<String>; 6] = Default::default();
+        let mut support = None;
         for (index, read) in reads.iter().copied().enumerate() {
             let stamp = timestamp
                 .checked_add(index as u64)
@@ -2470,6 +2490,17 @@ impl RetainedInstructionSession {
                 let received = pending.receive(&bytes);
                 match received.classification {
                     ReceiveClassification::MatchedResponse => {
+                        if read == PlacementRead::Drawer {
+                            use lasercraft_plan::inkjet::PrintSupport;
+                            support = (received.response.as_ref())
+                                .and_then(|r| r.successful_reply()?["data"]["state"].as_str())
+                                .and_then(|state| match state {
+                                    "on" => Some(PrintSupport::Baseplate),
+                                    "off" => Some(PrintSupport::Riser),
+                                    _ => None,
+                                });
+                            break;
+                        }
                         values[index] = received
                             .response
                             .as_ref()
@@ -2491,6 +2522,18 @@ impl RetainedInstructionSession {
                 }
             }
         }
+        if inkjet {
+            return Ok(ToolCalibration {
+                inkjet: support.map(|support| lasercraft_plan::inkjet::InkjetSetup {
+                    support,
+                    calibration: lasercraft_plan::inkjet::InkCalibration::from_values(
+                        values[0].as_deref(),
+                        values[1].as_deref(),
+                    ),
+                }),
+                ..ToolCalibration::default()
+            });
+        }
         let [cross, height, mat, position, carriage_height, angle] = &values;
         Ok(ToolCalibration {
             accessory: lasercraft_plan::foil::HotPenCalibration::from_values(
@@ -2503,6 +2546,7 @@ impl RetainedInstructionSession {
                 carriage_height.as_deref(),
                 angle.as_deref(),
             ),
+            inkjet: None,
         })
     }
 
@@ -5749,6 +5793,7 @@ pub mod tests {
                     let mut diagnostics = crate::automatic_distance::DistanceDiagnostics::default();
                     let result = session.run_vendor_automatic_distance(
                         "settle-test",
+                        crate::automatic_distance::MeasureAt::Head,
                         &AtomicBool::new(false),
                         |owner, _, bytes, deadline| owner.send_marking_first(bytes, deadline),
                         |phase| {

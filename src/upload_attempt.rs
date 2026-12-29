@@ -10,7 +10,8 @@ use crate::process_preparation::{
 use crate::{
     job::PlanarJobContext,
     job_archive::{
-        MAX_ARCHIVE_BYTES, MAX_LASER_TASK_BYTES, PreparedTaskArchive, build_task_archive,
+        MAX_ARCHIVE_BYTES, MAX_LASER_TASK_BYTES, PreparedTaskArchive, build_print_archive,
+        build_task_archive,
     },
     transport::upload_session::CompletionPolicy,
     upload::{UploadOutcome, UploadSnapshot},
@@ -172,6 +173,18 @@ impl PreparedUpload {
         context: PlanarJobContext,
         gcode: &[u8],
     ) -> Result<Self, DeviceError> {
+        Self::with_print(candidate_id, document_id, revision, context, gcode, None)
+    }
+
+    /// The same for a job that may be a print, whose dots go with it.
+    pub fn with_print(
+        candidate_id: String,
+        document_id: String,
+        revision: u64,
+        context: PlanarJobContext,
+        gcode: &[u8],
+        print: Option<&crate::inkjet::PreparedPrint>,
+    ) -> Result<Self, DeviceError> {
         if candidate_id.is_empty()
             || candidate_id.len() > 128
             || document_id.is_empty()
@@ -180,10 +193,16 @@ impl PreparedUpload {
         {
             return Err(Refused("invalid_upload_candidate"));
         }
-        let archive = build_task_archive(
-            gcode,
-            context.profile.carriage_blade().map(|setup| setup.blade),
-        )
+        let archive = match (print, context.profile.inkjet()) {
+            (Some(print), Some(setup)) if print.program.as_bytes() == gcode => {
+                build_print_archive(print, setup.support)
+            }
+            (None, _) => build_task_archive(
+                gcode,
+                context.profile.carriage_blade().map(|setup| setup.blade),
+            ),
+            _ => return Err(Refused("invalid_upload_candidate")),
+        }
         .map_err(|_| Refused("invalid_upload_candidate"))?;
         let summary = UploadCandidateSummary {
             output_scope: context.profile.output_scope(),
@@ -214,9 +233,9 @@ impl PreparedUpload {
         })
     }
 
-    /// The blade this job needs in the multi-function carriage.
-    pub(crate) fn carriage_blade(&self) -> Option<crate::carriage_blade::CarriageBlade> {
-        (self.archive.tools.iter()).find_map(|tool| tool.carriage_blade())
+    /// What this job needs where the laser usually is.
+    pub(crate) fn place(&self) -> crate::job_archive::LaserPlace {
+        crate::job_archive::LaserPlace::for_tools(&self.archive.tools)
     }
 
     pub(crate) fn modelled_processing_duration_ms(&self) -> Option<u64> {

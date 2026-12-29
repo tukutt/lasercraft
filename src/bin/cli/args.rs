@@ -917,6 +917,24 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "process",
+        "confirm-cap-off",
+        "confirm_cap_off",
+        "Say that the cap of the print head is off and in its place",
+    ),
+    (
+        "process",
+        "confirm-cap-back",
+        "confirm_cap_back",
+        "Say that the cap is back on the print head",
+    ),
+    (
+        "process",
+        "cap",
+        "ink_cap_status",
+        "Show whether the print head is without its cap",
+    ),
+    (
+        "process",
         "again",
         "prepare_ordinary_process_again",
         "Prepare a fresh review from the unchanged terminal job",

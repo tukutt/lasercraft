@@ -196,6 +196,7 @@ mod document;
 pub use document::{EditorSnapshot, NewShapeOptions};
 pub use job::JobSnapshot;
 mod firmware;
+mod ink;
 mod job;
 mod library;
 mod material_library;
@@ -205,6 +206,7 @@ mod project_reload;
 mod sheets;
 mod steps;
 mod ui_bridge;
+pub use ink::{CAP_OFF_TEXT, CapStatus};
 pub use sheets::{SheetNavigationSnapshot, SheetOverviewSnapshot};
 pub use steps::{
     ProcessSteps, STEPS_DESIGN_CHANGED_TEXT, StepState, StepStatus, StepStop, StepsPhase,
@@ -2432,6 +2434,9 @@ impl SessionHandle {
                 | Command::SetOrdinaryProcessContext(_)
                 | Command::PrepareOrdinaryProcess(_)
                 | Command::ConfirmLaserOverMat(_)
+                | Command::ConfirmCapOff(_)
+                | Command::ConfirmCapBack(_)
+                | Command::InkCapStatus(_)
                 | Command::ProcessSteps(_)
                 | Command::ConfirmProcessStep(_)
                 | Command::ChooseProcessStep(_)
@@ -2448,6 +2453,7 @@ impl SessionHandle {
                     Command::OrdinaryProcessContextStatus(_)
                         | Command::OrdinaryProcessEstimateStatus(_)
                         | Command::ProcessSteps(_)
+                        | Command::InkCapStatus(_)
                 ) {
                     if request.expected_document_id.is_some() || request.expected_revision.is_some()
                     {
@@ -2458,6 +2464,9 @@ impl SessionHandle {
                             json!(self.ordinary_process_context_status())
                         } else if matches!(request.command, Command::ProcessSteps(_)) {
                             json!({"steps":self.process_steps()})
+                        } else if matches!(request.command, Command::InkCapStatus(_)) {
+                            let cap = self.ink_cap_status();
+                            json!({"cap":cap,"message":cap.and_then(CapStatus::text)})
                         } else {
                             json!(self.ordinary_process_estimate_status())
                         },
@@ -2509,6 +2518,11 @@ impl SessionHandle {
                 } else if let Command::ConfirmLaserOverMat(_) = &request.command {
                     self.confirm_laser_over_mat(document_id, revision)
                         .map(|()| json!({"confirmed":true}))
+                } else if let Command::ConfirmCapOff(_) = &request.command {
+                    self.confirm_cap_off(document_id, revision)
+                        .map(|()| json!({"confirmed":true}))
+                } else if let Command::ConfirmCapBack(_) = &request.command {
+                    self.confirm_cap_back().map(|()| json!({"confirmed":true}))
                 } else if let Command::PrepareOrdinaryProcess(args) = &request.command {
                     self.prepare_ordinary_process(
                         document_id,
@@ -3064,6 +3078,9 @@ fn admission_error(error: DeviceError, message: impl Into<String>) -> ActionErro
     if error.code() == crate::device_error::ROTARY_BLADE_NOT_FITTED {
         return ActionError::new(error.code(), ROTARY_BLADE_REQUIRED_TEXT);
     }
+    if let Some(text) = inkjet_refusal(error.code()) {
+        return ActionError::new(error.code(), text);
+    }
     ActionError::new(error.code(), message)
 }
 
@@ -3073,6 +3090,32 @@ pub const LASER_MODULE_REQUIRED_TEXT: &str = "This needs the laser, but another 
 /// Why a blade's work is refused while it is not in the carriage.
 pub const CUTTING_BLADE_REQUIRED_TEXT: &str = "This sheet needs the cutting blade. Fit it in the multi-function module, put the module in place of the laser, then connect again.";
 pub const ROTARY_BLADE_REQUIRED_TEXT: &str = "This sheet needs the rotary blade. Fit it in the multi-function module, put the module in place of the laser, then connect again.";
+
+/// Why a print or an ink test is refused, one text for each thing to put right.
+pub fn inkjet_refusal(code: &str) -> Option<&'static str> {
+    use crate::device_error as e;
+    Some(match code {
+        e::INKJET_NOT_FITTED => {
+            "This needs the inkjet module. Put it in the place of the laser, then connect again."
+        }
+        e::INKJET_NOT_LOCKED => {
+            "The inkjet module is not locked. Push it in until it clicks, then try again."
+        }
+        e::INKJET_FAULT => {
+            "The machine reports a fault with the inkjet module. Take it out, put it back, then try again."
+        }
+        e::INKJET_CABLE => {
+            "The cable of the inkjet module is not connected. Plug its USB-C cable in, then try again."
+        }
+        "print_support_changed" => {
+            "The baseplate or the riser was changed since this print was prepared. Prepare it again."
+        }
+        "inkjet_needs_home" => {
+            "The machine wants to find its zero point first, and Home is not used with the inkjet module. Restart the machine, then connect again."
+        }
+        _ => return None,
+    })
+}
 
 /// What must be read before the laser works over a blade's mat.
 pub const LASER_OVER_MAT_TEXT: &str = "This design uses the laser and a blade. The laser can burn a cutting mat, and some mats give off harmful fumes. Use a mat its maker allows under a laser, or do the laser layers without the mat. Keep the extraction on and stay with the machine.";

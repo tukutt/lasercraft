@@ -15,6 +15,31 @@ pub enum TaskTool {
     Pen,
     CuttingBlade,
     RotaryBlade,
+    Printer,
+}
+/// What a job needs where the laser usually is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LaserPlace {
+    #[default]
+    Laser,
+    Blade(CarriageBlade),
+    Inkjet,
+}
+impl LaserPlace {
+    pub fn of(tool: lasercraft_model::tool::Tool) -> Self {
+        match CarriageBlade::of(tool) {
+            Some(blade) => Self::Blade(blade),
+            None if tool.prints() => Self::Inkjet,
+            None => Self::Laser,
+        }
+    }
+    /// Of all the tools of one task.
+    pub fn for_tools(tools: &[TaskTool]) -> Self {
+        if tools.contains(&TaskTool::Printer) {
+            return Self::Inkjet;
+        }
+        (tools.iter().find_map(|tool| tool.carriage_blade())).map_or(Self::Laser, Self::Blade)
+    }
 }
 impl From<CarriageBlade> for TaskTool {
     fn from(blade: CarriageBlade) -> Self {
@@ -38,6 +63,7 @@ impl TaskTool {
                 b"M4010 S7" => return Some(Self::HotPen),
                 b"M4010 S4" => return Some(Self::FineBlade),
                 b"M4010 S5" => return None,
+                b"M313 S1" => return Some(Self::Printer),
                 _ if line.starts_with(b"M4010 ") => return Some(Self::Laser),
                 _ => {}
             }
@@ -68,6 +94,7 @@ impl TaskTool {
             Self::FineBlade => "Knife_Drived",
             Self::Pen => "Brush",
             Self::CuttingBlade | Self::RotaryBlade => "Knife_Driving",
+            Self::Printer => "Printer",
         }
     }
     /// Studio's entry name: `1-laser_gcode.txt`, or for the pen layer 1 and
@@ -79,6 +106,7 @@ impl TaskTool {
             Self::Pen => "1-Office brush 1 black-brush_gcode.txt",
             Self::CuttingBlade => "1-active_cut_gcode.txt",
             Self::RotaryBlade => "1-active_disc_gcode.txt",
+            Self::Printer => crate::inkjet::ARCHIVE_FILENAME,
             Self::HotPen => {
                 let width = |w: &[u8]| {
                     let mut needle = b"\"lineWidth\":".to_vec();
@@ -153,6 +181,8 @@ pub struct PreparedTaskArchive {
     pub tools: Vec<TaskTool>,
     /// Whether a blade's heights were made for the electrostatic mat.
     pub electrostatic_mat: bool,
+    /// The support a print was made for.
+    pub print_support: Option<crate::inkjet::PrintSupport>,
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
 }
@@ -165,6 +195,8 @@ pub enum TaskArchiveError {
     UnknownTool,
     #[error("the task needs tools that are not fitted together")]
     ToolChange,
+    #[error("the print of the task is missing or not its own")]
+    MissingPrint,
     #[error("laser task has {size} bytes; local limit is {maximum}")]
     TaskTooLarge { size: usize, maximum: usize },
     #[error("archive exceeds the local output limit")]
@@ -182,11 +214,29 @@ pub fn build_single_task_archive(task: &[u8]) -> Result<PreparedTaskArchive, Tas
     build_task_archive(task, None)
 }
 
+/// The archive of a print, which holds its own archive instead of the program.
+pub fn build_print_archive(
+    print: &crate::inkjet::PreparedPrint,
+    support: crate::inkjet::PrintSupport,
+) -> Result<PreparedTaskArchive, TaskArchiveError> {
+    let mut archive = build_archive(print.program.as_bytes(), None, Some(&print.archive))?;
+    archive.print_support = Some(support);
+    Ok(archive)
+}
+
 /// The same for a job that may use a blade in the carriage: both blades make
 /// the same kind of task, so `blade` names it.
 pub fn build_task_archive(
     task: &[u8],
     blade: Option<CarriageBlade>,
+) -> Result<PreparedTaskArchive, TaskArchiveError> {
+    build_archive(task, blade, None)
+}
+
+fn build_archive(
+    task: &[u8],
+    blade: Option<CarriageBlade>,
+    print: Option<&[u8]>,
 ) -> Result<PreparedTaskArchive, TaskArchiveError> {
     if task.is_empty() {
         return Err(TaskArchiveError::EmptyTask);
@@ -218,6 +268,10 @@ pub fn build_task_archive(
     {
         return Err(TaskArchiveError::ToolChange);
     }
+    // A print is a job of its own and always comes with its dots.
+    if tools.contains(&TaskTool::Printer) != print.is_some() || print.is_some() && tools.len() > 1 {
+        return Err(TaskArchiveError::MissingPrint);
+    }
     let mut entries = (tools.iter().zip(&programs)).map(|(tool, program)| LaserTaskEntry {
         cycle_num: 1,
         tool_type: tool.tool_type(),
@@ -244,7 +298,9 @@ pub fn build_task_archive(
         writer
             .start_file(tool.file_name(program), options)
             .map_err(zip_error)?;
-        writer.write_all(program).map_err(io_error)?;
+        writer
+            .write_all(print.unwrap_or(program))
+            .map_err(io_error)?;
     }
     writer
         .start_file(DESCRIPTION_FILENAME, options)
@@ -256,6 +312,7 @@ pub fn build_task_archive(
         description,
         tools,
         electrostatic_mat: false,
+        print_support: None,
         machine_sequence_verified: false,
         device_acceptance_verified: false,
     })

@@ -63,6 +63,9 @@ pub struct PlanarAccessories {
     /// calibration, for a job that uses one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carriage_blade: Option<crate::carriage_blade::CarriageBladeSetup>,
+    /// The support and the calibration of the inkjet module, for a print.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inkjet: Option<crate::inkjet::InkjetSetup>,
 }
 /// Air Assist requested in each job element head as `M15 S<level>`: the firmware's
 /// original (non-V2) air path, with separate Cut and Score levels 0–4.
@@ -92,6 +95,7 @@ impl PlanarAccessories {
             air_pump_v2: false,
             hot_pen: None,
             carriage_blade: None,
+            inkjet: None,
         }
     }
     pub fn validate(self) -> Result<(), PlanarJobError> {
@@ -151,6 +155,15 @@ impl PlanarSetupProfile {
         accessories.carriage_blade = Some(setup);
         Ok(Self::M1Ultra20WExplicitPlanar(accessories))
     }
+    /// The same profile for a print.
+    pub fn with_inkjet(self, setup: crate::inkjet::InkjetSetup) -> Result<Self, PlanarJobError> {
+        let mut accessories = self.resolved_accessories()?;
+        accessories.inkjet = Some(setup);
+        Ok(Self::M1Ultra20WExplicitPlanar(accessories))
+    }
+    pub fn inkjet(self) -> Option<crate::inkjet::InkjetSetup> {
+        self.resolved_accessories().ok()?.inkjet
+    }
     pub fn carriage_blade(self) -> Option<crate::carriage_blade::CarriageBladeSetup> {
         self.resolved_accessories().ok()?.carriage_blade
     }
@@ -205,6 +218,8 @@ pub struct PreparedPlanarJob {
     pub processing: crate::prepared_processing::PreparedDocument,
     pub gcode: String,
     pub motion_line_metadata: Vec<MotionLineMetadata>,
+    /// The packed print that `gcode` is the program of.
+    pub print: Option<std::sync::Arc<crate::inkjet::PreparedPrint>>,
     /// Length of the edges cut once for two outlines.
     pub shared_edges_mm: f64,
     /// Objects with a lead that reaches another object.
@@ -294,6 +309,8 @@ pub enum PlanarJobError {
         "The blade calibration read from the machine makes no sense, so nothing was prepared. Calibrate the multi-function module, then connect again."
     )]
     CarriageCalibration,
+    #[error(transparent)]
+    Print(#[from] crate::inkjet::PrintError),
 }
 fn foil_message(object_id: u64, cause: crate::foil::FoilError) -> String {
     use crate::foil::FoilError;
@@ -598,6 +615,11 @@ fn prepare_one_tool(
     ordinary: bool,
     automatic: Option<crate::prepared_processing::PreparedDocument>,
 ) -> Result<PreparedPlanarJob, PlanarJobError> {
+    if let [run] = document.tool_runs().as_slice()
+        && run.tool.prints()
+    {
+        return crate::inkjet::prepare_print_job(document, &run.layers, &context);
+    }
     let expanded = document
         .for_output()
         .map_err(|_| PlanarJobError::Processing(ProcessingError::ClipMask))?;
@@ -671,6 +693,7 @@ fn prepare_expanded_job(
             return crate::foil::prepare_foil_job(document, &context, tool);
         }
         (None, Tool::FineBlade) => return crate::blade::prepare_blade_job(document, &context),
+        (None, Tool::Inkjet) => return Err(PlanarJobError::InvalidContext),
         // Everything below is the laser's, which its compilers check again.
         (None, _) => {}
     }
@@ -964,6 +987,7 @@ fn prepare_expanded_job(
         processing,
         gcode,
         motion_line_metadata: motion_lines.metadata,
+        print: None,
         shared_edges_mm,
         lead_crossings,
         machine_sequence_verified: false,

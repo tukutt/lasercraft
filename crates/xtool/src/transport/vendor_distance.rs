@@ -5,13 +5,17 @@ use super::automatic_distance_session::DistanceRunOutcome;
 use super::{RetainedError, RetainedInstructionSession, RuntimePhase, StageFailure};
 use crate::automatic_distance::{
     AutomaticDistancePhase, DistanceDiagnostics, DistanceExchangeObservation,
-    DistanceReturnObservation, JogStep, MAX_DISTANCE_MM, corrected_distance, to_fixed_number,
+    DistanceReturnObservation, JogStep, MAX_DISTANCE_MM, MeasureAt, corrected_distance,
+    inkjet_distance, to_fixed_number,
 };
-use crate::device_error::{DeviceError, LASER_MODULE_REQUIRED, blade_not_fitted};
+use crate::device_error::{
+    DeviceError, INKJET_CABLE, INKJET_FAULT, INKJET_NOT_FITTED, INKJET_NOT_LOCKED,
+    LASER_MODULE_REQUIRED, not_fitted,
+};
 use crate::identity::HeadModule;
-use crate::job_archive::TaskTool;
+use crate::job_archive::{LaserPlace, TaskTool};
 use crate::upload_protocol;
-use lasercraft_plan::carriage_blade::CarriageBlade;
+use lasercraft_plan::inkjet::PrintSupport;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -48,6 +52,8 @@ enum Command {
     /// The electrostatic mat, which announces itself.
     AdsorptionMat,
     CarriageTool,
+    /// Whether the inkjet module's own cable is in.
+    InkjetCable,
     Homing,
     Home,
     SmokingFan,
@@ -156,6 +162,13 @@ impl Command {
                 json!({"type":"knife_head"}),
                 json!({"action":"get_sync"}),
                 Duration::from_secs(20),
+            ),
+            Self::InkjetCable => (
+                "GET",
+                PERIPHERAL,
+                json!({"type":"inkjet_printer"}),
+                json!({"action":"get"}),
+                Duration::from_secs(8),
             ),
             Self::Position => (
                 "GET",
@@ -432,6 +445,28 @@ fn ready_laser_power_w(data: &Value) -> Result<Option<f64>, RetainedError> {
         .filter(|_| values[2] == 1 && values[3] == 0))
 }
 
+/// Refuses unless the inkjet module is fitted, locked and without a fault.
+fn inkjet_head(data: &Value) -> Result<Option<&'static str>, RetainedError> {
+    let read = |key: &str| (data[key].as_i64()).ok_or_else(|| failure(StageFailure::InvalidFrame));
+    Ok(
+        if HeadModule::from_code(read("driving")?) != Some(HeadModule::Inkjet) {
+            Some(INKJET_NOT_FITTED)
+        } else if read("drivingLock")? != 1 {
+            Some(INKJET_NOT_LOCKED)
+        } else if read("drivingError")? != 0 {
+            Some(INKJET_FAULT)
+        } else {
+            None
+        },
+    )
+}
+
+fn inkjet_cable(data: &Value) -> Result<Option<&'static str>, RetainedError> {
+    (data["exist"].as_bool())
+        .map(|exist| (!exist).then_some(INKJET_CABLE))
+        .ok_or_else(|| failure(StageFailure::InvalidFrame))
+}
+
 /// Any supported laser may measure Distance: every module has the same touch
 /// offset (-16.5 mm) and measure offset (6.83 mm). The multi-function carriage
 /// has no probe.
@@ -473,6 +508,8 @@ pub(super) struct TaskNeeds<'a> {
     pub tools: &'a [TaskTool],
     /// Its blade heights are made for the electrostatic mat.
     pub electrostatic_mat: bool,
+    /// The support a print is made for.
+    pub print_support: Option<PrintSupport>,
 }
 
 /// Whether the machine could say if the electrostatic mat is fitted.
@@ -490,14 +527,17 @@ fn check_mat(needs: TaskNeeds<'_>, mat: Option<bool>) -> Result<MatCheck, Proces
     let Some(fitted) = mat else {
         return Ok(MatCheck::Unknown);
     };
-    if fitted && !needs.tools.iter().all(|tool| tool.is_blade()) {
+    // A print's height is measured, so it may lie on the mat like a cut, but
+    // the design has to say so.
+    let on_mat = |tool: &TaskTool| tool.is_blade() || *tool == TaskTool::Printer;
+    if fitted && !needs.tools.iter().all(on_mat) {
         return refuse(if needs.tools.contains(&TaskTool::Laser) {
             "electrostatic_mat_under_laser"
         } else {
             "electrostatic_mat_under_pen"
         });
     }
-    if needs.tools.iter().any(|tool| tool.is_blade()) && fitted != needs.electrostatic_mat {
+    if needs.tools.iter().any(on_mat) && fitted != needs.electrostatic_mat {
         return refuse(if fitted {
             "electrostatic_mat_not_chosen"
         } else {
@@ -524,7 +564,7 @@ fn tool_fitted(data: &Value, tool: TaskTool) -> Result<bool, RetainedError> {
         TaskTool::FineBlade => drived == FINE_BLADE_DRIVED,
         TaskTool::Pen => drived == PEN_DRIVED,
         // Read from the carriage instead, see `require_module`.
-        TaskTool::CuttingBlade | TaskTool::RotaryBlade => true,
+        TaskTool::CuttingBlade | TaskTool::RotaryBlade | TaskTool::Printer => true,
     })
 }
 
@@ -548,6 +588,15 @@ fn support(drawer: &Value, heighten: &Value) -> Result<bool, RetainedError> {
     let heighten_on = on(heighten, "state")?;
     let door_on = on(heighten, "door")?;
     Ok(drawer_on || (heighten_on && door_on))
+}
+
+/// Which support a print is made for; one of them is in place.
+fn print_support(drawer: &Value) -> Result<PrintSupport, RetainedError> {
+    Ok(if on(drawer, "state")? {
+        PrintSupport::Baseplate
+    } else {
+        PrintSupport::Riser
+    })
 }
 
 fn outcome(
@@ -1100,10 +1149,10 @@ impl RetainedInstructionSession {
         }
     }
 
-    /// `blade` is the carriage blade whose path the frame follows, if any.
+    /// `place` is what the frame needs where the laser usually is.
     pub(super) fn vendor_frame_preflight(
         &mut self,
-        blade: Option<CarriageBlade>,
+        place: LaserPlace,
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
     ) -> Result<(), ProcessPreflightError> {
@@ -1122,25 +1171,40 @@ impl RetainedInstructionSession {
         // frame moves its raised holder instead.
         let head =
             self.vendor_preflight_read(Command::InstalledHead, "frame_head", revoked, authorize)?;
-        self.require_module(&head, blade, revoked, authorize)
+        self.require_module(&head, place, revoked, authorize)
     }
 
-    /// Refuses unless the module on the head is the one a job needs: the
-    /// carriage with `blade`, or anything else than the carriage.
+    /// Refuses unless the module on the head is the one a job needs. The laser
+    /// is only refused when a known module is in its place.
     fn require_module(
         &mut self,
         head: &Value,
-        blade: Option<CarriageBlade>,
+        place: LaserPlace,
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
     ) -> Result<(), ProcessPreflightError> {
-        let Some(blade) = blade else {
-            return if laser_replaced(head)? {
-                Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED))
-            } else {
-                Ok(())
-            };
-        };
+        match place {
+            LaserPlace::Laser if laser_replaced(head)? => {
+                return Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED));
+            }
+            LaserPlace::Laser => return Ok(()),
+            LaserPlace::Inkjet => {
+                let cable = self.vendor_preflight_read(
+                    Command::InkjetCable,
+                    "inkjet_cable",
+                    revoked,
+                    authorize,
+                );
+                return match inkjet_head(head)? {
+                    Some(refusal) => Err(ProcessPreflightError::Refused(refusal)),
+                    None => match inkjet_cable(&cable?)? {
+                        Some(refusal) => Err(ProcessPreflightError::Refused(refusal)),
+                        None => Ok(()),
+                    },
+                };
+            }
+            LaserPlace::Blade(_) => {}
+        }
         let fitted = carriage(head)? && motion_head(head)? && {
             let tool = self.vendor_preflight_read(
                 Command::CarriageTool,
@@ -1151,12 +1215,12 @@ impl RetainedInstructionSession {
             tool["driving"]
                 .as_i64()
                 .and_then(HeadModule::from_code)
-                .is_some_and(|module| module.is_blade(blade))
+                .is_some_and(|module| module.is_for(place))
         };
         if fitted {
             Ok(())
         } else {
-            Err(ProcessPreflightError::Refused(blade_not_fitted(blade)))
+            Err(ProcessPreflightError::Refused(not_fitted(place)))
         }
     }
 
@@ -1202,15 +1266,22 @@ impl RetainedInstructionSession {
         let extraction = get(Command::SmokingFan, "smoking_fan")?;
         let key_on = on(&key, "state")?;
         let gap_on = on(&gap, "state")?;
-        let blade = tools.iter().find_map(|tool| tool.carriage_blade());
-        self.require_module(&head, blade, revoked, authorize)?;
+        let place = LaserPlace::for_tools(tools);
+        self.require_module(&head, place, revoked, authorize)?;
         // The blades need the baseplate under the material; on the riser it
         // would lie out of their reach.
-        if blade.is_some() && !on(&drawer, "state")? {
+        if matches!(place, LaserPlace::Blade(_)) && !on(&drawer, "state")? {
             return Err(ProcessPreflightError::Refused("baseplate_required"));
         }
         let supported = support(&drawer, &riser)?;
-        let head_ok = blade.is_some() || compatible_head(&head, power_w)?;
+        // The test papers and the cover are elsewhere on the other support.
+        if let Some(made_for) = task.print_support
+            && supported
+            && print_support(&drawer)? != made_for
+        {
+            return Err(ProcessPreflightError::Refused("print_support_changed"));
+        }
+        let head_ok = place != LaserPlace::Laser || compatible_head(&head, power_w)?;
         // The other laser, swapped in since the connection.
         if !head_ok && ready_laser_power_w(&head)?.is_some() {
             return Err(ProcessPreflightError::Refused("module_changed"));
@@ -1304,6 +1375,7 @@ impl RetainedInstructionSession {
     pub fn run_vendor_automatic_distance(
         &mut self,
         _attempt_id: &str,
+        measure: MeasureAt,
         revoked: &AtomicBool,
         mut send: impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
         mut stage: impl FnMut(AutomaticDistancePhase),
@@ -1369,7 +1441,25 @@ impl RetainedInstructionSession {
             &mut send,
             diagnostics,
         )?;
-        if !measuring_head(&head)? {
+        if let MeasureAt::PictureCentre { .. } = measure {
+            if let Some(refusal) = inkjet_head(&head)? {
+                return Ok(outcome(refusal, None, None, true, false));
+            }
+            // Home is refused with this module, so there is no way on from here.
+            if interrupted {
+                return Ok(outcome("inkjet_needs_home", None, None, true, false));
+            }
+            let cable = self.vendor_distance_exchange(
+                Command::InkjetCable,
+                "inkjet_cable",
+                revoked,
+                &mut send,
+                diagnostics,
+            )?;
+            if let Some(refusal) = inkjet_cable(&cable)? {
+                return Ok(outcome(refusal, None, None, true, false));
+            }
+        } else if !measuring_head(&head)? {
             return Ok(outcome("head_incompatible", None, None, true, false));
         }
         if interrupted {
@@ -1400,12 +1490,16 @@ impl RetainedInstructionSession {
             &mut send,
             diagnostics,
         )?)?;
+        // The probe is beside both modules' working points by the same 16.5 mm.
+        let (over, start_matters) = match measure {
+            MeasureAt::Head => (original, true),
+            MeasureAt::PictureCentre { x_mm, y_mm } => ((x_mm, y_mm), false),
+        };
         let touch = (
-            to_fixed_number(original.0 - 16.5, 3)
-                .map_err(|_| failure(StageFailure::InvalidFrame))?,
-            to_fixed_number(original.1, 3).map_err(|_| failure(StageFailure::InvalidFrame))?,
+            to_fixed_number(over.0 - 16.5, 3).map_err(|_| failure(StageFailure::InvalidFrame))?,
+            to_fixed_number(over.1, 3).map_err(|_| failure(StageFailure::InvalidFrame))?,
         );
-        if !in_bed(original) || !in_bed(touch) {
+        if start_matters && !in_bed(original) || !in_bed(touch) {
             return Ok(outcome("target_out_of_bed", None, None, true, false));
         }
         stage(AutomaticDistancePhase::Attitude);
@@ -1445,12 +1539,13 @@ impl RetainedInstructionSession {
         if ![0, 4, 6, 7, 8].contains(&code) {
             return Err(failure(StageFailure::InvalidFrame));
         }
+        let corrected = |raw| match measure {
+            MeasureAt::Head => corrected_distance(raw),
+            MeasureAt::PictureCentre { .. } => inkjet_distance(raw),
+        };
         // Source 4/7 may launch a non-awaited inverse move. The retained owner
         // cannot prove the touch position after a failure, so no recovery is sent.
-        if code == 4
-            || code == 7
-            || corrected_distance(raw) == Err(DeviceError::Refused("below_range"))
-        {
+        if code == 4 || code == 7 || corrected(raw) == Err(DeviceError::Refused("below_range")) {
             return Ok(outcome(
                 "range_or_probe_error",
                 Some(raw),
@@ -1462,20 +1557,26 @@ impl RetainedInstructionSession {
         if code == 6 {
             return Ok(outcome("probe_interrupted", Some(raw), None, false, true));
         }
-        let corrected = corrected_distance(raw).map_err(|_| failure(StageFailure::InvalidFrame))?;
+        let corrected = corrected(raw).map_err(|_| failure(StageFailure::InvalidFrame))?;
         candidate(raw, corrected);
         stage(AutomaticDistancePhase::Returning);
-        let returned = self.vendor_distance_exchange(
-            Command::motion("return_absolute", original)?,
-            "return_absolute",
-            revoked,
-            &mut send,
-            diagnostics,
-        )?;
-        if !returned.is_object() {
-            return Err(failure(StageFailure::InvalidFrame));
-        }
-        let settled = self.vendor_settle(original, revoked, &mut send, &mut stage, diagnostics)?;
+        let rest = if start_matters {
+            let returned = self.vendor_distance_exchange(
+                Command::motion("return_absolute", original)?,
+                "return_absolute",
+                revoked,
+                &mut send,
+                diagnostics,
+            )?;
+            if !returned.is_object() {
+                return Err(failure(StageFailure::InvalidFrame));
+            }
+            original
+        } else {
+            // The print head stays over the picture, as in the reference.
+            touch
+        };
+        let settled = self.vendor_settle(rest, revoked, &mut send, &mut stage, diagnostics)?;
         let observation = settled.observation;
         if let Some(error) = settled.error {
             let mut failed = outcome(
@@ -1524,6 +1625,7 @@ mod tests {
             let needs = TaskNeeds {
                 tools,
                 electrostatic_mat: chosen,
+                print_support: None,
             };
             match check_mat(needs, mat) {
                 Ok(MatCheck::Checked) => "ok",

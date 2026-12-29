@@ -585,6 +585,13 @@ impl UploadUi {
                         };
                         resolved.context.profile = profile;
                     }
+                    // And a print for the inkjet module.
+                    if let Some(setup) = candidate.context.profile.inkjet() {
+                        let Ok(profile) = resolved.context.profile.with_inkjet(setup) else {
+                            return false;
+                        };
+                        resolved.context.profile = profile;
+                    }
                     if binding.authority == lasercraft::process_preparation::PreparationAuthority::RetainedCalibration {
                         if !matches!(selection.placement, lasercraft::process_preparation::ProcessPlacementSelection::DocumentCoordinates {})
                             || self.connection.as_ref().is_none_or(|connection| binding.offline_connection.is_none_or(|expected| expected.epoch != connection.epoch || expected.state != connection.state)) { return false; }

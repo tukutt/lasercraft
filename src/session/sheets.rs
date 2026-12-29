@@ -1,5 +1,6 @@
 //! Guarded sheet activation within one open design.
 use super::*;
+use crate::job_archive::LaserPlace;
 #[cfg(test)]
 #[cfg_attr(not(unix), allow(unused_imports))]
 use crate::mark_area_recovery::{RecoveryGeometry, recover_into, snapshot};
@@ -30,8 +31,22 @@ pub(super) struct SheetDistances {
     /// The laser the active Distance was measured on.
     device: Option<String>,
     current_reusable: bool,
-    /// The laser's Distance while the sheet uses a tool that needs none.
+    /// What the active Distance is for.
+    held: DistanceUse,
+    /// The Distance of the laser and of the inkjet module while the sheet uses
+    /// something else. They measure from different heights.
     laser: Option<(Option<DistanceMaterial>, PreparationDistance)>,
+    inkjet: Option<(Option<DistanceMaterial>, PreparationDistance)>,
+}
+
+/// Who takes the active Distance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum DistanceUse {
+    #[default]
+    Laser,
+    Inkjet,
+    /// A blade in the carriage, which needs none.
+    Nobody,
 }
 
 impl Default for SheetDistances {
@@ -41,7 +56,9 @@ impl Default for SheetDistances {
             setup: None,
             device: None,
             current_reusable: true,
+            held: DistanceUse::Laser,
             laser: None,
+            inkjet: None,
         }
     }
 }
@@ -50,6 +67,7 @@ impl SheetDistances {
     pub(super) fn invalidate_setup(&mut self) {
         self.values.clear();
         self.laser = None;
+        self.inkjet = None;
         self.current_reusable = false;
     }
 
@@ -93,28 +111,49 @@ impl SessionState {
         self.settle_tool_distance();
     }
 
-    /// A blade in the carriage needs no Distance; back on another tool, the
-    /// laser's own comes back when the material is still the same.
+    /// A blade in the carriage needs no Distance, and the laser and the inkjet
+    /// module each have their own; it comes back when the material is still the
+    /// same.
     pub(super) fn settle_tool_distance(&mut self) {
-        let in_carriage = !self.needs_distance();
-        let stand_in = self.job.preparation_distance.not_needed();
-        if in_carriage == stand_in {
+        let wanted = match self.step_place() {
+            LaserPlace::Laser => DistanceUse::Laser,
+            LaserPlace::Inkjet => DistanceUse::Inkjet,
+            LaserPlace::Blade(_) => DistanceUse::Nobody,
+        };
+        let held = if self.job.preparation_distance.not_needed() {
+            DistanceUse::Nobody
+        } else if self.job.sheet_distances.held == DistanceUse::Inkjet {
+            DistanceUse::Inkjet
+        } else {
+            DistanceUse::Laser
+        };
+        self.job.sheet_distances.held = wanted;
+        if wanted == held {
             return;
         }
         let material = self.distance_material();
-        if in_carriage {
-            self.job.sheet_distances.laser = (self.job.preparation_distance.candidate().is_some()
-                && !self.job.preparation_distance.attempt_running())
-            .then(|| (material, self.job.preparation_distance.clone()));
-            self.job.preparation_distance.attempt = None;
-            // Only a spent revision counter refuses, and then nothing prepares.
-            let _ = self.job.preparation_distance.set_not_needed();
-            return;
+        let kept = (self.job.preparation_distance.candidate().is_some()
+            && !self.job.preparation_distance.attempt_running())
+        .then(|| (material.clone(), self.job.preparation_distance.clone()));
+        match held {
+            DistanceUse::Laser => self.job.sheet_distances.laser = kept,
+            DistanceUse::Inkjet => self.job.sheet_distances.inkjet = kept,
+            DistanceUse::Nobody => {}
         }
+        let back = match wanted {
+            DistanceUse::Laser => self.job.sheet_distances.laser.take(),
+            DistanceUse::Inkjet => self.job.sheet_distances.inkjet.take(),
+            DistanceUse::Nobody => {
+                self.job.preparation_distance.attempt = None;
+                // Only a spent revision counter refuses, and then nothing prepares.
+                let _ = self.job.preparation_distance.set_not_needed();
+                return;
+            }
+        };
         self.job
             .preparation_distance
             .reset_document(self.document.document_id.clone());
-        if let Some((_, mut value)) = (self.job.sheet_distances.laser.take())
+        if let Some((_, mut value)) = back
             .filter(|(before, _)| *before == material && self.job.sheet_distances.current_reusable)
         {
             value.revision = self.job.preparation_distance.revision;
@@ -124,9 +163,10 @@ impl SessionState {
         }
     }
 
-    /// The laser was taken out and put back: measure again.
-    pub(super) fn forget_laser_distance(&mut self) {
+    /// The module was taken out and put back: measure again.
+    pub(super) fn forget_measured_distance(&mut self) {
         self.job.sheet_distances.laser = None;
+        self.job.sheet_distances.inkjet = None;
         if !self.job.preparation_distance.not_needed() {
             self.job
                 .preparation_distance
@@ -164,6 +204,7 @@ impl SessionState {
             |key: &Option<DistanceMaterial>| key.is_some() || change == DistanceChange::Project;
         if remembered(&before)
             && self.job.preparation_distance.candidate().is_some()
+            && self.job.sheet_distances.held == DistanceUse::Laser
             && !self.job.preparation_distance.not_needed()
             && reusable
         {
@@ -359,6 +400,7 @@ impl SessionHandle {
                     .preparation_distance
                     .invalidate_automatic_authority();
                 state.job.sheet_distances.laser = None;
+                state.job.sheet_distances.inkjet = None;
                 if revision != state.job.preparation_distance.revision {
                     state.clear_motion_authority();
                 }

@@ -2,6 +2,7 @@
 //! colour in use is a layer with its own settings and Output switch. Objects
 //! follow their layer's settings unless they have their own (a per-object
 //! override). The order of `Document::layers` is the order the job runs in.
+use crate::ink::{InkSettings, InkSettingsPatch};
 use crate::layer_material::{LayerMaterial, LinkedMaterial};
 use crate::layer_operations::{LayerOperation, MAX_OPERATIONS, operation_index};
 use crate::material_context::{
@@ -121,6 +122,9 @@ pub struct Layer {
     /// What the layer is made with.
     #[serde(default, skip_serializing_if = "Tool::is_laser")]
     pub tool: Tool,
+    /// How the inkjet module prints it, when that was chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink: Option<InkSettings>,
     /// The settings following objects take; `shape_id` is 0.
     pub settings: VectorAssignment,
     /// Whether the first operation, `settings`, goes out; only off beside others.
@@ -157,6 +161,7 @@ impl Layer {
         settings.start_points = Vec::new();
         Self {
             layer,
+            ink: None,
             name: None,
             output: true,
             tool: Tool::Laser,
@@ -241,6 +246,9 @@ pub struct LayerEdit {
     /// Drawing pen settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pen: Option<crate::material_context::PenSettingsPatch>,
+    /// Inkjet settings: intensity 10 to 100 % in steps of 10, 1 to 10 passes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink: Option<InkSettingsPatch>,
 }
 
 impl LayerEdit {
@@ -259,6 +267,7 @@ impl LayerEdit {
             && self.cutting_blade.is_none()
             && self.rotary_blade.is_none()
             && self.pen.is_none()
+            && self.ink.is_none()
         {
             return Err("Nothing to change on the layer".into());
         }
@@ -269,6 +278,9 @@ impl LayerEdit {
             .ok_or("No objects are on that layer")?;
         if let Some(name) = &self.name {
             entry.name = normalize_layer_name(name)?;
+        }
+        if let Some(patch) = &self.ink {
+            entry.ink = Some(patch.apply(entry.ink.unwrap_or_default())?);
         }
         // Only the laser runs the operations one by one; a layer of another
         // tool is on or off as a whole.
@@ -409,6 +421,10 @@ impl VectorAssignment {
 impl Document {
     pub fn layer(&self, layer: u8) -> Option<&Layer> {
         self.layers.iter().find(|entry| entry.layer == layer)
+    }
+    /// How the inkjet module prints a layer.
+    pub fn layer_ink(&self, layer: u8) -> InkSettings {
+        (self.layer(layer).and_then(|entry| entry.ink)).unwrap_or_default()
     }
     /// Place in the output order: listed layers first, the rest by number.
     pub fn layer_rank(&self, layer: u8) -> usize {
