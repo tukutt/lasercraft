@@ -106,6 +106,7 @@ mod sheet_tabs_ui;
 mod shortcuts_ui;
 mod slots_ui;
 mod snapping_ui;
+mod steps_ui;
 mod templates_ui;
 mod text_creation_ui;
 mod text_editing_ui;
@@ -1779,6 +1780,14 @@ struct Studio {
     offline_process_preview: Option<(ProcessingDocumentPreview, String, u64)>,
     offline_preview_pending: bool,
     process_tip_open: Option<(String, u64)>,
+    /// The steps of a design that needs a change of tool, as last seen.
+    process_steps: Option<lasercraft::session::ProcessSteps>,
+    /// The machine is being read for a confirmation.
+    step_pending: bool,
+    /// The code and text of the last refused confirmation.
+    step_message: Option<(String, String)>,
+    /// The step the person picked and has not confirmed yet.
+    step_repeat: Option<usize>,
     marking: MarkingUi,
     mark_area_open_ticket: Option<MarkAreaOpenTicket>,
     hardware_position: Option<lasercraft::hardware_position::HardwarePosition>,
@@ -2268,6 +2277,10 @@ impl Studio {
             offline_process_preview: None,
             offline_preview_pending: false,
             process_tip_open: None,
+            process_steps: None,
+            step_pending: false,
+            step_message: None,
+            step_repeat: None,
             panels: Default::default(),
             applied_panels: Default::default(),
             panels_persist: false,
@@ -4128,6 +4141,7 @@ impl Render for Studio {
                 Some(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
         }
         self.reconcile_hover_hint_scene();
+        self.refresh_steps();
         self.refresh_process_button_hint();
         self.anchor_hover_hint(window.mouse_position());
         self.schedule_message_auto_clear(cx);

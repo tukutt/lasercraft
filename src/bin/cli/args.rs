@@ -893,6 +893,24 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "process",
+        "steps",
+        "process_steps",
+        "Show the steps of a design that needs a change of tool",
+    ),
+    (
+        "process",
+        "confirm-step",
+        "confirm_process_step",
+        "Say that the tools of the current step are fitted",
+    ),
+    (
+        "process",
+        "choose-step",
+        "choose_process_step",
+        "Go to a step, or do one again",
+    ),
+    (
+        "process",
         "confirm-laser-over-mat",
         "confirm_laser_over_mat",
         "Say you have read the warning about the laser over a cutting mat",

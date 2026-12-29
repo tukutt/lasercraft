@@ -332,11 +332,19 @@ impl Studio {
 
     fn path_page(
         &self,
-        page: Div,
+        mut page: Div,
         body: Div,
         playback: Option<Playback>,
         cx: &mut Context<Self>,
     ) -> Div {
+        page = page.children(self.steps_line().map(|line| {
+            div()
+                .debug_selector(|| "preview-steps".into())
+                .px(px(20.))
+                .py(px(6.))
+                .text_size(px(12.))
+                .child(line)
+        }));
         page.children(self.job_layers("preview-layers").map(|layers| {
             layers
                 .flex_shrink_0()

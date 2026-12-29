@@ -1,10 +1,12 @@
 //! A design with laser and blade layers against a simulator reached like a real
-//! machine: the warning, the fitted-tool checks and one task with two programs.
+//! machine: the warning, the fitted-tool checks, one task with two programs, and
+//! one job for each step when a tool has to be changed.
 #[path = "support/peer.rs"]
 mod peer;
 use lasercraft::{
     accessory_policy::ProcessAccessoryPolicy,
     automation::ActionError,
+    device::ConnectionState,
     job::PlanarAccessories,
     process_preparation::{
         OrdinaryProcessSelection, ProcessMaterialSelection, ProcessPlacementSelection,
@@ -77,6 +79,301 @@ fn send(h: &SessionHandle, id: &str) -> Result<(), ActionError> {
     let epoch = h.device_connection_snapshot().epoch;
     h.begin_ordinary_process(id, &meta.document_id, meta.revision, epoch)
         .map(|_| ())
+}
+
+/// A simulator behind the bridge, connected with `driving` and `drived` fitted.
+struct Bench {
+    h: SessionHandle,
+    port: u64,
+    out: std::path::PathBuf,
+    // Dropped in this order.
+    _owner: lasercraft::session::SessionOwner,
+    _bridge: unverified_device::UnverifiedDevice,
+    _peer: peer::Peer,
+}
+
+impl Bench {
+    fn new(name: &str, driving: u64, drived: u64) -> Self {
+        let (peer, port, out) = simulator(name);
+        for (kind, offset, point) in [
+            ("Zcontrol", "1", json!({"X":-0.3,"Y":-0.2,"Z":0.0})),
+            ("Zcontrol", "3", json!({"X":0.0,"Y":0.0,"Z":23.8})),
+            ("drivingCut", "1", json!({"X":0.5,"Y":-0.2,"Z":0.0})),
+            ("drivingCut", "3", json!({"X":0.0,"Y":0.0,"Z":24.4})),
+        ] {
+            operator(
+                port,
+                json!({"action":"calibration_point","type":kind,"offset":offset,"point":point}),
+            );
+        }
+        head(port, driving, drived);
+        let bridge = unverified_device::UnverifiedDevice::start().unwrap();
+        let owner = lasercraft::session::SessionOwner::new().unwrap();
+        let h = owner.client();
+        connect(&h);
+        idle(&h);
+        Self {
+            h,
+            port,
+            out,
+            _owner: owner,
+            _bridge: bridge,
+            _peer: peer,
+        }
+    }
+    fn measure(&self) {
+        edit(
+            &self.h,
+            "set_preparation_distance",
+            json!({"value_mm":12.0,"expected_preparation_revision":distance(&self.h)["revision"]}),
+        );
+    }
+    fn steps(&self) -> Value {
+        edit(&self.h, "process_steps", json!({}))["steps"].clone()
+    }
+    /// The phase and the step to do now.
+    fn at(&self) -> (String, u64) {
+        let steps = self.steps();
+        (
+            steps["phase"].as_str().unwrap().to_owned(),
+            steps["current"].as_u64().unwrap(),
+        )
+    }
+    fn confirm(&self, step: u64) -> Result<(), String> {
+        let reply = self
+            .h
+            .action("confirm_process_step", json!({"step":step}), false);
+        idle(&self.h);
+        if reply.ok {
+            Ok(())
+        } else {
+            Err(reply.code.unwrap())
+        }
+    }
+    fn processing(&self) -> Value {
+        edit(&self.h, "processing_status", json!({}))["state"].clone()
+    }
+    /// Prepare the current step and send it; the machine waits for its button.
+    fn prepare_and_send(&self) {
+        let ready = prepare(&self.h).unwrap().candidate.candidate_id;
+        send(&self.h, &ready).unwrap();
+        wait("sent", || self.processing() == "prepared");
+    }
+    fn press_start_and_finish(&self) {
+        operator(self.port, json!({"action":"start"}));
+        wait("working", || self.processing() == "working");
+        assert_eq!(self.at().0, "running");
+        operator(self.port, json!({"action":"advance","ms":3_600_000}));
+        wait("finished", || self.processing() == "finished");
+        idle(&self.h);
+    }
+    /// The tools of the last task the machine received.
+    fn sent_tools(&self) -> Vec<String> {
+        let raw = std::fs::read(self.out.join("last-transfer.bin")).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+        let mut text = String::new();
+        (archive.by_name("describe.json").unwrap())
+            .read_to_string(&mut text)
+            .unwrap();
+        let description: Value = serde_json::from_str(&text).unwrap();
+        (description["task_list"].as_array().unwrap().iter())
+            .map(|entry| {
+                let entry = &description[entry.as_str().unwrap()];
+                entry["tool_type"].as_str().unwrap().to_owned()
+            })
+            .collect()
+    }
+    fn transfers(&self) -> usize {
+        let trace = std::fs::read_to_string(self.out.join("trace.jsonl")).unwrap();
+        trace.matches("/v1/filetransfer/finish").count()
+    }
+    fn reconnect(&self) {
+        assert!(self.h.action("disconnect_device", json!({}), false).ok);
+        wait("disconnect", || {
+            self.h.device_connection_snapshot().state == ConnectionState::Disconnected
+        });
+        connect(&self.h);
+        idle(&self.h);
+    }
+}
+
+#[test]
+fn fine_blade_then_pen_stops_for_the_pen_and_makes_each_step_once() {
+    let bench = Bench::new("steps-beside", 3, 43);
+    bench.measure();
+    draw(&bench.h, &["fine_blade", "pen"]);
+    let steps = bench.steps();
+    assert_eq!(
+        (&steps["changes"], &steps["phase"]),
+        (&json!(1), &json!("ready"))
+    );
+    assert_eq!(steps["steps"][1]["fit"], json!(["pen"]));
+    assert_eq!(steps["steps"][1]["layers"], json!(["Layer 2"]));
+
+    bench.prepare_and_send();
+    // Not while the machine still has the first one.
+    let early = (bench.h).action("confirm_process_step", json!({"step":2}), false);
+    assert_eq!(early.code.as_deref(), Some("stale_step"));
+    bench.press_start_and_finish();
+    assert_eq!(bench.sent_tools(), ["Knife_Drived"]);
+    let sent = bench.transfers();
+
+    // Nothing goes on by itself, and nothing before the pen is confirmed.
+    assert_eq!(bench.at(), ("change_tool".into(), 2));
+    assert_eq!(prepare(&bench.h).err().unwrap().code, "tool_change_needed");
+    // Still the blade, then nothing at all.
+    assert_eq!(bench.confirm(2), Err("wrong_tool".into()));
+    head(bench.port, 3, 41);
+    assert_eq!(bench.confirm(2), Err("wrong_tool".into()));
+    assert_eq!(prepare(&bench.h).err().unwrap().code, "tool_change_needed");
+    head(bench.port, 3, 42);
+    bench.confirm(2).unwrap();
+    assert_eq!(bench.at(), ("ready".into(), 2));
+    assert_eq!(bench.transfers(), sent);
+
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.sent_tools(), ["Brush"]);
+    assert_eq!(bench.at(), ("finished".into(), 2));
+
+    // A finished step is only made again when asked.
+    assert_eq!(prepare(&bench.h).err().unwrap().code, "steps_finished");
+    let again = |arguments| bench.h.action("choose_process_step", arguments, false);
+    assert_eq!(again(json!({"step":2})).code.as_deref(), Some("step_done"));
+    assert!(again(json!({"step":2,"repeat":true})).ok);
+    assert_eq!(bench.at(), ("change_tool".into(), 2));
+}
+
+#[test]
+fn laser_then_cutting_blade_needs_the_module_locked_and_a_new_connection() {
+    let bench = Bench::new("steps-carriage", 3, 41);
+    bench.measure();
+    draw(&bench.h, &["laser", "cutting_blade", "laser"]);
+    edit(&bench.h, "confirm_laser_over_mat", json!({}));
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.sent_tools(), ["Laser"]);
+
+    // The laser is still there, then the other blade, then a module the app
+    // knows but does not use.
+    let fit = |driving, lock, error| {
+        operator(
+            bench.port,
+            json!({"action":"head","value":{"driving":driving,"drived":41,"drivingLock":lock,"drivingError":error}}),
+        );
+    };
+    assert_eq!(bench.confirm(2), Err("wrong_tool".into()));
+    for other in [24, 31] {
+        fit(other, 1, 0);
+        assert_eq!(bench.confirm(2), Err("wrong_tool".into()), "{other}");
+    }
+    fit(31, 1, 0);
+    let reply = (bench.h).action("confirm_process_step", json!({"step":2}), false);
+    assert!(reply.error.unwrap().contains("inkjet module"));
+    idle(&bench.h);
+    fit(23, 0, 0);
+    assert_eq!(bench.confirm(2), Err("tool_not_locked".into()));
+    fit(23, 1, 7);
+    assert_eq!(bench.confirm(2), Err("tool_error".into()));
+    // The state is read again at each confirmation, never remembered.
+    fit(23, 1, 0);
+    assert_eq!(bench.confirm(2), Err("reconnect_needed".into()));
+    bench.reconnect();
+    fit(23, 0, 0);
+    assert_eq!(bench.confirm(2), Err("tool_not_locked".into()));
+    fit(23, 1, 0);
+    bench.confirm(2).unwrap();
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.sent_tools(), ["Knife_Driving"]);
+
+    // The laser was taken out: its Distance is measured again.
+    fit(3, 1, 0);
+    bench.reconnect();
+    bench.confirm(3).unwrap();
+    assert_eq!(distance(&bench.h)["value_mm"], Value::Null);
+    assert!(prepare(&bench.h).is_err());
+    bench.measure();
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.at(), ("finished".into(), 3));
+}
+
+#[test]
+fn a_cancel_a_lost_connection_or_another_design_stops_the_steps() {
+    let bench = Bench::new("steps-stopped", 3, 43);
+    bench.measure();
+    draw(&bench.h, &["fine_blade", "pen"]);
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+
+    // The connection is lost between the steps: step 1 stays done.
+    assert!(bench.h.action("disconnect_device", json!({}), false).ok);
+    wait("disconnect", || {
+        bench.h.device_connection_snapshot().state == ConnectionState::Disconnected
+    });
+    assert_eq!(bench.at(), ("change_tool".into(), 2));
+    head(bench.port, 3, 42);
+    let reply = (bench.h).action("confirm_process_step", json!({"step":2}), false);
+    assert_eq!(reply.code.as_deref(), Some("device_not_connected"));
+    connect(&bench.h);
+    idle(&bench.h);
+    bench.confirm(2).unwrap();
+    // Another connection after the confirmation asks for it again.
+    bench.reconnect();
+    assert_eq!(prepare(&bench.h).err().unwrap().code, "tool_change_needed");
+    bench.confirm(2).unwrap();
+
+    // Cancelled while the machine works.
+    bench.prepare_and_send();
+    operator(bench.port, json!({"action":"start"}));
+    wait("working", || bench.processing() == "working");
+    let running = bench.h.upload_status().unwrap();
+    edit(
+        &bench.h,
+        "processing_command",
+        json!({"attempt_id":running.attempt_id,"expected_connection_epoch":running.connection_epoch,"command":"stop"}),
+    );
+    wait("stopped", || bench.processing() == "stopped");
+    idle(&bench.h);
+    let steps = bench.steps();
+    assert_eq!(steps["phase"], "stopped");
+    assert_eq!(steps["stopped"], json!({"reason":"cancelled","begun":true}));
+    assert_eq!(steps["steps"][0]["done"], true);
+    assert_eq!(steps["steps"][1]["done"], false);
+    assert_eq!(prepare(&bench.h).err().unwrap().code, "tool_change_needed");
+
+    // Another design never goes on where this one stopped; undoing it does.
+    let sent = bench.transfers();
+    edit(
+        &bench.h,
+        "add_rectangle",
+        json!({"x":10.0,"y":10.0,"width":5.0,"height":5.0}),
+    );
+    assert_eq!(bench.at().0, "design_changed");
+    assert_eq!(bench.confirm(2), Err("steps_design_changed".into()));
+    assert_eq!(
+        prepare(&bench.h).err().unwrap().code,
+        "steps_design_changed"
+    );
+    edit(&bench.h, "undo", json!({}));
+    assert_eq!(bench.at(), ("stopped".into(), 2));
+    assert_eq!(bench.transfers(), sent);
+    bench.confirm(2).unwrap();
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.at(), ("finished".into(), 2));
+}
+
+#[test]
+fn a_step_that_cannot_be_made_stops_the_first_one() {
+    let bench = Bench::new("steps-checked", 3, 43);
+    bench.measure();
+    draw(&bench.h, &["fine_blade", "pen", "rotary_blade"]);
+    edit(&bench.h, "set_tool", json!({"electrostatic_mat":true}));
+    let error = prepare(&bench.h).err().unwrap();
+    assert!(error.message.starts_with("Step 2 "), "{}", error.message);
+    assert_eq!(bench.transfers(), 0);
 }
 
 #[test]

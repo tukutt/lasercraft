@@ -1400,6 +1400,7 @@ impl Studio {
         &mut self,
         snapshot: Option<ProcessingSnapshot>,
     ) -> bool {
+        let steps_changed = self.refresh_steps();
         let settled_command = self
             .processing_command_pending
             .is_some_and(|pending| !pending.waiting_on(snapshot.as_ref()));
@@ -1412,7 +1413,7 @@ impl Studio {
             self.upload.message.clear();
         }
         if self.processing_status == snapshot {
-            return clear_waiting || settled_command;
+            return clear_waiting || settled_command || steps_changed;
         }
         if snapshot.as_ref().is_none_or(|status| {
             status.state != "paused"

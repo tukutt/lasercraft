@@ -87,6 +87,8 @@ pub enum FixedGet {
     CarriagePosition,
     CarriageHeight,
     CarriageAngle,
+    /// The blade in the multi-function carriage; only it answers.
+    CarriageTool,
 }
 
 const MAX_TIMESTAMP_MS: u64 = 9_007_199_254_740_991;
@@ -194,6 +196,11 @@ pub fn start_fixed_get(
             "/v1/peripheral/param",
             r#"{"type":"crossred_Offset"}"#,
             r#"{"action":"get","offset":"4","type":"Zcontrol"}"#,
+        ),
+        FixedGet::CarriageTool => (
+            "/v1/peripheral/param",
+            r#"{"type":"knife_head"}"#,
+            r#"{"action":"get_sync"}"#,
         ),
         FixedGet::CarriagePosition => (
             "/v1/peripheral/param",

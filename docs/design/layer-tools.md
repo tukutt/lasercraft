@@ -32,6 +32,35 @@ runs, each with its own head, tail, offset and height. `for_runs` gives each
 compiler a document with only its own layers. The laser compilers ask
 `require_laser` and refuse anything else.
 
+## Changing the tool between steps
+
+Each step is one ordinary job. The person starts it with the machine's own
+button; nothing waits inside a running program and nothing starts by itself.
+
+`session/steps.rs` keeps the sequence: the design it started from, the steps,
+which are done, and why one stopped. Preparing the first step compiles all of
+them, so a limit or a setting can't stop a later step on worked material.
+
+1. The machine reports that the job finished. Only that marks a step as done; an
+   idle machine without that report leaves it unknown.
+2. The window names the tools to fit and the layers that come next.
+3. The person confirms. The head is read again at that moment: the right tool,
+   `drivingLock` 1 and `drivingError` 0 for what is in the carriage's place. The
+   machine reports no lock for the tool beside it, and the window says so.
+4. The step is prepared, with calibration read again, and waits for Start.
+
+A module that the connection was not made with needs a new connection, which
+reads its power and calibration. A laser that was taken out needs its Distance
+again. A confirmation belongs to one connection.
+
+A changed design never continues a sequence. Undoing the change does, because
+the designs are compared, not their revisions. A refusal, a cancel or a lost
+connection stops the sequence with the earlier steps still done. A step that was
+done or begun is only made again when the person asks for it.
+
+Automation has `process_steps`, `confirm_process_step` and
+`choose_process_step`.
+
 ## Checks
 
 - Every tool of a task is read from the machine before anything is sent.

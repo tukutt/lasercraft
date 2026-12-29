@@ -16,6 +16,7 @@ pub(super) struct JobState {
     pub(super) upload_preparation_cancel: Option<(String, Arc<ProcessPreparationCancellation>)>,
     pub(super) candidate_publication_revision: u64,
     pub(super) ordinary_selection: Option<OrdinaryProcessSelection>,
+    pub(super) steps: Option<super::steps::StepSequence>,
     /// The design whose laser-over-mat warning was read.
     pub(super) laser_over_mat_confirmed: Option<String>,
     pub(super) ordinary_selection_revision: u64,
@@ -53,6 +54,7 @@ impl JobState {
             candidate_publication_revision: 0,
             ordinary_selection: None,
             laser_over_mat_confirmed: None,
+            steps: None,
             ordinary_selection_revision: 0,
             estimate_record: None,
             estimate_task: None,
@@ -278,15 +280,44 @@ pub(super) struct EstimateTask {
     pub(super) job: crate::job::PreparedPlanarJob,
 }
 
-/// The blade the first step of `document` needs in the carriage.
-pub(super) fn step_blade(document: &Document) -> Option<CarriageBlade> {
+/// The blade a design of one step needs in the carriage.
+fn first_blade(document: &Document) -> Option<CarriageBlade> {
     CarriageBlade::of(document.tool_steps().first()?.carriage_tool()?)
 }
 
-/// Whether its first step needs the measured Distance: every one but those
-/// with a blade in the carriage, which is where the laser would be.
-pub(super) fn needs_distance(document: &Document) -> bool {
-    step_blade(document).is_none()
+/// Compile each step of `design` and keep nothing: a limit, a setting or the
+/// bed must not stop a later step once the material is worked on.
+fn check_every_step(
+    design: &Document,
+    mut context: crate::job::PlanarJobContext,
+) -> Result<(), ActionError> {
+    // Measured again before a later laser step; any height will do here.
+    if first_blade(design).is_some() {
+        context.manual_distance_mm = Some(10.0);
+    }
+    for (index, step) in design.tool_steps().iter().enumerate() {
+        crate::job::prepare_ordinary_planar_job(&design.for_runs(&step.runs), context).map_err(
+            |error| {
+                let error = ActionError::from(error);
+                let (number, reason) = (index + 1, &error.message);
+                ActionError::new(error.code, format!("Step {number} can't be done: {reason}"))
+            },
+        )?;
+    }
+    Ok(())
+}
+
+impl SessionState {
+    /// The blade the current step needs in the carriage.
+    pub(super) fn step_blade(&self) -> Option<CarriageBlade> {
+        CarriageBlade::of(self.current_step()?.carriage_tool()?)
+    }
+
+    /// Whether the current step needs the measured Distance: every one but
+    /// those with a blade in the carriage, which is where the laser would be.
+    pub(super) fn needs_distance(&self) -> bool {
+        self.step_blade().is_none()
+    }
 }
 
 impl SessionHandle {
@@ -1518,7 +1549,7 @@ impl SessionHandle {
         let power_w = self.device.module_power_w();
         let blade = {
             let state = self.state();
-            step_blade(state.document.controller.document())
+            state.step_blade()
         };
         // Refuse here with the module's own message, before any other read.
         self.device.require_module(blade).map_err(placement_error)?;
@@ -1742,11 +1773,14 @@ impl SessionHandle {
         self.check_session_work_open()?;
         // Resolve before calibration; uncached settings use the same engine
         // worker and exact retained-owner read, never a GUI retry or off default.
-        let observed_air_connection = {
+        let (observed_air_connection, step_runs) = {
             let mut state = self.state();
             self.check_session_work_open()?;
             self.sync_distance_setup(&mut state);
             Self::check_upload_source(&state, document_id, revision)?;
+            state.settle_steps(&self.device);
+            let epoch = self.device.connection_snapshot().epoch;
+            let step_runs = state.step_to_prepare(epoch, repeat.is_some())?;
             if state.job.ordinary_selection_revision != expected_selection_revision {
                 return Err(placement_error(Refused("stale_process_selection")));
             }
@@ -1766,13 +1800,14 @@ impl SessionHandle {
                     ProcessPlacementSelection::DocumentCoordinates {}
                 )
             });
-            live_coordinates.then_some((
+            let observed = live_coordinates.then_some((
                 connection.configured,
                 OfflinePreparationConnection {
                     state: connection.state,
                     epoch: connection.epoch,
                 },
-            ))
+            ));
+            (observed, step_runs)
         };
         // The app may be in one of its own short reads when Process is clicked.
         // Wait for that read, while preventing fresh polls from jumping ahead
@@ -1915,8 +1950,7 @@ impl SessionHandle {
                 )
             })?;
             if !state.job.preparation_distance.governed
-                || state.job.preparation_distance.not_needed()
-                    == needs_distance(state.document.controller.document())
+                || state.job.preparation_distance.not_needed() == state.needs_distance()
             {
                 return Err(ActionError::new(
                     "preparation_distance_unavailable",
@@ -1958,6 +1992,12 @@ impl SessionHandle {
             token,
             active: true,
         };
+        // The window shows the whole design; the job holds one step of it.
+        let design = source;
+        let source = match step_runs.as_deref() {
+            Some(runs) => Arc::new(design.for_runs(runs).into_owned()),
+            None => Arc::clone(&design),
+        };
         // An accessory-side job needs the tool's offset and height, read fresh like
         // Studio does; offline previews use Studio's uncalibrated values.
         let hot_pen = match observed_head_air.as_ref() {
@@ -1988,9 +2028,13 @@ impl SessionHandle {
                 ActionError::new(error.code(), "Invalid observed air configuration")
             })?;
         }
+        // Every step has to be possible before the first one is made.
+        if step_runs.is_some() {
+            check_every_step(&design, resolved.context)?;
+        }
         if let Some(calibration) = hot_pen {
             let profile = resolved.context.profile.with_hot_pen(calibration.accessory);
-            resolved.context.profile = match step_blade(&source) {
+            resolved.context.profile = match first_blade(&source) {
                 Some(blade) => profile.and_then(|profile| {
                     profile.with_carriage_blade(CarriageBladeSetup {
                         blade,
@@ -2057,7 +2101,7 @@ impl SessionHandle {
         };
         let summary = automation::job_summary(&job)?;
         let vector_sampling = summary.vector_sampling.clone();
-        let mut playback = PreparedPlayback::new(Arc::clone(&source), &job, summary)
+        let mut playback = PreparedPlayback::new(Arc::clone(&design), &job, summary)
             .map_err(|error| ActionError::new(error.code, error.message))?;
         let preview = playback.snapshot();
         let id = random_id().map_err(internal_error)?;
@@ -2179,7 +2223,7 @@ impl SessionHandle {
         let installed = state
             .document
             .controller
-            .install_prepared_playback(playback, &source, slot_revision)
+            .install_prepared_playback(playback, &design, slot_revision)
             .ok_or_else(|| {
                 ActionError::new(
                     "stale_prepared_preview",
@@ -2189,6 +2233,7 @@ impl SessionHandle {
         state.job.candidate_publication_revision = publication_revision;
         state.clear_estimate();
         state.job.upload_candidate = Some(Arc::clone(&candidate));
+        state.step_prepared(&candidate_summary.candidate_id);
         state.job.repeat_candidate_origin =
             repeat
                 .zip(repeat_epoch)
@@ -2225,7 +2270,7 @@ impl SessionHandle {
                 generation,
                 binding: estimate_binding.clone(),
                 candidate: Arc::clone(&candidate),
-                source,
+                source: design,
                 distance,
                 phase: EstimatePhase::Pending,
             });
@@ -2246,7 +2291,7 @@ impl SessionHandle {
                 generation: state.job.estimate_generation,
                 binding: estimate_binding,
                 candidate,
-                source,
+                source: design,
                 distance,
                 phase: EstimatePhase::Unavailable(
                     EstimateUnavailableReason::InternalEstimateFailure,
@@ -2517,6 +2562,7 @@ impl SessionHandle {
             return Err(placement_error(Refused("device_busy")));
         }
         // The one place every client's job passes before it is sent.
+        state.check_step_candidate(candidate_id, epoch)?;
         if state.document.controller.document().laser_over_mat()
             && state.job.laser_over_mat_confirmed.as_deref() != Some(document_id)
         {
@@ -2614,6 +2660,7 @@ impl SessionHandle {
                 )
             })?;
         state.job.upload_candidate = None;
+        state.step_sent(snapshot.attempt_id, snapshot.connection_epoch);
         state.clear_estimate();
         Ok(snapshot)
     }
@@ -2645,11 +2692,9 @@ impl SessionHandle {
     fn frame_tool(&self, epoch: u64) -> Result<FrameTool, ActionError> {
         let (other, carriage_blade) = {
             let state = self.state();
-            let document = state.document.controller.document();
-            let steps = document.tool_steps();
             (
-                (steps.first()).is_some_and(|step| !step.uses(crate::tool::Tool::Laser)),
-                step_blade(document),
+                (state.current_step()).is_some_and(|step| !step.uses(crate::tool::Tool::Laser)),
+                state.step_blade(),
             )
         };
         if !other {

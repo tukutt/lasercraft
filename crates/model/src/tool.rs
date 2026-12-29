@@ -285,26 +285,36 @@ impl Document {
     /// A step holds at most one run on each side of the head.
     pub fn tool_steps(&self) -> Vec<ToolStep> {
         let mut steps: Vec<ToolStep> = Vec::new();
-        // What was last fitted beside the carriage, and in its place.
-        let mut fitted = [None; 2];
         for run in self.tool_runs() {
-            let side = usize::from(run.tool.beside_carriage());
-            let new = fitted[side].replace(run.tool) != Some(run.tool);
             let joins = steps.last().is_some_and(|step| {
                 step.runs.len() == 1
                     && step.runs[0].tool.beside_carriage() != run.tool.beside_carriage()
             });
-            if !joins {
+            if joins {
+                steps.last_mut().expect("just seen").runs.push(run);
+            } else {
                 steps.push(ToolStep {
-                    runs: Vec::new(),
+                    runs: vec![run],
                     fit: Vec::new(),
                 });
             }
-            let step = steps.last_mut().expect("just pushed");
-            if new {
-                step.fit.push(run.tool);
+        }
+        // What was last fitted in the carriage's place, and beside it.
+        let mut fitted = [None; 2];
+        for step in &mut steps {
+            for run in &step.runs {
+                let side = usize::from(run.tool.beside_carriage());
+                if fitted[side].replace(run.tool) != Some(run.tool) {
+                    step.fit.push(run.tool);
+                }
             }
-            step.runs.push(run);
+            // A pen or the fine-point blade alone works beside the laser.
+            if step.runs.iter().all(|run| run.tool.beside_carriage())
+                && fitted[0].is_some_and(|tool| !tool.is_laser())
+            {
+                fitted[0] = Some(Tool::Laser);
+                step.fit.push(Tool::Laser);
+            }
         }
         steps
     }
@@ -412,6 +422,11 @@ mod tests {
             (vec![vec![3]], vec![Laser])
         );
         assert!(sheet(&[]).tool_steps().is_empty());
+        // The carriage goes back out before a pen works alone.
+        assert_eq!(
+            steps(&[CuttingBlade, FineBlade, Pen])[1],
+            (vec![vec![3]], vec![Pen, Laser])
+        );
     }
 
     #[test]

@@ -16,9 +16,14 @@ impl Studio {
         (self.document.tool_runs().iter()).any(|run| run.tool.is_blade())
     }
 
-    /// Whether the job starts with a tool that needs the measured Distance.
+    /// Whether the job, or its current step, needs the measured Distance.
     pub(super) fn needs_distance(&self) -> bool {
-        (self.document.tool_steps().first()).is_none_or(|step| step.carriage_tool().is_none())
+        let step = match self.process_steps.as_ref() {
+            Some(steps) => Some(steps.step().tools.clone()),
+            None => (self.document.tool_steps().first())
+                .map(|step| step.runs.iter().map(|run| run.tool).collect()),
+        };
+        step.is_none_or(|tools| !tools.iter().any(|tool| tool.in_carriage()))
     }
 
     pub(super) fn set_electrostatic_mat(&mut self, on: bool) {
