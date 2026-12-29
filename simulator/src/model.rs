@@ -6,6 +6,8 @@ use std::collections::HashSet;
 pub type Owner = (String, u64);
 const VERSION: &str = "m1-ultra-workflow-1";
 const MAX_BODY: u64 = 1_048_576;
+/// A print job holds dot files. This is the model's limit, not a machine's.
+pub const MAX_JOB_BYTES: u64 = 64 * 1024 * 1024;
 // Independent model policy: accommodates retained official 47–69 MB packages.
 // Packet and ordinary job limits remain unchanged.
 pub(crate) const MAX_FIRMWARE_BYTES: u64 = 256 * 1024 * 1024;
@@ -229,12 +231,12 @@ impl Machine {
             "installed_firmware":VERSION,"firmware_plan":null,"firmware_attempt":null,"firmware_rebooting":false,
             "clock":0,"position":{"X":10.0,"Y":20.0},"reported_position":null,"arrival_offset":null,"distance":23.0,"status":"IDLE",
             "head":{"driving":3,"drived":41,"drivingLock":1,"drivingError":0},
-            "air_assist":{"state":"on","cut":4,"score":1},"air_pump_v2_firmware":"","adsorption_mat_present":false,
+            "air_assist":{"state":"on","cut":4,"score":1},"air_pump_v2_firmware":"","adsorption_mat_present":false,"inkjet_cable":true,"ink_test":null,"ink_tests":0,
             "purifier_timeout_seconds":30,"settings_fault":null,
             "machine_lock_locked":true,"photo_calibration_value":"",
             "process_accessories":{"gap_closed":true,"drawer_closed":true,"heighten_present":false,"heighten_door_closed":false,"smoking_fan_present":true},
             "startup_homing":{"interrupted":false,"active":false},"home":null,"laser_serial":"SIMULATOR-LASER-20W",
-            "calibration_points":{"Zcontrol":{"1":{"X":0.0,"Y":0.0,"Z":0.0},"2":{"X":0.0,"Y":0.0,"Z":0.0},"3":{"X":0.0,"Y":0.0,"Z":0.0},"4":{"X":0.0,"Y":0.0,"Z":0.0}},"drivingLaser":{"1":{"X":1.0,"Y":2.0,"Z":5.0},"2":{"X":3.0,"Y":4.0,"Z":15.0}},"drivingCut":{"1":{"X":0.0,"Y":0.0,"Z":0.0},"3":{"X":0.0,"Y":0.0,"Z":0.0},"4":{"X":0.0,"Y":0.0,"Z":0.0}}},
+            "calibration_points":{"Zcontrol":{"1":{"X":0.0,"Y":0.0,"Z":0.0},"2":{"X":0.0,"Y":0.0,"Z":0.0},"3":{"X":0.0,"Y":0.0,"Z":0.0},"4":{"X":0.0,"Y":0.0,"Z":0.0}},"drivingLaser":{"1":{"X":1.0,"Y":2.0,"Z":5.0},"2":{"X":3.0,"Y":4.0,"Z":15.0}},"inkPrinter":{"1":{"X":0.0,"Y":0.0,"Z":0.0},"2":{"X":0.0,"Y":0.0,"Z":0.0}},"drivingCut":{"1":{"X":0.0,"Y":0.0,"Z":0.0},"3":{"X":0.0,"Y":0.0,"Z":0.0},"4":{"X":0.0,"Y":0.0,"Z":0.0}}},
             "interlock":true,"transfer":null,"frame_preflight":null,"finish_at":null,"remaining":null,"fault":null,"marking":null,"point_event":null,
             "automatic_distance":null,"auto_guards":{"idle":true,"homed":true,"usb_key":true,"gap_allowed":true,"support_allowed":true},
             "auto_attitude":0,"auto_probe":{"value":298.3,"error":0},"auto_fault":null,"auto_probe_hold":false,"auto_probe_released":false
@@ -360,7 +362,7 @@ impl Machine {
             }
             a
         };
-        json!({"version":VERSION,"profile":"M1 Ultra 20 W","semantics":"modelled","playback":self.playback_snapshot(),"installed_firmware":s["installed_firmware"],"firmware_rebooting":s["firmware_rebooting"],"firmware_plan":s["firmware_plan"],"firmware_attempt":s["firmware_attempt"],"clock_ms":s["clock"],"status":status,"position_mm":s["position"],"reported_position_mm":s["reported_position"],"distance_mm":s["distance"],"interlock":s["interlock"],"head":s["head"],"air_assist":s["air_assist"],"purifier_timeout_seconds":s["purifier_timeout_seconds"],"settings_fault":s["settings_fault"],"adsorption_mat_present":s["adsorption_mat_present"],"machine_lock_locked":s["machine_lock_locked"],"photo_calibration_value":s["photo_calibration_value"],"process_accessories":s["process_accessories"],"startup_homing":s["startup_homing"],"laser_serial":s["laser_serial"],"calibration_points":s["calibration_points"],"led":if status=="IDLE"{"green"}else if status=="WORK_PREPARED"{"blue"}else{"amber"},"frame_preflight":!s["frame_preflight"].is_null(),"transfer_phase":s["transfer"]["phase"],"fault":s["fault"],"task_id":self.runtime_info()["curMode"]["taskId"],"marking":marking,"automatic_distance":automatic,"automatic_distance_guards":s["auto_guards"],"automatic_distance_probe":s["auto_probe"]})
+        json!({"version":VERSION,"profile":"M1 Ultra 20 W","semantics":"modelled","playback":self.playback_snapshot(),"installed_firmware":s["installed_firmware"],"firmware_rebooting":s["firmware_rebooting"],"firmware_plan":s["firmware_plan"],"firmware_attempt":s["firmware_attempt"],"clock_ms":s["clock"],"status":status,"position_mm":s["position"],"reported_position_mm":s["reported_position"],"distance_mm":s["distance"],"interlock":s["interlock"],"head":s["head"],"air_assist":s["air_assist"],"purifier_timeout_seconds":s["purifier_timeout_seconds"],"settings_fault":s["settings_fault"],"adsorption_mat_present":s["adsorption_mat_present"],"inkjet_cable":s["inkjet_cable"],"ink_test":s["ink_test"],"ink_tests":s["ink_tests"],"machine_lock_locked":s["machine_lock_locked"],"photo_calibration_value":s["photo_calibration_value"],"process_accessories":s["process_accessories"],"startup_homing":s["startup_homing"],"laser_serial":s["laser_serial"],"calibration_points":s["calibration_points"],"led":if status=="IDLE"{"green"}else if status=="WORK_PREPARED"{"blue"}else{"amber"},"frame_preflight":!s["frame_preflight"].is_null(),"transfer_phase":s["transfer"]["phase"],"fault":s["fault"],"task_id":self.runtime_info()["curMode"]["taskId"],"marking":marking,"automatic_distance":automatic,"automatic_distance_guards":s["auto_guards"],"automatic_distance_probe":s["auto_probe"]})
     }
     /// A completed job remains visible without reserving idle hardware. Only
     /// its existing instruction owner may reuse a retained transfer. Once that
@@ -377,6 +379,7 @@ impl Machine {
             && self.state["marking"].is_null()
             && self.state["automatic_distance"].is_null()
             && self.state["home"].is_null()
+            && self.state["ink_test"].is_null()
             && !self.firmware_busy()
     }
     /// Idle, not homing, key, cover, support and head: required before Home
@@ -420,6 +423,9 @@ impl Machine {
     pub fn retire_vendor(&mut self, owner: &Owner) {
         self.vendor_retired.insert(owner.clone());
         self.retire_home(owner);
+        if owner_matches(&self.state["ink_test"]["owner"], owner) {
+            self.state["ink_test"] = Value::Null;
+        }
         if self.state["automatic_distance"]["adapter"] == "vendor"
             && owner_matches(&self.state["automatic_distance"]["owner"], owner)
         {
@@ -666,6 +672,13 @@ impl Machine {
                     return Err(err("adsorption mat model presence"));
                 }
                 self.state["adsorption_mat_present"] = o["present"].clone();
+            }
+            // The inkjet module's own cable, apart from its place in the head.
+            "inkjet_cable" => {
+                if !keys(o, &["action", "connected"]) || !o["connected"].is_boolean() {
+                    return Err(err("inkjet cable model flag"));
+                }
+                self.state["inkjet_cable"] = o["connected"].clone();
             }
             "machine_lock" => {
                 if !keys(o, &["action", "locked"]) || !o["locked"].is_boolean() {
@@ -1108,7 +1121,7 @@ impl Machine {
         if !truth(&self.state["interlock"])
             || !all_true(&self.state["auto_guards"])
             || self.state["auto_attitude"] != 0
-            || !laser_head_ready(&self.state["head"])
+            || !(laser_head_ready(&self.state["head"]) || inkjet_ready(&self.state["head"]))
         {
             return Err(err("vendor Distance guards"));
         }
@@ -1126,7 +1139,12 @@ impl Machine {
             }
             "probe" => {
                 let result = self.state["auto_probe"].clone();
-                let corrected = model_fixed(num(&result["value"]).unwrap_or(0.0) / 10.0 - 6.83, 1);
+                let reach = if inkjet_ready(&self.state["head"]) {
+                    0.0
+                } else {
+                    6.83
+                };
+                let corrected = model_fixed(num(&result["value"]).unwrap_or(0.0) / 10.0 - reach, 1);
                 let next = if result["error"] == 6 {
                     "status"
                 } else if result["error"] == 4 || result["error"] == 7 || corrected < -1.0 {
@@ -1152,6 +1170,93 @@ impl Machine {
                 Ok(json!({}))
             }
         }
+    }
+    /// Whether a request belongs to the print head's own test, which moves the
+    /// head with the same route as a Distance measurement.
+    pub fn is_ink_test(&self, r: &Value) -> bool {
+        r["method"] == "PUT"
+            && (r["params"] == json!({"type":"inkjet_printer"})
+                || r["data"]["action"] == "go_to_bltouch"
+                || r["url"] == "/v1/laser-head/parameter" && !self.state["ink_test"].is_null())
+    }
+    /// The test in its order: enter, move over the test papers, go down to
+    /// them, spray each colour, go up, leave. Moving aside while the head is
+    /// down would drag it over the paper.
+    fn ink_test(&mut self, r: &Value, owner: &Owner) -> Result<Value, String> {
+        let (p, d) = (&r["params"], &r["data"]);
+        let printer = *p == json!({"type":"inkjet_printer"});
+        let action = d["action"].as_str().unwrap_or("");
+        let test = &self.state["ink_test"];
+        if test.is_null() {
+            // Leaving twice, or after a lost connection, changes nothing.
+            if printer && *d == json!({"action":"spit_exit"}) {
+                return Ok(json!({}));
+            }
+            let accessories = &self.state["process_accessories"];
+            let support = truth(&accessories["drawer_closed"])
+                || truth(&accessories["heighten_present"])
+                    && truth(&accessories["heighten_door_closed"]);
+            if !printer
+                || *d != json!({"action":"spit_enter"})
+                || !self.idle_for_preparation(owner)
+                || self.state["startup_homing"]["active"] != false
+                || self.state["startup_homing"]["interrupted"] != false
+                || !truth(&self.state["machine_lock_locked"])
+                || !truth(&accessories["gap_closed"])
+                || !support
+                || !inkjet_ready(&self.state["head"])
+                || !truth(&self.state["inkjet_cable"])
+            {
+                return Err(err("ink test guards"));
+            }
+            self.state["ink_test"] = json!({"owner":owner_value(owner),"stage":"entered"});
+            return Ok(json!({}));
+        }
+        if !owner_matches(&test["owner"], owner) {
+            return Err(err("ink test owner"));
+        }
+        let stage = test["stage"].as_str().unwrap_or("").to_owned();
+        let moved = |axes: &[&str]| {
+            let mut fields = vec!["action", "waitTime", "f"];
+            fields.extend(axes);
+            action == "go_to"
+                && *p == json!({"canOpenGap":false})
+                && keys(d, &fields)
+                && int(&d["waitTime"]) == Some(2000)
+                && int(&d["f"]) == Some(8400)
+        };
+        let next = if printer && *d == json!({"action":"spit_exit"}) {
+            self.state["ink_test"] = Value::Null;
+            return Ok(json!({}));
+        } else if stage == "entered"
+            && moved(&["x", "y"])
+            && d["x"] == 318
+            && (d["y"] == 218 || d["y"] == 236)
+        {
+            let riser = !truth(&self.state["process_accessories"]["drawer_closed"]);
+            if (d["y"] == 236) != riser {
+                return Err(err("ink test papers of the other support"));
+            }
+            self.state["position"] = json!({"X":d["x"],"Y":d["y"]});
+            "placed"
+        } else if stage == "placed"
+            && *p == json!({})
+            && *d == json!({"action":"go_to_bltouch","waitTime":5000})
+        {
+            "down"
+        } else if stage == "down" && printer && *d == json!({"action":"spit"}) {
+            self.state["ink_tests"] = json!(uint(&self.state["ink_tests"]).unwrap_or(0) + 1);
+            "down"
+        } else if moved(&["z"]) && d["z"] == 0 {
+            "raised"
+        } else if stage == "raised" && moved(&["y"]) && bounded(&d["y"], 0.0, 300.0) {
+            self.state["position"]["Y"] = d["y"].clone();
+            "raised"
+        } else {
+            return Err(err("ink test order"));
+        };
+        self.state["ink_test"]["stage"] = json!(next);
+        Ok(json!({}))
     }
     fn arrival(&self, target: &Value) -> Value {
         let offset = &self.state["arrival_offset"];
@@ -1452,6 +1557,9 @@ impl Machine {
         {
             return Err(err("firmware reservation owns operation"));
         }
+        if self.is_ink_test(r) {
+            return self.ink_test(r, owner);
+        }
         if vendor.is_some() {
             return self.vendor_distance(r, owner, !validate_vendor);
         }
@@ -1576,6 +1684,11 @@ impl Machine {
                             return Ok(
                                 json!({"state":if truth(&self.state["adsorption_mat_present"]){"on"}else{"off"}}),
                             );
+                        }
+                        "inkjet_printer" if *p == json!({"type":"inkjet_printer"}) => {
+                            let exist = self.state["head"]["driving"] == INKJET_HEAD
+                                && truth(&self.state["inkjet_cable"]);
+                            return Ok(json!({"exist":exist}));
                         }
                         "workhead_ID" if *p == json!({"type":"workhead_ID"}) => {
                             let mut head = self.state["head"].clone();
@@ -1835,7 +1948,7 @@ impl Machine {
                 let max_size = if firmware {
                     MAX_FIRMWARE_BYTES
                 } else {
-                    MAX_BODY
+                    MAX_JOB_BYTES
                 };
                 if !uint(&d["filesize"]).is_some_and(|n| (1..=max_size).contains(&n))
                     || !integer_range(&d["channel"], 1, 255)
@@ -1984,6 +2097,10 @@ fn is_carriage(head: &Value) -> bool {
 
 fn carriage_ready(head: &Value) -> bool {
     is_carriage(head) && head["drivingLock"] == 1 && head["drivingError"] == 0
+}
+
+fn inkjet_ready(head: &Value) -> bool {
+    head["driving"] == INKJET_HEAD && head["drivingLock"] == 1 && head["drivingError"] == 0
 }
 
 /// The power the machine gives with its identity. Zero with the carriage or
@@ -2176,6 +2293,102 @@ mod tests {
             assert!(machine.operator(&input).is_err());
             assert_eq!(machine.snapshot(), before);
         }
+    }
+
+    fn printer(machine: &mut Machine) {
+        machine
+            .operator(&json!({"action":"head","value":{"driving":31,"drived":41,"drivingLock":1,"drivingError":0}}))
+            .unwrap();
+    }
+
+    #[test]
+    fn the_inkjet_module_is_there_only_with_its_cable() {
+        let mut machine = Machine::new("127.0.0.1");
+        let owner = ("client".to_owned(), 1);
+        let read = request(
+            "GET",
+            "/v1/peripheral/param",
+            json!({"type":"inkjet_printer"}),
+            json!({"action":"get"}),
+        );
+        let exist = |machine: &mut Machine| {
+            machine.instruction(&read, true, &owner, false).unwrap()["exist"] == true
+        };
+        assert!(!exist(&mut machine));
+        printer(&mut machine);
+        assert!(exist(&mut machine));
+        machine
+            .operator(&json!({"action":"inkjet_cable","connected":false}))
+            .unwrap();
+        assert!(!exist(&mut machine));
+        assert!(
+            machine
+                .operator(&json!({"action":"inkjet_cable","connected":1}))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn an_ink_test_goes_down_only_over_its_papers_and_up_before_it_leaves() {
+        let mut machine = Machine::new("127.0.0.1");
+        let owner = ("client".to_owned(), 1);
+        let part = |action: &str| {
+            let data = json!({"action":action});
+            request(
+                "PUT",
+                "/v1/peripheral/param",
+                json!({"type":"inkjet_printer"}),
+                data,
+            )
+        };
+        let go = |axes: Value| {
+            let mut data = json!({"action":"go_to","waitTime":2000,"f":8400});
+            for (key, value) in axes.as_object().unwrap() {
+                data[key] = value.clone();
+            }
+            request(
+                "PUT",
+                "/v1/laser-head/parameter",
+                json!({"canOpenGap":false}),
+                data,
+            )
+        };
+        let touch = request(
+            "PUT",
+            "/v1/laser-head/parameter",
+            json!({}),
+            json!({"action":"go_to_bltouch","waitTime":5000}),
+        );
+        let send =
+            |machine: &mut Machine, r: &Value| machine.instruction(r, true, &owner, false).is_ok();
+        // A laser is fitted, then the cable is out.
+        assert!(!send(&mut machine, &part("spit_enter")));
+        printer(&mut machine);
+        machine.state["inkjet_cable"] = json!(false);
+        assert!(!send(&mut machine, &part("spit_enter")));
+        machine.state["inkjet_cable"] = json!(true);
+        for early in [part("spit"), touch.clone()] {
+            assert!(!send(&mut machine, &early));
+        }
+        assert!(send(&mut machine, &part("spit_enter")));
+        // The riser has its papers elsewhere, and down comes after over.
+        assert!(!send(&mut machine, &touch));
+        assert!(!send(&mut machine, &go(json!({"x":318,"y":236}))));
+        assert!(send(&mut machine, &go(json!({"x":318,"y":218}))));
+        assert!(!send(&mut machine, &part("spit")));
+        assert!(send(&mut machine, &touch));
+        assert!(send(&mut machine, &part("spit")));
+        assert_eq!(machine.state["ink_tests"], 1);
+        assert!(!send(&mut machine, &go(json!({"y":168}))));
+        assert!(send(&mut machine, &go(json!({"z":0}))));
+        assert!(send(&mut machine, &go(json!({"y":168}))));
+        assert!(send(&mut machine, &part("spit_exit")));
+        assert_eq!(machine.state["position"], json!({"X":318,"Y":168}));
+        assert!(machine.state["ink_test"].is_null());
+        // A lost connection leaves no test behind.
+        assert!(send(&mut machine, &part("spit_enter")));
+        machine.retire_vendor(&owner);
+        assert!(machine.state["ink_test"].is_null());
     }
 
     #[test]
@@ -2468,7 +2681,7 @@ mod tests {
         let before = machine.snapshot();
         assert!(machine.operator(&plan).is_err());
         assert_eq!(machine.snapshot(), before);
-        let mut descriptor = json!({"filetype":1,"filename":"tmp.gcode","filesize":MAX_BODY + 1,
+        let mut descriptor = json!({"filetype":1,"filename":"tmp.gcode","filesize":MAX_JOB_BYTES + 1,
             "digesttype":1,"digestdata":"0".repeat(32),"channel":1,"packetsize":1024});
         assert!(
             machine

@@ -797,7 +797,7 @@ async fn file_start(
             let limit = if t["filetype"] == 2 {
                 crate::model::MAX_FIRMWARE_BYTES as usize
             } else {
-                wire::MAX_BODY
+                crate::model::MAX_JOB_BYTES as usize
             };
             if size == 0 || size > limit {
                 return Err("transfer limit".into());
@@ -1002,6 +1002,7 @@ fn validate_archive(raw: &[u8]) -> Result<(), String> {
         "1-active_cut_gcode.txt",
         "1-active_disc_gcode.txt",
         "1-Office brush 1 black-brush_gcode.txt",
+        crate::inkjet::ARCHIVE,
     ];
     let programs = names.iter().filter(|name| task.contains(&name.as_str()));
     if !(2..=3).contains(&names.len())
@@ -1012,6 +1013,10 @@ fn validate_archive(raw: &[u8]) -> Result<(), String> {
     }
     let mut total = 0usize;
     for name in names {
+        if name == crate::inkjet::ARCHIVE {
+            crate::inkjet::Print::from_job(raw)?;
+            continue;
+        }
         let mut body = Vec::new();
         zip.by_name(&name)
             .map_err(|e| e.to_string())?
@@ -1233,6 +1238,7 @@ fn startup_trace(r: &Value) -> Option<Value> {
                         "workhead_ID",
                         "knife_head",
                         "adsorption_mat",
+                        "inkjet_printer",
                         "position",
                         "crossred_Offset",
                     ]
@@ -1507,7 +1513,8 @@ async fn instruction(
     if r["url"] == "/v1/peripheral/param" && r["params"] == json!({"type":"calibrate_area"}) {
         return vendor_mark_reply(shared, owner, c, &r).await;
     }
-    if let Some(stage) = stage(&r) {
+    let ink_test = shared.state.lock().unwrap().machine.is_ink_test(&r);
+    if let Some(stage) = stage(&r).filter(|_| !ink_test) {
         return vendor_distance_reply(shared, owner, c, &r, stage).await;
     }
     if settings_fault_reply(shared, owner, c, &r).await? {

@@ -76,7 +76,8 @@ fn program(task: &serde_json::Value) -> Option<(&str, bool)> {
     let file = task["file_name"].as_str()?;
     let beside = match (task["tool_type"].as_str()?, file) {
         ("Laser", "1-laser_gcode.txt")
-        | ("Knife_Driving", "1-active_cut_gcode.txt" | "1-active_disc_gcode.txt") => false,
+        | ("Knife_Driving", "1-active_cut_gcode.txt" | "1-active_disc_gcode.txt")
+        | ("Printer", crate::inkjet::ARCHIVE) => false,
         (
             "Hot_Pen",
             "1-regular-hot_pan_gcode.txt"
@@ -107,9 +108,6 @@ impl Preview {
     }
 
     fn from_transfer_with_kind(raw: &[u8], origin: [f64; 2], frame: bool) -> Result<Self, String> {
-        if raw.len() > MAX_BYTES {
-            return Err("toolpath exceeds the 2 MiB preview limit".into());
-        }
         if raw.starts_with(b"PK") {
             let mut archive =
                 zip::ZipArchive::new(Cursor::new(raw)).map_err(|e| format!("toolpath ZIP: {e}"))?;
@@ -148,12 +146,17 @@ impl Preview {
                     return Err("preview supports programs with one cycle".into());
                 }
                 let (file, side) = program(task).ok_or(
-                    "preview supports Laser, Hot_Pen, Knife_Drived, Knife_Driving and Brush programs",
+                    "preview supports Laser, Hot_Pen, Knife_Drived, Knife_Driving, Brush and Printer programs",
                 )?;
                 if sides.contains(&side) {
                     return Err("two programs need the same side of the head".into());
                 }
                 sides.push(side);
+                if file == crate::inkjet::ARCHIVE {
+                    bytes
+                        .extend_from_slice(crate::inkjet::Print::from_job(raw)?.program.as_bytes());
+                    continue;
+                }
                 archive
                     .by_name(file)
                     .map_err(|_| "missing task G-code")?
@@ -256,6 +259,17 @@ struct Parser {
     air_slot: AirSlot,
     pen_down: bool,
     blade: Blade,
+    ink: Ink,
+}
+/// The inkjet module's part of a program. It works left of the head's own
+/// coordinates and goes past the bed for its test papers and its cap.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ink {
+    None,
+    /// Its block, or the way to the cap after it.
+    Ready,
+    /// The next move prints a band.
+    Playing,
 }
 /// The blade block the program is in. A blade cuts on every G1.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -288,6 +302,7 @@ impl Default for Parser {
             air_slot: AirSlot::Closed,
             pen_down: false,
             blade: Blade::None,
+            ink: Ink::None,
         }
     }
 }
@@ -300,7 +315,24 @@ impl Parser {
             "# M1 LITE KNIFE VECTOR TAIL" | "# M1 LITE ACTIVE KNIFE VECTOR TAIL" => {
                 self.blade = Blade::None;
             }
+            "# M1 LITE HEAD" => self.ink = Ink::None,
+            "# M1 LITE INK_JET START" => self.ink = Ink::Ready,
+            // The tail is in the head's own coordinates again.
+            "# M1 LITE INK_JET END" => self.offset = [0.0; 2],
             _ => {}
+        }
+        if self.ink != Ink::None {
+            match line {
+                "M313 S1" | "M313 S0" | "M450 S1" | "M450 S6" | "M450 S7" | "M450 S9T2" => {
+                    return Ok(());
+                }
+                "M450 S5" => {
+                    self.ink = Ink::Playing;
+                    return Ok(());
+                }
+                _ if line.starts_with("M450 S3 D") => return Ok(()),
+                _ => {}
+            }
         }
         let block = match line {
             "# M1 LITE LASER VECTOR START" => Some(LaserBlockKind::Vector),
@@ -518,10 +550,16 @@ impl Parser {
             }
         }
         // Every X/Y past the bed, however far, is a travel-limit stop.
-        if self.blade == Blade::Carriage {
+        if self.ink != Ink::None {
+            bounded_ink_position([next[0] - self.offset[0], next[1] - self.offset[1]])?;
+        } else if self.blade == Blade::Carriage {
             bounded_carriage_position(next)?;
         } else if next != self.xy {
             bounded_bed_position(next)?;
+        }
+        let printing = self.ink == Ink::Playing;
+        if printing {
+            self.ink = Ink::Ready;
         }
         let distance = (next[0] - self.xy[0]).hypot(next[1] - self.xy[1]);
         if distance > 0.0 {
@@ -541,10 +579,11 @@ impl Parser {
                 to: next,
                 start_ms,
                 end_ms: self.elapsed_ms,
-                laser: !rapid
-                    && (self.laser_enabled && self.power > 0.0
-                        || self.pen_down
-                        || self.blade != Blade::None),
+                laser: printing
+                    || !rapid
+                        && (self.laser_enabled && self.power > 0.0
+                            || self.pen_down
+                            || self.blade != Blade::None),
                 rapid,
                 power: if !rapid && self.laser_enabled {
                     (self.power / 1000.0).clamp(0.0, 1.0)
@@ -660,6 +699,16 @@ fn bounded_bed_position(position: [f64; 2]) -> Result<(), String> {
 fn bounded_carriage_position([x, y]: [f64; 2]) -> Result<(), String> {
     let axis = -CARRIAGE_MARGIN..=300.0 + CARRIAGE_MARGIN;
     if axis.contains(&(x + CARRIAGE_X)) && axis.contains(&y) {
+        Ok(())
+    } else {
+        Err(OUTSIDE_BED.into())
+    }
+}
+
+/// The head's own coordinates in a print program: 36 mm and its calibration
+/// left of the bed, and over the test papers and the cap right of it.
+fn bounded_ink_position([x, y]: [f64; 2]) -> Result<(), String> {
+    if (-40.0..=320.0).contains(&x) && (0.0..=310.0).contains(&y) {
         Ok(())
     } else {
         Err(OUTSIDE_BED.into())
