@@ -221,6 +221,9 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.lasercraft-plan]
 opt-level = 2
+# It reads back every dot of a print while the app waits for its answer.
+[profile.dev.package.lasercraft-simulator]
+opt-level = 2
 
 # Release rebuilds of the app after a GUI edit take ~30 s on 32 cores, almost
 # all of it compiling the large `lasercraft` crate; linking is under 1 s and
