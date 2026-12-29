@@ -4205,6 +4205,7 @@ impl SessionHandle {
         request: &CommandRequest,
         args: DistanceDeviceArgs,
         jog: Option<crate::automatic_distance::JogStep>,
+        ink_test: bool,
     ) -> Result<Value, ActionError> {
         let mut state = self.state();
         self.sync_distance_setup(&mut state);
@@ -4240,6 +4241,7 @@ impl SessionHandle {
         state.load_steps();
         // The inkjet module is measured over what it prints.
         let measure = match state.step_place() {
+            _ if ink_test => MeasureAt::TestPapers,
             LaserPlace::Inkjet
                 if jog.is_none() && !matches!(request.command, Command::HomeDevice(_)) =>
             {
@@ -4265,6 +4267,7 @@ impl SessionHandle {
         let attempt = AutomaticDistanceAttempt {
             home_only: matches!(request.command, Command::HomeDevice(_)),
             jog,
+            ink_test,
             id: id.clone(),
             phase: AutomaticDistancePhase::Starting,
             document_id: state.document.document_id.clone(),
@@ -4305,6 +4308,9 @@ impl SessionHandle {
             measure,
         ) {
             Ok(wire) => {
+                if ink_test {
+                    state.ink_test_begun(id.clone());
+                }
                 if let Some(attempt) = state
                     .job
                     .preparation_distance
@@ -4431,7 +4437,7 @@ impl SessionHandle {
                 Ok(json!(state.job.preparation_distance))
             }
             Command::AutomaticDistanceBegin(args) | Command::HomeDevice(args) => {
-                self.automatic_distance_begin(request, args.clone(), None)
+                self.automatic_distance_begin(request, args.clone(), None, false)
             }
             Command::JogDevice(args) => {
                 let step = crate::automatic_distance::JogStep::new(args.dx_mm, args.dy_mm)
@@ -4443,6 +4449,21 @@ impl SessionHandle {
                         expected_connection_epoch: args.expected_connection_epoch,
                     },
                     Some(step),
+                    false,
+                )
+            }
+            Command::InkTest(args) => {
+                if !args.cap_is_off {
+                    return Err(ActionError::new("ink_cap", super::ink::CAP_OFF_TEXT));
+                }
+                self.automatic_distance_begin(
+                    request,
+                    DistanceDeviceArgs {
+                        expected_preparation_revision: args.expected_preparation_revision,
+                        expected_connection_epoch: args.expected_connection_epoch,
+                    },
+                    None,
+                    true,
                 )
             }
             _ => Err(ActionError::new(

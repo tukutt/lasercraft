@@ -318,6 +318,7 @@ mod tests {
             attempt_phase: None,
             home_only: false,
             jog: false,
+            ink_test: false,
             attempt_epoch: None,
             attempt_error: None,
             last_exchange_stage: None,

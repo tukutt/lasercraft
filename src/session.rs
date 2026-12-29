@@ -2544,6 +2544,7 @@ impl SessionHandle {
                 | Command::AutomaticDistanceBegin(_)
                 | Command::HomeDevice(_)
                 | Command::JogDevice(_)
+                | Command::InkTest(_)
                 | Command::AutomaticDistanceStatus(_)
         ) {
             let result = self.preparation_distance_action(&request);
@@ -3109,6 +3110,15 @@ pub fn inkjet_refusal(code: &str) -> Option<&'static str> {
         }
         "print_support_changed" => {
             "The baseplate or the riser was changed since this print was prepared. Prepare it again."
+        }
+        "ink_test_position" => {
+            "The print head did not arrive over the test papers, so it did not go down. Check that nothing blocks it."
+        }
+        "ink_test_stopped" => {
+            "The ink test was stopped before its end. The print head is up again."
+        }
+        "ink_test_failed" => {
+            "The machine refused a step of the ink test. The print head is up again. Check the machine, then try again."
         }
         "inkjet_needs_home" => {
             "The machine wants to find its zero point first, and Home is not used with the inkjet module. Restart the machine, then connect again."

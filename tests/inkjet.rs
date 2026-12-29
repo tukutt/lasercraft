@@ -413,5 +413,102 @@ fn home_and_moves_stay_refused_with_the_module() {
         bench.distance()["attempt"]["phase"] == "failed"
     });
     assert_eq!(bench.distance()["attempt"]["error"], "head_incompatible");
-    assert!(!bench.trace().contains("go_home"));
+    let state = bench.machine();
+    assert_eq!(state["position_mm"], json!({"X":10.0,"Y":20.0}));
+}
+
+impl Bench {
+    fn begin_ink_test(&self, cap_is_off: bool) -> Result<Value, (String, String)> {
+        let revision = self.distance()["revision"].clone();
+        let epoch = self.h.device_connection_snapshot().epoch;
+        self.act(
+            "ink_test",
+            json!({"expected_preparation_revision":revision,"expected_connection_epoch":epoch,"cap_is_off":cap_is_off}),
+        )
+    }
+    /// The error of the test, `null` when it went to its end.
+    fn ink_test(&self) -> Value {
+        self.begin_ink_test(true).unwrap();
+        self.ink_test_ends()
+    }
+    fn ink_test_ends(&self) -> Value {
+        wait("tested", || {
+            matches!(
+                self.distance()["attempt"]["phase"].as_str(),
+                Some("complete" | "failed")
+            )
+        });
+        idle(&self.h);
+        self.distance()["attempt"]["error"].clone()
+    }
+}
+
+#[test]
+fn an_ink_test_sprays_on_the_papers_of_the_support_that_is_in() {
+    let bench = Bench::new("ink-test");
+    let (code, text) = bench.begin_ink_test(false).unwrap_err();
+    assert_eq!(code, "ink_cap", "{text}");
+    assert_eq!(bench.machine()["ink_tests"], 0);
+
+    // The simulator refuses steps out of order and the papers of the other
+    // support, and a test that is not left stays there.
+    assert_eq!(bench.ink_test(), Value::Null);
+    let after = bench.machine();
+    assert_eq!(after["ink_tests"], 1);
+    assert_eq!(after["ink_test"], Value::Null);
+    assert_eq!(after["position_mm"], json!({"X":318,"Y":168}));
+    // The cap is off until a person says otherwise, and nothing was measured.
+    assert_eq!(bench.edit("ink_cap_status", json!({}))["cap"], "put_back");
+    assert_eq!(bench.distance()["value_mm"], Value::Null);
+    bench.edit("confirm_cap_back", json!({}));
+
+    operator(
+        bench.port,
+        json!({"action":"process_accessories","gap_closed":true,"drawer_closed":false,"heighten_present":true,"heighten_door_closed":true,"smoking_fan_present":true}),
+    );
+    assert_eq!(bench.ink_test(), Value::Null);
+    let after = bench.machine();
+    assert_eq!(after["ink_tests"], 2);
+    assert_eq!(after["position_mm"], json!({"X":318,"Y":186}));
+}
+
+#[test]
+fn an_ink_test_is_refused_with_its_own_reason_before_anything_moves() {
+    let bench = Bench::new("ink-test-refused");
+    for (driving, lock, error, cable, code) in [
+        (31, 0, 0, true, "inkjet_not_locked"),
+        (31, 1, 3, true, "inkjet_fault"),
+        (31, 1, 0, false, "inkjet_cable"),
+    ] {
+        bench.fit(driving, lock, error);
+        operator(
+            bench.port,
+            json!({"action":"inkjet_cable","connected":cable}),
+        );
+        let refused = bench.ink_test();
+        assert!(
+            refused.as_str().is_some_and(|text| text.starts_with(code)),
+            "{code}: {refused}"
+        );
+    }
+    let state = bench.machine();
+    assert_eq!(state["position_mm"], json!({"X":10.0,"Y":20.0}));
+    assert_eq!(state["ink_tests"], 0);
+}
+
+#[test]
+fn a_stopped_ink_test_raises_the_head_and_leaves_the_test() {
+    let bench = Bench::new("ink-test-stopped");
+    bench.begin_ink_test(true).unwrap();
+    wait("down", || bench.machine()["ink_test"]["stage"] == "down");
+    bench.edit(
+        "add_rectangle",
+        json!({"x":10.,"y":10.,"width":5.,"height":5.}),
+    );
+    assert_eq!(bench.ink_test_ends(), "ink_test_stopped");
+    let after = bench.machine();
+    assert_eq!(after["ink_test"], Value::Null);
+    assert_eq!(after["position_mm"], json!({"X":318,"Y":168}));
+    // The connection is still good, and the test can be done again.
+    assert_eq!(bench.ink_test(), Value::Null);
 }

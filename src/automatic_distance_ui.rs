@@ -34,6 +34,8 @@ pub struct Preparation {
     pub home_only: bool,
     /// The attempt moves the head by one jog step; it never measures.
     pub jog: bool,
+    /// The print head tries its colours; its own window says how it went.
+    pub ink_test: bool,
     pub attempt_epoch: Option<u64>,
     pub attempt_error: Option<String>,
     pub last_exchange_stage: Option<String>,
@@ -66,6 +68,10 @@ impl Preparation {
             jog: attempt
                 .and_then(|v| v.get("jog"))
                 .is_some_and(|v| !v.is_null()),
+            ink_test: attempt
+                .and_then(|v| v.get("ink_test"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             attempt_epoch: attempt
                 .and_then(|v| v.get("connection_epoch"))
                 .and_then(Value::as_u64),
@@ -151,6 +157,26 @@ const JOG_COMPLETE: &str = "Head moved. Distance is unchanged.";
 /// The routine jog messages, which the Distance panel does not show.
 pub fn is_jog_progress(message: &str) -> bool {
     matches!(message, JOG_MOVING | JOG_COMPLETE)
+}
+
+fn ink_test_failure(current: &Preparation) -> &'static str {
+    let code = current.attempt_error.as_deref();
+    if let Some(text) = code.and_then(lasercraft::session::inkjet_refusal) {
+        return text;
+    }
+    match code {
+        Some("runtime_not_idle" | "homing_active") => {
+            "Wait until the machine is idle, then test again."
+        }
+        Some("usb_key_unavailable") => "Insert the safety key, then test again.",
+        Some("gap_unavailable") => "Close the cover, then test again.",
+        Some("support_unavailable") => {
+            "Put the baseplate in, or the riser with its door closed, then test again."
+        }
+        _ => {
+            "The machine stopped answering during the ink test. Look where the print head is, then connect again."
+        }
+    }
 }
 
 fn jog_failure(current: &Preparation) -> &'static str {
@@ -396,6 +422,7 @@ impl AutomaticDistanceUi {
                         "Homing complete. Position the red cross over the material, then measure Distance.",
                     )
                 }
+                Some(_) if current.ink_test => self.message.clear(),
                 Some("complete") if current.jog => self.message = Notice::done(JOG_COMPLETE),
                 Some("complete") => {}
                 Some("failed") if current.provenance_label() == "Manual Distance" => {}
@@ -482,6 +509,10 @@ impl AutomaticDistanceUi {
         if current.attempt_phase.as_deref() != Some("failed") {
             return None;
         }
+        if current.ink_test {
+            return (current.attempt_phase.as_deref() == Some("failed"))
+                .then(|| ink_test_failure(current));
+        }
         if current.jog {
             // A step at the edge of the bed does nothing and says nothing.
             return (current.attempt_error.as_deref() != Some("at_bed_edge"))
@@ -545,6 +576,9 @@ impl AutomaticDistanceUi {
                 | "deadline_exceeded"
                 | "status_timeout",
             ) => "Measurement stopped; head position is unknown",
+            Some("head_beside_bed") => {
+                "The head is still beside the work area, where a print leaves it. Use Home, then measure"
+            }
             Some("target_out_of_bed") => {
                 "Move the head at least 16.5 mm from the left edge with the Move head arrows, then measure"
             }

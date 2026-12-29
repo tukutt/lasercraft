@@ -105,6 +105,8 @@ impl JogStep {
 pub struct AutomaticDistanceAttempt {
     pub home_only: bool,
     pub jog: Option<JogStep>,
+    /// The print head tries its colours; it never measures.
+    pub ink_test: bool,
     pub id: String,
     pub phase: AutomaticDistancePhase,
     pub document_id: String,
@@ -449,6 +451,8 @@ pub enum MeasureAt {
     Head,
     /// The inkjet module, over the middle of its picture.
     PictureCentre { x_mm: f64, y_mm: f64 },
+    /// Nowhere: the inkjet module sprays each colour on its test papers.
+    TestPapers,
 }
 
 #[cfg(test)]
@@ -462,6 +466,7 @@ mod tests {
             .start(AutomaticDistanceAttempt {
                 home_only: false,
                 jog: None,
+                ink_test: false,
                 id: "clock-attempt".into(),
                 phase: AutomaticDistancePhase::Starting,
                 document_id: "clock-domain".into(),

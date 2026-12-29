@@ -352,6 +352,7 @@ enum HeadAction {
     Home,
     /// Bed millimetres; Y grows towards the front.
     Jog(f64, f64),
+    InkTest,
 }
 
 fn upload_escape_requested(event: &KeyDownEvent) -> bool {
@@ -1804,6 +1805,8 @@ struct Studio {
     ink_cap: Option<lasercraft::session::CapStatus>,
     /// The person is asked to take the cap off before the print goes out.
     ink_cap_question: bool,
+    /// The window of the ink test.
+    ink_test: Option<ink_ui::InkTestStep>,
     /// The steps of a design that needs a change of tool, as last seen.
     process_steps: Option<lasercraft::session::ProcessSteps>,
     /// The machine is being read for a confirmation.
@@ -2307,6 +2310,7 @@ impl Studio {
             process_tip_open: None,
             ink_cap: None,
             ink_cap_question: false,
+            ink_test: None,
             process_steps: None,
             step_pending: false,
             step_message: None,
@@ -4997,22 +5001,29 @@ impl Render for Studio {
                 root.child(self.process_tip_overlay(cx))
             })
             .when(self.scene == Scene::Editor, |root| {
-                root.children(self.cap_reminder(cx).map(|reminder| {
-                    div()
-                        .absolute()
-                        .bottom(px(48.))
-                        .left_0()
-                        .w_full()
-                        .flex()
-                        .justify_center()
-                        .child(
-                            reminder
-                                .w(px(460.))
-                                .occlude()
-                                .border_1()
-                                .border_color(rgb(palette().border)),
-                        )
-                }))
+                root.children(self.ink_test_overlay(cx))
+            })
+            .when(self.scene == Scene::Editor, |root| {
+                root.children(
+                    self.cap_reminder(cx)
+                        .filter(|_| self.ink_test.is_none())
+                        .map(|reminder| {
+                            div()
+                                .absolute()
+                                .bottom(px(48.))
+                                .left_0()
+                                .w_full()
+                                .flex()
+                                .justify_center()
+                                .child(
+                                    reminder
+                                        .w(px(460.))
+                                        .occlude()
+                                        .border_1()
+                                        .border_color(rgb(palette().border)),
+                                )
+                        }),
+                )
             })
             .when(self.trace_dialog.is_some(), |root| {
                 root.child(self.trace_overlay(cx))
@@ -5113,6 +5124,7 @@ impl Studio {
         self.poll_mark_area_open(cx);
         self.observe_marking(cx);
         self.observe_distance(cx);
+        self.observe_ink_test();
         self.observe_ordinary_process(cx);
         if self.scene == Scene::Process {
             cx.notify();

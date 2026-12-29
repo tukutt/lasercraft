@@ -5113,7 +5113,7 @@ impl DeviceService {
             if !home_only && jog.is_none() {
                 state.require_module(match measure {
                     MeasureAt::Head => LaserPlace::Laser,
-                    MeasureAt::PictureCentre { .. } => LaserPlace::Inkjet,
+                    MeasureAt::PictureCentre { .. } | MeasureAt::TestPapers => LaserPlace::Inkjet,
                 })?;
             }
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
@@ -5456,6 +5456,22 @@ impl DeviceService {
                                             },
                                         )
                                     },
+                                    &mut diagnostics,
+                                )
+                            } else if automatic.measure == MeasureAt::TestPapers {
+                                active.run_vendor_ink_test(
+                                    automatic.source.cancelled(),
+                                    send,
+                                    |owner, _, bytes, deadline| {
+                                        if !self.current_connected_flight(command.flight, token) {
+                                            return Err(RetainedError::new(
+                                                RuntimePhase::Identity,
+                                                StageFailure::Cancelled,
+                                            ));
+                                        }
+                                        owner.send_marking_first(bytes, deadline)
+                                    },
+                                    stage,
                                     &mut diagnostics,
                                 )
                             } else if automatic.home_only {
