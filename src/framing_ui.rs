@@ -5,6 +5,7 @@ pub use lasercraft_ui_model::framing::*;
 pub fn preparation_error_message(error: &lasercraft::automation::ActionError) -> String {
     match error.code {
         "invalid_frame_plan" => error.message.clone(),
+        code if lasercraft::session::module_refusal(code).is_some() => error.message.clone(),
         _ => format!("Frame preparation: {error}"),
     }
 }
@@ -39,6 +40,8 @@ mod tests {
             preparation_error_message(&other),
             "Frame preparation: stale_frame_candidate: changed"
         );
+        let empty = lasercraft::automation::ActionError::new("no_module", "No module detected");
+        assert_eq!(preparation_error_message(&empty), "No module detected");
     }
 
     fn connected(epoch: u64) -> ConnectionSnapshot {
@@ -347,6 +350,7 @@ mod tests {
                 phase: "frame_position",
                 kind: "position_out_of_bed",
                 device_code: None,
+                identity: None,
             }),
         });
         let view = presentation(&ui);

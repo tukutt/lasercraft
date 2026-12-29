@@ -382,6 +382,20 @@ impl Studio {
             .flex()
             .flex_col()
             .child(self.device_card(cx))
+            .when_some(
+                device_connection_ui::module_note(&self.handle.device().connection),
+                |panel, note| {
+                    panel.child(
+                        div()
+                            .debug_selector(|| "module-note".into())
+                            .px(px(16.))
+                            .py(px(8.))
+                            .text_size(px(11.))
+                            .text_color(rgb(palette().danger))
+                            .child(tr(note)),
+                    )
+                },
+            )
             .when(self.shows_mat_row(), |panel| panel.child(self.mat_row(cx)));
         p = p.child(
             div()

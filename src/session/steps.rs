@@ -336,12 +336,12 @@ fn check_head(step: &ToolStep, head: &DeviceDetails) -> Result<(), ActionError> 
     let refuse = |code: &'static str, text: String| Err(ActionError::new(code, text));
     let wanted = step.main_tool();
     let name = wanted.label().to_lowercase();
-    let code = head.head_module.and_then(HeadModule::from_code);
+    let code = head.head_module.map(HeadModule::from_code);
     let found = match code {
-        Some(HeadModule::Carriage) => {
-            (head.carriage_tool.and_then(HeadModule::from_code)).or(Some(HeadModule::Carriage))
-        }
-        found => found,
+        Some(HeadModule::Carriage) => (head.carriage_tool.map(HeadModule::from_code))
+            .filter(|tool| tool.in_carriage())
+            .or(Some(HeadModule::Carriage)),
+        found => found.filter(|module| crate::device_error::unusable_module(*module).is_none()),
     };
     let right = match (found, wanted) {
         (Some(HeadModule::CuttingBlade), Tool::CuttingBlade)
@@ -429,6 +429,7 @@ fn module_name(module: HeadModule) -> &'static str {
         HeadModule::RotaryBlade => "rotary blade",
         HeadModule::Carriage => "empty multi-function module",
         HeadModule::Inkjet => "inkjet module",
+        HeadModule::NoModule | HeadModule::Unknown(_) => "unknown module",
     }
 }
 

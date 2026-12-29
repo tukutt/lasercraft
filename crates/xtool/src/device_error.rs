@@ -14,6 +14,9 @@ pub enum DeviceError {
     NotConfigured,
     #[error("firmware_attempt_missing")]
     FirmwareAttemptMissing,
+    /// The module on the head has a code this app does not know.
+    #[error("unknown_module")]
+    UnknownModule(i64),
     /// Any other refusal; the code is the message adapters show.
     #[error("{0}")]
     Refused(&'static str),
@@ -24,6 +27,7 @@ impl crate::ErrorCode for DeviceError {
             Self::Busy => "device_busy",
             Self::NotConfigured => "device_not_configured",
             Self::FirmwareAttemptMissing => "firmware_attempt_missing",
+            Self::UnknownModule(_) => UNKNOWN_MODULE,
             Self::Refused(code) => code,
         }
     }
@@ -34,6 +38,24 @@ pub const JOB_NOT_CONFIRMED: &str = "job_not_confirmed";
 
 /// The refusal of laser work while another module is on the head.
 pub const LASER_MODULE_REQUIRED: &str = "laser_module_required";
+
+/// The refusals of all work and movement with nothing on the head, or with a
+/// module this app does not know.
+pub const NO_MODULE: &str = "no_module";
+pub const UNKNOWN_MODULE: &str = "unknown_module";
+
+/// The refusal of a job when the laser is not the one of the connection.
+pub const MODULE_CHANGED: &str = "module_changed";
+
+/// Why nothing may run or move with `module` on the head, if so.
+pub fn unusable_module(module: crate::identity::HeadModule) -> Option<DeviceError> {
+    use crate::identity::HeadModule;
+    match module {
+        HeadModule::NoModule => Some(DeviceError::Refused(NO_MODULE)),
+        HeadModule::Unknown(code) => Some(DeviceError::UnknownModule(code)),
+        _ => None,
+    }
+}
 
 /// The refusal of a job while its blade is not in the carriage.
 pub const CUTTING_BLADE_NOT_FITTED: &str = "cutting_blade_not_fitted";

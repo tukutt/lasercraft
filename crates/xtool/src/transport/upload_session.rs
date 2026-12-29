@@ -807,14 +807,17 @@ fn frame_admitted_guest_inner(
     let machine = upload::new_frame(job, identity).map_err(|_| UploadSessionError::Archive)?;
     let physical = matches!(retention, FrameRetention::Physical { .. });
     macro_rules! refuse {
-        ($outcome:expr, $error:expr) => {{
+        ($outcome:expr, $error:expr) => {
+            refuse!($outcome, $error, Some(instruction))
+        };
+        ($outcome:expr, $error:expr, $retained:expr) => {{
             if physical && !instruction.interrupt.is_cancelled() {
                 let mut snapshot = machine.snapshot();
                 snapshot.phase = FramePhase::Terminal;
                 snapshot.outcome = Some($outcome);
                 snapshot.retired = true;
                 on_progress(snapshot.clone());
-                return Ok((snapshot, Some(instruction)));
+                return Ok((snapshot, $retained));
             }
             return Err($error);
         }};
@@ -843,7 +846,7 @@ fn frame_admitted_guest_inner(
     let identity_capture = capture
         .as_mut()
         .map(|sink| &mut **sink as &mut dyn EvidenceSink);
-    if controlled {
+    let read = if controlled {
         instruction.read_identity_captured_in_domain(
             wall_timestamp_ms()?,
             accepted,
@@ -851,8 +854,15 @@ fn frame_admitted_guest_inner(
         )
     } else {
         instruction.read_identity_captured(wall_timestamp_ms()?, accepted, identity_capture)
+    };
+    if let Err(error) = read {
+        let failed = UploadSessionError::IdentityRead(error);
+        if error.failure == StageFailure::ModuleChanged {
+            // This connection is pinned to the module that is gone.
+            refuse!(upload::FrameOutcome::ModuleChanged, failed, None);
+        }
+        return Err(failed);
     }
-    .map_err(UploadSessionError::IdentityRead)?;
     if let Some((outcome, error)) = boundary(physical) {
         refuse!(outcome, error);
     }
@@ -873,6 +883,8 @@ fn frame_admitted_guest_inner(
                     crate::device_error::LASER_MODULE_REQUIRED => {
                         upload::FrameOutcome::LaserModuleRequired
                     }
+                    crate::device_error::NO_MODULE => upload::FrameOutcome::NoModule,
+                    crate::device_error::UNKNOWN_MODULE => upload::FrameOutcome::UnknownModule,
                     crate::device_error::CUTTING_BLADE_NOT_FITTED
                     | crate::device_error::ROTARY_BLADE_NOT_FITTED
                     | crate::device_error::INKJET_NOT_FITTED => {
@@ -1177,7 +1189,12 @@ pub fn upload_admitted_guest_captured_retained(
     } else {
         instruction.read_identity(wall_timestamp_ms()?, accepted)
     }
-    .map_err(|_| UploadSessionError::Identity)?;
+    .map_err(|error| match error.failure {
+        StageFailure::ModuleChanged => {
+            UploadSessionError::PreflightRefused(crate::device_error::MODULE_CHANGED)
+        }
+        _ => UploadSessionError::Identity,
+    })?;
     if let Some(error) = boundary(ordinary) {
         refuse!(error);
     }

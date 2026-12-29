@@ -12,7 +12,7 @@ use crate::ErrorCode;
 use crate::automatic_distance::{AutomaticDistancePhase, MeasureAt};
 use crate::device_error::{
     DeviceError::{self, Refused},
-    LASER_MODULE_REQUIRED, not_fitted,
+    LASER_MODULE_REQUIRED, MODULE_CHANGED, NO_MODULE, UNKNOWN_MODULE, not_fitted, unusable_module,
 };
 use crate::frame_attempt::{FrameAttemptSnapshot, FrameAttemptStage, PreparedFrameCandidate};
 use crate::frame_position::{
@@ -57,9 +57,9 @@ use crate::upload_attempt::{
 };
 pub use lasercraft_xtool::device_snapshot::{
     ConnectionSnapshot, ConnectionState, DeviceSettingsObservation, DeviceSettingsSnapshot,
-    IdentityObservation, IdentitySnapshot, IdentityState, PendingOperation, ProfileMode,
-    PublicFailure, RuntimeObservation, RuntimeSnapshot, SettingsEditObservation,
-    UploadAdmissionReadiness,
+    IdentityCause, IdentityObservation, IdentityRefusal, IdentitySnapshot, IdentityState,
+    PendingOperation, ProfileMode, PublicFailure, RuntimeObservation, RuntimeSnapshot,
+    SettingsEditObservation, UploadAdmissionReadiness,
 };
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
@@ -193,8 +193,9 @@ impl PrivateIdentityProfile {
 
     /// This profile bound to the module the device reported. Unchanged unless
     /// the module is detected; refuses another model, firmware or an
-    /// unsupported module. The multi-function carriage and the inkjet module
-    /// bind to no laser, whatever power the identity then gives.
+    /// unsupported laser. The multi-function carriage, the inkjet module, an
+    /// empty head and an unknown module bind to no laser, whatever power the
+    /// identity then gives. `module` is `None` when the head was not read.
     fn with_detected_module(
         &self,
         observed: &PublicIdentity,
@@ -206,16 +207,20 @@ impl PrivateIdentityProfile {
             .as_mut()
             .filter(|_| self.detect_module)
         {
+            let refused = PublicFailure {
+                identity: Some(identity_refusal(expected, observed, module)),
+                ..failure("identity", StageFailure::IdentityMismatch)
+            };
             expected.laser_power = if module.is_some_and(|module| !module.is_laser()) {
                 NO_LASER_W
             } else {
-                observed
-                    .laser_power
-                    .filter(|power| SUPPORTED_MODULES_W.contains(power))
-                    .ok_or_else(|| failure("identity", StageFailure::IdentityMismatch))?
+                match observed.laser_power {
+                    Some(power) if supports_module(power) => power,
+                    _ => return Err(refused),
+                }
             };
             if !expected.matches(observed) {
-                return Err(failure("identity", StageFailure::IdentityMismatch));
+                return Err(refused);
             }
         }
         Ok(profile)
@@ -658,14 +663,20 @@ struct State {
 }
 
 impl State {
+    /// Refuses everything, movement included, with nothing on the head or a
+    /// module this program does not know.
+    fn require_usable_module(&self) -> Result<(), DeviceError> {
+        (self.connection.module.and_then(unusable_module)).map_or(Ok(()), Err)
+    }
     /// Refuses laser work while another module is on the head. A module
     /// swapped in later is caught by the reads before each operation.
     fn require_laser_module(&self) -> Result<(), DeviceError> {
         self.require_module(LaserPlace::Laser)
     }
     /// The same for a job that may need another module there. Only the laser
-    /// may be one this program does not know.
+    /// may be one the machine did not name.
     fn require_module(&self, place: LaserPlace) -> Result<(), DeviceError> {
+        self.require_usable_module()?;
         match self.connection.module {
             Some(module) if module.is_for(place) => Ok(()),
             None if place == LaserPlace::Laser => Ok(()),
@@ -1656,10 +1667,9 @@ impl DeviceService {
         };
         if state.identity.state != IdentityState::Succeeded
             || observed.identity.machine_type.as_deref() != Some(M1_ULTRA_20W.machine_type)
-            || !match place {
-                LaserPlace::Laser => observed.identity.laser_power.is_some_and(supports_module),
-                place => state.require_module(place).is_ok(),
-            }
+            || state.require_module(place).is_err()
+            || (place == LaserPlace::Laser
+                && !observed.identity.laser_power.is_some_and(supports_module))
             || state.connection.state != ConnectionState::Connected
             || state.owner.is_none()
         {
@@ -3581,6 +3591,8 @@ impl DeviceService {
                                     | crate::upload::FrameOutcome::DeviceNotIdle
                                     | crate::upload::FrameOutcome::HomingInterrupted
                                     | crate::upload::FrameOutcome::LaserModuleRequired
+                                    | crate::upload::FrameOutcome::NoModule
+                                    | crate::upload::FrameOutcome::UnknownModule
                                     | crate::upload::FrameOutcome::BladeNotFitted
                                     | crate::upload::FrameOutcome::PositionChanged
                                     | crate::upload::FrameOutcome::PreflightRefused
@@ -3609,6 +3621,8 @@ impl DeviceService {
                                         | crate::upload::FrameOutcome::DeviceNotIdle
                                         | crate::upload::FrameOutcome::HomingInterrupted
                                         | crate::upload::FrameOutcome::LaserModuleRequired
+                                        | crate::upload::FrameOutcome::NoModule
+                                        | crate::upload::FrameOutcome::UnknownModule
                                         | crate::upload::FrameOutcome::BladeNotFitted
                                         | crate::upload::FrameOutcome::PositionChanged
                                         | crate::upload::FrameOutcome::PreflightRefused
@@ -4241,7 +4255,14 @@ impl DeviceService {
                         } else {
                             None
                         };
-                        let profile = profile.with_detected_module(&value, module)?;
+                        let profile = (profile.with_detected_module(&value, module)).map_err(
+                            |mut error| {
+                                if let Some(refusal) = error.identity.as_mut() {
+                                    refusal.head_code = session.head_code();
+                                }
+                                error
+                            },
+                        )?;
                         Ok((profile, value, module))
                     });
                 match identity.and_then(|value| now_ms().map(|time| (value, time))) {
@@ -5110,6 +5131,7 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
+            state.require_usable_module()?;
             if !home_only && jog.is_none() {
                 state.require_module(match measure {
                     MeasureAt::Head => LaserPlace::Laser,
@@ -5961,7 +5983,11 @@ impl DeviceService {
                                 command.accepted_wall_ms.expect("timestamp"),
                                 command.accepted_at,
                             )
-                            .map_err(|error| failure("hardware_position", error.failure));
+                            .map_err(|error| failure("hardware_position", error.failure))
+                            .map_err(|error| {
+                                let session = session.as_mut().expect("retained owner");
+                                explain_identity_refusal(session, profile, error)
+                            });
                         if !self.hardware_position_complete(command.flight, result) {
                             break;
                         }
@@ -6012,6 +6038,7 @@ impl DeviceService {
                                     phase: "frame_position",
                                     kind,
                                     device_code: None,
+                                    identity: None,
                                 };
                                 let reply = success
                                     .evidence()
@@ -6161,6 +6188,8 @@ impl DeviceService {
                             Err(PublicFailure::internal("invalid_response"))
                         }
                     });
+                    let outcome =
+                        outcome.map_err(|error| explain_identity_refusal(session, profile, error));
                     if !self.connected_read_complete_with_edit(
                         command.flight,
                         outcome,
@@ -7185,6 +7214,7 @@ impl DeviceService {
                             phase: "frame_position",
                             kind: "observation_expired",
                             device_code: None,
+                            identity: None,
                         },
                     );
                     return true;
@@ -7795,11 +7825,71 @@ fn failure(phase: &'static str, cause: StageFailure) -> PublicFailure {
         StageFailure::DeviceNotIdle => ("device_not_idle", None),
         StageFailure::HomingInterrupted => ("homing_interrupted", None),
         StageFailure::LaserModuleRequired => (LASER_MODULE_REQUIRED, None),
+        StageFailure::NoModule => (NO_MODULE, None),
+        StageFailure::UnknownModule => (UNKNOWN_MODULE, None),
+        StageFailure::ModuleChanged => (MODULE_CHANGED, None),
     };
     PublicFailure {
         phase,
         kind,
         device_code,
+        identity: None,
+    }
+}
+
+/// What is wrong with a machine that gave `observed` and has `module` on its
+/// head, `None` when that was not read.
+fn identity_refusal(
+    expected: &ExpectedIdentity,
+    observed: &PublicIdentity,
+    module: Option<HeadModule>,
+) -> IdentityRefusal {
+    let other_firmware = expected.firmware.is_some() && expected.firmware != observed.firmware;
+    let cause = if observed.machine_type.as_ref() != Some(&expected.machine_type) {
+        IdentityCause::OtherModel
+    } else if other_firmware {
+        IdentityCause::OtherFirmware
+    } else {
+        match (module, observed.laser_power) {
+            (Some(HeadModule::NoModule), _) => IdentityCause::NoModule,
+            (Some(HeadModule::Unknown(_)), _) => IdentityCause::UnknownModule,
+            (_, Some(power)) if supports_module(power) => IdentityCause::ModuleChanged,
+            (None, _) => IdentityCause::HeadNotRead,
+            (Some(module), _) if !module.is_laser() => IdentityCause::ModuleChanged,
+            (_, None | Some(0.0)) => IdentityCause::LaserPowerMissing,
+            _ => IdentityCause::LaserPowerUnsupported,
+        }
+    };
+    IdentityRefusal {
+        cause,
+        head_code: None,
+        laser_power_w: observed.laser_power,
+    }
+}
+
+/// Adds to a refused identity read on a live connection what was wrong. When
+/// only the power changed, the head is read once more to name what is on it.
+fn explain_identity_refusal(
+    session: &mut RetainedInstructionSession,
+    profile: &PrivateIdentityProfile,
+    error: PublicFailure,
+) -> PublicFailure {
+    let (Some(observed), Some(expected)) = (
+        session.take_refused_identity(),
+        profile.expected_identity.as_ref(),
+    ) else {
+        return error;
+    };
+    let module = (error.kind == MODULE_CHANGED)
+        .then(|| session.read_head_module(&AtomicBool::new(false)).ok())
+        .flatten()
+        .flatten();
+    PublicFailure {
+        identity: Some(IdentityRefusal {
+            head_code: module.and(session.head_code()),
+            ..identity_refusal(expected, &observed, module)
+        }),
+        ..error
     }
 }
 
@@ -7807,13 +7897,29 @@ fn log_connection_failure(error: &PublicFailure) {
     crate::device_diagnostics::event(
         "connection_failed",
         serde_json::json!({
-            "phase":error.phase,"cause":error.kind,"device_code":error.device_code
+            "phase":error.phase,"cause":error.kind,"device_code":error.device_code,
+            "identity":error.identity
         }),
     );
-    eprintln!(
+    eprintln!("{}", connection_failure_line(error));
+}
+
+/// The line on standard error. It holds no serial, address or network name.
+fn connection_failure_line(error: &PublicFailure) -> String {
+    let mut line = format!(
         "Lasercraft device connection failed: phase={} cause={} device_code={:?}",
         error.phase, error.kind, error.device_code
     );
+    if let Some(IdentityRefusal {
+        cause,
+        head_code,
+        laser_power_w,
+    }) = error.identity
+    {
+        line +=
+            &format!(" reason={cause:?} head_code={head_code:?} laser_power_w={laser_power_w:?}");
+    }
+    line
 }
 
 fn retained_failure(error: RetainedError) -> PublicFailure {

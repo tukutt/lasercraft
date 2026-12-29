@@ -340,7 +340,7 @@ fn each_thing_wrong_with_the_module_has_its_own_message() {
             json!({"action":"inkjet_cable","connected":true}),
         );
         idle(&bench.h);
-        lasercraft::session::inkjet_refusal(code).unwrap()
+        lasercraft::session::module_refusal(code).unwrap()
     })
     .collect();
     let mut different = texts.clone();

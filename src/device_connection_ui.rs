@@ -352,16 +352,51 @@ fn duration_label(seconds: u64) -> String {
 }
 
 /// The last connection problem in plain words.
-pub(super) fn connection_problem(kind: &str) -> String {
-    match kind {
+pub(super) fn connection_problem(error: &lasercraft::device::PublicFailure) -> String {
+    if let Some(refusal) = &error.identity {
+        return identity_problem(refusal);
+    }
+    match error.kind {
         "timeout" => "The machine did not answer in time. Check that it is on and on the same network, then connect again.".into(),
         "disconnected" | "transport" => "The connection to the machine was lost. Check that it is on and on the same network, then connect again.".into(),
         "identity_mismatch" => "The machine is not the one expected: its model, firmware or laser module is different. Choose it again with Select device.".into(),
+        "module_changed" => MODULE_CHANGED_TEXT.into(),
         "device_refused" => "The machine refused the request. Close xTool Studio if it is connected, then connect again.".into(),
         "trusted_device_storage_failed" => "Connected, but this machine could not be remembered. It may need confirmation after restarting.".into(),
         other => t!("The connection failed ({a}). Connect again.", a = other.replace('_', " ")),
     }
 }
+
+/// What was wrong with a machine that answered, and what to do.
+fn identity_problem(refusal: &lasercraft::device::IdentityRefusal) -> String {
+    use lasercraft::{
+        device::IdentityCause as Cause,
+        device_error::{NO_MODULE, UNKNOWN_MODULE},
+        session,
+    };
+    let code = refusal.head_code;
+    match refusal.cause {
+        Cause::OtherModel => "This machine is not an M1 Ultra, so Lasercraft can't use it. Choose another one with Select device.".into(),
+        Cause::OtherFirmware => "The machine's firmware is not the one Lasercraft remembers, for example after an update. Choose the machine again with Select device.".into(),
+        Cause::HeadNotRead => "The machine did not say which module is on its head. Push the module in until it clicks, then connect again.".into(),
+        Cause::NoModule => session::module_refusal(NO_MODULE).unwrap_or_default().into(),
+        Cause::UnknownModule => code.map_or_else(
+            || session::module_refusal(UNKNOWN_MODULE).unwrap_or_default().into(),
+            session::unknown_module_text,
+        ),
+        Cause::LaserPowerMissing => t!(
+            "The machine sees a laser module (code {code}) but gives no power for it, so nothing can run or move. Take the module out, push it in until it clicks, then connect again.",
+            code = code.unwrap_or_default()
+        ),
+        Cause::LaserPowerUnsupported => t!(
+            "The machine gives a laser power Lasercraft does not support ({power} W). Fit the 10 W or 20 W laser module, then connect again.",
+            power = refusal.laser_power_w.unwrap_or_default()
+        ),
+        Cause::ModuleChanged => MODULE_CHANGED_TEXT.into(),
+    }
+}
+
+const MODULE_CHANGED_TEXT: &str = "The module on the head was changed or came off since the connection. Check that it is pushed in until it clicks, then connect again.";
 
 /// The module of the current connection, with the tool the carriage holds.
 pub(super) fn fitted_module_label(
@@ -376,7 +411,28 @@ pub(super) fn fitted_module_label(
         HeadModule::RotaryBlade => tr("Rotary blade").to_string(),
         HeadModule::Carriage => tr("Multi-function module").to_string(),
         HeadModule::Inkjet => tr("Inkjet module").to_string(),
+        HeadModule::NoModule => tr("No module detected").to_string(),
+        HeadModule::Unknown(code) => t!("Unknown (code {code})", code = code),
     })
+}
+
+/// What to do about a head that lets nothing run or move.
+pub(super) fn module_note(connection: &ConnectionSnapshot) -> Option<String> {
+    use lasercraft::{
+        device_error::{MODULE_CHANGED, NO_MODULE},
+        identity::HeadModule,
+        session,
+    };
+    if connection.state == ConnectionState::Failed {
+        return (connection.last_error.as_ref())
+            .filter(|error| error.identity.is_some() || error.kind == MODULE_CHANGED)
+            .map(connection_problem);
+    }
+    match connection.module? {
+        HeadModule::NoModule => session::module_refusal(NO_MODULE).map(str::to_owned),
+        HeadModule::Unknown(code) => Some(session::unknown_module_text(code)),
+        _ => None,
+    }
 }
 
 fn module_label(power_w: f64) -> String {
@@ -1883,8 +1939,15 @@ impl Studio {
                             .gap(px(5.))
                             .text_color(rgb(palette().text_muted))
                             .text_size(px(11.))
-                            .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(rgb(color)))
-                            .child(tr(label)),
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .w(px(7.))
+                                    .h(px(7.))
+                                    .rounded_full()
+                                    .bg(rgb(color)),
+                            )
+                            .child(div().min_w_0().truncate().child(tr(label))),
                     ),
             )
             .child(
@@ -2146,9 +2209,15 @@ impl Studio {
                 content.child(
                     div()
                         .text_color(rgb(palette().danger))
-                        .child(tr(connection_problem(error.kind))),
+                        .child(tr(connection_problem(error))),
                 )
             })
+            .when_some(
+                module_note(connection).filter(|_| connected),
+                |content, note| {
+                    content.child(div().text_color(rgb(palette().danger)).child(tr(note)))
+                },
+            )
             .when(
                 connection.configured
                     && matches!(

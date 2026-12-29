@@ -1642,6 +1642,61 @@ fn a_print_asks_for_the_cap_and_reminds_of_it_afterwards(cx: &mut TestAppContext
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// With nothing on the head the window connects, says so with what to do, and
+/// answers Home and Process with the same reason; an unknown module is named
+/// by its number.
+#[gpui::test]
+fn an_empty_or_unknown_head_is_named_and_refuses_work(cx: &mut TestAppContext) {
+    for (code, words) in [(0, "No module detected"), (99, "(code 99)")] {
+        let (machine, port, output) = peer::simulator("ui-no-module");
+        let head = json!({"driving":code,"drived":41,"drivingLock":0,"drivingError":0});
+        peer::operator(port, json!({"action":"head","value":head}));
+        let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+        let owner = SessionOwner::new().unwrap();
+        peer::connect(&owner.client());
+        peer::idle(&owner.client());
+        action(
+            &owner.client(),
+            "set_preparation_distance",
+            json!({"value_mm":10.,"expected_preparation_revision":0}),
+        );
+        let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+        draw_rectangle(cx, &view);
+        bounds(cx, "module-note");
+        view.read_with(cx, |studio, _| {
+            let connection = &studio.handle.device().connection;
+            let note = super::device_connection_ui::module_note(connection).unwrap();
+            assert!(note.contains(words), "{note}");
+            use lasercraft_ui_model::i18n::{Locale, tr, with_locale};
+            let french = with_locale(Locale::French, || tr(note.clone()));
+            assert!(french.contains("reconnectez-vous"), "{french}");
+        });
+        settle(cx, &view, "free", |studio| {
+            studio.automatic_distance_blocker().is_none()
+        });
+        click(cx, "menubar-device");
+        click(cx, "editor-menu-device.move_head");
+        click(cx, "home-device");
+        settle(cx, &view, "Home refused", |studio| {
+            studio.message.contains(words)
+        });
+        click(cx, "jog-toggle");
+        view.update(cx, |studio, _| {
+            studio.message = super::Notice::info("cleared")
+        });
+        click(cx, "process");
+        cx.run_until_parked();
+        click(cx, "process-tip-continue");
+        settle(cx, &view, "Process refused", |studio| {
+            studio.message.contains(words) || studio.upload.message.contains(words)
+        });
+        assert!(!output.join("last-transfer.bin").exists());
+        drop(bridge);
+        drop(machine);
+        let _ = std::fs::remove_dir_all(output);
+    }
+}
+
 /// The ink test through the window: the cap, the question, a missing colour.
 #[gpui::test]
 fn an_ink_test_asks_for_the_cap_and_then_for_the_colours(cx: &mut TestAppContext) {

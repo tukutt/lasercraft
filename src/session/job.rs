@@ -1813,6 +1813,14 @@ impl SessionHandle {
                     ProcessPlacementSelection::DocumentCoordinates {}
                 )
             });
+            // The head comes first: nothing is read, and no Distance is asked
+            // for, when it can't do this work.
+            if live_coordinates
+                && connection.state == ConnectionState::Connected
+                && !self.simulator_authorized()
+            {
+                (self.device.require_module(state.step_place())).map_err(placement_error)?;
+            }
             let observed = live_coordinates.then_some((
                 connection.configured,
                 OfflinePreparationConnection {
@@ -2728,12 +2736,12 @@ impl SessionHandle {
                 state.step_place(),
             )
         };
-        if !other {
-            return Ok(FrameTool::default());
-        }
         self.device
             .require_module(place)
             .map_err(|error| admission_error(error, "This frame can't be prepared"))?;
+        if !other {
+            return Ok(FrameTool::default());
+        }
         // The inkjet module has the laser's pointer, in the same place.
         if place == LaserPlace::Inkjet {
             return Ok(FrameTool {
@@ -3760,7 +3768,13 @@ impl SessionHandle {
         if current.phase == VendorMarkingPhase::Failed
             && matches!(
                 current.error.as_deref(),
-                Some("DeviceNotIdle" | "HomingInterrupted" | "LaserModuleRequired")
+                Some(
+                    "DeviceNotIdle"
+                        | "HomingInterrupted"
+                        | "LaserModuleRequired"
+                        | "NoModule"
+                        | "UnknownModule"
+                )
             )
             && connection.pending_operation.is_none()
         {

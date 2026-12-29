@@ -157,9 +157,8 @@ impl Studio {
                         .id("jog-note")
                         .debug_selector(|| "jog-note".into())
                         .w_full()
-                        .h(px(28.))
+                        .min_h(px(28.))
                         .px(px(10.))
-                        .overflow_hidden()
                         .text_size(px(10.))
                         .text_color(rgb(colour))
                         .children(note.map(tr)),

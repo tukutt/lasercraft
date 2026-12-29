@@ -121,7 +121,7 @@ impl Studio {
         let problem = (!settled && connection.state == ConnectionState::Failed)
             .then_some(connection.last_error.as_ref())
             .flatten()
-            .map(|error| device_connection_ui::connection_problem(error.kind));
+            .map(device_connection_ui::connection_problem);
         let can_reconnect = self.can_reconnect();
         let (ground, mark) = if settled {
             (palette().success_soft, palette().success)

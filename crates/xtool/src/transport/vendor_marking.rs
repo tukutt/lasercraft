@@ -123,6 +123,8 @@ pub fn preflight_refused(error: &RetainedError) -> bool {
         StageFailure::DeviceNotIdle
             | StageFailure::HomingInterrupted
             | StageFailure::LaserModuleRequired
+            | StageFailure::NoModule
+            | StageFailure::UnknownModule
     )
 }
 

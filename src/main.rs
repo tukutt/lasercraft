@@ -897,7 +897,7 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
                 "The laser module is not in the machine. Fit it, connect again, then prepare the job again.",
             ),
             "PreflightRefused(\"module_changed\")" => Some(
-                "The laser module was changed since the connection. Disconnect, connect again, choose the material again, then prepare the job again.",
+                "The laser module came off or was changed since the connection. Disconnect, connect again, choose the material again, then prepare the job again.",
             ),
             "PreflightRefused(\"cutting_blade_not_fitted\")" => {
                 Some(lasercraft::session::CUTTING_BLADE_REQUIRED_TEXT)
@@ -922,10 +922,10 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             ),
             refused
                 if (refused.split('"').nth(1))
-                    .and_then(lasercraft::session::inkjet_refusal)
+                    .and_then(lasercraft::session::module_refusal)
                     .is_some() =>
             {
-                (refused.split('"').nth(1)).and_then(lasercraft::session::inkjet_refusal)
+                (refused.split('"').nth(1)).and_then(lasercraft::session::module_refusal)
             }
             "PreflightRefused(\"foil_pen_not_fitted\")" => {
                 Some("Fit the hot foil pen, then try again.")
