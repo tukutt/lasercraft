@@ -1745,6 +1745,9 @@ pub struct Document {
     /// Objects whose laser power is not the 100% of their settings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub power_scales: Vec<crate::power_scale::PowerScale>,
+    /// How objects are printed, for those that were given a colour or a layer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub print_styles: Vec<crate::print_style::PrintStyle>,
     /// Closed shapes that clip images and other shapes (Studio's Mask).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clip_masks: Vec<crate::clip_mask::ClipMask>,
@@ -1826,6 +1829,7 @@ impl Default for Document {
             hidden_shape_ids: Vec::new(),
             locked_shape_ids: Vec::new(),
             power_scales: Vec::new(),
+            print_styles: Vec::new(),
             clip_masks: Vec::new(),
             warped_shapes: Vec::new(),
             arrays: Vec::new(),
@@ -1866,6 +1870,7 @@ impl Document {
         self.validate_output()?;
         self.validate_object_state()?;
         self.validate_power_scales()?;
+        self.validate_print_styles()?;
         self.validate_clip_masks()?;
         self.validate_warps()?;
         self.validate_arrays()?;
@@ -2755,6 +2760,7 @@ mod tests {
             hidden_shape_ids: Vec::new(),
             locked_shape_ids: Vec::new(),
             power_scales: Vec::new(),
+            print_styles: Vec::new(),
             clip_masks: Vec::new(),
             warped_shapes: Vec::new(),
             arrays: Vec::new(),

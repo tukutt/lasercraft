@@ -372,6 +372,14 @@ pub fn move_layer(
     Ok(())
 }
 
+/// The settings of a layer that holds nothing but images.
+fn image_layer_settings(layer: u8) -> VectorAssignment {
+    VectorAssignment {
+        layer,
+        ..VectorAssignment::defaults(0)
+    }
+}
+
 impl VectorAssignment {
     /// Same operation and profiles; the shape and layer are not compared.
     pub fn same_settings(&self, other: &Self) -> bool {
@@ -419,11 +427,12 @@ impl Document {
         self.layer(layer)
             .is_none_or(|entry| entry.output && entry.any_operation_on())
     }
-    /// The layer of each vector shape.
+    /// The layer of each vector shape and of each image that is printed.
     pub fn shape_layers(&self) -> HashMap<u64, u8> {
         self.processing_settings
             .iter()
             .map(|a| (a.shape_id, a.layer))
+            .chain((self.image_layers()).filter(|(_, layer)| self.layer_tool(*layer).prints()))
             .collect()
     }
     /// The output rank of each vector shape; images share the first layer's.
@@ -441,6 +450,24 @@ impl Document {
             }
         }
     }
+    /// The row of the layer `first` is on, before its objects are counted.
+    fn cut_list_row(&self, first: &VectorAssignment) -> CutListRow {
+        let layer = first.layer;
+        let entry = (self.layer(layer).cloned()).unwrap_or_else(|| Layer::new(layer, first));
+        CutListRow {
+            layer,
+            colour: format!("#{:06X}", colour(layer)),
+            output: entry.output,
+            tool: self.layer_tool(layer),
+            material: entry.linked_material(),
+            name: entry.name,
+            settings: entry.settings,
+            first_output: entry.first_output,
+            more: entry.more,
+            objects: 0,
+            own_settings: 0,
+        }
+    }
     /// The layers in use, in output order.
     pub fn cut_list(&self) -> Vec<CutListRow> {
         let mut rows: Vec<CutListRow> = Vec::new();
@@ -448,30 +475,20 @@ impl Document {
             let row = match rows.iter().position(|row| row.layer == a.layer) {
                 Some(index) => &mut rows[index],
                 None => {
-                    rows.push(CutListRow {
-                        layer: a.layer,
-                        name: self.layer(a.layer).and_then(|entry| entry.name.clone()),
-                        colour: format!("#{:06X}", colour(a.layer)),
-                        output: self.layer(a.layer).is_none_or(|entry| entry.output),
-                        tool: self.layer_tool(a.layer),
-                        settings: self.layer(a.layer).map_or_else(
-                            || Layer::new(a.layer, a).settings,
-                            |entry| entry.settings.clone(),
-                        ),
-                        first_output: self.layer(a.layer).is_none_or(|entry| entry.first_output),
-                        more: self
-                            .layer(a.layer)
-                            .map(|entry| entry.more.clone())
-                            .unwrap_or_default(),
-                        material: (self.layer(a.layer)).and_then(Layer::linked_material),
-                        objects: 0,
-                        own_settings: 0,
-                    });
+                    rows.push(self.cut_list_row(a));
                     rows.last_mut().expect("just pushed")
                 }
             };
             row.objects += 1;
             row.own_settings += usize::from(!a.follow_layer || !a.same_settings(&row.settings));
+        }
+        for (_, layer) in self.image_layers() {
+            let index = rows.iter().position(|row| row.layer == layer);
+            let index = index.unwrap_or_else(|| {
+                rows.push(self.cut_list_row(&image_layer_settings(layer)));
+                rows.len() - 1
+            });
+            rows[index].objects += 1;
         }
         rows.sort_by_key(|row| self.layer_rank(row.layer));
         rows
@@ -511,6 +528,7 @@ impl Document {
     /// listed) is left alone until a layer command lists its layers.
     pub fn sync_layers(&mut self, prev: &Document) {
         if !self.layers.is_empty()
+            || self.image_layers().next().is_some()
             || self
                 .processing_settings
                 .iter()
@@ -572,7 +590,15 @@ impl Document {
                 self.layers.push(Layer::new(a.layer, a));
             }
         }
-        let used: HashSet<u8> = self.processing_settings.iter().map(|a| a.layer).collect();
+        let images: Vec<u8> = self.image_layers().map(|(_, layer)| layer).collect();
+        for layer in &images {
+            if !self.layers.iter().any(|entry| entry.layer == *layer) {
+                (self.layers).push(Layer::new(*layer, &image_layer_settings(*layer)));
+            }
+        }
+        let used: HashSet<u8> = (self.processing_settings.iter().map(|a| a.layer))
+            .chain(images)
+            .collect();
         self.layers.retain(|entry| used.contains(&entry.layer));
     }
 }
