@@ -1,7 +1,7 @@
 //! How an object is printed: the colours of a shape or a text, and the colour
 //! layer an image is printed with. It belongs to the object and is kept apart
 //! from the layer's colour, which only says which tool makes the layer.
-use crate::layers::{LAYER_COUNT, Layer, validate_layer_number};
+use crate::layers::{DEFAULT_LAYER, LAYER_COUNT, Layer, validate_layer_number};
 use crate::model::{Document, DocumentError, Shape};
 use crate::tool::Tool;
 use serde::{Deserialize, Serialize};
@@ -234,7 +234,9 @@ impl Document {
 
     /// Put the images among `ids` on a layer that prints: `layer`, or the first
     /// one there is. A colour not in use yet becomes an Inkjet layer, first in
-    /// the list, since a print has to come before the cut that frees it.
+    /// the list, since a print has to come before the cut that frees it. It is
+    /// not the first colour while another is free: new shapes go there, and an
+    /// outline to cut would be printed.
     pub fn print_images(&mut self, ids: &[u64], layer: Option<u8>) -> Result<(), DocumentError> {
         let images = self.images_in(ids)?;
         self.list_layers();
@@ -243,7 +245,12 @@ impl Document {
         let layer = match layer {
             Some(layer) => layer,
             None => (self.layers.iter().find(prints).map(|entry| entry.layer))
-                .or_else(|| (1..=LAYER_COUNT).find(|layer| !used(*layer)))
+                .or_else(|| {
+                    (1..=LAYER_COUNT)
+                        .filter(|layer| *layer != DEFAULT_LAYER)
+                        .chain([DEFAULT_LAYER])
+                        .find(|layer| !used(*layer))
+                })
                 .ok_or("No colour is free for a print layer")?,
         };
         validate_layer_number(layer)?;

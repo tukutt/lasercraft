@@ -116,6 +116,7 @@ actions! {
     SaveProject "file.save" ["save_project"] "Save project" File Global ["ctrl-s"],
     SaveProjectAs "file.save_as" ["save_project_as"] "Save as…" File Global ["ctrl-shift-s"],
     Import "file.import" [] "Import…" File Editor ["ctrl-i"],
+    ImportPrint "file.import_print" [] "Import to print in colour…" File Editor [],
     Templates "file.templates" [] "Templates…" File Editor [],
     Export "file.export" ["file.export_svg"] "Export…" File Editor ["ctrl-e"],
     CloseProject "file.close" ["close_project"] "Close project" File Global ["ctrl-w"],

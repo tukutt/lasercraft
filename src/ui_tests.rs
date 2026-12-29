@@ -1492,6 +1492,9 @@ fn an_svg_is_imported_to_print_or_engraved_instead(cx: &mut TestAppContext) {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="40" height="20" fill="#ff8000"/></svg>"##,
     )
     .unwrap();
+    click(cx, "menubar-file");
+    bounds(cx, "editor-menu-file.import_print");
+    cx.simulate_keystrokes("escape");
     let import = |cx: &mut VisualTestContext, path: std::path::PathBuf| {
         view.update(cx, |studio, cx| {
             let guard = studio.import_guard();
@@ -1515,6 +1518,10 @@ fn an_svg_is_imported_to_print_or_engraved_instead(cx: &mut TestAppContext) {
         s.document.shapes[0].id()
     });
     bounds(cx, "ink-settings");
+    // Settings of an engraving are not offered for a print.
+    click(cx, "properties-tab-object");
+    assert!(cx.debug_bounds("picture-detail").is_some());
+    assert!(cx.debug_bounds("bitmap-mode").is_none());
     click(cx, "image-print");
     settle(cx, &view, "engraved", |s| {
         s.document.shape_tool(id) == Tool::Laser

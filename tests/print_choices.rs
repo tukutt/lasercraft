@@ -92,6 +92,9 @@ fn a_printed_picture_is_still_printed_in_the_project_it_is_pasted_in() {
     let placement = lasercraft::clipboard::PastePlacement::Pointer { position };
     other.paste_fragment(&fragment, placement, &guard).unwrap();
     let pasted = other.document().shapes[0].id();
+    // What is drawn beside it is not printed.
+    let outline = other.add_rectangle(10., 10., 10., 10.).unwrap();
+    assert_eq!(other.document().shape_tool(outline), Tool::Laser);
     assert_eq!(other.document().shape_tool(pasted), Tool::Inkjet);
 }
 

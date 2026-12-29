@@ -882,9 +882,11 @@ impl Studio {
                             {
                                 window.paint_path(path, rgb(ink.rgb()));
                             }
-                            // Its shape stays in sight when selected, or when it
-                            // prints nothing.
-                            if (selected_here || (paint.fill.is_none() && paint.line.is_none()))
+                            // Its shape stays in sight when it prints nothing.
+                            // Otherwise the selection box is enough, and the
+                            // colour being chosen can be seen.
+                            if paint.fill.is_none()
+                                && paint.line.is_none()
                                 && let Some(path) = line(if selected_here { 2. } else { 1. })
                             {
                                 window.paint_path(path, rgb(colours[&outline.id]));

@@ -23,6 +23,22 @@ An image has no layer of its own and is laser work. One that was put on a layer
 goes out with it only while that layer's tool prints (`Tool::prints`), and is
 engraved as before otherwise.
 
+## In the window
+
+- **File > Import to print in colour…** opens an SVG or an image with its own
+  colours on an Inkjet layer (`printed` of `import_bitmap_file`). Import keeps
+  taking an SVG's outlines and engraving images.
+- **Print in colour** and **Engrave with the laser**, in the Layer tab, move an
+  image between the two (`set_images_printed`). It goes on the first Inkjet
+  layer. A new one goes first in the list, so that a print comes before the cut
+  that frees the part, and never on the colour that new shapes take while
+  another is free: an outline to cut would be printed.
+- **Inside** and **Outline**, in the Object tab, are the colours of a shape or a
+  text (`set_print_colours`). They show only on an Inkjet layer. White is not
+  offered, since it is not printed.
+- The canvas shows printed objects in their print colours, the others in the
+  colour of their layer.
+
 ## SVG files
 
 Importing an SVG keeps its outlines, which is what the laser and the blades

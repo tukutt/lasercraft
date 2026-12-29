@@ -95,9 +95,13 @@ impl Studio {
                 "Picture",
                 t!("{a} × {b} pixels", a = detail.pixels.0, b = detail.pixels.1),
             ))
-            .child(row("Pixels at this size", per_cm(detail.pixels_per_cm)))
-            .child(row("Engraved lines", per_cm(detail.lines_per_cm)));
-        if let Some(part) = detail.shrink_to() {
+            .child(row("Pixels at this size", per_cm(detail.pixels_per_cm)));
+        // A printed picture keeps its own colours: nothing below is for it.
+        let engraved = self.document.image_print_layer(self.selected).is_none();
+        if engraved {
+            facts = facts.child(row("Engraved lines", per_cm(detail.lines_per_cm)));
+        }
+        if let Some(part) = detail.shrink_to().filter(|_| engraved) {
             facts = facts.child(
                 div()
                     .debug_selector(|| "picture-too-coarse".into())
@@ -139,8 +143,8 @@ impl Studio {
                             )),
                         ),
                 )
-                .child(self.bitmap_mode_controls(cx))
-                .when(resampled, |panel| {
+                .when(engraved, |panel| panel.child(self.bitmap_mode_controls(cx)))
+                .when(engraved && resampled, |panel| {
                     panel.child(self.bitmap_adjust_controls(cx))
                 })
                 .when_some(self.bitmap_settings_feedback(), |panel, feedback| {

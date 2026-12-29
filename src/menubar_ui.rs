@@ -44,6 +44,7 @@ fn items(menu: EditorMenu) -> Option<&'static [Item]> {
             A(X::SaveProjectAs),
             Sep,
             A(X::Import),
+            A(X::ImportPrint),
             A(X::Export),
             Sep,
             A(X::CloseProject),

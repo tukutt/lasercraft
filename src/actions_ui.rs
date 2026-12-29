@@ -79,6 +79,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         A::SaveProject => "save",
         A::SaveProjectAs => "save-as",
         A::Import => "import",
+        A::ImportPrint => "import-print",
         A::Templates => "templates",
         A::Export => "export",
         A::CloseProject => "close-tab",
@@ -336,7 +337,9 @@ impl Studio {
             Category::File => match action {
                 A::NewProject => self.file_action_blocker(FileAction::New),
                 A::OpenProject => self.file_action_blocker(FileAction::Open),
-                A::Import | A::Templates => self.file_action_blocker(FileAction::Import),
+                A::Import | A::ImportPrint | A::Templates => {
+                    self.file_action_blocker(FileAction::Import)
+                }
                 A::Export => self.file_action_blocker(FileAction::Export),
                 A::CloseProject => self.file_action_blocker(FileAction::Close),
                 A::NextProject | A::PreviousProject => Some("Only one project is open"),
