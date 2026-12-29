@@ -1024,6 +1024,11 @@ impl Studio {
                 "▷",
             ),
             "paused" => ("Paused", "", "Ⅱ"),
+            "finished" if self.steps_waiting().is_some() => (
+                "Step done",
+                "Other steps are waiting for a change of tool.",
+                "✓",
+            ),
             "finished" => ("Complete", "", "✓"),
             "stopped" => ("Cancelled", "Processing has stopped.", "□"),
             _ => (
@@ -1044,7 +1049,7 @@ impl Studio {
             .border_color(rgb(palette().divider))
             .flex_shrink_0();
         if finished {
-            let can_repeat = self.process_again_available();
+            let can_repeat = self.process_steps.is_none() && self.process_again_available();
             actions = actions.child(
                 div()
                     .id("process-again")
@@ -1094,7 +1099,11 @@ impl Studio {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .child(tr("Finished"))
+                    .child(tr(if self.steps_waiting().is_some() {
+                        "Back to editor"
+                    } else {
+                        "Finished"
+                    }))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.request_upload_back(cx);
                         cx.notify();
@@ -1205,6 +1214,7 @@ impl Studio {
                             .child(div().p(px(12.)).rounded(px(4.)).bg(rgb(palette().warning_soft)).flex().flex_col().gap(px(16.))
                                 .child(tr("▾  Safety reminder")).child(tr("Do not leave the device unattended when it is working.")))
                             .child(div().p(px(10.)).rounded(px(4.)).bg(rgb(palette().accent_soft)).child(tr("Safety")))))
+                        .children(self.steps_card(cx))
                         .child(div().flex_1().min_h(px(220.)).flex().flex_col().items_center().justify_center().gap(px(16.))
                             .child(if phase == "prepared" || continued {
                                 div().w(px(190.)).h(px(126.)).relative()
@@ -1550,13 +1560,14 @@ impl Studio {
                                             .gap(px(6.))
                                             .child(div().text_size(px(13.)).text_color(rgb(palette().text_muted)).child(tr("Basic Information")))
                                             .child(div().h(px(36.)).px(px(8.)).rounded(px(4.)).bg(rgb(palette().window)).flex().items_center().gap(px(8.))
-                                                .child(div().text_color(rgb(palette().text_muted)).child(tr("Estimated time:")))
+                                                .child(div().text_color(rgb(palette().text_muted)).child(tr(if self.process_steps.is_some() { "This step:" } else { "Estimated time:" })))
                                                 .child(div().text_size(px(14.)).child(tr(ordinary_process_estimate_ui::label(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate).strip_prefix("Estimated time: ").unwrap_or("Unavailable").to_string()))))
                                             .when(self.needs_distance(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label()))))
                                             .children(self.lead_crossing_note())
                                             .when(!status.is_empty(),|panel|panel.child(tr(status.clone())))
                                             .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default())))),
                                     )
+                                    .children(self.steps_card(cx))
                                     .children(self.job_layers("process-layers").map(|layers| {
                                         div()
                                             .flex()

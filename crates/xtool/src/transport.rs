@@ -2521,6 +2521,9 @@ impl RetainedInstructionSession {
         let mut unsolicited = 0;
         let mut details = DeviceDetails::default();
         for (index, read) in DETAIL_READS.into_iter().enumerate() {
+            if !details.wants(read) {
+                continue;
+            }
             let index = index as u64;
             let (bytes, mut pending) = timestamp
                 .checked_add(index)

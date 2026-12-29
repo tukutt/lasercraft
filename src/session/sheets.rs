@@ -96,7 +96,7 @@ impl SessionState {
     /// A blade in the carriage needs no Distance; back on another tool, the
     /// laser's own comes back when the material is still the same.
     pub(super) fn settle_tool_distance(&mut self) {
-        let in_carriage = !super::job::needs_distance(self.document.controller.document());
+        let in_carriage = !self.needs_distance();
         let stand_in = self.job.preparation_distance.not_needed();
         if in_carriage == stand_in {
             return;
@@ -121,6 +121,16 @@ impl SessionState {
             value.document_id = self.document.document_id.clone();
             value.attempt = None;
             self.job.preparation_distance = value;
+        }
+    }
+
+    /// The laser was taken out and put back: measure again.
+    pub(super) fn forget_laser_distance(&mut self) {
+        self.job.sheet_distances.laser = None;
+        if !self.job.preparation_distance.not_needed() {
+            self.job
+                .preparation_distance
+                .reset_document(self.document.document_id.clone());
         }
     }
 

@@ -1560,6 +1560,83 @@ fn a_layer_takes_its_own_tool_and_the_laser_over_a_mat_is_asked_about(cx: &mut T
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// Two tools for one holder: the window stops after the first job, refuses the
+/// wrong tool, and prepares the next job once the right one is confirmed.
+#[gpui::test]
+fn the_window_stops_between_steps_and_goes_on_only_with_the_right_tool(cx: &mut TestAppContext) {
+    use lasercraft::session::StepsPhase;
+    let (simulator, owner, output) = connected_simulator(HarnessOptions {
+        studio_events: true,
+    });
+    let fit = |drived: u64, lock: u64| {
+        simulator
+            .operator(json!({"action":"head","value":{"driving":3,"drived":drived,"drivingLock":lock,"drivingError":0}}))
+            .unwrap();
+    };
+    fit(43, 1);
+    let handle = owner.client();
+    action(
+        &handle,
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":0}),
+    );
+    for (layer, tool) in [(1, "fine_blade"), (2, "pen")] {
+        let id = handle
+            .add_rectangle(20. + 40. * layer as f64, 20., 20., 20.)
+            .unwrap();
+        let targets = json!([{"kind":"shape","id":id}]);
+        action(
+            &handle,
+            "set_targets_layer",
+            json!({"targets":targets,"layer":layer}),
+        );
+        action(&handle, "set_tool", json!({"tool":tool,"layer":layer}));
+    }
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    settle(cx, &view, "steps known", |s| s.process_steps.is_some());
+    let phase = |s: &Studio| s.process_steps.as_ref().map(|steps| steps.phase);
+
+    let description = process_on_simulator(cx, &view, &simulator, &output);
+    assert!(description.contains("Knife_Drived"), "{description}");
+    simulator.operator(json!({"action":"start"})).unwrap();
+    settle(cx, &view, "working", |s| {
+        (s.processing_status.as_ref()).is_some_and(|status| status.state == "working")
+            && phase(s) == Some(StepsPhase::Running)
+    });
+    simulator
+        .operator(json!({"action":"advance","ms":3_600_000}))
+        .unwrap();
+    settle(cx, &view, "stopped for the pen", |s| {
+        phase(s) == Some(StepsPhase::ChangeTool)
+    });
+    cx.run_until_parked();
+    let window = cx.update(|window, _| window.viewport_size());
+    for part in ["process-step-1", "process-step-2", "process-step-fit"] {
+        let bounds = bounds(cx, part);
+        assert!(bounds.right() <= window.width, "{part}: {bounds:?}");
+    }
+    let refused = |code: &'static str| {
+        move |s: &Studio| (s.step_message.as_ref()).is_some_and(|(found, _)| found == code)
+    };
+    click(cx, "process-step-confirm");
+    settle(cx, &view, "the blade is refused", refused("wrong_tool"));
+    fit(42, 0);
+    click(cx, "process-step-confirm");
+    settle(cx, &view, "not locked", refused("tool_not_locked"));
+    fit(42, 1);
+    click(cx, "process-step-confirm");
+    settle(cx, &view, "second job prepared", |s| {
+        s.scene == Scene::Process && s.upload.candidate.is_some()
+    });
+    // Prepared, and nothing more: the last transfer is still the blade's.
+    let raw = std::fs::read(output.join("last-transfer.bin")).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+    assert!(archive.by_name("1-passive_knife_gcode.txt").is_ok());
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// The library's settings for the blade on the sheet's material are offered
 /// in Properties, and one click takes them.
 #[gpui::test]

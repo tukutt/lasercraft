@@ -3,7 +3,7 @@
 //! Fixed reads only. The values identify one machine, so they are shown in the
 //! app and never reach automation, logs or saved evidence.
 
-use crate::identity::FixedGet;
+use crate::identity::{CARRIAGE_HEAD, FixedGet};
 use serde_json::Value;
 
 const MAX_TEXT_BYTES: usize = 128;
@@ -20,6 +20,8 @@ pub enum DetailRead {
     SafetyKey,
     Riser,
     HeadTemperature,
+    /// The blade in the multi-function module, asked only when that is fitted.
+    CarriageTool,
     /// `drivingLaser` calibration offset 1 to 3.
     LaserPoint(u8),
     /// `Zcontrol` calibration offset 1 to 4.
@@ -27,11 +29,12 @@ pub enum DetailRead {
 }
 
 /// The reads in wire order.
-pub const DETAIL_READS: [DetailRead; 16] = [
+pub const DETAIL_READS: [DetailRead; 17] = [
     DetailRead::Machine,
     DetailRead::Statistics,
     DetailRead::LaserSerial,
     DetailRead::Head,
+    DetailRead::CarriageTool,
     DetailRead::Drawer,
     DetailRead::Cover,
     DetailRead::SafetyKey,
@@ -53,6 +56,7 @@ impl DetailRead {
             Self::Statistics => FixedGet::Statistics,
             Self::LaserSerial => FixedGet::LaserSerial,
             Self::Head => FixedGet::InstalledHead,
+            Self::CarriageTool => FixedGet::CarriageTool,
             Self::Drawer => FixedGet::Drawer,
             Self::Cover => FixedGet::Cover,
             Self::SafetyKey => FixedGet::SafetyKey,
@@ -99,6 +103,10 @@ pub struct DeviceDetails {
     pub usage: UsageCounters,
     pub head_module: Option<i64>,
     pub head_tool: Option<i64>,
+    /// Whether what is in the carriage's place is locked, and its fault code.
+    pub head_locked: Option<bool>,
+    pub head_error: Option<i64>,
+    pub carriage_tool: Option<i64>,
     pub drawer_in_place: Option<bool>,
     pub cover_closed: Option<bool>,
     pub safety_key_inserted: Option<bool>,
@@ -116,6 +124,11 @@ impl std::fmt::Debug for DeviceDetails {
 }
 
 impl DeviceDetails {
+    /// Whether to ask the machine for `read`, given what it said before.
+    pub fn wants(&self, read: DetailRead) -> bool {
+        read != DetailRead::CarriageTool || self.head_module == Some(CARRIAGE_HEAD)
+    }
+
     /// Merge the `data` of one successful reply.
     pub fn observe(&mut self, read: DetailRead, data: &Value) {
         let on = || match data.get("state").and_then(Value::as_str) {
@@ -150,6 +163,15 @@ impl DeviceDetails {
             DetailRead::Head => {
                 self.head_module = data.get("driving").and_then(Value::as_i64);
                 self.head_tool = data.get("drived").and_then(Value::as_i64);
+                self.head_locked = match data.get("drivingLock").and_then(Value::as_i64) {
+                    Some(1) => Some(true),
+                    Some(0) => Some(false),
+                    _ => None,
+                };
+                self.head_error = data.get("drivingError").and_then(Value::as_i64);
+            }
+            DetailRead::CarriageTool => {
+                self.carriage_tool = data.get("driving").and_then(Value::as_i64);
             }
             DetailRead::Drawer => self.drawer_in_place = on(),
             DetailRead::Cover => self.cover_closed = on(),
@@ -274,7 +296,10 @@ mod tests {
             let body: Value = serde_json::from_slice(&frame[10..]).unwrap();
             assert_eq!(body["method"], "GET", "{read:?}");
             let action = body["data"].get("action").and_then(Value::as_str);
-            assert!(matches!(action, None | Some("get" | "getSN")), "{read:?}");
+            assert!(
+                matches!(action, None | Some("get" | "getSN" | "get_sync")),
+                "{read:?}"
+            );
         }
     }
 }

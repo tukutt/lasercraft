@@ -203,8 +203,10 @@ pub use firmware::{FirmwareCataloguePhase, FirmwareCatalogueSnapshot};
 mod material_sync;
 mod project_reload;
 mod sheets;
+mod steps;
 mod ui_bridge;
 pub use sheets::{SheetNavigationSnapshot, SheetOverviewSnapshot};
+pub use steps::{ProcessSteps, STEPS_DESIGN_CHANGED_TEXT, StepStatus, StepStop, StepsPhase};
 pub use ui_bridge::UiRequest;
 mod recovery;
 mod workspace;
@@ -2422,6 +2424,9 @@ impl SessionHandle {
                 | Command::SetOrdinaryProcessContext(_)
                 | Command::PrepareOrdinaryProcess(_)
                 | Command::ConfirmLaserOverMat(_)
+                | Command::ProcessSteps(_)
+                | Command::ConfirmProcessStep(_)
+                | Command::ChooseProcessStep(_)
                 | Command::PrepareOrdinaryProcessAgain(_)
         ) {
             let result = (|| -> Result<Value, ActionError> {
@@ -2434,6 +2439,7 @@ impl SessionHandle {
                     request.command,
                     Command::OrdinaryProcessContextStatus(_)
                         | Command::OrdinaryProcessEstimateStatus(_)
+                        | Command::ProcessSteps(_)
                 ) {
                     if request.expected_document_id.is_some() || request.expected_revision.is_some()
                     {
@@ -2442,6 +2448,8 @@ impl SessionHandle {
                     return Ok(
                         if matches!(request.command, Command::OrdinaryProcessContextStatus(_)) {
                             json!(self.ordinary_process_context_status())
+                        } else if matches!(request.command, Command::ProcessSteps(_)) {
+                            json!({"steps":self.process_steps()})
                         } else {
                             json!(self.ordinary_process_estimate_status())
                         },
@@ -2479,6 +2487,12 @@ impl SessionHandle {
                     }
                     self.prepare_ordinary_process_again(&attempt)
                         .map(|value| json!(value))
+                } else if let Command::ConfirmProcessStep(args) = &request.command {
+                    self.confirm_process_step(document_id, revision, args.step)
+                        .map(|steps| json!({"steps":steps}))
+                } else if let Command::ChooseProcessStep(args) = &request.command {
+                    self.choose_process_step(document_id, revision, args.step, args.repeat)
+                        .map(|steps| json!({"steps":steps}))
                 } else if let Command::ConfirmLaserOverMat(_) = &request.command {
                     self.confirm_laser_over_mat(document_id, revision)
                         .map(|()| json!({"confirmed":true}))
