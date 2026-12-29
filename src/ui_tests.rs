@@ -1423,6 +1423,152 @@ fn blade_settings_in_properties_reach_the_simulator_as_a_blade_task(cx: &mut Tes
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// Both blades of the multi-function module through the window: their settings,
+/// and a refusal in words while the laser module is still fitted. The job itself
+/// is in `tests/carriage_blades.rs`.
+#[gpui::test]
+fn turning_blades_are_set_in_properties_and_refused_without_their_module(cx: &mut TestAppContext) {
+    use lasercraft::tool::Tool;
+    for (index, tool, refusal, pressure_g) in [
+        (
+            4,
+            Tool::CuttingBlade,
+            lasercraft::session::CUTTING_BLADE_REQUIRED_TEXT,
+            105,
+        ),
+        (
+            5,
+            Tool::RotaryBlade,
+            lasercraft::session::ROTARY_BLADE_REQUIRED_TEXT,
+            250,
+        ),
+    ] {
+        let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+        let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+        // Every tool stays on the panel in a small window.
+        cx.simulate_resize(size(px(1100.), px(740.)));
+        cx.run_until_parked();
+        let window = cx.update(|window, _| window.viewport_size());
+        for i in 0..Tool::ALL.len() {
+            let row = bounds(cx, &format!("tool-{i}"));
+            assert!(row.right() <= window.width, "tool-{i}: {row:?}");
+        }
+        cx.simulate_resize(size(px(1600.), px(1100.)));
+        cx.run_until_parked();
+        draw_rectangle(cx, &view);
+        let id = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
+        let blade = |studio: &Studio| {
+            (studio.document.vector_assignment(id).unwrap())
+                .blade_of(tool)
+                .settings
+        };
+        click(cx, &format!("tool-{index}"));
+        settle(cx, &view, "blade chosen", |studio| {
+            studio.document.tool == tool
+        });
+        bounds(cx, "distance-not-needed");
+        for selector in ["blade-pressure-up", "blade-speed-up", "blade-passes-up"] {
+            let before = view.read_with(cx, |studio, _| blade(studio));
+            click(cx, selector);
+            settle(cx, &view, selector, |studio| blade(studio) != before);
+        }
+        let set = view.read_with(cx, |studio, _| blade(studio));
+        assert_eq!((set.pressure_g, set.passes), (pressure_g, 2));
+
+        // The laser module is still fitted. No word about the laser's power.
+        click(cx, "process");
+        assert!(view.read_with(cx, |studio, _| studio.process_tip_open.is_none()));
+        settle(cx, &view, "Process review open", |studio| {
+            studio.scene == Scene::Process && studio.upload.candidate.is_some()
+        });
+        click(cx, "process-start");
+        settle(cx, &view, "refused", |studio| {
+            (studio.upload.message.to_string() + &studio.message.to_string()).contains(refusal)
+        });
+        assert!(!output.join("last-transfer.bin").exists());
+        drop(view);
+        drop(simulator);
+        let _ = std::fs::remove_dir_all(output);
+    }
+}
+
+/// The library's settings for the blade on the sheet's material are offered
+/// in Properties, and one click takes them.
+#[gpui::test]
+fn a_blade_takes_the_settings_of_the_sheets_material(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    cx.run_until_parked();
+    draw_rectangle(cx, &view);
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let id = handle.document().shapes[0].id();
+    let mut catalogue: serde_json::Value = serde_json::from_str(include_str!(
+        "../crates/model/assets/materials/starter-m1-ultra-20w.json"
+    ))
+    .unwrap();
+    let paras = catalogue["materials"][0]["raw_detail"]["machineParas"]
+        .as_array_mut()
+        .unwrap();
+    // The heaviest is beyond the blade's limit and never offered.
+    for (n, pressure) in [2000, 1800, 1900, 2900].into_iter().enumerate() {
+        let mut row = paras[0].clone();
+        row["id"] = json!(1_999_000 + n);
+        row["laserPower"] = json!({"code":"0"});
+        row["laserSource"] = json!(null);
+        row["processHead"] = json!({"code":"ACTIVE_DISC"});
+        row["processingMode"] = json!({"code":"KNIFE_COMBINE"});
+        row["processingType"] = json!({"code":"ACTIVE_DISC_PRESS"});
+        row["cutPressure"] = json!(pressure);
+        row["speed"] = json!(20);
+        row["repeat"] = json!(1);
+        paras.push(row);
+    }
+    let count = paras.len();
+    catalogue["provenance"]["recipe_count"] = json!(count);
+    let path =
+        std::env::temp_dir().join(format!("lasercraft-ui-blade-{}.json", std::process::id()));
+    std::fs::write(&path, catalogue.to_string()).unwrap();
+    action(&handle, "load_material_catalogue", json!({"path":path}));
+    let _ = std::fs::remove_file(&path);
+    let page = action(
+        &handle,
+        "material_recipes",
+        json!({"material_id":1137,"offset":0,"limit":20}),
+    );
+    let scope = lasercraft::output::OutputScope::PRIMARY;
+    let state = action(&handle, "canvas_material_state", json!({"scope":scope}));
+    action(
+        &handle,
+        "apply_canvas_material",
+        json!({"scope":scope,"material_choice":{"kind":"catalogue","material_id":1137},
+            "explicit_variants":[],"laser_power_code":"20",
+            "expected_catalogue_sha256":page["snapshot_sha256"],
+            "expected_selection_epoch":state["selection_epoch"],
+            "expected_context_fingerprint":state["context_fingerprint"]}),
+    );
+    action(&handle, "set_tool", json!({"tool":"rotary_blade"}));
+    settle(cx, &view, "settings offered", |studio| {
+        let offered = &studio.handle.editor().blade_settings;
+        offered.iter().map(|s| s.pressure_g).eq([1800, 1900, 2000])
+    });
+    cx.run_until_parked();
+    click(cx, "blade-material-1");
+    settle(cx, &view, "settings taken", |studio| {
+        let blade = studio
+            .document
+            .vector_assignment(id)
+            .unwrap()
+            .rotary_blade
+            .settings;
+        (blade.pressure_g, blade.speed_mm_s, blade.passes) == (1900, 20., 1)
+    });
+    // This material has nothing for the other blade.
+    action(&handle, "set_tool", json!({"tool":"cutting_blade"}));
+    settle(cx, &view, "nothing offered", |studio| {
+        studio.handle.editor().blade_settings.is_empty()
+    });
+}
+
 /// The drawing pen through the window: Fill and its settings reach the
 /// simulator as a pen task.
 #[gpui::test]

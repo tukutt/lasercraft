@@ -48,9 +48,9 @@ fn key<'a>(document: &'a Document, shape: &'a Shape, property: SameProperty) -> 
             Key::Foil(&binding.foil.settings)
         }
         (SameProperty::Settings, _, Some(binding))
-            if document.tool == Tool::FineBlade && binding.active_operation.is_output() =>
+            if document.tool.is_blade() && binding.active_operation.is_output() =>
         {
-            Key::Blade(&binding.blade.settings)
+            Key::Blade(&binding.blade_of(document.tool).settings)
         }
         (SameProperty::Settings, _, Some(binding))
             if document.tool == Tool::Pen && binding.active_operation.is_output() =>

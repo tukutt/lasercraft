@@ -541,6 +541,44 @@ impl Catalogue {
             })
             .collect()
     }
+    /// The settings the library gives for a blade on this material, from the
+    /// lightest to the heaviest. Empty when it has none within the blade's
+    /// limits.
+    pub fn blade_settings(
+        &self,
+        material_id: i64,
+        tool: crate::tool::Tool,
+    ) -> Vec<crate::material_context::BladeSettings> {
+        use crate::tool::Tool;
+        let kind = match tool {
+            Tool::FineBlade => "KNIFE_CUTTING",
+            Tool::CuttingBlade => "ACTIVE_KNIFE_CUT",
+            Tool::RotaryBlade => "ACTIVE_DISC_PRESS",
+            _ => return Vec::new(),
+        };
+        let mut found: Vec<_> = self
+            .variants(material_id)
+            .unwrap_or_default()
+            .iter()
+            .filter(|variant| {
+                variant.key.device_code == "ZH009"
+                    && variant.key.processing_mode == "KNIFE_COMBINE"
+                    && variant.key.processing_type == kind
+            })
+            .filter_map(|variant| {
+                let settings = crate::material_context::BladeSettings {
+                    pressure_g: variant.raw["cutPressure"].as_u64()?.try_into().ok()?,
+                    speed_mm_s: variant.raw["speed"].as_f64()?,
+                    passes: variant.raw["repeat"].as_u64()?.try_into().ok()?,
+                };
+                settings.validate(tool).ok()?;
+                Some(settings)
+            })
+            .collect();
+        found.sort_by_key(|settings| settings.pressure_g);
+        found.dedup();
+        found
+    }
     pub fn resolve_exact(
         &self,
         key: &RecipeKey,

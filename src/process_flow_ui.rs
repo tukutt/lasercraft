@@ -1858,6 +1858,10 @@ impl Studio {
         true
     }
     pub(super) fn low_power_tip_required(&self) -> bool {
+        // Another tool leaves the laser's power unused.
+        if !self.document.tool.is_laser() {
+            return false;
+        }
         let Ok(document) = self.document.for_output() else {
             return false;
         };

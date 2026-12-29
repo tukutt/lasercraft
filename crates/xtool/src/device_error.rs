@@ -34,3 +34,14 @@ pub const JOB_NOT_CONFIRMED: &str = "job_not_confirmed";
 
 /// The refusal of laser work while another module is on the head.
 pub const LASER_MODULE_REQUIRED: &str = "laser_module_required";
+
+/// The refusal of a job while its blade is not in the carriage.
+pub const CUTTING_BLADE_NOT_FITTED: &str = "cutting_blade_not_fitted";
+pub const ROTARY_BLADE_NOT_FITTED: &str = "rotary_blade_not_fitted";
+pub fn blade_not_fitted(blade: lasercraft_plan::carriage_blade::CarriageBlade) -> &'static str {
+    use lasercraft_plan::carriage_blade::CarriageBlade;
+    match blade {
+        CarriageBlade::Cutting => CUTTING_BLADE_NOT_FITTED,
+        CarriageBlade::Rotary => ROTARY_BLADE_NOT_FITTED,
+    }
+}

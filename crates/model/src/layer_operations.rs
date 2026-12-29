@@ -71,6 +71,8 @@ impl LayerOperation {
         detach(&mut settings.cut);
         detach(&mut settings.foil);
         detach(&mut settings.blade);
+        detach(&mut settings.cutting_blade);
+        detach(&mut settings.rotary_blade);
         detach(&mut settings.pen);
         Self { output, settings }
     }

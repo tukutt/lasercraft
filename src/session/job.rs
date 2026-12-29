@@ -1,6 +1,8 @@
 //! Job service state: prepared upload and frame candidates, ordinary process
 //! selection and estimates, placement, marking, mark area and Distance.
 use super::*;
+use crate::carriage_blade::{CarriageBlade, CarriageBladeSetup};
+use crate::frame_job::FrameTool;
 
 /// A preparation waits this long for one of the app's own reads; each ends
 /// within its 8 s transport limit.
@@ -1481,7 +1483,18 @@ impl SessionHandle {
             }
         })?;
         // Before the binding below, whose lease holds the device lock.
-        let reviewed_head = ReviewedInstalledHead::laser(self.device.module_power_w());
+        let power_w = self.device.module_power_w();
+        let blade = {
+            let state = self.state();
+            CarriageBlade::of(state.document.controller.document().tool)
+        };
+        // Refuse here with the module's own message, before any other read.
+        self.device.require_module(blade).map_err(placement_error)?;
+        let reviewed_head = if blade.is_some() {
+            ReviewedInstalledHead::carriage()
+        } else {
+            ReviewedInstalledHead::laser(power_w)
+        };
         let (lease, record) = self.after_short_reads(short_read_deadline(), &validate, || {
             self.device
                 .bind_current_placement(&observed.observation_id, epoch)
@@ -1493,7 +1506,8 @@ impl SessionHandle {
         let machine = self.device.capabilities();
         let expected = verified.association().expected_identity();
         if expected.machine_type != machine.machine_type
-            || !crate::device::supports_module(expected.laser_power)
+            || !(crate::device::supports_module(expected.laser_power)
+                || (blade.is_some() && expected.laser_power == crate::identity::NO_LASER_W))
         {
             return Err(placement_error(Refused("unsupported_device")));
         }
@@ -1592,7 +1606,7 @@ impl SessionHandle {
         &self,
         connection_epoch: u64,
         cancellation: Option<&Arc<ProcessPreparationCancellation>>,
-    ) -> Result<crate::foil::HotPenCalibration, ActionError> {
+    ) -> Result<crate::transport::ToolCalibration, ActionError> {
         let deadline = Instant::now() + Duration::from_secs(12);
         let attempt = loop {
             if let Some(cancellation) = cancellation {
@@ -1868,7 +1882,10 @@ impl SessionHandle {
                     "Accept Distance before preparing Process",
                 )
             })?;
-            if !state.job.preparation_distance.governed {
+            if !state.job.preparation_distance.governed
+                || state.job.preparation_distance.not_needed()
+                    != (state.document.controller.document().tool).in_carriage()
+            {
                 return Err(ActionError::new(
                     "preparation_distance_unavailable",
                     "Shared Distance is not active",
@@ -1940,11 +1957,17 @@ impl SessionHandle {
             })?;
         }
         if let Some(calibration) = hot_pen {
-            resolved.context.profile = resolved
-                .context
-                .profile
-                .with_hot_pen(calibration)
-                .map_err(|error| ActionError::new(error.code(), "Invalid process accessories"))?;
+            let profile = resolved.context.profile.with_hot_pen(calibration.accessory);
+            resolved.context.profile = match CarriageBlade::of(source.tool) {
+                Some(blade) => profile.and_then(|profile| {
+                    profile.with_carriage_blade(CarriageBladeSetup {
+                        blade,
+                        calibration: calibration.carriage,
+                    })
+                }),
+                None => profile,
+            }
+            .map_err(|error| ActionError::new(error.code(), "Invalid process accessories"))?;
         }
         if let Some(setup) = calibrated_setup.as_ref() {
             self.device
@@ -2039,7 +2062,7 @@ impl SessionHandle {
             id,
             document_id.to_owned(),
             revision,
-            resolved.context,
+            job.context,
             job.gcode.as_bytes(),
         )
         .map_err(|code| ActionError::new(code.code(), "Could not package the prepared upload"))?
@@ -2578,15 +2601,33 @@ impl SessionHandle {
         Ok(summary)
     }
 
-    /// A frame for an accessory-side tool follows it, as in xTool Studio: its
-    /// block carries the tool offset read from the laser.
-    fn frame_tool_offset(&self, epoch: u64) -> Result<[f64; 2], ActionError> {
-        let foil = crate::foil::uses_accessory(self.state().document.controller.document());
-        if !foil {
-            return Ok([0.0; 2]);
+    /// A frame for another tool than the laser follows that tool: its block
+    /// carries the tool offset read from the machine.
+    fn frame_tool(&self, epoch: u64) -> Result<FrameTool, ActionError> {
+        let (other, carriage_blade) = {
+            let state = self.state();
+            let document = state.document.controller.document();
+            (
+                crate::foil::uses_accessory(document),
+                CarriageBlade::of(document.tool),
+            )
+        };
+        if !other {
+            return Ok(FrameTool::default());
         }
-        let (x, y) = self.read_hot_pen_calibration(epoch, None)?.offset_mm();
-        Ok([x, y])
+        self.device
+            .require_module(carriage_blade)
+            .map_err(|error| admission_error(error, "This frame can't be prepared"))?;
+        let calibration = self.read_hot_pen_calibration(epoch, None)?;
+        let (x, y) = if carriage_blade.is_some() {
+            calibration.carriage.offset_mm()
+        } else {
+            calibration.accessory.offset_mm()
+        };
+        Ok(FrameTool {
+            offset_mm: [x, y],
+            carriage_blade,
+        })
     }
 
     /// Derive return position and observation provenance from the retained
@@ -2649,7 +2690,7 @@ impl SessionHandle {
         observation_id: &str,
         epoch: u64,
     ) -> Result<FrameCandidateSummary, ActionError> {
-        let tool_offset_mm = self.frame_tool_offset(epoch)?;
+        let tool = self.frame_tool(epoch)?;
         let mut state = self.state();
         Self::check_upload_source(&state, document_id, revision)?;
         let record = self
@@ -2675,11 +2716,11 @@ impl SessionHandle {
         )
         .map_err(|error| ActionError::new("invalid_frame_plan", error.user_message()))?;
         let candidate = Arc::new(
-            PreparedFrameCandidate::new_observed_with_tool_offset(
+            PreparedFrameCandidate::new_observed_for_tool(
                 random_id().map_err(internal_error)?,
                 plan,
                 record,
-                tool_offset_mm,
+                tool,
             )
             .map_err(|error| ActionError::new("invalid_frame_job", error.to_string()))?,
         );
@@ -2700,7 +2741,7 @@ impl SessionHandle {
         observation_id: &str,
         epoch: u64,
     ) -> Result<FrameCandidateSummary, ActionError> {
-        let tool_offset_mm = self.frame_tool_offset(epoch)?;
+        let tool = self.frame_tool(epoch)?;
         let mut state = self.state();
         Self::check_upload_source(&state, document_id, revision)?;
         let record = self
@@ -2728,11 +2769,11 @@ impl SessionHandle {
         )
         .map_err(|error| ActionError::new("invalid_frame_plan", error.user_message()))?;
         let candidate = Arc::new(
-            PreparedFrameCandidate::new_observed_with_tool_offset(
+            PreparedFrameCandidate::new_observed_for_tool(
                 random_id().map_err(internal_error)?,
                 plan,
                 record,
-                tool_offset_mm,
+                tool,
             )
             .map_err(|error| ActionError::new("invalid_frame_job", error.to_string()))?,
         );

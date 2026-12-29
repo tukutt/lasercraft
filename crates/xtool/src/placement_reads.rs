@@ -44,6 +44,9 @@ pub enum PlacementRead {
     HotPenRedCross,
     HotPenZ,
     MatHeight,
+    CarriagePosition,
+    CarriageHeight,
+    CarriageAngle,
 }
 
 pub fn start_placement_read(
@@ -59,6 +62,9 @@ pub fn start_placement_read(
         PlacementRead::HotPenRedCross => FixedGet::HotPenRedCross,
         PlacementRead::HotPenZ => FixedGet::HotPenZ,
         PlacementRead::MatHeight => FixedGet::ToolPointFour,
+        PlacementRead::CarriagePosition => FixedGet::CarriagePosition,
+        PlacementRead::CarriageHeight => FixedGet::CarriageHeight,
+        PlacementRead::CarriageAngle => FixedGet::CarriageAngle,
     };
     let (frame, pending) = identity::start_fixed_get(getter, timestamp_ms, transaction_id)?;
     Ok((frame, PendingPlacementRead(pending)))

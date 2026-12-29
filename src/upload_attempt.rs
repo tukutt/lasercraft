@@ -10,7 +10,7 @@ use crate::process_preparation::{
 use crate::{
     job::PlanarJobContext,
     job_archive::{
-        MAX_ARCHIVE_BYTES, MAX_LASER_TASK_BYTES, PreparedTaskArchive, build_single_task_archive,
+        MAX_ARCHIVE_BYTES, MAX_LASER_TASK_BYTES, PreparedTaskArchive, build_task_archive,
     },
     transport::upload_session::CompletionPolicy,
     upload::{UploadOutcome, UploadSnapshot},
@@ -180,8 +180,11 @@ impl PreparedUpload {
         {
             return Err(Refused("invalid_upload_candidate"));
         }
-        let archive =
-            build_single_task_archive(gcode).map_err(|_| Refused("invalid_upload_candidate"))?;
+        let archive = build_task_archive(
+            gcode,
+            context.profile.carriage_blade().map(|setup| setup.blade),
+        )
+        .map_err(|_| Refused("invalid_upload_candidate"))?;
         let summary = UploadCandidateSummary {
             output_scope: context.profile.output_scope(),
             candidate_id,
@@ -199,9 +202,9 @@ impl PreparedUpload {
         Ok(Self {
             summary,
             archive,
-            progress_track: crate::playback::progress_track_for_pen(
+            progress_track: crate::playback::progress_track_for(
                 gcode,
-                crate::foil::pen_offset_mm(&context),
+                crate::playback::ToolPlacement::of(&context),
             )
             .map(Arc::new),
             recipe_attribution: None,
@@ -209,6 +212,11 @@ impl PreparedUpload {
             gcode: Arc::from(gcode),
             placement: None,
         })
+    }
+
+    /// The blade this job needs in the multi-function carriage.
+    pub(crate) fn carriage_blade(&self) -> Option<crate::carriage_blade::CarriageBlade> {
+        self.archive.tool.carriage_blade()
     }
 
     pub(crate) fn modelled_processing_duration_ms(&self) -> Option<u64> {

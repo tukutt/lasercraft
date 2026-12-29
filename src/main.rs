@@ -894,6 +894,15 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             "PreflightRefused(\"module_changed\")" => Some(
                 "The laser module was changed since the connection. Disconnect, connect again, choose the material again, then prepare the job again.",
             ),
+            "PreflightRefused(\"cutting_blade_not_fitted\")" => {
+                Some(lasercraft::session::CUTTING_BLADE_REQUIRED_TEXT)
+            }
+            "PreflightRefused(\"rotary_blade_not_fitted\")" => {
+                Some(lasercraft::session::ROTARY_BLADE_REQUIRED_TEXT)
+            }
+            "PreflightRefused(\"baseplate_required\")" => Some(
+                "The blades need the baseplate under the material. Take the riser out and put the baseplate in, then prepare the job again.",
+            ),
             "PreflightRefused(\"foil_pen_not_fitted\")" => {
                 Some("Fit the hot foil pen, then try again.")
             }

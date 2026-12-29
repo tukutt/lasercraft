@@ -1,0 +1,258 @@
+//! Both blades of the multi-function carriage against a simulator reached like a
+//! real machine: frame, job, and refusals when the other blade is fitted.
+#[path = "support/peer.rs"]
+mod peer;
+use lasercraft::{
+    accessory_policy::ProcessAccessoryPolicy,
+    automation::ActionError,
+    device::ConnectionState,
+    frame_position::FramePositionState,
+    job::PlanarAccessories,
+    process_preparation::{
+        OrdinaryProcessSelection, ProcessMaterialSelection, ProcessPlacementSelection,
+    },
+    session::{OrdinaryProcessPrepared, SessionHandle},
+    upload::FrameOutcome,
+};
+use peer::{connect, idle, operator, simulator, unverified_device, wait};
+use serde_json::{Value, json};
+use std::io::Read;
+
+fn head(port: u64, driving: u64) {
+    operator(
+        port,
+        json!({"action":"head","value":{"driving":driving,"drived":41,"drivingLock":1,"drivingError":0}}),
+    );
+}
+
+fn reconnect(h: &SessionHandle, port: u64, driving: u64) {
+    assert!(h.action("disconnect_device", json!({}), false).ok);
+    wait("disconnect", || {
+        h.device_connection_snapshot().state == ConnectionState::Disconnected
+    });
+    head(port, driving);
+    connect(h);
+    idle(h);
+}
+
+fn edit(h: &SessionHandle, action: &str, arguments: Value) -> Value {
+    let reply = h.action(action, arguments, false);
+    assert!(reply.ok, "{action}: {reply:?}");
+    reply.result.unwrap_or(Value::Null)
+}
+
+fn distance(h: &SessionHandle) -> Value {
+    edit(h, "preparation_distance_status", json!({}))["preparation"].clone()
+}
+
+fn prepare(h: &SessionHandle) -> Result<OrdinaryProcessPrepared, ActionError> {
+    let meta = h.metadata();
+    let selected = h
+        .set_ordinary_process_context(
+            &meta.document_id,
+            meta.revision,
+            OrdinaryProcessSelection {
+                routing_start: None,
+                accessory_policy: ProcessAccessoryPolicy::Explicit(PlanarAccessories::neutral()),
+                material: ProcessMaterialSelection::UnknownWithoutDetail {},
+                placement: ProcessPlacementSelection::DocumentCoordinates {},
+            },
+            h.ordinary_process_context_status().selection_revision,
+        )
+        .unwrap();
+    h.prepare_ordinary_process(
+        &meta.document_id,
+        meta.revision,
+        selected.selection_revision,
+        distance(h)["revision"].as_u64().unwrap(),
+    )
+}
+
+/// Sends the frame of the sheet; how it ended, or `None` once it moves.
+fn frame(h: &SessionHandle) -> Option<FrameOutcome> {
+    let epoch = h.device_connection_snapshot().epoch;
+    let meta = h.metadata();
+    h.refresh_frame_position(epoch).unwrap();
+    wait("position", || {
+        h.frame_position_status().state == FramePositionState::Available
+    });
+    idle(h);
+    let observation = h.frame_position_status().observation.unwrap();
+    let candidate = h
+        .prepare_observed_whole_design_frame_candidate(
+            &meta.document_id,
+            meta.revision,
+            80,
+            &observation.observation_id,
+            epoch,
+        )
+        .unwrap();
+    let gcode = h
+        .get_frame_candidate_program(&candidate.candidate_id, &meta.document_id, meta.revision)
+        .unwrap()
+        .gcode;
+    // Without power, and offset like the blade's own job.
+    assert!(
+        gcode.contains(r#""powerFactor":0,"offset":{"x":29.5,"y":-0.2}"#),
+        "{gcode}"
+    );
+    let attempt = h
+        .begin_ordinary_frame(
+            &candidate.candidate_id,
+            &meta.document_id,
+            meta.revision,
+            epoch,
+        )
+        .unwrap();
+    let progress = || h.frame_status().and_then(|status| status.progress);
+    wait("frame", || {
+        progress().is_some_and(|p| {
+            p.outcome.is_some()
+                || p.phase
+                    == lasercraft::upload::FramePhase::ConfigurationAcknowledgedExecutionUnknown
+        })
+    });
+    let outcome = progress().unwrap().outcome;
+    if outcome.is_none() {
+        h.stop_frame(attempt.attempt_id, epoch).unwrap();
+    }
+    idle(h);
+    outcome
+}
+
+#[test]
+fn both_blades_frame_and_cut_and_the_wrong_one_is_refused() {
+    let (peer, port, out) = simulator("carriage-blades");
+    for (offset, point) in [
+        ("1", json!({"X":0.5,"Y":-0.2,"Z":0.0})),
+        ("3", json!({"X":0.0,"Y":0.0,"Z":23.8})),
+        ("4", json!({"X":2.0,"Y":0.0,"Z":0.0})),
+    ] {
+        operator(
+            port,
+            json!({"action":"calibration_point","type":"drivingCut","offset":offset,"point":point}),
+        );
+    }
+    let bridge = unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = lasercraft::session::SessionOwner::new().unwrap();
+    let h = owner.client();
+    connect(&h);
+    idle(&h);
+    edit(
+        &h,
+        "set_preparation_distance",
+        json!({"value_mm":12.0,"expected_preparation_revision":distance(&h)["revision"]}),
+    );
+    edit(
+        &h,
+        "add_rectangle",
+        json!({"x":100.0,"y":100.0,"width":20.0,"height":20.0}),
+    );
+    let tool = |name: &str| {
+        edit(&h, "set_tool", json!({"tool":name}));
+    };
+    let trace = || std::fs::read_to_string(out.join("trace.jsonl")).unwrap();
+    tool("rotary_blade");
+    tool("laser");
+    assert_eq!(distance(&h)["value_mm"], 12.0);
+    for (name, module, other, entry, start, refusal) in [
+        (
+            "cutting_blade",
+            23,
+            24,
+            "1-active_cut_gcode.txt",
+            "G0 X73.600 Y100.200",
+            "cutting_blade_not_fitted",
+        ),
+        (
+            "rotary_blade",
+            24,
+            23,
+            "1-active_disc_gcode.txt",
+            "G0 X70.500 Y100.200",
+            "rotary_blade_not_fitted",
+        ),
+    ] {
+        tool(name);
+        // The blade works at its own height; the laser's Distance waits.
+        assert_eq!(distance(&h)["provenance"]["kind"], "not_needed");
+        // Connected with the laser, then with the other blade: nothing starts.
+        assert_eq!(prepare(&h).err().unwrap().code, refusal);
+        reconnect(&h, port, other);
+        assert_eq!(prepare(&h).err().unwrap().code, refusal);
+        reconnect(&h, port, module);
+        assert_eq!(frame(&h), None);
+
+        let first = prepare(&h).unwrap();
+        let send = |id: &str| {
+            let meta = h.metadata();
+            let epoch = h.device_connection_snapshot().epoch;
+            h.begin_ordinary_process(id, &meta.document_id, meta.revision, epoch)
+                .unwrap()
+        };
+        // Swapped while connected: the head is read before anything is sent.
+        head(port, other);
+        let sent = trace().len();
+        send(&first.candidate.candidate_id);
+        idle(&h);
+        assert!(
+            format!("{:?}", h.upload_status().unwrap()).contains(refusal),
+            "{:?}",
+            h.upload_status()
+        );
+        assert_eq!(frame(&h), Some(FrameOutcome::BladeNotFitted));
+        assert!(!trace()[sent..].contains("/v1/filetransfer/"));
+        head(port, module);
+        // Without the baseplate the material would lie out of reach.
+        let support = |drawer: bool| {
+            operator(
+                port,
+                json!({"action":"process_accessories","gap_closed":true,"drawer_closed":drawer,
+                    "heighten_present":!drawer,"heighten_door_closed":!drawer,"smoking_fan_present":true}),
+            );
+        };
+        support(false);
+        send(&prepare(&h).unwrap().candidate.candidate_id);
+        idle(&h);
+        assert!(format!("{:?}", h.upload_status().unwrap()).contains("baseplate_required"));
+        support(true);
+
+        let ready = prepare(&h).unwrap();
+        send(&ready.candidate.candidate_id);
+        let processing = || edit(&h, "processing_status", json!({}))["state"].clone();
+        wait("sent", || processing() == "prepared");
+        let raw = std::fs::read(out.join("last-transfer.bin")).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+        let mut gcode = String::new();
+        archive
+            .by_name(entry)
+            .unwrap()
+            .read_to_string(&mut gcode)
+            .unwrap();
+        assert!(
+            gcode.contains("M4010 S5\n") && gcode.contains(start),
+            "{gcode}"
+        );
+        assert!(gcode.contains("G0 W92.000\n"), "{gcode}");
+        operator(port, json!({"action":"start"}));
+        wait("working", || processing() == "working");
+        operator(port, json!({"action":"advance","ms":3_600_000}));
+        wait("finished", || processing() == "finished");
+        idle(&h);
+    }
+
+    // Laser work stays refused with a blade. The laser came off its holder, so
+    // its Distance is asked again.
+    tool("laser");
+    assert_eq!(distance(&h)["value_mm"], Value::Null);
+    edit(
+        &h,
+        "set_preparation_distance",
+        json!({"value_mm":12.0,"expected_preparation_revision":distance(&h)["revision"]}),
+    );
+    assert_eq!(prepare(&h).err().unwrap().code, "laser_module_required");
+    reconnect(&h, port, 3);
+    assert!(prepare(&h).is_ok());
+    assert!(bridge.stats().tls_connections >= 6);
+    drop(peer);
+}

@@ -11,6 +11,7 @@ pub mod automatic_vector_mapping;
 pub mod automatic_vector_ordering;
 pub(crate) mod bed_clip;
 pub mod blade;
+pub mod carriage_blade;
 mod cut_path;
 pub mod finished_piece;
 pub mod foil;

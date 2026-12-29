@@ -34,6 +34,8 @@ pub enum FrameOutcome {
     HomingInterrupted,
     /// Another module is on the head; the guide light is on the laser.
     LaserModuleRequired,
+    /// The blade the frame is for is not in the carriage.
+    BladeNotFitted,
     PositionChanged,
     PeerRejected,
     FailedBeforeConfiguration,

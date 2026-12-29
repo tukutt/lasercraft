@@ -1,6 +1,7 @@
 //! Offline-only immutable M1 Ultra planar frame G-code rendering from a prepared plan.
 //! This does not qualify firmware behavior or machine readiness.
 use crate::framing::PreparedFramePlan;
+use lasercraft_plan::carriage_blade::CarriageBlade;
 use sha2::{Digest, Sha256};
 
 const BED_WIDTH_MM: f64 = 300.0;
@@ -39,8 +40,13 @@ pub struct PreparedFrameJob {
     power: u8,
     cycle_count: u8,
     max_coordinate_error_micromm: u16,
+    carriage_blade: Option<CarriageBlade>,
 }
 impl PreparedFrameJob {
+    /// The blade in the carriage this frame moves around the outline.
+    pub fn carriage_blade(&self) -> Option<CarriageBlade> {
+        self.carriage_blade
+    }
     pub fn gcode_bytes(&self) -> &[u8] {
         &self.gcode_bytes
     }
@@ -65,16 +71,24 @@ impl PreparedFrameJob {
 /// Render the fixed, source-characterized zero-power, one-cycle frame template.
 /// No raw command input is accepted and all output bytes are hashed here.
 pub fn prepare_frame_job(plan: &PreparedFramePlan) -> Result<PreparedFrameJob, FrameJobError> {
-    prepare_frame_job_with_tool_offset(plan, [0.0; 2])
+    prepare_frame_job_for_tool(plan, FrameTool::default())
 }
 
-/// The frame for a tool on the accessory side. Like xTool Studio, a hot foil
-/// pen frame carries the pen's transform offset in its block, so the head
-/// follows the path the pen job takes.
-pub fn prepare_frame_job_with_tool_offset(
+/// What moves around the outline when it is not the laser's light.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FrameTool {
+    /// Machine X/Y = design X/Y − offset.
+    pub offset_mm: [f64; 2],
+    pub carriage_blade: Option<CarriageBlade>,
+}
+
+/// The frame for another tool: its block carries the tool's offset, so the
+/// head follows the path the tool's job takes.
+pub fn prepare_frame_job_for_tool(
     plan: &PreparedFramePlan,
-    tool_offset_mm: [f64; 2],
+    tool: FrameTool,
 ) -> Result<PreparedFrameJob, FrameJobError> {
+    let tool_offset_mm = tool.offset_mm;
     if !tool_offset_mm
         .iter()
         .all(|v| v.is_finite() && v.abs() <= 100.0)
@@ -187,6 +201,7 @@ pub fn prepare_frame_job_with_tool_offset(
         power: 0,
         cycle_count: 1,
         max_coordinate_error_micromm: 500,
+        carriage_blade: tool.carriage_blade,
     })
 }
 

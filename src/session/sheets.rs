@@ -30,6 +30,8 @@ pub(super) struct SheetDistances {
     /// The laser the active Distance was measured on.
     device: Option<String>,
     current_reusable: bool,
+    /// The laser's Distance while the sheet uses a tool that needs none.
+    laser: Option<(Option<DistanceMaterial>, PreparationDistance)>,
 }
 
 impl Default for SheetDistances {
@@ -39,6 +41,7 @@ impl Default for SheetDistances {
             setup: None,
             device: None,
             current_reusable: true,
+            laser: None,
         }
     }
 }
@@ -46,6 +49,7 @@ impl Default for SheetDistances {
 impl SheetDistances {
     pub(super) fn invalidate_setup(&mut self) {
         self.values.clear();
+        self.laser = None;
         self.current_reusable = false;
     }
 
@@ -85,6 +89,46 @@ impl SessionState {
         before: Option<DistanceMaterial>,
         change: DistanceChange,
     ) {
+        self.transition_material_distance(before, change);
+        self.settle_tool_distance();
+    }
+
+    /// A blade in the carriage needs no Distance; back on another tool, the
+    /// laser's own comes back when the material is still the same.
+    pub(super) fn settle_tool_distance(&mut self) {
+        let in_carriage = self.document.controller.document().tool.in_carriage();
+        let stand_in = self.job.preparation_distance.not_needed();
+        if in_carriage == stand_in {
+            return;
+        }
+        let material = self.distance_material();
+        if in_carriage {
+            self.job.sheet_distances.laser = (self.job.preparation_distance.candidate().is_some()
+                && !self.job.preparation_distance.attempt_running())
+            .then(|| (material, self.job.preparation_distance.clone()));
+            self.job.preparation_distance.attempt = None;
+            // Only a spent revision counter refuses, and then nothing prepares.
+            let _ = self.job.preparation_distance.set_not_needed();
+            return;
+        }
+        self.job
+            .preparation_distance
+            .reset_document(self.document.document_id.clone());
+        if let Some((_, mut value)) = (self.job.sheet_distances.laser.take())
+            .filter(|(before, _)| *before == material && self.job.sheet_distances.current_reusable)
+        {
+            value.revision = self.job.preparation_distance.revision;
+            value.document_id = self.document.document_id.clone();
+            value.attempt = None;
+            self.job.preparation_distance = value;
+        }
+    }
+
+    fn transition_material_distance(
+        &mut self,
+        before: Option<DistanceMaterial>,
+        change: DistanceChange,
+    ) {
         let after = self.distance_material();
         let reusable = self.job.sheet_distances.current_reusable;
         // Distance describes the machine and the material on its bed, not a
@@ -108,7 +152,11 @@ impl SessionState {
         }
         let remembered =
             |key: &Option<DistanceMaterial>| key.is_some() || change == DistanceChange::Project;
-        if remembered(&before) && self.job.preparation_distance.candidate().is_some() && reusable {
+        if remembered(&before)
+            && self.job.preparation_distance.candidate().is_some()
+            && !self.job.preparation_distance.not_needed()
+            && reusable
+        {
             self.job
                 .sheet_distances
                 .values
@@ -300,6 +348,7 @@ impl SessionHandle {
                     .job
                     .preparation_distance
                     .invalidate_automatic_authority();
+                state.job.sheet_distances.laser = None;
                 if revision != state.job.preparation_distance.revision {
                     state.clear_motion_authority();
                 }

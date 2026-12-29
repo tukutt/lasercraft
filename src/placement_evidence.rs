@@ -13,6 +13,10 @@ use std::{fmt, net::IpAddr};
 
 pub const MAX_OBSERVATION_AGE_MS: u64 = 300_000;
 
+/// Stands for the laser's calibration while the carriage is in its place. Jobs
+/// for the carriage are placed by its own calibration and never use this.
+const NO_LASER_POINTS: [[f64; 3]; 2] = [[0.0; 3], [0.0, 0.0, 33.0]];
+
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewedInstalledHead {
@@ -30,6 +34,14 @@ impl ReviewedInstalledHead {
             drived: 41,
             driving_lock: 1,
             driving_error: 0,
+        }
+    }
+
+    /// The multi-function carriage in the laser's place.
+    pub fn carriage() -> Self {
+        Self {
+            driving: crate::identity::CARRIAGE_HEAD,
+            ..Self::laser(20.0)
         }
     }
 
@@ -189,7 +201,11 @@ pub(crate) fn from_retained_success(
             .and_then(|r| r.candidate_xyz)
             .ok_or(E::InvalidCalibration)
     };
-    let points = [point(P::LaserPointOne)?, point(P::LaserPointTwo)?];
+    let points = if evidence.carriage_fitted() {
+        NO_LASER_POINTS
+    } else {
+        [point(P::LaserPointOne)?, point(P::LaserPointTwo)?]
+    };
     if !points.iter().flatten().all(|v| v.is_finite()) || points[0][2] == points[1][2] {
         return Err(E::InvalidCalibration);
     }

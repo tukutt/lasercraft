@@ -184,6 +184,8 @@ impl Controller {
         detach(&mut settings.cut);
         detach(&mut settings.foil);
         detach(&mut settings.blade);
+        detach(&mut settings.cutting_blade);
+        detach(&mut settings.rotary_blade);
         detach(&mut settings.pen);
         let module = self.laser_module();
         self.edit_layer_defaults(|entries| {

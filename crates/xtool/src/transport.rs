@@ -670,6 +670,11 @@ impl std::fmt::Debug for PlacementEvidence {
     }
 }
 impl PlacementEvidence {
+    pub fn carriage_fitted(&self) -> bool {
+        self.read(PlacementPhase::InstalledHead)
+            .and_then(|reply| reply.installed_head())
+            .is_some_and(|head| head.driving == Some(crate::identity::CARRIAGE_HEAD))
+    }
     pub fn identity(&self) -> Option<&IdentityResponse> {
         self.identity.as_ref()
     }
@@ -686,6 +691,14 @@ impl PlacementEvidence {
         };
         self.reads[index].as_ref()
     }
+}
+
+/// What the machine keeps about where its tools work.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ToolCalibration {
+    pub accessory: lasercraft_plan::foil::HotPenCalibration,
+    /// All zero unless the multi-function carriage is fitted.
+    pub carriage: lasercraft_plan::carriage_blade::CarriageCalibration,
 }
 
 pub struct PlacementSuccess {
@@ -2317,6 +2330,10 @@ impl RetainedInstructionSession {
                 .map_err(|e| (P::Identity, e.failure))?,
         );
         for (index, (phase, (bytes, mut pending))) in prepared.into_iter().enumerate() {
+            // The laser's own calibration says nothing about the carriage.
+            if matches!(phase, P::LaserPointOne | P::LaserPointTwo) && evidence.carriage_fitted() {
+                break;
+            }
             self.send_fixed(bytes, deadline, RuntimePhase::Identity)
                 .map_err(|e| (phase, e.failure))?;
             loop {
@@ -2414,27 +2431,31 @@ impl RetainedInstructionSession {
 
     /// The accessory-side calibration reads Studio makes at connect time
     /// (`Zcontrol` offsets 1, 3 and 4). Like Studio, a laser that answers with an
-    /// error code counts as uncalibrated; transport failures still fail.
-    pub fn read_hot_pen_calibration(
+    /// error code counts as uncalibrated; transport failures still fail. With
+    /// `carriage`, its own three points are read too.
+    pub fn read_tool_calibration(
         &mut self,
+        carriage: bool,
         timestamp: u64,
         accepted_at: Instant,
-    ) -> Result<lasercraft_plan::foil::HotPenCalibration, RetainedError> {
+    ) -> Result<ToolCalibration, RetainedError> {
         use crate::placement_reads::PlacementRead;
         let phase = RuntimePhase::Identity;
         let deadline = self.operation_deadline_in_domain(accepted_at, phase)?;
-        let first = self.reserve_ids(3, phase)?;
-        let _guard = self.operation_guard(deadline, phase)?;
-        let mut unsolicited = 0;
-        let mut values: [Option<String>; 3] = [None, None, None];
-        for (index, read) in [
+        let reads = [
             PlacementRead::HotPenRedCross,
             PlacementRead::HotPenZ,
             PlacementRead::MatHeight,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+            PlacementRead::CarriagePosition,
+            PlacementRead::CarriageHeight,
+            PlacementRead::CarriageAngle,
+        ];
+        let reads = if carriage { &reads[..] } else { &reads[..3] };
+        let first = self.reserve_ids(reads.len() as u64, phase)?;
+        let _guard = self.operation_guard(deadline, phase)?;
+        let mut unsolicited = 0;
+        let mut values: [Option<String>; 6] = Default::default();
+        for (index, read) in reads.iter().copied().enumerate() {
             let stamp = timestamp
                 .checked_add(index as u64)
                 .ok_or_else(|| RetainedError::new(phase, StageFailure::InvalidRequest))?;
@@ -2470,11 +2491,19 @@ impl RetainedInstructionSession {
                 }
             }
         }
-        Ok(lasercraft_plan::foil::HotPenCalibration::from_values(
-            values[0].as_deref(),
-            values[1].as_deref(),
-        )
-        .with_mat(values[2].as_deref()))
+        let [cross, height, mat, position, carriage_height, angle] = &values;
+        Ok(ToolCalibration {
+            accessory: lasercraft_plan::foil::HotPenCalibration::from_values(
+                cross.as_deref(),
+                height.as_deref(),
+            )
+            .with_mat(mat.as_deref()),
+            carriage: lasercraft_plan::carriage_blade::CarriageCalibration::from_values(
+                position.as_deref(),
+                carriage_height.as_deref(),
+                angle.as_deref(),
+            ),
+        })
     }
 
     /// Read what the machine reports about itself. A read it refuses leaves

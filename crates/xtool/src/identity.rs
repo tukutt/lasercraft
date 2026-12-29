@@ -5,6 +5,7 @@
 //! credential, device, or arbitrary-command API.
 
 use crate::{checksum, envelope};
+use lasercraft_plan::carriage_blade::CarriageBlade;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -82,6 +83,10 @@ pub enum FixedGet {
     LaserPointThree,
     ToolPointTwo,
     ToolPointFour,
+    /// The multi-function carriage's position, height and blade angle.
+    CarriagePosition,
+    CarriageHeight,
+    CarriageAngle,
 }
 
 const MAX_TIMESTAMP_MS: u64 = 9_007_199_254_740_991;
@@ -189,6 +194,21 @@ pub fn start_fixed_get(
             "/v1/peripheral/param",
             r#"{"type":"crossred_Offset"}"#,
             r#"{"action":"get","offset":"4","type":"Zcontrol"}"#,
+        ),
+        FixedGet::CarriagePosition => (
+            "/v1/peripheral/param",
+            r#"{"type":"crossred_Offset"}"#,
+            r#"{"action":"get","offset":"1","type":"drivingCut"}"#,
+        ),
+        FixedGet::CarriageHeight => (
+            "/v1/peripheral/param",
+            r#"{"type":"crossred_Offset"}"#,
+            r#"{"action":"get","offset":"3","type":"drivingCut"}"#,
+        ),
+        FixedGet::CarriageAngle => (
+            "/v1/peripheral/param",
+            r#"{"type":"crossred_Offset"}"#,
+            r#"{"action":"get","offset":"4","type":"drivingCut"}"#,
         ),
         FixedGet::AirAssistConfigs => (
             "/v1/device/configs",
@@ -342,6 +362,12 @@ impl HeadModule {
                     Self::Laser20W
                 }
             }),
+        }
+    }
+    pub fn is_blade(self, blade: CarriageBlade) -> bool {
+        self == match blade {
+            CarriageBlade::Cutting => Self::CuttingBlade,
+            CarriageBlade::Rotary => Self::RotaryBlade,
         }
     }
     pub fn is_laser(self) -> bool {

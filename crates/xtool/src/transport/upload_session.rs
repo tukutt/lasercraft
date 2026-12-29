@@ -797,6 +797,7 @@ fn frame_admitted_guest_inner(
         return Err(UploadSessionError::Admission);
     }
     let _guard = FrameAttemptGuard(control);
+    let job_blade = job.carriage_blade();
     let machine = upload::new_frame(job, identity).map_err(|_| UploadSessionError::Archive)?;
     let physical = matches!(retention, FrameRetention::Physical { .. });
     macro_rules! refuse {
@@ -857,7 +858,8 @@ fn frame_admitted_guest_inner(
                 Ok(())
             }
         };
-        match instruction.vendor_frame_preflight(&control.transfer.cancelled, &authorize) {
+        match instruction.vendor_frame_preflight(job_blade, &control.transfer.cancelled, &authorize)
+        {
             Ok(()) => (),
             Err(super::vendor_distance::ProcessPreflightError::Refused(reason)) => {
                 let outcome = match reason {
@@ -865,6 +867,10 @@ fn frame_admitted_guest_inner(
                     "homing_interrupted" => upload::FrameOutcome::HomingInterrupted,
                     crate::device_error::LASER_MODULE_REQUIRED => {
                         upload::FrameOutcome::LaserModuleRequired
+                    }
+                    crate::device_error::CUTTING_BLADE_NOT_FITTED
+                    | crate::device_error::ROTARY_BLADE_NOT_FITTED => {
+                        upload::FrameOutcome::BladeNotFitted
                     }
                     _ if control.cancelled() => upload::FrameOutcome::CancelledBeforeSend,
                     _ => upload::FrameOutcome::PreflightRefused,
@@ -1150,8 +1156,7 @@ pub fn upload_admitted_guest_captured_retained(
     if let Some(error) = boundary(true) {
         refuse!(error);
     }
-    let tool = crate::job_archive::TaskTool::from_tool_type(archive.description.t_0.tool_type)
-        .ok_or(UploadSessionError::Archive)?;
+    let tool = archive.tool;
     let machine = upload::new_upload(archive, identity, upload::UploadLimits::default())
         .map_err(|_| UploadSessionError::Archive)?;
     let accepted = instruction.ws.time.now();

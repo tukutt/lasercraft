@@ -264,7 +264,7 @@ fn is_zero(value: &i32) -> bool {
 }
 
 /// A calibration value in micrometres; zero when it makes no sense.
-fn um(value: f64) -> i32 {
+pub(crate) fn um(value: f64) -> i32 {
     let scaled = (value * 1000.).round();
     if scaled.is_finite() && scaled.abs() <= 1_000_000. {
         scaled as i32
@@ -384,15 +384,15 @@ pub fn pressure_mm(pressure_g: u16) -> f64 {
     round2(mm).max(0.)
 }
 
-fn round2(value: f64) -> f64 {
+pub(crate) fn round2(value: f64) -> f64 {
     (value * 100.).round() / 100.
 }
 
-fn round3(value: f64) -> f64 {
+pub(crate) fn round3(value: f64) -> f64 {
     (value * 1000.).round() / 1000.
 }
 
-/// Whether the document's output uses a tool on the accessory side.
+/// Whether the document's output uses another tool than the laser.
 pub fn uses_accessory(document: &Document) -> bool {
     !document.tool.is_laser()
         && document
@@ -404,7 +404,7 @@ pub fn uses_accessory(document: &Document) -> bool {
 /// Lines a tool follows on one object.
 pub type ToolPaths = (u64, Vec<FoilStroke>);
 
-/// The lines an accessory-side tool follows on each output object, in job
+/// The lines another tool than the laser follows on each output object, in job
 /// order and document millimetres. Empty for a laser sheet.
 pub fn accessory_paths(document: &Document) -> Result<Vec<ToolPaths>, PlanarJobError> {
     if !uses_accessory(document) {
@@ -428,7 +428,11 @@ pub fn accessory_paths(document: &Document) -> Result<Vec<ToolPaths>, PlanarJobE
                 .iter()
                 .find(|binding| binding.shape_id == object_id)
                 .ok_or(PlanarJobError::ImageNeedsLaser { object_id })?;
-            let paths = if document.tool == Tool::FineBlade {
+            let paths = if let Some(blade) = crate::carriage_blade::CarriageBlade::of(document.tool)
+            {
+                crate::carriage_blade::shape_paths(blade, shape)
+                    .ok_or(PlanarJobError::Blade { object_id })?
+            } else if document.tool == Tool::FineBlade {
                 crate::blade::shape_outlines(shape).ok_or(PlanarJobError::Blade { object_id })?
             } else {
                 pressed_strokes(shape, &Pressed::of(document.tool, binding)?)
@@ -572,17 +576,25 @@ pub(crate) fn check_on_bed(
     };
     for (rect, p) in [(&machine, head), (bed, point)] {
         if !rect.contains(p) {
-            return Err(PlanarJobError::OutsideBed {
-                object_id,
-                overrun_um: overrun_um(rect, p),
-                scan: false,
-            });
+            return Err(outside_bed(rect, p, object_id));
         }
     }
     Ok(())
 }
 
-/// A finished job for a tool on the accessory side.
+pub(crate) fn outside_bed(
+    bed: &crate::bed_clip::BedRect,
+    point: Point,
+    object_id: u64,
+) -> PlanarJobError {
+    PlanarJobError::OutsideBed {
+        object_id,
+        overrun_um: overrun_um(bed, point),
+        scan: false,
+    }
+}
+
+/// A finished job for another tool than the laser.
 pub(crate) fn accessory_job(
     document: &Document,
     context: &PlanarJobContext,

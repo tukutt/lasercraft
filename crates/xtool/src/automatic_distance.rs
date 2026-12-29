@@ -10,6 +10,9 @@ pub const CORRECTION_PROFILE: &str = "m1-ultra-planar20w-6.83-v1";
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DistanceProvenance {
     Manual,
+    /// The sheet's blade is in the carriage, which works at its own calibrated
+    /// height; the value only fills the place and never reaches the job.
+    NotNeeded,
     DeviceAutomatic {
         attempt_id: String,
         owner_epoch: u64,
@@ -200,6 +203,17 @@ impl PreparationDistance {
             attempt.position_known = false;
         }
         Ok(())
+    }
+
+    /// Stand-in for a sheet whose tool needs no Distance.
+    pub fn set_not_needed(&mut self) -> Result<(), DeviceError> {
+        self.set_manual(10.0, self.revision)?;
+        self.provenance = Some(DistanceProvenance::NotNeeded);
+        Ok(())
+    }
+
+    pub fn not_needed(&self) -> bool {
+        self.provenance == Some(DistanceProvenance::NotNeeded)
     }
 
     fn measured(&self) -> bool {

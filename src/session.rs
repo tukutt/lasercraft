@@ -1134,7 +1134,9 @@ impl SessionState {
         {
             self.document.revision += 1;
         }
-        if !replacement {
+        if replacement {
+            self.settle_tool_distance();
+        } else {
             self.transition_distance(before_material, sheets::DistanceChange::Edit);
             if material_had_distance
                 && self.job.preparation_distance.value_mm.is_none()
@@ -3025,11 +3027,21 @@ fn admission_error(error: DeviceError, message: impl Into<String>) -> ActionErro
     if error.code() == crate::device_error::LASER_MODULE_REQUIRED {
         return ActionError::new(error.code(), LASER_MODULE_REQUIRED_TEXT);
     }
+    if error.code() == crate::device_error::CUTTING_BLADE_NOT_FITTED {
+        return ActionError::new(error.code(), CUTTING_BLADE_REQUIRED_TEXT);
+    }
+    if error.code() == crate::device_error::ROTARY_BLADE_NOT_FITTED {
+        return ActionError::new(error.code(), ROTARY_BLADE_REQUIRED_TEXT);
+    }
     ActionError::new(error.code(), message)
 }
 
 /// Why laser work is refused while another module is on the head.
 pub const LASER_MODULE_REQUIRED_TEXT: &str = "This needs the laser, but another module is in the machine. Fit the laser module, then connect again.";
+
+/// Why a blade's work is refused while it is not in the carriage.
+pub const CUTTING_BLADE_REQUIRED_TEXT: &str = "This sheet needs the cutting blade. Fit it in the multi-function module, put the module in place of the laser, then connect again.";
+pub const ROTARY_BLADE_REQUIRED_TEXT: &str = "This sheet needs the rotary blade. Fit it in the multi-function module, put the module in place of the laser, then connect again.";
 
 /// Why new work is refused after a connection was lost during a job.
 pub const JOB_NOT_CONFIRMED_TEXT: &str = "The connection was lost during a job, so the laser may still be running. Check the machine itself, then reconnect. New work can start once it reports that it is idle.";

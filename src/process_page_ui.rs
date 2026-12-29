@@ -1552,7 +1552,7 @@ impl Studio {
                                             .child(div().h(px(36.)).px(px(8.)).rounded(px(4.)).bg(rgb(palette().window)).flex().items_center().gap(px(8.))
                                                 .child(div().text_color(rgb(palette().text_muted)).child(tr("Estimated time:")))
                                                 .child(div().text_size(px(14.)).child(tr(ordinary_process_estimate_ui::label(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate).strip_prefix("Estimated time: ").unwrap_or("Unavailable").to_string()))))
-                                            .child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label())))
+                                            .when(!self.document.tool.in_carriage(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label()))))
                                             .children(self.lead_crossing_note())
                                             .when(!status.is_empty(),|panel|panel.child(tr(status.clone())))
                                             .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default())))),
@@ -1575,9 +1575,17 @@ impl Studio {
                                             .child(div().p(px(8.)).rounded(px(4.)).bg(rgb(palette().window))
                                                 .flex().flex_col().gap(px(8.))
                                                 .child(tr("• Baseplate/Riser base"))
-                                                .child(tr("Lasercraft can't detect this. Check that the right base is fitted."))
+                                                .child(tr(if self.document.tool.in_carriage() {
+                                                    "Lasercraft checks that the baseplate is in. Check that the material lies flat and holds to its mat."
+                                                } else {
+                                                    "Lasercraft can't detect this. Check that the right base is fitted."
+                                                }))
                                                 .child(tr("• Module ⓘ"))
-                                                .child(tr("Lasercraft can't detect this. Check that the right laser module is fitted."))),
+                                                .child(tr(if self.document.tool.in_carriage() {
+                                                    "Lasercraft checks that this blade is in the multi-function module."
+                                                } else {
+                                                    "Lasercraft can't detect this. Check that the right laser module is fitted."
+                                                }))),
                                     )
                                     .child(
                                         div()

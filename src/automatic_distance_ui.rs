@@ -110,6 +110,7 @@ impl Preparation {
             .and_then(Value::as_str)
         {
             Some("manual") => "Manual Distance",
+            Some("not_needed") => "Not needed for this blade",
             Some("simulator_automatic" | "device_automatic") => "Auto-measured Distance",
             _ => "Distance not set",
         }

@@ -40,7 +40,8 @@ what this fork adds (also [in French](https://tukutt.github.io/lasercraft/fr/)).
   objects, and split a project across several sheets.
 - **Templates and generators.** Start from editable boxes, coasters, gift tags
   and place mats, or generate a box, a jigsaw puzzle or a living hinge to size.
-- **Set up the job.** Choose the tool (laser or hot foil pen), mark
+- **Set up the job.** Choose the tool (laser, drawing pen, hot
+  foil pen, fine-point, cutting or rotary blade), mark
   each object as Score, Engrave, Cut or Info (notes that never reach the laser), set power, speed and
   passes per layer, pick a material, and burn a material test grid to find
   settings.

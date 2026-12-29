@@ -601,8 +601,9 @@ commands! {
     /// Change only the named drawing pen settings of explicit targets on a sheet that uses the
     /// pen; unnamed fields keep each object's value.
     PatchTargetsPenSettings(PatchTargetsPenSettingsArgs) = EDIT.guarded(),
-    /// Change only the named fine-point blade settings of explicit targets on a sheet that uses
-    /// the blade; unnamed fields keep each object's value.
+    /// Change only the named settings of the sheet's blade for explicit targets, on a sheet that
+    /// uses one; unnamed fields keep each object's value. Limits: fine_blade 35 to 600 g and 1 to
+    /// 400 mm/s, cutting_blade 45 to 500 g, rotary_blade 45 to 2800 g, both 1 to 100 mm/s.
     PatchTargetsBladeSettings(PatchTargetsBladeSettingsArgs) = EDIT.guarded(),
     /// Hide or show, lock or unlock explicit targets in one undoable edit. Hidden objects are not
     /// drawn or output; locked ones cannot be picked on the canvas or changed until unlocked.
@@ -988,10 +989,12 @@ commands! {
     /// contours; unsupported geometry refuses without fallback. Does not prepare, upload or start a
     /// device.
     SetProcessingOrdering(ProcessingOrderingArgs) = SET.guarded(),
-    /// Choose the tool the active sheet is made with: laser, pen, hot_foil_pen or fine_blade.
-    /// Objects keep their laser operation and every tool's settings. A job is refused when its tool is
-    /// not fitted. electrostatic_mat says whether the material lies on that mat, which changes
-    /// the blade's height; omitted, it keeps its value. One undoable edit.
+    /// Choose the tool the active sheet is made with: laser, pen, hot_foil_pen, fine_blade,
+    /// cutting_blade or rotary_blade (the last two in the multi-function module, in place of the
+    /// laser). Objects keep their laser operation and every tool's settings. A job is refused when
+    /// its tool is not fitted. electrostatic_mat says whether the material lies on that mat, which
+    /// changes a blade's height; the rotary blade is refused on it. Omitted, it keeps its value.
+    /// One undoable edit.
     SetTool(SetToolArgs) = SET.guarded(),
     /// Find artwork intersecting a document-space marquee; returns logical targets without changing
     /// selection.
