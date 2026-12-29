@@ -473,31 +473,21 @@ fn controlled_vendor_point_during_done_and_failed_exit_keep_confirmed_areas() {
             f.status()["marking"]["draft"]["last_sequence"] == json!(sequence + 1)
         });
     };
-    // Steps the clock to each retained read's deadline, so the next read
-    // starts exactly at the current instant as the other helpers expect.
-    let advance_until = |f: &F, label: &str, ready: &dyn Fn(&Value) -> bool| {
-        let probe = f.h.connector.workers.lock().unwrap()[0]
-            .client_read_probe
-            .clone();
-        let end = Instant::now() + Duration::from_secs(5);
-        while !ready(&f.status()) {
-            assert!(Instant::now() < end, "{label}: {}", f.status());
-            let now = f.h.clock().unwrap().now();
-            match probe.active().and_then(|(_, deadline)| deadline) {
-                Some(deadline) if deadline > now => {
-                    f.h.advance(deadline - now).unwrap();
-                }
-                _ => thread::yield_now(),
-            }
-        }
+    // The read that brought the point has ended, so the engine takes Done and
+    // drains. Its exit then needs no clock: a step while the answer is on its
+    // way would count against the device's time limit.
+    let drain = |f: &F| {
+        f.read_wait(2);
+        f.h.advance(Duration::from_millis(2)).unwrap();
     };
     f.open();
     f.start();
     f.point(85.6, -0.8, 1);
     f.point(75.0, -1.3, 2);
     point_racing_done(&f, 1.0, 1.0);
-    advance_until(&f, "Done with a racing point", &|s| {
-        s["marking"]["draft"].is_null()
+    drain(&f);
+    until("Done with a racing point", || {
+        f.status()["marking"]["draft"].is_null()
     });
     let confirmed = f.status()["marking"]["overlays"].clone();
     assert_eq!(confirmed.as_array().unwrap().len(), 1);
@@ -514,7 +504,8 @@ fn controlled_vendor_point_during_done_and_failed_exit_keep_confirmed_areas() {
     f.h.operator(json!({"action":"vendor_mark_hold","stage":"reply","enabled":true}))
         .unwrap();
     point_racing_done(&f, 2.0, 2.0);
-    advance_until(&f, "exit request held", &|_| {
+    drain(&f);
+    until("exit request held", || {
         std::fs::read_to_string(f.path.join("trace.jsonl"))
             .unwrap_or_default()
             .lines()

@@ -96,7 +96,7 @@ impl Fixture {
         wait_client_read(&self.h);
         let accepted = self.h.clock().unwrap().now();
         self.c.refresh_hardware_position(self.epoch()).unwrap();
-        self.h.advance(Duration::from_millis(100)).unwrap();
+        self.h.end_idle_read();
         accepted
     }
     fn read(&self, xy: [f64; 2]) {
@@ -229,7 +229,7 @@ fn controlled_position_disconnect_discards_held_old_result_and_stale_epoch() {
     wait_client_read(&f.h);
     let now = f.h.clock().unwrap().now();
     f.recover(old, [21., 22.]);
-    assert_eq!(f.h.clock().unwrap().now() - now, Duration::from_millis(100));
+    assert_eq!(f.h.clock().unwrap().now(), now);
     assert_eq!(f.position_requests().len(), 2);
     assert!(f.c.connection_snapshot().last_error.is_none());
     f.finish();

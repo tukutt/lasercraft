@@ -327,20 +327,9 @@ impl Fixture {
         });
         found.unwrap()
     }
-    /// Ends the engine's current read, or else its next one, without a message
-    /// and without moving the clock.
-    fn end_idle_read(&self) {
-        let wake = self.h.connector.workers.lock().unwrap()[0]
-            .client_wake
-            .clone();
-        // Full means that one is already waiting to be seen.
-        let _ = wake.try_send(());
-    }
     /// Lets the owner see what was just queued for it, whatever it is doing.
-    /// The clock stays put: a step meant for the idle read would miss a read
-    /// not started yet, or expire the first write of the queued work.
     fn hand_over(&self) {
-        self.end_idle_read();
+        self.h.end_idle_read();
     }
     fn next_settings(&self, old: u64) {
         assert_eq!(self.epoch(), old);

@@ -124,7 +124,7 @@ impl Fixture {
         wait_client_read(&self.h);
         let accepted = self.h.clock().unwrap().now();
         self.c.refresh_frame_position(self.epoch()).unwrap();
-        self.h.advance(Duration::from_millis(100)).unwrap();
+        self.h.end_idle_read();
         accepted
     }
     fn read(&self) -> Instant {

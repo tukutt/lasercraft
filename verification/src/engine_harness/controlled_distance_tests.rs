@@ -203,7 +203,7 @@ impl Fixture {
     fn next_settings(&self) {
         let e = self.epoch();
         self.session.refresh_device_settings_connected(e).unwrap();
-        self.h.advance(Duration::from_millis(100)).unwrap();
+        self.h.end_idle_read();
         until(|| {
             self.session.device_settings_snapshot().state
                 == lasercraft::device::IdentityState::Succeeded
