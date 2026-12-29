@@ -1156,7 +1156,7 @@ pub fn upload_admitted_guest_captured_retained(
     if let Some(error) = boundary(true) {
         refuse!(error);
     }
-    let tool = archive.tool;
+    let tools = archive.tools.clone();
     let machine = upload::new_upload(archive, identity, upload::UploadLimits::default())
         .map_err(|_| UploadSessionError::Archive)?;
     let accepted = instruction.ws.time.now();
@@ -1205,9 +1205,9 @@ pub fn upload_admitted_guest_captured_retained(
     // Both physical paths read the interlocks fresh; the attended path has
     // already checked idle and homing above under its permit.
     let preflight = if ordinary {
-        Some(instruction.vendor_process_preflight(tool, &control.cancelled, &authorize_read))
+        Some(instruction.vendor_process_preflight(&tools, &control.cancelled, &authorize_read))
     } else if policy == CompletionPolicy::PhysicalProcess {
-        Some(instruction.vendor_interlock_preflight(tool, &control.cancelled, &authorize_read))
+        Some(instruction.vendor_interlock_preflight(&tools, &control.cancelled, &authorize_read))
     } else {
         None
     };

@@ -1857,16 +1857,30 @@ impl Studio {
         }
         true
     }
-    pub(super) fn low_power_tip_required(&self) -> bool {
-        // Another tool leaves the laser's power unused.
-        if !self.document.tool.is_laser() {
-            return false;
+    /// The laser would work over a blade's mat, and nobody has said they know.
+    pub(super) fn mat_warning_required(&self) -> bool {
+        self.document.laser_over_mat() && !self.handle.laser_over_mat_confirmed()
+    }
+    /// Continue in the window's warnings before Process.
+    pub(super) fn accept_process_tip(&mut self, cx: &mut Context<Self>) {
+        if self.mat_warning_required()
+            && let Err(error) = (self.handle)
+                .confirm_laser_over_mat(&self.metadata.document_id, self.metadata.revision)
+        {
+            self.process_tip_open = None;
+            self.message = Notice::error(error.to_string());
+            return;
         }
+        self.continue_process(cx);
+    }
+    pub(super) fn low_power_tip_required(&self) -> bool {
         let Ok(document) = self.document.for_output() else {
             return false;
         };
         document
             .output_shapes(lasercraft::output::OutputScope::PRIMARY)
+            // Another tool leaves the laser's power unused.
+            .filter(|shape| document.shape_tool(shape.id()).is_laser())
             .any(|shape| {
                 document
                     .processing_settings(shape.id())
@@ -1901,7 +1915,7 @@ impl Studio {
             }
             return;
         }
-        if self.low_power_tip_required() {
+        if self.low_power_tip_required() || self.mat_warning_required() {
             self.process_tip_open =
                 Some((self.metadata.document_id.clone(), self.metadata.revision));
             return;

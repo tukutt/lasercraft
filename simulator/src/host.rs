@@ -1003,9 +1003,10 @@ fn validate_archive(raw: &[u8]) -> Result<(), String> {
         "1-active_disc_gcode.txt",
         "1-Office brush 1 black-brush_gcode.txt",
     ];
-    if names.len() != 2
+    let programs = names.iter().filter(|name| task.contains(&name.as_str()));
+    if !(2..=3).contains(&names.len())
         || !names.contains(&"describe.json".into())
-        || !names.iter().any(|name| task.contains(&name.as_str()))
+        || programs.count() != names.len() - 1
     {
         return Err("archive resources".into());
     }

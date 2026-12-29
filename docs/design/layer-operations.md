@@ -1,6 +1,6 @@
 # Several operations on one layer
 
-One colour is one layer, and a layer holds an ordered list of laser operations. Engraving a shape and then cutting its outline needs one shape, not two copies. The sheet still has one physical tool: the list only holds Score, Engrave and Cut.
+One colour is one layer, and a layer holds an ordered list of laser operations. Engraving a shape and then cutting its outline needs one shape, not two copies. The list only holds Score, Engrave and Cut: a layer has [one tool](layer-tools.md), and only a laser layer has several operations.
 
 ## Model
 

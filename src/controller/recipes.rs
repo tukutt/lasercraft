@@ -199,7 +199,7 @@ fn recipe_settings_of(document: &Document, id: u64) -> Result<RecipeSettings, Co
     if let Some(Shape::Bitmap { engrave, .. }) = document.shapes.iter().find(|s| s.id() == id) {
         return Ok(RecipeSettings::Bitmap(*engrave));
     }
-    document.require_laser()?;
+    document.require_laser_objects(&[id])?;
     let binding = document.vector_assignment(id)?;
     Ok(match binding.active_operation {
         VectorOperation::Score => RecipeSettings::Score(binding.score.settings),

@@ -623,7 +623,7 @@ impl Studio {
             );
         }
         if let Some(op) = row.operation {
-            line = line.child(operation_badge(self.document.tool, op));
+            line = line.child(operation_badge(op.tool, op.operation));
         }
         let id = format!("object-output-{target:?}");
         line = line.child(

@@ -989,10 +989,11 @@ commands! {
     /// contours; unsupported geometry refuses without fallback. Does not prepare, upload or start a
     /// device.
     SetProcessingOrdering(ProcessingOrderingArgs) = SET.guarded(),
-    /// Choose the tool the active sheet is made with: laser, pen, hot_foil_pen, fine_blade,
-    /// cutting_blade or rotary_blade (the last two in the multi-function module, in place of the
-    /// laser). Objects keep their laser operation and every tool's settings. A job is refused when
-    /// its tool is not fitted. electrostatic_mat says whether the material lies on that mat, which
+    /// Choose the tool a layer is made with: laser, pen, hot_foil_pen, fine_blade, cutting_blade
+    /// or rotary_blade (the last two in the multi-function module, in place of the laser). Without
+    /// layer, every layer in use gets it. Objects keep their laser operation and every tool's
+    /// settings. A job is refused when a tool it needs is not fitted. electrostatic_mat says
+    /// whether the material lies on that mat, which
     /// changes a blade's height; the rotary blade is refused on it. Omitted, it keeps its value.
     /// One undoable edit.
     SetTool(SetToolArgs) = SET.guarded(),
@@ -1647,6 +1648,10 @@ commands! {
     /// supported connected physical device, reads current head calibration and compiles a bound
     /// calibrated candidate; otherwise prepares offline. Does not upload or start the device.
     PrepareOrdinaryProcess(PrepareOrdinaryProcessArgs) = DEVICE.guarded().attached(),
+    /// Say that a person has read the warning about using the laser over a blade's cutting mat,
+    /// which it can burn. A design with laser and blade layers is not sent before. It holds for
+    /// this design while it is open. Never confirm it for them.
+    ConfirmLaserOverMat(NoArgs) = EDIT.guarded().attached(),
     /// Prepare a fresh review from the unchanged terminal attempt, refreshing connected physical
     /// calibration when applicable. Exact attempt, connection epoch, document, selection and
     /// accepted Distance remain guarded. This does not upload, configure or start a device.
@@ -2941,7 +2946,12 @@ pub struct PlanningKeysArgs {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetToolArgs {
-    pub tool: crate::tool::Tool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<crate::tool::Tool>,
+    /// Omitted, every layer in use gets the tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub electrostatic_mat: Option<bool>,
 }

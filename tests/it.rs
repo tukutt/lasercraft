@@ -151,6 +151,8 @@ mod layer_operations;
 mod layer_ordering;
 #[path = "layer_ordering_adapters.rs"]
 mod layer_ordering_adapters;
+#[path = "layer_tools.rs"]
+mod layer_tools;
 #[path = "layers.rs"]
 mod layers;
 #[path = "lbrn_projects.rs"]

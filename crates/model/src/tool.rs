@@ -1,9 +1,11 @@
-//! The tool a sheet is made with. One sheet uses one tool: changing it needs
-//! hands on the machine. Objects keep their laser operation and every tool's
-//! settings, so choosing another tool loses nothing.
-use crate::material_context::VectorOperation;
-use crate::model::{Document, DocumentError};
+//! The tool each layer is made with, and the steps a job needs for them. A
+//! layer has one tool. Objects keep their laser operation and every tool's
+//! settings, so choosing another tool loses nothing. Images are laser work.
+use crate::material_context::{VectorAssignment, VectorOperation};
+use crate::model::{Document, DocumentError, Shape};
+use crate::output::OutputScope;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
@@ -67,6 +69,19 @@ impl Tool {
     pub fn in_carriage(self) -> bool {
         matches!(self, Self::CuttingBlade | Self::RotaryBlade)
     }
+    /// Whether it is held beside the carriage, on the accessory side.
+    pub fn beside_carriage(self) -> bool {
+        matches!(self, Self::Pen | Self::HotFoilPen | Self::FineBlade)
+    }
+    /// The operation as this tool sees it: the laser's own, or one for every
+    /// output object (Score stands for it).
+    pub fn operation(self, operation: VectorOperation) -> VectorOperation {
+        if self.is_laser() || !operation.is_output() {
+            operation
+        } else {
+            VectorOperation::Score
+        }
+    }
     pub fn is_laser(&self) -> bool {
         *self == Self::Laser
     }
@@ -82,27 +97,399 @@ impl Tool {
     }
 }
 
+/// Layers next to each other in the cut list that one tool makes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ToolRun {
+    pub tool: Tool,
+    /// Whether the sheet's images are part of it; they come first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub images: bool,
+    pub layers: Vec<u8>,
+}
+
+/// What the machine does from one press of its button to the next: one run, or
+/// two whose tools are fitted together, one in the carriage and one beside it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ToolStep {
+    pub runs: Vec<ToolRun>,
+    /// The tools to fit before it: those that take another one's place, or
+    /// that no earlier step used.
+    pub fit: Vec<Tool>,
+}
+
+impl ToolStep {
+    pub fn uses(&self, tool: Tool) -> bool {
+        self.runs.iter().any(|run| run.tool == tool)
+    }
+    /// The blade this step needs in the multi-function carriage.
+    pub fn carriage_tool(&self) -> Option<Tool> {
+        (self.runs.iter().map(|run| run.tool)).find(|tool| tool.in_carriage())
+    }
+}
+
 impl Document {
-    /// The operation as this sheet's tool sees it: the laser's own, or one for
-    /// every output object (Score stands for it).
-    pub fn tool_operation(&self, operation: VectorOperation) -> VectorOperation {
-        if self.tool.is_laser() || !operation.is_output() {
-            operation
-        } else {
-            VectorOperation::Score
+    /// The tool a layer is made with.
+    pub fn layer_tool(&self, layer: u8) -> Tool {
+        self.layer(layer)
+            .map(|entry| entry.tool)
+            .filter(|tool| !tool.is_laser())
+            .unwrap_or(self.tool)
+    }
+    /// The tool an object is made with.
+    pub fn binding_tool(&self, binding: &VectorAssignment) -> Tool {
+        self.layer_tool(binding.layer)
+    }
+    /// The same by id; images are laser work.
+    pub fn shape_tool(&self, id: u64) -> Tool {
+        self.vector_assignment(id)
+            .map_or(Tool::Laser, |binding| self.binding_tool(binding))
+    }
+    /// The tool of all of `ids`, if they share one.
+    pub fn common_tool(&self, ids: &[u64]) -> Option<Tool> {
+        let mut tools = ids.iter().map(|id| self.shape_tool(*id));
+        let first = tools.next()?;
+        tools.all(|tool| tool == first).then_some(first)
+    }
+    /// A project saved when a sheet had one tool: every layer takes it. Such a
+    /// sheet never burned its pictures, so they leave the job.
+    pub fn adopt_sheet_tool(&mut self) {
+        let tool = std::mem::take(&mut self.tool);
+        if tool.is_laser() {
+            return;
+        }
+        let images: Vec<u64> = (self.shapes.iter())
+            .filter(|shape| matches!(shape, Shape::Bitmap { .. }))
+            .map(Shape::id)
+            .collect();
+        self.set_output_ids(OutputScope::PRIMARY, &images, false);
+        self.list_layers();
+        for entry in self.layers.iter_mut().filter(|e| e.tool.is_laser()) {
+            entry.tool = tool;
         }
     }
-    /// Refuse laser work on a sheet made with another tool. Its objects still
-    /// have laser settings, so every laser compiler asks this first.
-    pub fn require_laser(&self) -> Result<(), DocumentError> {
-        if self.tool.is_laser() {
-            Ok(())
-        } else {
-            Err(format!(
-                "This sheet uses the {}. Choose the Laser tool first.",
-                self.tool.label().to_lowercase()
-            )
-            .into())
+    /// Choose the tool of `layer`, or of every layer in use. Every tool's
+    /// settings stay; open paths can't be filled by a pen, so they get Line.
+    pub fn set_layer_tool(&mut self, layer: Option<u8>, tool: Tool) -> Result<(), DocumentError> {
+        use crate::material_context::{FoilStyle, ProfileOrigin};
+        self.adopt_sheet_tool();
+        self.list_layers();
+        let mut found = false;
+        for entry in &mut self.layers {
+            if layer.is_none_or(|layer| layer == entry.layer) {
+                entry.tool = tool;
+                found = true;
+            }
         }
+        if !found {
+            return Err("No objects are on that layer".into());
+        }
+        if !matches!(tool, Tool::Pen | Tool::HotFoilPen) {
+            return Ok(());
+        }
+        let style = |settings: &mut VectorAssignment| match tool {
+            Tool::Pen => settings.pen.settings.style,
+            _ => settings.foil.settings.style,
+        };
+        for binding in &mut self.processing_settings {
+            if layer.is_some_and(|layer| layer != binding.layer)
+                || style(binding) != FoilStyle::Fill
+                || !self.shapes.iter().any(|shape| {
+                    shape.id() == binding.shape_id
+                        && crate::engraving_geometry::shape_geometry(shape)
+                            .is_ok_and(|geometry| !geometry.fill_eligible)
+                })
+            {
+                continue;
+            }
+            if tool == Tool::Pen {
+                binding.pen.settings.style = FoilStyle::Line;
+                binding.pen.origin = ProfileOrigin::Custom;
+            } else {
+                binding.foil.settings.style = FoilStyle::Line;
+                binding.foil.origin = ProfileOrigin::Custom;
+            }
+        }
+        Ok(())
+    }
+
+    /// The tool all of this document's output needs; `None` when its layers
+    /// use several. A document without output counts as laser work.
+    pub fn sole_tool(&self) -> Option<Tool> {
+        let laser = self.tool.is_laser() && self.layers.iter().all(|e| e.tool.is_laser());
+        if laser {
+            return Some(Tool::Laser);
+        }
+        match self.tool_runs().as_slice() {
+            [] => Some(Tool::Laser),
+            [run] => Some(run.tool),
+            _ => None,
+        }
+    }
+    /// Refuse laser work on a document whose output needs another tool. Its
+    /// objects still have laser settings, so every laser compiler asks this.
+    pub fn require_laser(&self) -> Result<(), DocumentError> {
+        if self.sole_tool() == Some(Tool::Laser) {
+            return Ok(());
+        }
+        let tool = (self.tool_runs().iter())
+            .map(|run| run.tool)
+            .find(|tool| !tool.is_laser())
+            .unwrap_or(self.tool);
+        Err(not_laser(tool))
+    }
+    /// Refuse laser settings for objects on another tool's layers.
+    pub fn require_laser_objects(&self, ids: &[u64]) -> Result<(), DocumentError> {
+        match (ids.iter().map(|id| self.shape_tool(*id))).find(|tool| !tool.is_laser()) {
+            Some(tool) => Err(not_laser(tool)),
+            None => Ok(()),
+        }
+    }
+    /// The same for one layer.
+    pub fn require_laser_layer(&self, layer: u8) -> Result<(), DocumentError> {
+        match self.layer_tool(layer) {
+            Tool::Laser => Ok(()),
+            tool => Err(not_laser(tool)),
+        }
+    }
+
+    /// The layers that go out, in the order of the cut list, split wherever
+    /// the tool changes. Images come before every layer.
+    pub fn tool_runs(&self) -> Vec<ToolRun> {
+        // A mask's own shape is not output, whichever layer it is on.
+        let masked = self.masked().unwrap_or(Cow::Borrowed(self));
+        let layers = masked.shape_layers();
+        let mut runs: Vec<ToolRun> = Vec::new();
+        let output: Vec<&Shape> = masked.output_shapes(OutputScope::PRIMARY).collect();
+        if output.iter().any(|shape| !layers.contains_key(&shape.id())) {
+            runs.push(ToolRun {
+                tool: Tool::Laser,
+                images: true,
+                layers: Vec::new(),
+            });
+        }
+        for layer in (output.iter()).filter_map(|shape| layers.get(&shape.id())) {
+            let tool = self.layer_tool(*layer);
+            match runs.last_mut() {
+                Some(run) if run.layers.contains(layer) => {}
+                Some(run) if run.tool == tool => run.layers.push(*layer),
+                _ => runs.push(ToolRun {
+                    tool,
+                    images: false,
+                    layers: vec![*layer],
+                }),
+            }
+        }
+        runs
+    }
+    /// The job as the machine can do it, without changing the layers' order.
+    /// A step holds at most one run on each side of the head.
+    pub fn tool_steps(&self) -> Vec<ToolStep> {
+        let mut steps: Vec<ToolStep> = Vec::new();
+        // What was last fitted beside the carriage, and in its place.
+        let mut fitted = [None; 2];
+        for run in self.tool_runs() {
+            let side = usize::from(run.tool.beside_carriage());
+            let new = fitted[side].replace(run.tool) != Some(run.tool);
+            let joins = steps.last().is_some_and(|step| {
+                step.runs.len() == 1
+                    && step.runs[0].tool.beside_carriage() != run.tool.beside_carriage()
+            });
+            if !joins {
+                steps.push(ToolStep {
+                    runs: Vec::new(),
+                    fit: Vec::new(),
+                });
+            }
+            let step = steps.last_mut().expect("just pushed");
+            if new {
+                step.fit.push(run.tool);
+            }
+            step.runs.push(run);
+        }
+        steps
+    }
+    /// Whether the job burns with the laser while the material may lie on a
+    /// blade's mat, which the laser can damage or make give off fumes. A layer
+    /// kept out of the job counts: its material is still on the mat.
+    pub fn laser_over_mat(&self) -> bool {
+        self.layers.iter().any(|entry| entry.tool.is_blade())
+            && self.tool_runs().iter().any(|run| run.tool.is_laser())
+    }
+    /// Only what `runs` make: every other layer and image is left out.
+    pub fn for_runs(&self, runs: &[ToolRun]) -> Cow<'_, Self> {
+        if self.tool_runs() == runs {
+            return Cow::Borrowed(self);
+        }
+        let mut next = self.clone();
+        next.adopt_sheet_tool();
+        next.list_layers();
+        for entry in &mut next.layers {
+            entry.output &= runs.iter().any(|run| run.layers.contains(&entry.layer));
+        }
+        if !runs.iter().any(|run| run.images) {
+            let images: Vec<u64> = (next.shapes.iter())
+                .filter(|shape| matches!(shape, Shape::Bitmap { .. }))
+                .map(Shape::id)
+                .collect();
+            next.set_output_ids(OutputScope::PRIMARY, &images, false);
+        }
+        Cow::Owned(next)
+    }
+}
+
+fn not_laser(tool: Tool) -> DocumentError {
+    format!(
+        "This layer uses the {}. Choose the Laser tool for it first.",
+        tool.label().to_lowercase()
+    )
+    .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Squares on layers 1, 2, 3 … made with `tools`.
+    fn sheet(tools: &[Tool]) -> Document {
+        let mut document = Document::default();
+        for (index, tool) in tools.iter().enumerate() {
+            let id = index as u64 + 1;
+            document.shapes.push(
+                serde_json::from_value(serde_json::json!({
+                    "kind":"rectangle","id":id,"x":20. * id as f64,"y":10.,"width":10.,"height":10.
+                }))
+                .unwrap(),
+            );
+            let mut binding = VectorAssignment::defaults(id);
+            binding.layer = id as u8;
+            document.processing_settings.push(binding);
+            document.list_layers();
+            document.set_layer_tool(Some(id as u8), *tool).unwrap();
+        }
+        document.validate().unwrap();
+        document
+    }
+    fn steps(tools: &[Tool]) -> Vec<(Vec<Vec<u8>>, Vec<Tool>)> {
+        (sheet(tools).tool_steps().into_iter())
+            .map(|step| {
+                (
+                    step.runs.into_iter().map(|run| run.layers).collect(),
+                    step.fit,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn layers_next_to_each_other_share_a_step_when_their_tools_fit_together() {
+        use Tool::*;
+        assert_eq!(
+            steps(&[Laser, Laser, FineBlade]),
+            [(vec![vec![1, 2], vec![3]], vec![Laser, FineBlade])]
+        );
+        // The accessory side holds one tool, and so does the carriage.
+        assert_eq!(
+            steps(&[FineBlade, Pen]),
+            [(vec![vec![1]], vec![FineBlade]), (vec![vec![2]], vec![Pen])]
+        );
+        assert_eq!(
+            steps(&[Laser, CuttingBlade, FineBlade]),
+            [
+                (vec![vec![1]], vec![Laser]),
+                (vec![vec![2], vec![3]], vec![CuttingBlade, FineBlade]),
+            ]
+        );
+        // The order is the owner's; back on a fitted tool needs no change.
+        assert_eq!(
+            steps(&[Laser, FineBlade, Laser]),
+            [
+                (vec![vec![1], vec![2]], vec![Laser, FineBlade]),
+                (vec![vec![3]], vec![]),
+            ]
+        );
+        assert_eq!(
+            steps(&[Laser, CuttingBlade, Laser])[2],
+            (vec![vec![3]], vec![Laser])
+        );
+        assert!(sheet(&[]).tool_steps().is_empty());
+    }
+
+    #[test]
+    fn a_layers_objects_stay_in_one_run_wherever_they_are_in_the_document() {
+        let mut document = sheet(&[Tool::Laser, Tool::Pen, Tool::Laser]);
+        document.processing_settings[2].layer = 1;
+        document.list_layers();
+        let runs = document.tool_runs();
+        let layers: Vec<_> = runs.iter().map(|run| run.layers.clone()).collect();
+        assert_eq!(layers, [[1], [2]]);
+        // Putting the pen first is the owner's choice and is kept.
+        document.layers.sort_by_key(|entry| entry.layer != 2);
+        let first = &document.tool_runs()[0];
+        assert_eq!((first.tool, first.layers.as_slice()), (Tool::Pen, &[2][..]));
+    }
+
+    #[test]
+    fn the_laser_over_a_mat_is_noticed_even_when_the_blade_stays_out_of_the_job() {
+        let mut document = sheet(&[Tool::Laser, Tool::FineBlade]);
+        assert!(document.laser_over_mat());
+        document.layers[1].output = false;
+        assert!(document.laser_over_mat());
+        document.layers[1].output = true;
+        document.layers[0].output = false;
+        assert!(!document.laser_over_mat());
+        assert!(!sheet(&[Tool::Laser, Tool::Pen]).laser_over_mat());
+    }
+
+    #[test]
+    fn a_run_holds_only_its_own_layers() {
+        use Tool::*;
+        let document = sheet(&[Laser, Pen, Laser]);
+        assert_eq!(document.sole_tool(), None);
+        assert!(document.require_laser().is_err());
+        let runs = document.tool_runs();
+        for run in &runs {
+            let only = document.for_runs(std::slice::from_ref(run));
+            assert_eq!(only.sole_tool(), Some(run.tool));
+            assert_eq!(only.require_laser().is_ok(), run.tool == Laser);
+            let ids: Vec<_> = (only.output_shapes(OutputScope::PRIMARY))
+                .map(|shape| shape.id() as u8)
+                .collect();
+            assert_eq!(ids, run.layers);
+        }
+        assert!(matches!(document.for_runs(&runs), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn an_older_sheet_gives_its_tool_to_every_layer() {
+        let mut old = sheet(&[Tool::Laser, Tool::Laser]);
+        old.tool = Tool::FineBlade;
+        let json = serde_json::to_vec(&old).unwrap();
+        let opened = Document::from_json(&json).unwrap();
+        assert!(opened.tool.is_laser());
+        assert!(opened.layers.iter().all(|e| e.tool == Tool::FineBlade));
+        // One that never listed its layers too; a laser sheet stays as it was.
+        old.layers.clear();
+        for binding in &mut old.processing_settings {
+            binding.layer = 1;
+        }
+        let opened = Document::from_json(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(opened.shape_tool(1), Tool::FineBlade);
+        old.tool = Tool::Laser;
+        let opened = Document::from_json(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(opened, old);
+    }
+
+    #[test]
+    fn switching_a_layers_tool_keeps_every_tools_settings() {
+        let mut document = sheet(&[Tool::Laser, Tool::Laser]);
+        document.processing_settings[0].blade.settings.pressure_g = 222;
+        document.processing_settings[0].score.settings.power_percent = 33.;
+        let before = document.processing_settings.clone();
+        for tool in Tool::ALL.into_iter().chain([Tool::Laser]) {
+            document.set_layer_tool(Some(1), tool).unwrap();
+            assert_eq!(document.layer_tool(2), Tool::Laser);
+        }
+        assert_eq!(document.processing_settings, before);
+        assert!(document.set_layer_tool(Some(9), Tool::Pen).is_err());
     }
 }

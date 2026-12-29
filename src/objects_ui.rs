@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(rows(&doc, &HashSet::new()).len(), 3);
         assert_eq!(rows(&doc, &HashSet::from([7])).len(), 1);
         assert_eq!(
-            subset(&doc, Some(VectorOperation::Fill)),
+            subset(&doc, Some(Work::laser(VectorOperation::Fill))),
             vec![SelectionTarget::Shape { id: a }]
         );
         assert_eq!(

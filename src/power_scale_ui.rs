@@ -16,7 +16,7 @@ impl Studio {
     }
 
     fn power_scale_ids(&self) -> Vec<u64> {
-        if !self.document.tool.is_laser() {
+        if self.selection_tool() != Some(SheetTool::Laser) {
             return Vec::new();
         }
         lasercraft::controller::resolve_target_leaf_ids(

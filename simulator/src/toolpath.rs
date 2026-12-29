@@ -70,6 +70,26 @@ pub struct Preview {
     source: Vec<u8>,
 }
 
+/// The program file of one task entry, and whether its tool is held beside the
+/// carriage.
+fn program(task: &serde_json::Value) -> Option<(&str, bool)> {
+    let file = task["file_name"].as_str()?;
+    let beside = match (task["tool_type"].as_str()?, file) {
+        ("Laser", "1-laser_gcode.txt")
+        | ("Knife_Driving", "1-active_cut_gcode.txt" | "1-active_disc_gcode.txt") => false,
+        (
+            "Hot_Pen",
+            "1-regular-hot_pan_gcode.txt"
+            | "1-medium-hot_pan_gcode.txt"
+            | "1-bold-hot_pan_gcode.txt",
+        )
+        | ("Knife_Drived", "1-passive_knife_gcode.txt")
+        | ("Brush", "1-Office brush 1 black-brush_gcode.txt") => true,
+        _ => return None,
+    };
+    Some((file, beside))
+}
+
 impl Preview {
     /// ZIP task archives or uncompressed frame G-code. Never extracts files to disk.
     pub fn from_transfer(raw: &[u8]) -> Result<Self, String> {
@@ -93,8 +113,8 @@ impl Preview {
         if raw.starts_with(b"PK") {
             let mut archive =
                 zip::ZipArchive::new(Cursor::new(raw)).map_err(|e| format!("toolpath ZIP: {e}"))?;
-            if archive.len() != 2 {
-                return Err("preview requires a single-laser, two-resource archive".into());
+            if !(2..=3).contains(&archive.len()) {
+                return Err("preview requires an archive of one or two programs".into());
             }
             let mut description = String::new();
             archive
@@ -108,44 +128,39 @@ impl Preview {
             }
             let description: serde_json::Value =
                 serde_json::from_str(&description).map_err(|_| "invalid task description JSON")?;
-            // One task with one cycle: the laser, a pen or a blade.
-            let file = match (
-                description["t_0"]["tool_type"].as_str(),
-                description["t_0"]["file_name"].as_str(),
-            ) {
-                (Some("Laser"), Some(file @ "1-laser_gcode.txt"))
-                | (
-                    Some("Hot_Pen"),
-                    Some(
-                        file @ ("1-regular-hot_pan_gcode.txt"
-                        | "1-medium-hot_pan_gcode.txt"
-                        | "1-bold-hot_pan_gcode.txt"),
-                    ),
-                )
-                | (Some("Knife_Drived"), Some(file @ "1-passive_knife_gcode.txt"))
-                | (
-                    Some("Knife_Driving"),
-                    Some(file @ ("1-active_cut_gcode.txt" | "1-active_disc_gcode.txt")),
-                )
-                | (Some("Brush"), Some(file @ "1-Office brush 1 black-brush_gcode.txt")) => {
-                    file.to_owned()
-                }
-                _ => {
-                    return Err(
-                        "preview supports one Laser, Hot_Pen, Knife_Drived, Knife_Driving or Brush task".into(),
-                    );
-                }
+            // One cycle for each program: the laser, a pen or a blade, or two
+            // of them that are fitted together, one after the other.
+            let entries: &[&str] = match description["task_total"].as_u64() {
+                Some(1) => &["t_0"],
+                Some(2) => &["t_0", "t_1"],
+                _ => return Err("preview supports one or two programs".into()),
             };
-            if description["task_total"] != 1 || description["t_0"]["cycle_num"] != 1 {
-                return Err("preview supports one task with one cycle".into());
+            if archive.len() != entries.len() + 1
+                || entries.len() > 1 && description["task_list"] != serde_json::json!(entries)
+            {
+                return Err("the task list does not match the archive".into());
             }
             let mut bytes = Vec::new();
-            archive
-                .by_name(&file)
-                .map_err(|_| "missing task G-code")?
-                .take((MAX_BYTES + 1) as u64)
-                .read_to_end(&mut bytes)
-                .map_err(|_| "cannot read laser G-code")?;
+            let mut sides = Vec::new();
+            for entry in entries {
+                let task = &description[*entry];
+                if task["cycle_num"] != 1 {
+                    return Err("preview supports programs with one cycle".into());
+                }
+                let (file, side) = program(task).ok_or(
+                    "preview supports Laser, Hot_Pen, Knife_Drived, Knife_Driving and Brush programs",
+                )?;
+                if sides.contains(&side) {
+                    return Err("two programs need the same side of the head".into());
+                }
+                sides.push(side);
+                archive
+                    .by_name(file)
+                    .map_err(|_| "missing task G-code")?
+                    .take((MAX_BYTES + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "cannot read task G-code")?;
+            }
             Self::from_gcode_at(&bytes, origin, frame)
         } else {
             Self::from_gcode_at(raw, origin, frame)

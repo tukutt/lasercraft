@@ -375,9 +375,28 @@ impl Geometry {
     /// What the job will burn: outlines with their Cut options applied, and
     /// the powered rows of engravings.
     pub fn compiled(document: &Document) -> Self {
-        if !document.tool.is_laser() {
-            return Self::tool_paths(document);
+        let mut runs = document.tool_runs().into_iter().map(|run| {
+            let only = document.for_runs(std::slice::from_ref(&run));
+            if run.tool.is_laser() {
+                Self::laser_paths(&only)
+            } else {
+                Self::tool_paths(&only)
+            }
+        });
+        let Some(mut all) = runs.next() else {
+            return Self::laser_paths(document);
+        };
+        for next in runs {
+            all.outlines.extend(next.outlines);
+            all.shared_edges.extend(next.shared_edges);
+            all.crossing_leads.extend(next.crossing_leads);
+            all.shortened_leads += next.shortened_leads;
+            all.error = all.error.or(next.error);
         }
+        all
+    }
+
+    fn laser_paths(document: &Document) -> Self {
         let compiled =
             compile_processing_document(document, PlanarTranslation::document_coordinates())
                 .map_err(|error| error.to_string())

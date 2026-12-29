@@ -1773,7 +1773,7 @@ fn run_labelled_command(
             )
         }
         Command::SetTool(args) => {
-            let changed = controller.set_tool(args.tool, args.electrostatic_mat)?;
+            let changed = controller.set_tool(args.layer, args.tool, args.electrostatic_mat)?;
             Ok(json!({"changed":changed,"document":controller.document()}))
         }
         Command::SetProcessingOrdering(args) => {

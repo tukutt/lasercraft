@@ -1552,7 +1552,7 @@ impl Studio {
                                             .child(div().h(px(36.)).px(px(8.)).rounded(px(4.)).bg(rgb(palette().window)).flex().items_center().gap(px(8.))
                                                 .child(div().text_color(rgb(palette().text_muted)).child(tr("Estimated time:")))
                                                 .child(div().text_size(px(14.)).child(tr(ordinary_process_estimate_ui::label(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate).strip_prefix("Estimated time: ").unwrap_or("Unavailable").to_string()))))
-                                            .when(!self.document.tool.in_carriage(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label()))))
+                                            .when(self.needs_distance(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label()))))
                                             .children(self.lead_crossing_note())
                                             .when(!status.is_empty(),|panel|panel.child(tr(status.clone())))
                                             .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default())))),
@@ -1575,13 +1575,13 @@ impl Studio {
                                             .child(div().p(px(8.)).rounded(px(4.)).bg(rgb(palette().window))
                                                 .flex().flex_col().gap(px(8.))
                                                 .child(tr("• Baseplate/Riser base"))
-                                                .child(tr(if self.document.tool.in_carriage() {
+                                                .child(tr(if !self.needs_distance() {
                                                     "Lasercraft checks that the baseplate is in. Check that the material lies flat and holds to its mat."
                                                 } else {
                                                     "Lasercraft can't detect this. Check that the right base is fitted."
                                                 }))
                                                 .child(tr("• Module ⓘ"))
-                                                .child(tr(if self.document.tool.in_carriage() {
+                                                .child(tr(if !self.needs_distance() {
                                                     "Lasercraft checks that this blade is in the multi-function module."
                                                 } else {
                                                     "Lasercraft can't detect this. Check that the right laser module is fitted."
@@ -3105,12 +3105,16 @@ impl Studio {
                             this.process_tip_open = None;
                             cx.notify();
                         }))))
-                .child(div().text_size(px(13.)).child(tr("Power is set to 1% for one or more objects, which may affect the processing results. Want to continue?")))
+                .when(self.mat_warning_required(), |tip| tip.child(
+                    div().debug_selector(|| "process-tip-mat".into()).text_size(px(13.)).p(px(10.)).rounded(px(5.)).bg(rgb(palette().warning_soft))
+                        .child(tr(lasercraft::session::LASER_OVER_MAT_TEXT))))
+                .when(self.low_power_tip_required(), |tip| tip.child(
+                    div().text_size(px(13.)).child(tr("Power is set to 1% for one or more objects, which may affect the processing results. Want to continue?"))))
                 .child(div().flex().justify_end().gap(px(16.))
                     .child(div().id("process-tip-continue").debug_selector(|| "process-tip-continue".into()).px(px(14.)).py(px(8.)).border_1()
                         .border_color(rgb(palette().border)).rounded(px(5.)).cursor_pointer().child(tr("Continue"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.continue_process(cx);
+                            this.accept_process_tip(cx);
                             cx.notify();
                         })))
                     .child(div().id("process-tip-modify").px(px(14.)).py(px(8.))

@@ -624,9 +624,9 @@ fn compile_document(
     document
         .validate_for_processing()
         .map_err(|_| ProcessingError::InvalidDocument)?;
-    document
-        .require_laser()
-        .map_err(|_| ProcessingError::OtherTool(document.tool.label()))?;
+    if let Some(run) = (document.tool_runs().iter()).find(|run| !run.tool.is_laser()) {
+        return Err(ProcessingError::OtherTool(run.tool.label()));
+    }
     validate_processing_ordering(document)?;
     if !skip_raster
         && document

@@ -9,6 +9,7 @@ use crate::layers::Layer;
 use crate::material_context::{ProfileOrigin, RetainedProfile, VectorAssignment, VectorOperation};
 use crate::model::{Document, DocumentError, MAX_SHAPES};
 use crate::output::OutputScope;
+use crate::tool::Tool;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -95,7 +96,8 @@ impl Layer {
     }
     /// Whether both run the same operations, switched on and off alike.
     fn same_operations(&self, other: &Self) -> bool {
-        self.first_output == other.first_output
+        self.tool == other.tool
+            && self.first_output == other.first_output
             && self.settings.same_settings(&other.settings)
             && (self.more.iter().map(|o| o.output)).eq(other.more.iter().map(|o| o.output))
             && (self.more.iter().zip(&other.more))
@@ -231,8 +233,8 @@ impl Document {
     }
 
     /// What the vector objects of `ids` bring to a colour that is not in use
-    /// yet: the list their layer runs, if it has several operations, and
-    /// whether they go out. Objects with their own settings run no list.
+    /// yet: the list their layer runs, if it has several operations, its tool
+    /// and whether they go out. Objects with their own settings run no list.
     /// Refused when the objects come from layers that differ in either, since
     /// one colour can't keep both; `replaced` says that the colour's saved
     /// default takes the place of the operations. Layers are listed already.
@@ -240,11 +242,12 @@ impl Document {
         &self,
         ids: &[u64],
         replaced: bool,
-    ) -> Result<(Option<Layer>, bool), DocumentError> {
+    ) -> Result<(Option<Layer>, Tool, bool), DocumentError> {
         // What the followers run: a list or one operation, and whether that is
         // Info, which never burns.
         let mut found: Option<(Option<&Layer>, bool)> = None;
         let mut output = None;
+        let mut tool = None;
         let mut same = true;
         for entry in &self.layers {
             let objects = || {
@@ -254,6 +257,7 @@ impl Document {
             if objects().next().is_none() {
                 continue;
             }
+            same &= *tool.get_or_insert(entry.tool) == entry.tool;
             let mut on = self.layer_output(entry.layer);
             if objects().any(|a| a.follow_layer) {
                 let runs = (!replaced && !entry.more.is_empty()).then_some(entry);
@@ -271,13 +275,17 @@ impl Document {
         }
         if !same {
             return Err(
-                "These objects come from layers with different operations or Output. \
+                "These objects come from layers with different tools, operations or Output. \
                         Move them to the new colour one layer at a time."
                     .into(),
             );
         }
         let list = found.and_then(|(list, _)| list);
-        Ok((list.cloned(), output.unwrap_or(true)))
+        Ok((
+            list.cloned(),
+            tool.unwrap_or_default(),
+            output.unwrap_or(true),
+        ))
     }
 
     /// Objects that come with an operation of their own, such as a test's
@@ -292,12 +300,14 @@ impl Document {
         }
     }
 
-    /// Make `source`, artwork about to be pasted here, burn what it burned
-    /// where it was copied. Where a colour's lists differ, artwork with a list
-    /// moves to a free colour with it, and artwork with one operation keeps
-    /// just that one.
+    /// Make `source`, artwork about to be pasted here, be made as it was where
+    /// it was copied. Where a colour's lists differ, artwork with a list moves
+    /// to a free colour with it, and artwork with one operation keeps just that
+    /// one. Where its tools differ, the artwork always moves.
     pub fn fit_pasted_operations(&mut self, source: &mut Document) -> Result<(), DocumentError> {
-        let lists = |d: &Document| d.layers.iter().any(|entry| !entry.more.is_empty());
+        let lists = |d: &Document| {
+            (d.layers.iter()).any(|entry| !entry.more.is_empty() || !entry.tool.is_laser())
+        };
         if !lists(self) && !lists(source) {
             return Ok(());
         }
@@ -309,11 +319,12 @@ impl Document {
                 continue;
             };
             let same = entry.same_operations(here);
-            if same || (entry.more.is_empty() && here.more.is_empty()) {
+            let same_tool = entry.tool == here.tool;
+            if same || (same_tool && entry.more.is_empty() && here.more.is_empty()) {
                 continue;
             }
             let from = entry.layer;
-            if entry.more.is_empty() {
+            if same_tool && entry.more.is_empty() {
                 for a in &mut source.processing_settings {
                     a.follow_layer &= a.layer != from;
                 }
@@ -322,7 +333,7 @@ impl Document {
             let free = (1..=crate::layers::LAYER_COUNT)
                 .find(|layer| self.layer(*layer).is_none() && source.layer(*layer).is_none())
                 .ok_or(
-                    "The copied layer runs several operations and no colour is free for it here",
+                    "The copied layer has its own tool or operations and no colour is free for it here",
                 )?;
             let entry = &mut source.layers[index];
             *entry = entry.on_colour(free);
@@ -365,7 +376,9 @@ impl Document {
     /// their own settings run those only, and tools other than the laser only
     /// know the first operation.
     pub fn for_output(&self) -> Result<Cow<'_, Self>, DocumentError> {
-        if !self.tool.is_laser() || self.layers.iter().all(|entry| entry.more.is_empty()) {
+        let listed =
+            |entry: &Layer| !entry.more.is_empty() && self.layer_tool(entry.layer).is_laser();
+        if !self.layers.iter().any(listed) {
             return self.masked();
         }
         let mut next = self.clone();
@@ -377,6 +390,12 @@ impl Document {
             .map(|(at, shape)| (shape.id(), at))
             .collect();
         for entry in &mut next.layers {
+            if !self.layer_tool(entry.layer).is_laser() {
+                // Kept in the project for when the layer is lasered again.
+                entry.more.clear();
+                entry.first_output = true;
+                continue;
+            }
             // With every operation off, the layer is off as a whole.
             entry.output &= entry.first_output || entry.more.iter().any(|o| o.output);
             let more = std::mem::take(&mut entry.more);

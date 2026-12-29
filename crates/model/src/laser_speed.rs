@@ -142,9 +142,6 @@ impl Document {
     /// Refuse a job with a speed under the limit. `expanded` is what the job
     /// runs, from [`Document::for_output`]; `self` names the layer or object.
     pub fn check_job_laser_speeds(&self, expanded: &Self) -> Result<(), DocumentError> {
-        if !self.tool.is_laser() {
-            return Ok(());
-        }
         let settings: std::collections::HashMap<u64, &VectorAssignment> =
             (expanded.processing_settings.iter())
                 .map(|a| (a.shape_id, a))
@@ -161,7 +158,7 @@ impl Document {
                 continue;
             };
             let operation = a.active_operation;
-            if speed(a, operation) >= MIN_LASER_SPEED_MM_S {
+            if !self.binding_tool(a).is_laser() || speed(a, operation) >= MIN_LASER_SPEED_MM_S {
                 continue;
             }
             let index = operation_index(shape.id());

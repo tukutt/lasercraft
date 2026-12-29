@@ -188,15 +188,11 @@ impl Program {
     }
 }
 
-/// A job for a sheet cut with the fine-point blade; `None` for another tool or
-/// without output.
+/// A job for the fine-point blade, which makes all of the output.
 pub(crate) fn prepare_blade_job(
     document: &Document,
     context: &PlanarJobContext,
-) -> Result<Option<PreparedPlanarJob>, PlanarJobError> {
-    if document.tool != Tool::FineBlade || !crate::foil::uses_accessory(document) {
-        return Ok(None);
-    }
+) -> Result<PreparedPlanarJob, PlanarJobError> {
     let calibration = context
         .profile
         .resolved_accessories()?
@@ -292,13 +288,13 @@ pub(crate) fn prepare_blade_job(
         program.push("\n# motion_end\n# M1 LITE KNIFE VECTOR TAIL\n\n");
     }
     program.push(crate::job::GENERAL_TAIL);
-    Ok(Some(accessory_job(
+    Ok(accessory_job(
         document,
         context,
         program.text,
         metadata,
         length,
-    )))
+    ))
 }
 
 #[cfg(test)]
@@ -432,7 +428,7 @@ mod tests {
             translation: PlanarTranslation::document_coordinates(),
             manual_distance_mm: Some(26.),
         };
-        let job = prepare_blade_job(&document, &context).unwrap().unwrap();
+        let job = prepare_blade_job(&document, &context).unwrap();
         for entry in &job.motion_line_metadata {
             let line = job.gcode.lines().nth(entry.line_number as usize - 1);
             assert!(line.unwrap().starts_with("G1 X"), "{line:?}");

@@ -36,24 +36,25 @@ fn key<'a>(document: &'a Document, shape: &'a Shape, property: SameProperty) -> 
         .processing_settings
         .iter()
         .find(|binding| binding.shape_id == shape.id());
+    let tool = binding.map_or(Tool::Laser, |binding| document.binding_tool(binding));
     match (property, shape, binding) {
         (SameProperty::Kind, ..) => Key::Kind(std::mem::discriminant(shape)),
         (SameProperty::Operation, _, binding) => {
-            Key::Operation(binding.map(|binding| document.tool_operation(binding.active_operation)))
+            Key::Operation(binding.map(|binding| tool.operation(binding.active_operation)))
         }
         (SameProperty::Settings, Shape::Bitmap { engrave, .. }, _) => Key::Bitmap(engrave),
         (SameProperty::Settings, _, Some(binding))
-            if document.tool == Tool::HotFoilPen && binding.active_operation.is_output() =>
+            if tool == Tool::HotFoilPen && binding.active_operation.is_output() =>
         {
             Key::Foil(&binding.foil.settings)
         }
         (SameProperty::Settings, _, Some(binding))
-            if document.tool.is_blade() && binding.active_operation.is_output() =>
+            if tool.is_blade() && binding.active_operation.is_output() =>
         {
-            Key::Blade(&binding.blade_of(document.tool).settings)
+            Key::Blade(&binding.blade_of(tool).settings)
         }
         (SameProperty::Settings, _, Some(binding))
-            if document.tool == Tool::Pen && binding.active_operation.is_output() =>
+            if tool == Tool::Pen && binding.active_operation.is_output() =>
         {
             Key::Pen(&binding.pen.settings)
         }

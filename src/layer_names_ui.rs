@@ -314,7 +314,7 @@ impl Studio {
                             .child(if row.operations.is_empty() {
                                 format!(
                                     "{} · {}",
-                                    tr(self.document.tool.operation_label(row.operation)),
+                                    tr(row.tool.operation_label(row.operation)),
                                     tr_text(&row.summary)
                                 )
                             } else {
@@ -322,8 +322,7 @@ impl Studio {
                                 (row.operations.iter())
                                     .filter(|operation| operation.output)
                                     .map(|operation| {
-                                        let label =
-                                            self.document.tool.operation_label(operation.operation);
+                                        let label = row.tool.operation_label(operation.operation);
                                         format!("{} · {}", tr(label), tr_text(&operation.summary))
                                     })
                                     .collect::<Vec<_>>()

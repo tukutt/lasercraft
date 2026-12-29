@@ -11,26 +11,58 @@ use lasercraft_model::{
 };
 use std::collections::{HashMap, HashSet};
 
-pub fn operation(document: &Document, id: u64) -> VectorOperation {
+/// What is done to an object: a tool and its operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Work {
+    pub tool: Tool,
+    pub operation: VectorOperation,
+}
+impl Work {
+    pub const fn laser(operation: VectorOperation) -> Self {
+        Self {
+            tool: Tool::Laser,
+            operation,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        self.tool.operation_label(self.operation)
+    }
+    /// Every kind an object can have, in the order the panel lists them.
+    fn all() -> impl Iterator<Item = Self> {
+        use VectorOperation::{Cut, Fill, Score};
+        let others = Tool::ALL.into_iter().filter(|tool| !tool.is_laser());
+        ([Fill, Cut, Score].into_iter().map(Self::laser)).chain(others.map(|tool| Self {
+            tool,
+            operation: Score,
+        }))
+    }
+}
+
+pub fn operation(document: &Document, id: u64) -> Work {
     operations(document)(id)
 }
-/// Each shape's operation as the sheet's tool sees it, looked up by id.
-pub fn operations(document: &Document) -> impl Fn(u64) -> VectorOperation + '_ {
-    let operations: HashMap<u64, VectorOperation> = document
+/// Each shape's work as its layer's tool sees it, looked up by id.
+pub fn operations(document: &Document) -> impl Fn(u64) -> Work + '_ {
+    let operations: HashMap<u64, Work> = document
         .processing_settings
         .iter()
         .map(|binding| {
-            (
-                binding.shape_id,
-                document.tool_operation(binding.active_operation),
-            )
+            let tool = document.binding_tool(binding);
+            let operation = tool.operation(binding.active_operation);
+            // A note is the same whatever the tool.
+            let tool = if operation.is_output() {
+                tool
+            } else {
+                Tool::Laser
+            };
+            (binding.shape_id, Work { tool, operation })
         })
         .collect();
     move |id| {
         operations
             .get(&id)
             .copied()
-            .unwrap_or(VectorOperation::Fill)
+            .unwrap_or(Work::laser(VectorOperation::Fill))
     }
 }
 /// Marker colour for an operation in the Objects panel.
@@ -46,10 +78,7 @@ pub fn colour(tool: Tool, operation: VectorOperation) -> u32 {
         VectorOperation::Info => 0x6b7280,
     }
 }
-pub fn subset(
-    document: &Document,
-    operation_filter: Option<VectorOperation>,
-) -> Vec<SelectionTarget> {
+pub fn subset(document: &Document, operation_filter: Option<Work>) -> Vec<SelectionTarget> {
     let operation = operations(document);
     document
         .shapes
@@ -158,18 +187,13 @@ pub fn row_selection(
 pub fn summary(document: &Document, targets: &[SelectionTarget]) -> String {
     let ids = resolve_target_leaf_ids(document, targets).unwrap_or_default();
     let operation = operations(document);
-    [
-        VectorOperation::Fill,
-        VectorOperation::Cut,
-        VectorOperation::Score,
-    ]
-    .into_iter()
-    .filter_map(|op| {
-        let count = ids.iter().filter(|id| operation(**id) == op).count();
-        (count > 0).then(|| format!("{count} {}", document.tool.operation_label(op)))
-    })
-    .collect::<Vec<_>>()
-    .join(" · ")
+    Work::all()
+        .filter_map(|op| {
+            let count = ids.iter().filter(|id| operation(**id) == op).count();
+            (count > 0).then(|| format!("{count} {}", op.label()))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 pub fn name(shape: &Shape) -> String {
     let kind = match shape {
@@ -280,14 +304,14 @@ fn resolve_target_leaf_ids(
 /// on and the groups folded shut.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectsPanel {
-    pub filter: Option<VectorOperation>,
+    pub filter: Option<Work>,
     pub collapsed: HashSet<u64>,
 }
 
 /// One segment of the filter: All, or one operation in use, with its count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Segment {
-    pub operation: Option<VectorOperation>,
+    pub operation: Option<Work>,
     pub label: &'static str,
     pub count: usize,
     pub active: bool,
@@ -303,7 +327,7 @@ pub struct RowView {
     /// Folded shut (groups only).
     pub collapsed: bool,
     /// The object's operation (objects only; a group shows none).
-    pub operation: Option<VectorOperation>,
+    pub operation: Option<Work>,
     pub output: OutputState,
     pub selected: bool,
     pub hidden: bool,
@@ -319,11 +343,11 @@ impl RowView {
     }
 }
 
-/// The power scale shared by `leaves`, or that they differ; None at 100% and on
-/// sheets that do not use the laser.
+/// The power scale shared by `leaves`, or that they differ; None at 100% and
+/// where another tool than the laser is used.
 fn power_label(document: &Document, leaves: &[u64]) -> Option<String> {
     let first = document.power_scale(*leaves.first()?);
-    if !document.tool.is_laser() {
+    if document.require_laser_objects(leaves).is_err() {
         return None;
     }
     if leaves.iter().any(|id| document.power_scale(*id) != first) {
@@ -341,7 +365,7 @@ pub struct ObjectsView {
 
 impl ObjectsPanel {
     /// The filter, or None once nothing is left on its operation.
-    pub fn active_filter(&self, document: &Document) -> Option<VectorOperation> {
+    pub fn active_filter(&self, document: &Document) -> Option<Work> {
         self.filter
             .filter(|op| !subset(document, Some(*op)).is_empty())
     }
@@ -367,23 +391,18 @@ impl ObjectsPanel {
     /// The filter's segments: All and each operation in use.
     pub fn segments(&self, document: &Document) -> Vec<Segment> {
         let active = self.active_filter(document);
-        [
-            None,
-            Some(VectorOperation::Fill),
-            Some(VectorOperation::Cut),
-            Some(VectorOperation::Score),
-        ]
-        .into_iter()
-        .filter_map(|op| {
-            let count = subset(document, op).len();
-            (count > 0).then_some(Segment {
-                operation: op,
-                label: op.map_or("All", |op| document.tool.operation_label(op)),
-                count,
-                active: active == op,
+        std::iter::once(None)
+            .chain(Work::all().map(Some))
+            .filter_map(|op| {
+                let count = subset(document, op).len();
+                (count > 0).then_some(Segment {
+                    operation: op,
+                    label: op.map_or("All", Work::label),
+                    count,
+                    active: active == op,
+                })
             })
-        })
-        .collect()
+            .collect()
     }
 
     /// The panel as drawn. `highlighted` says whether an object is shown as
@@ -462,13 +481,13 @@ mod tests {
         let fill = view
             .segments
             .iter()
-            .find(|s| s.operation == Some(VectorOperation::Fill));
+            .find(|s| s.operation == Some(Work::laser(VectorOperation::Fill)));
         assert_eq!(fill.map(|s| s.label), Some("Engrave"));
         assert!(
             !view
                 .segments
                 .iter()
-                .any(|s| s.operation == Some(VectorOperation::Cut))
+                .any(|s| s.operation == Some(Work::laser(VectorOperation::Cut)))
         );
 
         let group_row = view
@@ -484,7 +503,7 @@ mod tests {
             .find(|r| r.target == SelectionTarget::Shape { id: c })
             .unwrap();
         assert!(!loose.selected && !loose.hidden && !loose.locked);
-        assert_eq!(loose.operation, Some(VectorOperation::Fill));
+        assert_eq!(loose.operation, Some(Work::laser(VectorOperation::Fill)));
         assert_eq!(view.rows.len(), 4);
 
         // Folding the group hides its children; unfolding brings them back.
@@ -500,7 +519,7 @@ mod tests {
     fn a_filter_on_an_unused_operation_shows_everything() {
         let (doc, _) = document();
         let panel = ObjectsPanel {
-            filter: Some(VectorOperation::Cut),
+            filter: Some(Work::laser(VectorOperation::Cut)),
             ..Default::default()
         };
         assert_eq!(panel.active_filter(&doc), None);
@@ -512,10 +531,13 @@ mod tests {
                 .any(|s| s.operation.is_none() && s.active)
         );
         let panel = ObjectsPanel {
-            filter: Some(VectorOperation::Fill),
+            filter: Some(Work::laser(VectorOperation::Fill)),
             ..Default::default()
         };
-        assert_eq!(panel.active_filter(&doc), Some(VectorOperation::Fill));
+        assert_eq!(
+            panel.active_filter(&doc),
+            Some(Work::laser(VectorOperation::Fill))
+        );
         assert_eq!(panel.view(&doc, |_| false).rows.len(), 3);
     }
 }

@@ -58,6 +58,12 @@ impl CarriageBlade {
             _ => None,
         }
     }
+    pub fn tool(self) -> Tool {
+        match self {
+            Self::Cutting => Tool::CuttingBlade,
+            Self::Rotary => Tool::RotaryBlade,
+        }
+    }
     /// How far a closed outline is cut past its start.
     pub fn overcut_mm(self) -> f64 {
         match self {
@@ -428,17 +434,13 @@ fn tidy(value: f64) -> f64 {
     if value == 0. { 0. } else { value }
 }
 
-/// A job for a sheet cut with a blade in the carriage; `None` for another tool
-/// or without output.
+/// A job for a blade in the carriage, which makes all of the output.
 pub(crate) fn prepare_carriage_blade_job(
     document: &Document,
     context: &PlanarJobContext,
-) -> Result<Option<PreparedPlanarJob>, PlanarJobError> {
-    let Some(blade) =
-        CarriageBlade::of(document.tool).filter(|_| crate::foil::uses_accessory(document))
-    else {
-        return Ok(None);
-    };
+    blade: CarriageBlade,
+) -> Result<PreparedPlanarJob, PlanarJobError> {
+    let tool = blade.tool();
     if blade == CarriageBlade::Rotary && document.electrostatic_mat {
         return Err(PlanarJobError::RotaryBladeOnMat);
     }
@@ -502,10 +504,10 @@ pub(crate) fn prepare_carriage_blade_job(
             .iter()
             .find(|binding| binding.shape_id == object_id)
             .ok_or(PlanarJobError::ImageNeedsLaser { object_id })?
-            .blade_of(document.tool)
+            .blade_of(tool)
             .settings;
         settings
-            .validate(document.tool)
+            .validate(tool)
             .map_err(|_| PlanarJobError::Blade { object_id })?;
         let outlines = outlines(shape).ok_or(PlanarJobError::Blade { object_id })?;
         // The part cut past the start lies on the outline too.
@@ -549,13 +551,13 @@ pub(crate) fn prepare_carriage_blade_job(
         }
     }
     out.push(crate::job::GENERAL_TAIL);
-    Ok(Some(accessory_job(
+    Ok(accessory_job(
         document,
         &context,
         out.text,
         out.metadata,
         out.length_mm,
-    )))
+    ))
 }
 
 #[cfg(test)]
@@ -914,7 +916,7 @@ mod tests {
             let archive = build_task_archive(job.gcode.as_bytes(), Some(blade)).unwrap();
             assert_eq!(archive.description.t_0.tool_type, "Knife_Driving");
             assert_eq!(archive.description.t_0.file_name, name);
-            assert_eq!(archive.tool, TaskTool::from(blade));
+            assert_eq!(archive.tools, [TaskTool::from(blade)]);
             // Never taken for a laser task.
             assert!(build_single_task_archive(job.gcode.as_bytes()).is_err());
         }

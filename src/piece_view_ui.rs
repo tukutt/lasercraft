@@ -102,6 +102,10 @@ impl PieceView {
         }
     }
     #[cfg(test)]
+    pub fn fail(&mut self, reason: String) {
+        self.made = Made::Failed(reason);
+    }
+    #[cfg(test)]
     pub fn failure(&self) -> Option<&str> {
         match &self.made {
             Made::Failed(reason) => Some(reason),

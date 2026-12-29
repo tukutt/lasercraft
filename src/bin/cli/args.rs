@@ -893,6 +893,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "process",
+        "confirm-laser-over-mat",
+        "confirm_laser_over_mat",
+        "Say you have read the warning about the laser over a cutting mat",
+    ),
+    (
+        "process",
         "again",
         "prepare_ordinary_process_again",
         "Prepare a fresh review from the unchanged terminal job",
@@ -1019,7 +1025,7 @@ pub fn cli() -> Command {
             } else if action == "set_processing_ordering" {
                 "JSON: {\"ordering\":\"auto_contained_nearby\"}. Also document_order or stable_layer_priority.\nAttached edits require --socket, --expected-document-id and --expected-revision.\nAuto requires a separate explicit routing start in process set-context; it never falls back to another order."
             } else if action == "set_tool" {
-                "JSON: {\"tool\":\"hot_foil_pen\"}, {\"tool\":\"pen\"}, {\"tool\":\"laser\"} or {\"tool\":\"fine_blade\",\"electrostatic_mat\":true}.\nThe multi-function module takes {\"tool\":\"cutting_blade\"} or {\"tool\":\"rotary_blade\"}.\nObjects keep their laser operation and settings.\nAttached edits require --socket, --expected-document-id and --expected-revision."
+                "JSON: {\"tool\":\"hot_foil_pen\"}, {\"tool\":\"pen\"}, {\"tool\":\"laser\"} or {\"tool\":\"fine_blade\",\"electrostatic_mat\":true}.\nThe multi-function module takes {\"tool\":\"cutting_blade\"} or {\"tool\":\"rotary_blade\"}.\nAdd \"layer\":2 for one layer; otherwise every layer in use gets the tool.\nObjects keep their laser operation and settings.\nAttached edits require --socket, --expected-document-id and --expected-revision."
             } else if action == "set_ordinary_process_context" {
                 "Requires --socket, --expected-document-id and --expected-revision. JSON includes selection; expected_selection_revision defaults to the current one.\nFor Auto add selection.routing_start={\"kind\":\"offline_emitted\",\"x_um\":15000,\"y_um\":15000}.\nCoordinates are integer micrometres in emitted/output space, each -1000000000..1000000000. This is a routing heuristic, not an emitted move or live position authority. observed_head is unsupported.\nselection also requires accessory_policy, material and placement. Read process context for accepted revisions; process prepare never uploads or starts."
             } else if attached {

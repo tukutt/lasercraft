@@ -16,6 +16,8 @@ pub(super) struct JobState {
     pub(super) upload_preparation_cancel: Option<(String, Arc<ProcessPreparationCancellation>)>,
     pub(super) candidate_publication_revision: u64,
     pub(super) ordinary_selection: Option<OrdinaryProcessSelection>,
+    /// The design whose laser-over-mat warning was read.
+    pub(super) laser_over_mat_confirmed: Option<String>,
     pub(super) ordinary_selection_revision: u64,
     pub(super) estimate_record: Option<EstimateRecord>,
     pub(super) estimate_task: Option<EstimateTask>,
@@ -50,6 +52,7 @@ impl JobState {
             upload_preparation_cancel: None,
             candidate_publication_revision: 0,
             ordinary_selection: None,
+            laser_over_mat_confirmed: None,
             ordinary_selection_revision: 0,
             estimate_record: None,
             estimate_task: None,
@@ -273,6 +276,17 @@ pub(super) struct EstimateTask {
     pub(super) binding: OrdinaryEstimateBinding,
     pub(super) candidate: Arc<PreparedUpload>,
     pub(super) job: crate::job::PreparedPlanarJob,
+}
+
+/// The blade the first step of `document` needs in the carriage.
+pub(super) fn step_blade(document: &Document) -> Option<CarriageBlade> {
+    CarriageBlade::of(document.tool_steps().first()?.carriage_tool()?)
+}
+
+/// Whether its first step needs the measured Distance: every one but those
+/// with a blade in the carriage, which is where the laser would be.
+pub(super) fn needs_distance(document: &Document) -> bool {
+    step_blade(document).is_none()
 }
 
 impl SessionHandle {
@@ -1138,6 +1152,24 @@ impl SessionHandle {
         self.with_state(Self::ordinary_status)
     }
 
+    /// The person at the machine has read [`LASER_OVER_MAT_TEXT`]. It holds for
+    /// this design while it is open.
+    pub fn confirm_laser_over_mat(
+        &self,
+        document_id: &str,
+        revision: u64,
+    ) -> Result<(), ActionError> {
+        let mut state = self.state();
+        Self::check_upload_source(&state, document_id, revision)?;
+        state.job.laser_over_mat_confirmed = Some(document_id.to_owned());
+        Ok(())
+    }
+
+    pub fn laser_over_mat_confirmed(&self) -> bool {
+        let state = self.state();
+        state.job.laser_over_mat_confirmed.as_deref() == Some(&state.document.document_id)
+    }
+
     pub fn set_ordinary_process_context(
         &self,
         document_id: &str,
@@ -1486,7 +1518,7 @@ impl SessionHandle {
         let power_w = self.device.module_power_w();
         let blade = {
             let state = self.state();
-            CarriageBlade::of(state.document.controller.document().tool)
+            step_blade(state.document.controller.document())
         };
         // Refuse here with the module's own message, before any other read.
         self.device.require_module(blade).map_err(placement_error)?;
@@ -1884,7 +1916,7 @@ impl SessionHandle {
             })?;
             if !state.job.preparation_distance.governed
                 || state.job.preparation_distance.not_needed()
-                    != (state.document.controller.document().tool).in_carriage()
+                    == needs_distance(state.document.controller.document())
             {
                 return Err(ActionError::new(
                     "preparation_distance_unavailable",
@@ -1958,7 +1990,7 @@ impl SessionHandle {
         }
         if let Some(calibration) = hot_pen {
             let profile = resolved.context.profile.with_hot_pen(calibration.accessory);
-            resolved.context.profile = match CarriageBlade::of(source.tool) {
+            resolved.context.profile = match step_blade(&source) {
                 Some(blade) => profile.and_then(|profile| {
                     profile.with_carriage_blade(CarriageBladeSetup {
                         blade,
@@ -2484,6 +2516,12 @@ impl SessionHandle {
         if state.job.upload_build.is_some() {
             return Err(placement_error(Refused("device_busy")));
         }
+        // The one place every client's job passes before it is sent.
+        if state.document.controller.document().laser_over_mat()
+            && state.job.laser_over_mat_confirmed.as_deref() != Some(document_id)
+        {
+            return Err(ActionError::new("laser_over_mat", LASER_OVER_MAT_TEXT));
+        }
         let candidate = state.job.upload_candidate.as_ref().ok_or_else(|| {
             ActionError::new(
                 "stale_upload_candidate",
@@ -2602,14 +2640,16 @@ impl SessionHandle {
     }
 
     /// A frame for another tool than the laser follows that tool: its block
-    /// carries the tool offset read from the machine.
+    /// carries the tool offset read from the machine. A step that also uses
+    /// the laser is framed with the laser pointer.
     fn frame_tool(&self, epoch: u64) -> Result<FrameTool, ActionError> {
         let (other, carriage_blade) = {
             let state = self.state();
             let document = state.document.controller.document();
+            let steps = document.tool_steps();
             (
-                crate::foil::uses_accessory(document),
-                CarriageBlade::of(document.tool),
+                (steps.first()).is_some_and(|step| !step.uses(crate::tool::Tool::Laser)),
+                step_blade(document),
             )
         };
         if !other {
