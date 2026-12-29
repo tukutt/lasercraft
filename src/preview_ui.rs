@@ -123,7 +123,7 @@ impl Studio {
         let summary = playback.as_ref().map_or_else(String::new, |p| {
             t!(
                 "{a} path {b} · Moves between shapes {c}",
-                a = if self.document.tool.is_laser() {
+                a = if self.document.sole_tool() == Some(SheetTool::Laser) {
                     "Laser"
                 } else {
                     "Tool"

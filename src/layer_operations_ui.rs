@@ -170,7 +170,7 @@ impl Studio {
     /// The Layer tab's list of operations.
     pub(super) fn layer_operations_section(&self, cx: &mut Context<Self>) -> Option<Div> {
         let layer = self.selection_layer()?;
-        if !self.document.tool.is_laser() {
+        if !self.document.layer_tool(layer).is_laser() {
             return None;
         }
         let rows = lasercraft_ui_model::layers::operations(&self.document, layer);
@@ -279,7 +279,7 @@ impl Studio {
             .when(number > 1, |el| el.cursor_pointer())
             .child(format!("{number}"))
             .child(object_tree_ui::operation_badge(
-                self.document.tool,
+                SheetTool::Laser,
                 row.operation,
             ))
             .child(
@@ -290,7 +290,7 @@ impl Studio {
                     .when(!output, |el| el.text_color(rgb(palette().text_muted)))
                     .child(format!(
                         "{} · {}",
-                        tr(self.document.tool.operation_label(row.operation)),
+                        tr(SheetTool::Laser.operation_label(row.operation)),
                         tr_text(&row.summary)
                     )),
             )

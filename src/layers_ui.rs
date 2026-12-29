@@ -208,7 +208,7 @@ impl Studio {
         for row in view.rows {
             let (layer, selected) = (row.layer, row.selected);
             let summary = row.summary;
-            let operation = row.operation;
+            let (tool, operation) = (row.tool, row.operation);
             let id = format!("layer-row-{layer}");
             let name_input = self.layer_row_input(layer, cx);
             let arrow = |id: String, label: &'static str, position: Option<usize>| {
@@ -263,10 +263,7 @@ impl Studio {
                             }))
                             .child(tr_name(&row.title))
                     }))
-                    .child(object_tree_ui::operation_badge(
-                        self.document.tool,
-                        operation,
-                    ))
+                    .child(object_tree_ui::operation_badge(row.tool, operation))
                     .child(
                         div()
                             .flex_1()
@@ -276,6 +273,16 @@ impl Studio {
                             .text_color(rgb(palette().text_muted))
                             .child(tr(summary)),
                     )
+                    // The laser is what a layer has unless another is named.
+                    .when(!tool.is_laser(), |el| {
+                        el.child(
+                            div()
+                                .debug_selector(move || format!("layer-tool-name-{layer}"))
+                                .flex_shrink_0()
+                                .text_size(px(10.))
+                                .child(tr(tool.short_label())),
+                        )
+                    })
                     // Run order arrows appear on the selected layer only.
                     .when(selected, |el| {
                         el.child(arrow(format!("layer-up-{layer}"), "▲", row.up))
@@ -327,10 +334,7 @@ impl Studio {
                         .text_color(rgb(palette().text_muted))
                         .when(!later.output, |el| el.opacity(0.5))
                         .child(tr("then"))
-                        .child(object_tree_ui::operation_badge(
-                            self.document.tool,
-                            later.operation,
-                        ))
+                        .child(object_tree_ui::operation_badge(row.tool, later.operation))
                         .child(div().min_w_0().truncate().child(tr(later.summary))),
                 );
             }

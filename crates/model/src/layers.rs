@@ -118,6 +118,9 @@ pub struct Layer {
     /// Whether the layer's objects go out with the job.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub output: bool,
+    /// What the layer is made with.
+    #[serde(default, skip_serializing_if = "Tool::is_laser")]
+    pub tool: Tool,
     /// The settings following objects take; `shape_id` is 0.
     pub settings: VectorAssignment,
     /// Whether the first operation, `settings`, goes out; only off beside others.
@@ -156,6 +159,7 @@ impl Layer {
             layer,
             name: None,
             output: true,
+            tool: Tool::Laser,
             settings,
             first_output: true,
             more: Vec::new(),
@@ -173,6 +177,8 @@ pub struct CutListRow {
     /// `#RRGGBB`.
     pub colour: String,
     pub output: bool,
+    #[serde(skip_serializing_if = "Tool::is_laser")]
+    pub tool: Tool,
     pub settings: VectorAssignment,
     /// The material the settings came from and what changed since.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -405,7 +411,7 @@ impl Document {
     }
     pub fn layer_output(&self, layer: u8) -> bool {
         self.layer(layer).is_none_or(|entry| {
-            let more = || self.tool.is_laser() && entry.more.iter().any(|o| o.output);
+            let more = || self.layer_tool(layer).is_laser() && entry.more.iter().any(|o| o.output);
             entry.output && (entry.first_output || more())
         })
     }
@@ -443,6 +449,7 @@ impl Document {
                         name: self.layer(a.layer).and_then(|entry| entry.name.clone()),
                         colour: format!("#{:06X}", colour(a.layer)),
                         output: self.layer(a.layer).is_none_or(|entry| entry.output),
+                        tool: self.layer_tool(a.layer),
                         settings: self.layer(a.layer).map_or_else(
                             || Layer::new(a.layer, a).settings,
                             |entry| entry.settings.clone(),
@@ -542,9 +549,12 @@ impl Document {
                 None => self.layers.push(Layer::new(a.layer, a)),
                 Some(j) if self.layers[j].settings.same_settings(a) => {}
                 // A new follower joins the layer that has its settings.
-                Some(_) if !followed.contains(&(a.shape_id, a.layer)) => {
-                    // Not one with further operations, which nobody asked for.
-                    let mut single = self.layers.iter().filter(|e| e.more.is_empty());
+                Some(j) if !followed.contains(&(a.shape_id, a.layer)) => {
+                    // Not one with further operations or another tool, which
+                    // nobody asked for.
+                    let tool = self.layers[j].tool;
+                    let mut single =
+                        (self.layers.iter()).filter(|e| e.more.is_empty() && e.tool == tool);
                     match single.find(|e| e.settings.same_settings(a)) {
                         Some(entry) => a.layer = entry.layer,
                         None => a.follow_layer = false,

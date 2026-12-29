@@ -100,7 +100,11 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
             .collect();
         if used.is_empty() { 1 } else { d.one(&used) }
     };
-    match d.roll(45) {
+    match d.roll(48) {
+        45..=47 => {
+            let tools = ["laser", "laser", "fine_blade", "pen", "cutting_blade"];
+            ("set_tool", json!({"tool":d.one(&tools),"layer":layer(d)}))
+        }
         39 | 40 => ("apply_user_recipe", json!({"id":1})),
         41 | 42 => ("update_user_recipe", material(d)),
         43 | 44 => ("update_layer_material", json!({"layer":layer(d)})),
@@ -431,6 +435,33 @@ fn expected(document: &Document) -> Burned {
         }
     }
     powers
+}
+
+/// Each tool alone: the laser burns its own layers and no other, and another
+/// tool follows only its own.
+fn check_tools(document: &Document) {
+    let runs = document.tool_runs();
+    let laser: Vec<_> = (runs.iter().filter(|run| run.tool.is_laser()))
+        .cloned()
+        .collect();
+    let laser = document.for_runs(&laser);
+    check_job(&laser);
+    check_preview(&laser);
+    check_frame(&laser);
+    for run in runs.iter().filter(|run| !run.tool.is_laser()) {
+        let only = document.for_runs(std::slice::from_ref(run));
+        let laser = lasercraft::processing::compile_processing_document(
+            &only,
+            PlanarTranslation::document_coordinates(),
+        );
+        assert!(laser.is_err(), "the laser took a layer of {run:?}");
+        if let Ok(paths) = lasercraft::foil::accessory_paths(&only) {
+            for (id, _) in paths {
+                let layer = document.vector_assignment(id).unwrap().layer;
+                assert!(run.layers.contains(&layer), "#{id} is not in {run:?}");
+            }
+        }
+    }
 }
 
 fn check_job(document: &Document) {
@@ -914,10 +945,8 @@ fn play(seed: u64, steps: usize) {
                 _ => {}
             }
             check_arrays(&after);
-            check_job(&after);
-            check_preview(&after);
-            check_frame(&after);
-            if step % 5 == 0 && !after.shapes.is_empty() {
+            check_tools(&after);
+            if step % 5 == 0 && !after.shapes.is_empty() && after.require_laser().is_ok() {
                 check_paste(&c);
             }
         }));

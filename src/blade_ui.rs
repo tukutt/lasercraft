@@ -1,4 +1,4 @@
-//! Settings of the sheet's blade in Properties: cut pressure, speed, passes and
+//! Settings of a layer's blade in Properties: cut pressure, speed, passes and
 //! whether the material lies on the electrostatic mat.
 use super::*;
 use lasercraft::material_context::{BladeSettings, BladeSettingsPatch, blade_ranges};
@@ -6,9 +6,7 @@ use lasercraft::material_context::{BladeSettings, BladeSettingsPatch, blade_rang
 impl Studio {
     /// The selection's blade settings when the blade cuts every selected object.
     pub(super) fn active_blade(&self) -> Option<BladeSettings> {
-        if !self.document.tool.is_blade() {
-            return None;
-        }
+        let tool = self.selection_tool().filter(|tool| tool.is_blade())?;
         let ids = lasercraft::controller::resolve_target_leaf_ids(
             &self.document,
             &self.selection.observed.targets,
@@ -21,7 +19,7 @@ impl Studio {
                 .vector_assignment(id)
                 .ok()
                 .filter(|b| b.active_operation.is_output())?;
-            first = first.or(Some(binding.blade_of(self.document.tool).settings));
+            first = first.or(Some(binding.blade_of(tool).settings));
         }
         first
     }
@@ -36,7 +34,7 @@ impl Studio {
     }
 
     pub(super) fn blade_controls(&self, blade: BladeSettings, cx: &mut Context<Self>) -> Div {
-        let tool = self.document.tool;
+        let tool = self.selection_tool().unwrap_or(SheetTool::FineBlade);
         let (pressures, speeds) = blade_ranges(tool);
         // The rotary blade presses up to 2800 g.
         let step = if tool == SheetTool::RotaryBlade {
@@ -142,7 +140,11 @@ impl Studio {
 
     /// What the library gives for this blade on the sheet's material.
     fn material_blade_rows(&self, blade: BladeSettings, cx: &mut Context<Self>) -> Option<Div> {
-        let offered = self.handle.editor().blade_settings.clone();
+        let tool = self.selection_tool()?;
+        let offered: Vec<_> = (self.handle.editor().blade_settings.iter())
+            .filter(|(blade, _)| *blade == tool)
+            .map(|(_, settings)| *settings)
+            .collect();
         if offered.is_empty() {
             return None;
         }
@@ -181,11 +183,9 @@ impl Studio {
     /// The rotary blade is refused on the mat, so its row only shows to turn
     /// the mat off.
     pub(super) fn shows_mat_row(&self) -> bool {
-        match self.document.tool {
-            SheetTool::FineBlade | SheetTool::CuttingBlade => true,
-            SheetTool::RotaryBlade => self.document.electrostatic_mat,
-            _ => false,
-        }
+        self.document.electrostatic_mat && self.uses_blade()
+            || (self.document.tool_runs().iter())
+                .any(|run| matches!(run.tool, SheetTool::FineBlade | SheetTool::CuttingBlade))
     }
 
     /// Whether the sheet's material lies on the electrostatic mat.
@@ -222,7 +222,7 @@ impl Studio {
                     .cursor_pointer()
                     .child(tr(if on { "On" } else { "Off" }))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_sheet_tool(this.document.tool, Some(!on));
+                        this.set_electrostatic_mat(!on);
                         cx.notify();
                     })),
             )

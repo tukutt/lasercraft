@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-200 tools (* marks a required argument), full list sha256 70ec8bf2152a65f726426cfe94ed3b1648fde6d438c35ee94e2a3628550910b4
+200 tools (* marks a required argument), full list sha256 3bc33e6a1579c812f64f9128dec99041e6557a41fa34316fa237743bb4df0515
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -230,7 +230,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 3abb9a6f2739cb41
+schema sha256: 96fa0baea0d80bef
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -779,10 +779,10 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: 6aea00628ea738ef
 
 ## set_tool
-Choose the tool the active sheet is made with: laser, pen, hot_foil_pen, fine_blade, cutting_blade or rotary_blade (the last two in the multi-function module, in place of the laser). Objects keep their laser operation and every tool's settings. A job is refused when its tool is not fitted. electrostatic_mat says whether the material lies on that mat, which changes a blade's height; the rotary blade is refused on it. Omitted, it keeps its value. One undoable edit.
-arguments: tool*, electrostatic_mat
+Choose the tool a layer is made with: laser, pen, hot_foil_pen, fine_blade, cutting_blade or rotary_blade (the last two in the multi-function module, in place of the laser). Without layer, every layer in use gets it. Objects keep their laser operation and every tool's settings. A job is refused when a tool it needs is not fitted. electrostatic_mat says whether the material lies on that mat, which changes a blade's height; the rotary blade is refused on it. Omitted, it keeps its value. One undoable edit.
+arguments: tool, layer, electrostatic_mat
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: fb563f61635681c5
+schema sha256: 7ebcdc70a5d49309
 
 ## marquee_targets
 Find artwork intersecting a document-space marquee; returns logical targets without changing selection.

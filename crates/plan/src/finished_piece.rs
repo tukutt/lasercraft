@@ -111,8 +111,6 @@ pub struct FinishedPiece {
 pub enum FinishedPieceError {
     #[error("Cancelled")]
     Cancelled,
-    #[error("The 3D view shows laser work only. This sheet uses another tool.")]
-    OtherTool,
     #[error("The sheet needs a width and a height")]
     Sheet,
     #[error("This design has too many cut lines for the 3D view")]
@@ -176,9 +174,6 @@ impl FinishedPiece {
         };
         if sheet.len() < 3 || area(sheet) <= 0.0 {
             return Err(FinishedPieceError::Sheet);
-        }
-        if !document.tool.is_laser() {
-            return Err(FinishedPieceError::OtherTool);
         }
         let order_unknown =
             document.processing_ordering == ProcessingDocumentOrdering::AutoContainedNearby;
@@ -309,8 +304,65 @@ impl FinishedPiece {
     }
 }
 
-/// Everything the job burns, in its order.
+/// Everything the job makes, in its order: every tool's layers in turn.
 fn work(document: &Document) -> Result<Work, FinishedPieceError> {
+    let mut work = Work::default();
+    let runs = document.tool_runs();
+    if runs.is_empty() {
+        return Err(PlanarJobError::EmptyDocument.into());
+    }
+    for run in &runs {
+        let only = document.for_runs(std::slice::from_ref(run));
+        if run.tool.is_laser() {
+            match laser_work(&only, &mut work) {
+                // The other tools' work still shows.
+                Err(FinishedPieceError::Job(PlanarJobError::Processing(
+                    ProcessingError::NothingOnBed,
+                ))) if runs.len() > 1 => {}
+                done => done?,
+            }
+        } else {
+            tool_work(run.tool, &only, &mut work)?;
+        }
+    }
+    Ok(work)
+}
+
+/// The lines a blade cuts through the sheet, or a pen draws on it.
+fn tool_work(
+    tool: lasercraft_model::tool::Tool,
+    document: &Document,
+    work: &mut Work,
+) -> Result<(), FinishedPieceError> {
+    for line in (crate::foil::accessory_paths(document)?.into_iter()).flat_map(|(_, lines)| lines) {
+        let starts = work.total;
+        work.total += length(&line);
+        if tool.is_blade() {
+            work.whole.push(line.clone());
+            work.cuts.push(Cut {
+                points: line,
+                starts,
+                passes: 1.0,
+            });
+            continue;
+        }
+        let mut starts = starts;
+        for edge in line.windows(2) {
+            work.marks.push(Mark {
+                from: edge[0],
+                to: edge[1],
+                width: lasercraft_model::material_context::PEN_WIDTH_MM,
+                ink: 200,
+                kind: MarkKind::Scored,
+                starts,
+            });
+            starts += distance(edge[0], edge[1]);
+        }
+    }
+    Ok(())
+}
+
+fn laser_work(document: &Document, work: &mut Work) -> Result<(), FinishedPieceError> {
     let expanded = document
         .for_output()
         .map_err(|_| PlanarJobError::Processing(ProcessingError::ClipMask))?;
@@ -321,7 +373,6 @@ fn work(document: &Document) -> Result<Work, FinishedPieceError> {
     )
     .map_err(PlanarJobError::from)?;
     let mut blocks = checked_cuts(&processing)?.into_iter();
-    let mut work = Work::default();
     let mut vector = |work: &mut Work, item: &crate::processing::ProcessingItem| {
         for (contour, path) in blocks.next().unwrap_or_default() {
             let passes = f64::from(item.settings.passes);
@@ -385,7 +436,7 @@ fn work(document: &Document) -> Result<Work, FinishedPieceError> {
             }
         };
         match item {
-            PreparedItem::Vector(item) => vector(&mut work, item),
+            PreparedItem::Vector(item) => vector(work, item),
             PreparedItem::Fill(fill) => {
                 for pair in fill.moves.windows(2) {
                     let (from, to) = (pair[0].destination_mm, pair[1].destination_mm);
@@ -441,7 +492,7 @@ fn work(document: &Document) -> Result<Work, FinishedPieceError> {
             }
         }
     }
-    Ok(work)
+    Ok(())
 }
 
 type Ring = Vec<[f64; 2]>;

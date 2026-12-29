@@ -54,10 +54,10 @@ fn change_text(change: &MaterialChange, units: DisplayUnits) -> String {
 
 impl Studio {
     pub(super) fn layer_material_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        if !self.document.tool.is_laser() {
+        let layer = self.selection_layer()?;
+        if !self.document.layer_tool(layer).is_laser() {
             return None;
         }
-        let layer = self.selection_layer()?;
         let entry = self.document.layer(layer)?;
         let link = entry.linked_material()?;
         let editor = self.handle.editor();

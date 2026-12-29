@@ -1290,7 +1290,7 @@ fn foil_settings_in_properties_reach_the_simulator_as_a_hot_pen_task(cx: &mut Te
             .document
             .vector_assignment(id)
             .ok()
-            .filter(|_| studio.document.tool == Tool::HotFoilPen)
+            .filter(|_| studio.document.shape_tool(id) == Tool::HotFoilPen)
             .map(|b| b.foil.settings)
     };
     click(cx, "mode-2");
@@ -1336,7 +1336,7 @@ fn foil_settings_in_properties_reach_the_simulator_as_a_hot_pen_task(cx: &mut Te
         json!({"tool":"laser"}),
     );
     settle(cx, &view, "laser again", |studio| {
-        studio.document.tool == Tool::Laser
+        studio.document.shape_tool(id) == Tool::Laser
             && studio
                 .document
                 .vector_assignment(id)
@@ -1388,7 +1388,7 @@ fn blade_settings_in_properties_reach_the_simulator_as_a_blade_task(cx: &mut Tes
     };
     click(cx, "tool-3");
     settle(cx, &view, "blade chosen", |studio| {
-        studio.document.tool == Tool::FineBlade
+        studio.document.shape_tool(id) == Tool::FineBlade
     });
     for selector in ["blade-pressure-up", "blade-speed-up", "blade-passes-up"] {
         let before = view.read_with(cx, |studio, _| blade(studio));
@@ -1445,6 +1445,9 @@ fn turning_blades_are_set_in_properties_and_refused_without_their_module(cx: &mu
     ] {
         let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
         let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+        cx.simulate_resize(size(px(1600.), px(1100.)));
+        cx.run_until_parked();
+        draw_rectangle(cx, &view);
         // Every tool stays on the panel in a small window.
         cx.simulate_resize(size(px(1100.), px(740.)));
         cx.run_until_parked();
@@ -1455,7 +1458,6 @@ fn turning_blades_are_set_in_properties_and_refused_without_their_module(cx: &mu
         }
         cx.simulate_resize(size(px(1600.), px(1100.)));
         cx.run_until_parked();
-        draw_rectangle(cx, &view);
         let id = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
         let blade = |studio: &Studio| {
             (studio.document.vector_assignment(id).unwrap())
@@ -1464,7 +1466,7 @@ fn turning_blades_are_set_in_properties_and_refused_without_their_module(cx: &mu
         };
         click(cx, &format!("tool-{index}"));
         settle(cx, &view, "blade chosen", |studio| {
-            studio.document.tool == tool
+            studio.document.shape_tool(id) == tool
         });
         bounds(cx, "distance-not-needed");
         for selector in ["blade-pressure-up", "blade-speed-up", "blade-passes-up"] {
@@ -1490,6 +1492,72 @@ fn turning_blades_are_set_in_properties_and_refused_without_their_module(cx: &mu
         drop(simulator);
         let _ = std::fs::remove_dir_all(output);
     }
+}
+
+/// Each layer has its own tool: switching one keeps the other's, the list says
+/// which is which, and the laser over a mat is asked about before Process.
+#[gpui::test]
+fn a_layer_takes_its_own_tool_and_the_laser_over_a_mat_is_asked_about(cx: &mut TestAppContext) {
+    use lasercraft::tool::Tool;
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    let handle = owner.client();
+    action(
+        &handle,
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":0}),
+    );
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    draw_rectangle(cx, &view);
+    let first = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
+    let second = handle.add_rectangle(200., 200., 20., 20.).unwrap();
+    let on = |id| json!([{"kind":"shape","id":id}]);
+    action(
+        &handle,
+        "set_targets_layer",
+        json!({"targets":on(first),"layer":1}),
+    );
+    action(
+        &handle,
+        "set_targets_layer",
+        json!({"targets":on(second),"layer":2}),
+    );
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":on(second),"change":"replace"}),
+    );
+    settle(cx, &view, "second selected", |studio| {
+        studio.selection.observed.targets
+            == [lasercraft::composition::SelectionTarget::Shape { id: second }]
+            && studio.document.layer_tool(2) == Tool::Laser
+    });
+    cx.run_until_parked();
+    let window = cx.update(|window, _| window.viewport_size());
+    let row = bounds(cx, "layer-tool");
+    assert!(row.right() <= window.width, "{row:?}");
+    click(cx, "tool-3");
+    settle(cx, &view, "blade on layer 2 only", |studio| {
+        studio.document.shape_tool(second) == Tool::FineBlade
+            && studio.document.shape_tool(first) == Tool::Laser
+    });
+    bounds(cx, "layer-tool-name-2");
+    assert!(cx.debug_bounds("layer-tool-name-1").is_none());
+
+    click(cx, "process");
+    settle(cx, &view, "asked", |studio| {
+        studio.process_tip_open.is_some()
+    });
+    cx.run_until_parked();
+    bounds(cx, "process-tip-mat");
+    assert!(!handle.laser_over_mat_confirmed());
+    click(cx, "process-tip-continue");
+    settle(cx, &view, "prepared", |studio| {
+        studio.scene == Scene::Process && studio.upload.candidate.is_some()
+    });
+    assert!(handle.laser_over_mat_confirmed());
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
 }
 
 /// The library's settings for the blade on the sheet's material are offered
@@ -1549,7 +1617,10 @@ fn a_blade_takes_the_settings_of_the_sheets_material(cx: &mut TestAppContext) {
     action(&handle, "set_tool", json!({"tool":"rotary_blade"}));
     settle(cx, &view, "settings offered", |studio| {
         let offered = &studio.handle.editor().blade_settings;
-        offered.iter().map(|s| s.pressure_g).eq([1800, 1900, 2000])
+        offered
+            .iter()
+            .map(|(_, s)| s.pressure_g)
+            .eq([1800, 1900, 2000])
     });
     cx.run_until_parked();
     click(cx, "blade-material-1");
@@ -1596,7 +1667,7 @@ fn pen_settings_in_properties_reach_the_simulator_as_a_pen_task(cx: &mut TestApp
     let pen = |studio: &Studio| studio.document.vector_assignment(id).unwrap().pen.settings;
     click(cx, "tool-1");
     settle(cx, &view, "pen chosen", |studio| {
-        studio.document.tool == Tool::Pen
+        studio.document.shape_tool(id) == Tool::Pen
     });
     for selector in [
         "pen-style-1",
@@ -10463,7 +10534,12 @@ fn object_filter_tabs_show_rows_and_ctrl_a_selects_what_is_shown(cx: &mut TestAp
         json!({"id": ids[1], "mode": "cut"}),
     );
     settle(cx, &view, "one cut", |studio| {
-        objects_ui::subset(&studio.document, Some(VectorOperation::Cut)).len() == 1
+        objects_ui::subset(
+            &studio.document,
+            Some(objects_ui::Work::laser(VectorOperation::Cut)),
+        )
+        .len()
+            == 1
     });
     click(cx, "objects-subset-Cut");
     view.read_with(cx, |studio, _| {
@@ -13765,7 +13841,7 @@ fn the_sheet_of_the_3d_preview_is_typed_and_not_saved(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn preview_opens_a_sheet_with_a_picture_in_3d_and_says_what_it_cannot_show(
+fn preview_shows_a_picture_and_pen_lines_in_3d_and_says_what_it_cannot_show(
     cx: &mut TestAppContext,
 ) {
     let (view, cx) = open(cx, Studio::new());
@@ -13795,19 +13871,31 @@ fn preview_opens_a_sheet_with_a_picture_in_3d_and_says_what_it_cannot_show(
                 .contains(&(lasercraft::finished_piece::MarkKind::Image as u8))
         );
     });
-    // A pen draws; there is no cut sheet to show.
+    // A pen's lines are drawn on the same sheet.
     view.update(cx, |studio, _| studio.close_preview());
     let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let line = handle.add_rectangle(10., 10., 20., 20.).unwrap();
     action(&handle, "set_tool", json!({"tool":"pen"}));
-    settle(cx, &view, "pen", |s| !s.document.tool.is_laser());
+    settle(cx, &view, "pen", |s| {
+        s.document.shape_tool(line) == lasercraft::tool::Tool::Pen
+    });
+    view.update(cx, |studio, cx| studio.start_preview(cx));
+    settle(cx, &view, "3D with the pen", |s| {
+        s.piece_view.piece().is_some_and(|piece| {
+            use lasercraft::finished_piece::MarkKind;
+            let shows = |kind| piece.surface.kind.contains(&(kind as u8));
+            shows(MarkKind::Image) && shows(MarkKind::Scored)
+        })
+    });
+    // What it cannot show, it says.
+    let reason = lasercraft::finished_piece::FinishedPieceError::TooDetailed.to_string();
     view.update(cx, |studio, cx| {
-        studio.piece_view.shown = true;
-        studio.scene = Scene::Preview;
+        studio.piece_view.fail(reason.clone());
         cx.notify();
     });
-    settle(cx, &view, "reason", |s| {
-        s.piece_view.failure()
-            == Some("The 3D view shows laser work only. This sheet uses another tool.")
+    cx.run_until_parked();
+    view.read_with(cx, |s, _| {
+        assert_eq!(s.piece_view.failure(), Some(reason.as_str()));
     });
     piece_bounds(cx, "piece-status");
 }

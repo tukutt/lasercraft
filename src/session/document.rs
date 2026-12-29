@@ -43,7 +43,7 @@ pub struct EditorSnapshot {
     /// Whether each linked layer's material still has the settings it gave.
     pub layer_materials: Vec<(u8, crate::layer_material::MaterialState)>,
     /// What the library gives for the sheet's blade on its material.
-    pub blade_settings: Vec<crate::material_context::BladeSettings>,
+    pub blade_settings: Vec<(crate::tool::Tool, crate::material_context::BladeSettings)>,
     pub laser_module: crate::material_context::LaserModule,
 }
 
@@ -88,7 +88,7 @@ struct EditorKey {
     new_object_layer: u8,
     layer_defaults: Vec<u8>,
     layer_materials: Vec<(u8, crate::layer_material::MaterialState)>,
-    blade_settings: Vec<crate::material_context::BladeSettings>,
+    blade_settings: Vec<(crate::tool::Tool, crate::material_context::BladeSettings)>,
     laser_module: crate::material_context::LaserModule,
 }
 

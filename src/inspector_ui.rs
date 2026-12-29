@@ -124,7 +124,7 @@ impl Studio {
             let (op, label, active) = (segment.operation, segment.label, segment.active);
             let id = format!(
                 "objects-subset-{}",
-                op.map_or("all", VectorOperation::label)
+                op.map_or("all", objects_ui::Work::label)
             );
             buttons = buttons.child(
                 div()
@@ -156,7 +156,7 @@ impl Studio {
                             div()
                                 .size(px(7.))
                                 .rounded_full()
-                                .bg(rgb(objects_ui::colour(self.document.tool, op))),
+                                .bg(rgb(objects_ui::colour(op.tool, op.operation))),
                         )
                     })
                     .child(tr(label))
@@ -382,7 +382,6 @@ impl Studio {
             .flex()
             .flex_col()
             .child(self.device_card(cx))
-            .child(self.tool_row(cx))
             .when(self.shows_mat_row(), |panel| panel.child(self.mat_row(cx)));
         p = p.child(
             div()
@@ -458,7 +457,7 @@ impl Studio {
                     ),
             );
         }
-        if self.document.tool.in_carriage() {
+        if !self.needs_distance() {
             return p.child(
                 div()
                     .debug_selector(|| "distance-not-needed".into())
@@ -841,6 +840,7 @@ impl Studio {
             .flex_col()
             .child(self.selection_layer_row(cx))
             .children(self.layer_name_row(cx))
+            .children(self.tool_row(cx))
             .children(self.layer_material_row(cx))
             .children(self.layer_default_row(cx))
             .children(self.layer_operations_section(cx));

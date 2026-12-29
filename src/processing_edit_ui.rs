@@ -387,11 +387,11 @@ impl Studio {
         let vectors = !ids.is_empty() && bindings.len() == ids.len();
         let active = bindings
             .first()
-            .map(|b| self.document.tool_operation(b.active_operation))
+            .map(|b| self.document.binding_tool(b).operation(b.active_operation))
             .filter(|mode| {
                 bindings
                     .iter()
-                    .all(|b| self.document.tool_operation(b.active_operation) == *mode)
+                    .all(|b| self.document.binding_tool(b).operation(b.active_operation) == *mode)
             });
         let bitmap = self.active_bitmap().is_some();
         let mut choices = div()
@@ -400,7 +400,7 @@ impl Studio {
             .flex()
             .bg(rgb(palette().raised))
             .rounded(px(6.));
-        let tool = self.document.tool;
+        let tool = self.selection_tool().unwrap_or_default();
         for (i, operation) in [
             VectorOperation::Score,
             VectorOperation::Fill,
@@ -411,7 +411,7 @@ impl Studio {
         .enumerate()
         {
             // Another tool than the laser does one thing to every object.
-            if !bitmap && self.document.tool_operation(operation) != operation {
+            if !bitmap && tool.operation(operation) != operation {
                 continue;
             }
             let label = tool.operation_label(operation);

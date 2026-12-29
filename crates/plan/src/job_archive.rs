@@ -1,4 +1,5 @@
-//! Offline single-laser serialization. Packaging does not verify machine setup or device acceptance.
+//! Offline task serialization: one program for each tool a step uses. Packaging
+//! does not verify machine setup or device acceptance.
 use crate::carriage_blade::CarriageBlade;
 use serde::Serialize;
 use std::io::{self, Seek, SeekFrom, Write};
@@ -25,8 +26,8 @@ impl From<CarriageBlade> for TaskTool {
 }
 impl TaskTool {
     /// On the accessory side a job selects tool 7 for both pens, which their
-    /// block markers tell apart, and tool 4 for the fine-point blade. A job uses
-    /// one tool, so the first selection is enough; tasks can be very large.
+    /// block markers tell apart, and tool 4 for the fine-point blade. A program
+    /// uses one tool, so the first selection is enough; tasks can be very large.
     /// Tool 5 is either blade of the carriage: the bytes don't say which, so
     /// that is `None`.
     pub fn of(task: &[u8]) -> Option<Self> {
@@ -51,6 +52,10 @@ impl TaskTool {
             Self::RotaryBlade => Some(CarriageBlade::Rotary),
             _ => None,
         }
+    }
+    /// Whether it is held beside the carriage rather than in its place.
+    fn beside_carriage(self) -> bool {
+        matches!(self, Self::HotPen | Self::FineBlade | Self::Pen)
     }
     pub fn tool_type(self) -> &'static str {
         match self {
@@ -88,6 +93,32 @@ impl TaskTool {
         }
     }
 }
+/// The first line of every program. A step with two tools has two programs,
+/// one after the other in its prepared bytes.
+const PROGRAM_HEAD: &[u8] = b"# M1 LITE HEAD\n";
+/// The programs in `task`, in the order they run.
+fn programs(task: &[u8]) -> Vec<&[u8]> {
+    let mut starts = Vec::new();
+    let mut line = 0;
+    while line < task.len() {
+        if line > 0 && task[line..].starts_with(PROGRAM_HEAD) {
+            starts.push(line);
+        }
+        line = match task[line..].iter().position(|byte| *byte == b'\n') {
+            Some(end) => line + end + 1,
+            None => task.len(),
+        };
+    }
+    let mut programs = Vec::with_capacity(starts.len() + 1);
+    let mut from = 0;
+    for start in starts.into_iter().chain([task.len()]) {
+        programs.push(&task[from..start]);
+        from = start;
+    }
+    programs
+}
+/// The most programs in one task: one for each side of the head.
+const MAX_PROGRAMS: usize = 2;
 pub const DESCRIPTION_FILENAME: &str = "describe.json";
 /// Local resource policy, not a machine storage limit.
 pub const MAX_LASER_TASK_BYTES: usize = crate::job::MAX_PLANAR_JOB_BYTES;
@@ -104,15 +135,18 @@ pub struct LaserTaskEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LaserTaskDescription {
     pub task_total: u32,
-    pub task_list: [&'static str; 1],
+    pub task_list: Vec<&'static str>,
     pub t_0: LaserTaskEntry,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub t_1: Option<LaserTaskEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreparedTaskArchive {
     pub zip_bytes: Vec<u8>,
     pub description: LaserTaskDescription,
-    pub tool: TaskTool,
+    /// The tools it needs, in the order they work.
+    pub tools: Vec<TaskTool>,
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
 }
@@ -123,6 +157,8 @@ pub enum TaskArchiveError {
     EmptyTask,
     #[error("the task does not say which blade it needs")]
     UnknownTool,
+    #[error("the task needs tools that are not fitted together")]
+    ToolChange,
     #[error("laser task has {size} bytes; local limit is {maximum}")]
     TaskTooLarge { size: usize, maximum: usize },
     #[error("archive exceeds the local output limit")]
@@ -133,8 +169,8 @@ pub enum TaskArchiveError {
     ArchiveConstruction,
 }
 
-/// Preserve prepared task bytes without generating machine instructions; the
-/// task's tool (laser or hot foil pen) names its entry.
+/// Preserve prepared task bytes without generating machine instructions; each
+/// program's tool names its entry.
 /// The fixed timestamp/permissions are a local deterministic policy, not Studio metadata parity.
 pub fn build_single_task_archive(task: &[u8]) -> Result<PreparedTaskArchive, TaskArchiveError> {
     build_task_archive(task, None)
@@ -155,19 +191,37 @@ pub fn build_task_archive(
             maximum: MAX_LASER_TASK_BYTES,
         });
     }
-    let tool = match (TaskTool::of(task), blade) {
-        (Some(tool), None) => tool,
-        (None, Some(blade)) => blade.into(),
-        _ => return Err(TaskArchiveError::UnknownTool),
-    };
+    let programs = programs(task);
+    if programs.len() > MAX_PROGRAMS {
+        return Err(TaskArchiveError::ToolChange);
+    }
+    let mut unused_blade = blade;
+    let tools = (programs.iter())
+        .map(|program| match TaskTool::of(program) {
+            Some(tool) => Ok(tool),
+            None => (unused_blade.take())
+                .map(TaskTool::from)
+                .ok_or(TaskArchiveError::UnknownTool),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if unused_blade.is_some() {
+        return Err(TaskArchiveError::UnknownTool);
+    }
+    if let [first, second] = tools.as_slice()
+        && first.beside_carriage() == second.beside_carriage()
+    {
+        return Err(TaskArchiveError::ToolChange);
+    }
+    let mut entries = (tools.iter().zip(&programs)).map(|(tool, program)| LaserTaskEntry {
+        cycle_num: 1,
+        tool_type: tool.tool_type(),
+        file_name: tool.file_name(program),
+    });
     let description = LaserTaskDescription {
-        task_total: 1,
-        task_list: ["t_0"],
-        t_0: LaserTaskEntry {
-            cycle_num: 1,
-            tool_type: tool.tool_type(),
-            file_name: tool.file_name(task),
-        },
+        task_total: tools.len() as u32,
+        task_list: ["t_0", "t_1"][..tools.len()].to_vec(),
+        t_0: entries.next().ok_or(TaskArchiveError::EmptyTask)?,
+        t_1: entries.next(),
     };
     let description_bytes =
         serde_json::to_vec(&description).map_err(|_| TaskArchiveError::Serialization)?;
@@ -180,10 +234,12 @@ pub fn build_task_archive(
         .unix_permissions(0o644)
         .system(zip::System::Unix);
     let mut writer = ZipWriter::new(BoundedBuffer::new(MAX_ARCHIVE_BYTES));
-    writer
-        .start_file(tool.file_name(task), options)
-        .map_err(zip_error)?;
-    writer.write_all(task).map_err(io_error)?;
+    for (tool, program) in tools.iter().zip(&programs) {
+        writer
+            .start_file(tool.file_name(program), options)
+            .map_err(zip_error)?;
+        writer.write_all(program).map_err(io_error)?;
+    }
     writer
         .start_file(DESCRIPTION_FILENAME, options)
         .map_err(zip_error)?;
@@ -192,7 +248,7 @@ pub fn build_task_archive(
     Ok(PreparedTaskArchive {
         zip_bytes,
         description,
-        tool,
+        tools,
         machine_sequence_verified: false,
         device_acceptance_verified: false,
     })
@@ -275,6 +331,70 @@ impl Seek for BoundedBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One program for the tool that `select` chooses.
+    fn program(select: &str) -> String {
+        format!("# M1 LITE HEAD\nG90\n{select}\nG1 X1 Y1\nM6\n")
+    }
+
+    #[test]
+    fn two_tools_fitted_together_are_two_programs_in_the_order_they_run() {
+        use std::io::Read;
+        let (laser, blade) = (program("M4010 S1"), program("M4010 S4"));
+        for order in [[&laser, &blade], [&blade, &laser]] {
+            let archive =
+                build_single_task_archive(order.map(String::as_str).concat().as_bytes()).unwrap();
+            let description = serde_json::to_value(&archive.description).unwrap();
+            assert_eq!(description["task_total"], 2);
+            assert_eq!(description["task_list"], serde_json::json!(["t_0", "t_1"]));
+            let mut zip = zip::ZipArchive::new(io::Cursor::new(&archive.zip_bytes)).unwrap();
+            for (entry, program) in ["t_0", "t_1"].into_iter().zip(order) {
+                let name = description[entry]["file_name"].as_str().unwrap();
+                let mut text = String::new();
+                (zip.by_name(name).unwrap().read_to_string(&mut text)).unwrap();
+                assert_eq!(&text, program);
+            }
+        }
+        // One tool keeps the single entry it always had.
+        let one = build_single_task_archive(laser.as_bytes()).unwrap();
+        let description = serde_json::to_value(&one.description).unwrap();
+        assert!(description.get("t_1").is_none());
+    }
+
+    #[test]
+    fn tools_that_share_a_place_are_refused_in_one_task() {
+        let [laser, blade, pen, carriage] =
+            ["M4010 S1", "M4010 S4", "M4010 S7", "M4010 S5"].map(program);
+        let build = |programs: &[&String], carriage| {
+            let task: String = programs.iter().map(|p| p.as_str()).collect();
+            build_task_archive(task.as_bytes(), carriage).map(|archive| archive.tools)
+        };
+        let cutting = Some(CarriageBlade::Cutting);
+        assert_eq!(
+            build(&[&blade, &pen], None),
+            Err(TaskArchiveError::ToolChange)
+        );
+        assert_eq!(
+            build(&[&laser, &carriage], cutting),
+            Err(TaskArchiveError::ToolChange)
+        );
+        assert_eq!(
+            build(&[&laser, &blade, &laser], None),
+            Err(TaskArchiveError::ToolChange)
+        );
+        assert_eq!(
+            build(&[&carriage, &blade], cutting),
+            Ok(vec![TaskTool::CuttingBlade, TaskTool::FineBlade])
+        );
+        assert_eq!(
+            build(&[&laser], cutting),
+            Err(TaskArchiveError::UnknownTool)
+        );
+        assert_eq!(
+            build(&[&carriage], None),
+            Err(TaskArchiveError::UnknownTool)
+        );
+    }
     #[test]
     fn final_directory_writes_cannot_bypass_output_cap() {
         let mut writer = ZipWriter::new(BoundedBuffer::new(64));

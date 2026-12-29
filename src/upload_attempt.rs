@@ -216,7 +216,7 @@ impl PreparedUpload {
 
     /// The blade this job needs in the multi-function carriage.
     pub(crate) fn carriage_blade(&self) -> Option<crate::carriage_blade::CarriageBlade> {
-        self.archive.tool.carriage_blade()
+        (self.archive.tools.iter()).find_map(|tool| tool.carriage_blade())
     }
 
     pub(crate) fn modelled_processing_duration_ms(&self) -> Option<u64> {

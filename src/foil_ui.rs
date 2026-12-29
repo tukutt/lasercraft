@@ -11,7 +11,7 @@ use lasercraft::material_context::{
 impl Studio {
     /// The selection's Foil settings when the pen transfers every selected object.
     pub(super) fn active_foil(&self) -> Option<FoilSettings> {
-        if self.document.tool != SheetTool::HotFoilPen {
+        if self.selection_tool() != Some(SheetTool::HotFoilPen) {
             return None;
         }
         let ids = lasercraft::controller::resolve_target_leaf_ids(
@@ -40,7 +40,7 @@ impl Studio {
         self.patch_tool_settings(command);
     }
 
-    /// Send one settings edit of the sheet's tool.
+    /// Send one settings edit of a layer's tool.
     pub(super) fn patch_tool_settings(&mut self, command: cmd::Command) {
         if self.editor_settings_pending() || self.queued_history.is_some() {
             self.message =

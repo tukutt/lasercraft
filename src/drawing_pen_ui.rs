@@ -9,7 +9,7 @@ use lasercraft::material_context::{
 impl Studio {
     /// The selection's pen settings when the pen draws every selected object.
     pub(super) fn active_pen(&self) -> Option<PenSettings> {
-        if self.document.tool != SheetTool::Pen {
+        if self.selection_tool() != Some(SheetTool::Pen) {
             return None;
         }
         let ids = lasercraft::controller::resolve_target_leaf_ids(

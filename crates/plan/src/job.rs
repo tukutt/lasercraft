@@ -252,6 +252,16 @@ pub enum PlanarJobError {
         "The lines are too detailed for Shared edges once (object #{object_id}). Turn it off or simplify the artwork."
     )]
     SharedEdgesTooDetailed { object_id: u64 },
+    /// The machine can't change tools inside a job.
+    #[error(
+        "The tools of this design need {steps} jobs, one after the other. Turn Output off for the layers of the other tools, run the job, then do the next ones without moving the material."
+    )]
+    ToolChange { steps: usize },
+    /// The laser would burn the mat that a blade's material lies on.
+    #[error(
+        "The laser can't be used on the electrostatic mat. Turn the mat off and use a cutting mat, or give the laser layers another tool."
+    )]
+    LaserOnElectrostaticMat,
     /// The other tools follow lines; images are laser work.
     #[error(
         "Images need the laser (object #{object_id}). Turn off its output, or choose the Laser tool."
@@ -548,7 +558,41 @@ pub(crate) fn render_automatic_planar_job(
     prepare_planar_job_with_context(document, context, false, Some(prepared))
 }
 
+/// One step of a design: a program for each tool that is fitted for it, one
+/// after the other. A design that needs a change of tool is prepared a step at
+/// a time, see [`Document::tool_steps`].
 fn prepare_planar_job_with_context(
+    document: &Document,
+    context: PlanarJobContext,
+    ordinary: bool,
+    automatic: Option<crate::prepared_processing::PreparedDocument>,
+) -> Result<PreparedPlanarJob, PlanarJobError> {
+    if document.electrostatic_mat && document.laser_over_mat() {
+        return Err(PlanarJobError::LaserOnElectrostaticMat);
+    }
+    let steps = document.tool_steps();
+    if steps.len() > 1 {
+        return Err(PlanarJobError::ToolChange { steps: steps.len() });
+    }
+    let runs = steps
+        .into_iter()
+        .next()
+        .map_or(Vec::new(), |step| step.runs);
+    if runs.len() < 2 {
+        return prepare_one_tool(document, context, ordinary, automatic);
+    }
+    let mut jobs = runs.iter().map(|run| {
+        let only = document.for_runs(std::slice::from_ref(run));
+        prepare_one_tool(&only, context, ordinary, None)
+    });
+    let mut all = jobs.next().ok_or(PlanarJobError::EmptyDocument)??;
+    for job in jobs {
+        all.follow_with(job?)?;
+    }
+    Ok(all)
+}
+
+fn prepare_one_tool(
     document: &Document,
     context: PlanarJobContext,
     ordinary: bool,
@@ -617,14 +661,18 @@ fn prepare_expanded_job(
     ordinary: bool,
     automatic: Option<crate::prepared_processing::PreparedDocument>,
 ) -> Result<PreparedPlanarJob, PlanarJobError> {
-    if let Some(job) = crate::foil::prepare_foil_job(document, &context)? {
-        return Ok(job);
-    }
-    if let Some(job) = crate::blade::prepare_blade_job(document, &context)? {
-        return Ok(job);
-    }
-    if let Some(job) = crate::carriage_blade::prepare_carriage_blade_job(document, &context)? {
-        return Ok(job);
+    use lasercraft_model::tool::Tool;
+    let tool = (document.tool_runs().first()).map_or(Tool::Laser, |run| run.tool);
+    match (crate::carriage_blade::CarriageBlade::of(tool), tool) {
+        (Some(blade), _) => {
+            return crate::carriage_blade::prepare_carriage_blade_job(document, &context, blade);
+        }
+        (None, Tool::Pen | Tool::HotFoilPen) => {
+            return crate::foil::prepare_foil_job(document, &context, tool);
+        }
+        (None, Tool::FineBlade) => return crate::blade::prepare_blade_job(document, &context),
+        // Everything below is the laser's, which its compilers check again.
+        (None, _) => {}
     }
     if document.processing_ordering == crate::model::ProcessingDocumentOrdering::AutoContainedNearby
         && automatic.is_none()
@@ -923,6 +971,35 @@ fn prepare_expanded_job(
     })
 }
 
+impl PreparedPlanarJob {
+    /// Append the program of the other tool fitted for the same step. Each
+    /// program stays complete, with its own head and tail.
+    fn follow_with(&mut self, next: Self) -> Result<(), PlanarJobError> {
+        let mut lines = MotionLines {
+            metadata: std::mem::take(&mut self.motion_line_metadata),
+            ..MotionLines::default()
+        };
+        lines.append(&mut self.gcode, &next.gcode, &next.motion_line_metadata)?;
+        self.motion_line_metadata = lines.metadata;
+        if next.context.profile.carriage_blade().is_some() {
+            self.context = next.context;
+        }
+        let (all, more) = (&mut self.processing, next.processing);
+        // Only the laser's program has items and a plan, so one side is empty.
+        if all.items.is_empty() {
+            all.items = more.items;
+            all.repeat_order = more.repeat_order;
+            all.vector_execution_plan = more.vector_execution_plan;
+            all.vector_plan_qualification = more.vector_plan_qualification;
+        }
+        all.total_outline_length_mm += more.total_outline_length_mm;
+        all.total_processing_length_mm += more.total_processing_length_mm;
+        self.shared_edges_mm += next.shared_edges_mm;
+        self.lead_crossings.extend(next.lead_crossings);
+        Ok(())
+    }
+}
+
 impl PlanarJobError {
     /// Names the object itself, not the copy one of its operations runs on.
     fn for_object(mut self) -> Self {
@@ -952,6 +1029,8 @@ impl ErrorCode for PlanarJobError {
             Self::KerfTooLarge { .. } => "job_kerf_too_large",
             Self::SharedEdgesTooDetailed { .. } => "job_shared_edges_too_detailed",
             Self::FocusOutOfRange { .. } => "job_focus_out_of_range",
+            Self::ToolChange { .. } => "job_needs_tool_change",
+            Self::LaserOnElectrostaticMat => "job_laser_on_electrostatic_mat",
             Self::ImageNeedsLaser { .. } => "job_image_needs_laser",
             Self::MixedFoilTips => "job_foil_mixed_tips",
             Self::Foil { .. } => "job_foil_invalid",

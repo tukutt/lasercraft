@@ -1,17 +1,49 @@
-//! The Tool row in Properties: what the active sheet is made with.
+//! The Tool row of the Layer tab: what the selected layer is made with.
 use super::*;
 
 impl Studio {
-    pub(super) fn set_sheet_tool(&mut self, tool: SheetTool, electrostatic_mat: Option<bool>) {
+    /// The tool of the selected objects, if they share one.
+    pub(super) fn selection_tool(&self) -> Option<SheetTool> {
+        let ids = lasercraft::controller::resolve_target_leaf_ids(
+            &self.document,
+            &self.selection.observed.targets,
+        )
+        .ok()?;
+        self.document.common_tool(&ids)
+    }
+
+    pub(super) fn uses_blade(&self) -> bool {
+        (self.document.tool_runs().iter()).any(|run| run.tool.is_blade())
+    }
+
+    /// Whether the job starts with a tool that needs the measured Distance.
+    pub(super) fn needs_distance(&self) -> bool {
+        (self.document.tool_steps().first()).is_none_or(|step| step.carriage_tool().is_none())
+    }
+
+    pub(super) fn set_electrostatic_mat(&mut self, on: bool) {
+        self.submit_tool(cmd::SetToolArgs {
+            tool: None,
+            layer: None,
+            electrostatic_mat: Some(on),
+        });
+    }
+
+    fn set_layer_tool(&mut self, layer: u8, tool: SheetTool) {
+        self.submit_tool(cmd::SetToolArgs {
+            tool: Some(tool),
+            layer: Some(layer),
+            electrostatic_mat: None,
+        });
+    }
+
+    fn submit_tool(&mut self, args: cmd::SetToolArgs) {
         if self.editor_settings_pending() || self.queued_history.is_some() {
             self.message = Notice::info("Apply or reset pending settings before changing the tool");
             return;
         }
         let request = CommandRequest {
-            command: cmd::Command::SetTool(cmd::SetToolArgs {
-                tool,
-                electrostatic_mat,
-            }),
+            command: cmd::Command::SetTool(args),
             expected_document_id: Some(self.metadata.document_id.clone()),
             expected_revision: Some(self.metadata.revision),
             discard_document_id: None,
@@ -28,7 +60,10 @@ impl Studio {
         });
     }
 
-    pub(super) fn tool_row(&self, cx: &mut Context<Self>) -> Div {
+    /// None unless the selection is on one layer; images are laser work.
+    pub(super) fn tool_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let layer = self.selection_layer()?;
+        let current = self.document.layer_tool(layer);
         let mut choices = div()
             .w_full()
             .flex()
@@ -36,7 +71,7 @@ impl Studio {
             .bg(rgb(palette().raised))
             .rounded(px(6.));
         for (i, tool) in SheetTool::ALL.into_iter().enumerate() {
-            let selected = tool == self.document.tool;
+            let selected = tool == current;
             choices = choices.child(
                 div()
                     .id(SharedString::from(format!("tool-{i}")))
@@ -68,7 +103,7 @@ impl Studio {
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                             if !selected {
-                                this.set_sheet_tool(tool, None);
+                                this.set_layer_tool(layer, tool);
                             }
                             cx.stop_propagation();
                             cx.notify();
@@ -76,16 +111,19 @@ impl Studio {
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !selected {
-                            this.set_sheet_tool(tool, None);
+                            this.set_layer_tool(layer, tool);
                         }
                         cx.notify();
                     })),
             );
         }
-        div()
-            .px(px(16.))
-            .py(px(6.))
-            .text_size(px(11.))
-            .child(choices)
+        Some(
+            div()
+                .debug_selector(|| "layer-tool".into())
+                .px(px(16.))
+                .py(px(6.))
+                .text_size(px(11.))
+                .child(choices),
+        )
     }
 }

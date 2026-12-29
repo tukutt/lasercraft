@@ -17,6 +17,7 @@ pub struct LayerRow {
     pub layer: u8,
     /// Its name, or "Layer 3".
     pub title: String,
+    pub tool: Tool,
     pub operation: VectorOperation,
     /// The active operation's main settings, such as "50% · 75 mm/s".
     pub summary: String,
@@ -58,7 +59,7 @@ fn operation_rows(tool: Tool, row: &CutListRow) -> Vec<OperationRow> {
 pub fn operations(document: &Document, layer: u8) -> Vec<OperationRow> {
     (document.cut_list().iter())
         .find(|row| row.layer == layer)
-        .map(|row| operation_rows(document.tool, row))
+        .map(|row| operation_rows(row.tool, row))
         .unwrap_or_default()
 }
 
@@ -157,13 +158,14 @@ pub fn view(document: &Document, targets: &[SelectionTarget]) -> LayersView {
         .map(|(index, row)| LayerRow {
             layer: row.layer,
             title: document.layer_title(row.layer),
-            operation: document.tool_operation(row.settings.active_operation),
-            summary: summary(document.tool, &row.settings),
+            tool: row.tool,
+            operation: row.tool.operation(row.settings.active_operation),
+            summary: summary(row.tool, &row.settings),
             output: row.output,
-            operations: if row.more.is_empty() || !document.tool.is_laser() {
+            operations: if row.more.is_empty() || !row.tool.is_laser() {
                 Vec::new()
             } else {
-                operation_rows(document.tool, row)
+                operation_rows(row.tool, row)
             },
             selected: selected == Some(row.layer),
             up: index.checked_sub(1),

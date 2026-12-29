@@ -1,5 +1,5 @@
 //! The finished piece of whole projects: geometry that adds up, in time.
-use lasercraft::finished_piece::{FinishedPiece, FinishedPieceError, PartKind};
+use lasercraft::finished_piece::{FinishedPiece, PartKind};
 use lasercraft::model::Point;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -38,7 +38,6 @@ fn the_example_projects_have_a_finished_piece() {
             let name = format!("{} sheet {}", path.display(), index + 1);
             let piece = match piece {
                 Ok(piece) => piece,
-                Err(FinishedPieceError::OtherTool) => continue,
                 Err(error) => panic!("{name}: {error}"),
             };
             println!(

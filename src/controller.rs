@@ -3753,7 +3753,7 @@ impl Controller {
         {
             return Err(DocumentError::OutputDisabled.into());
         }
-        self.document.require_laser()?;
+        self.document.require_laser_objects(&[id])?;
         self.document
             .vector_assignment(id)?
             .active_operation
@@ -6505,42 +6505,19 @@ impl Controller {
             .map_err(|e| CompositionError::validation(e.to_string()))?;
         self.commit_setup_edit(next)
     }
-    /// Choose the sheet's tool. Objects keep their laser operation and every
-    /// tool's settings; open paths can't be foil-filled, so they get Line.
+    /// Choose the tool of one layer, or of every layer in use. Objects keep
+    /// their laser operation and every tool's settings.
     pub fn set_tool(
         &mut self,
-        tool: crate::tool::Tool,
+        layer: Option<u8>,
+        tool: Option<crate::tool::Tool>,
         electrostatic_mat: Option<bool>,
     ) -> Result<bool, CompositionError> {
-        use crate::material_context::{FoilStyle, ProfileOrigin};
         self.composition_edit()?;
         let mut next = self.document().clone();
-        next.tool = tool;
         next.electrostatic_mat = electrostatic_mat.unwrap_or(next.electrostatic_mat);
-        if matches!(tool, crate::tool::Tool::HotFoilPen | crate::tool::Tool::Pen) {
-            for binding in &mut next.processing_settings {
-                let foil = tool == crate::tool::Tool::HotFoilPen;
-                let style = if foil {
-                    binding.foil.settings.style
-                } else {
-                    binding.pen.settings.style
-                };
-                if style == FoilStyle::Fill
-                    && next.shapes.iter().any(|shape| {
-                        shape.id() == binding.shape_id
-                            && crate::engraving_geometry::shape_geometry(shape)
-                                .is_ok_and(|geometry| !geometry.fill_eligible)
-                    })
-                {
-                    if foil {
-                        binding.foil.settings.style = FoilStyle::Line;
-                        binding.foil.origin = ProfileOrigin::Custom;
-                    } else {
-                        binding.pen.settings.style = FoilStyle::Line;
-                        binding.pen.origin = ProfileOrigin::Custom;
-                    }
-                }
-            }
+        if let Some(tool) = tool {
+            next.set_layer_tool(layer, tool)?;
         }
         self.commit_setup_edit(next)
     }
@@ -7814,7 +7791,7 @@ impl Controller {
         self.check_composition_selection(targets, expected_selection_epoch)?;
         let ids = composition::resolve_targets(self.document(), targets)?;
         let mut next = self.document().clone();
-        if ids.is_empty() || next.tool != crate::tool::Tool::Pen {
+        if next.common_tool(&ids) != Some(crate::tool::Tool::Pen) {
             return Err(CompositionError::validation("Select objects the pen draws"));
         }
         for id in ids {
@@ -7862,12 +7839,11 @@ impl Controller {
         self.check_composition_selection(targets, expected_selection_epoch)?;
         let ids = composition::resolve_targets(self.document(), targets)?;
         let mut next = self.document().clone();
-        let tool = next.tool;
-        if ids.is_empty() || !tool.is_blade() {
+        let Some(tool) = next.common_tool(&ids).filter(|tool| tool.is_blade()) else {
             return Err(CompositionError::validation(
                 "Select objects the blade cuts",
             ));
-        }
+        };
         for id in ids {
             let binding = next
                 .processing_settings
@@ -7910,7 +7886,7 @@ impl Controller {
             return Err(CompositionError::validation("Select Foil objects"));
         }
         let mut next = self.document().clone();
-        let pen = next.tool == crate::tool::Tool::HotFoilPen;
+        let pen = next.common_tool(&ids) == Some(crate::tool::Tool::HotFoilPen);
         for id in ids {
             let open = !crate::engraving_geometry::shape_geometry(
                 next.shapes
@@ -8176,7 +8152,7 @@ impl Controller {
                 "Select artwork to copy processing settings",
             ));
         }
-        self.document().require_laser()?;
+        self.document().require_laser_objects(&ids)?;
         let context = crate::processing_clipboard::Compatibility::capture(self.document())?;
         let mut payload = None;
         for id in ids {

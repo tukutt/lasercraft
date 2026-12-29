@@ -30,17 +30,24 @@ impl Controller {
         link.now(&recipes, self.material_catalogue(), self.laser_module())
     }
 
-    /// The library's settings for the sheet's blade on the sheet's material.
-    pub fn material_blade_settings(&self) -> Vec<crate::material_context::BladeSettings> {
+    /// The library's settings for each blade the layers use, on the sheet's
+    /// material.
+    pub fn material_blade_settings(
+        &self,
+    ) -> Vec<(crate::tool::Tool, crate::material_context::BladeSettings)> {
         let document = self.document();
-        if !document.tool.is_blade() {
-            return Vec::new();
-        }
+        let blades = (crate::tool::Tool::ALL.into_iter())
+            .filter(|tool| tool.is_blade() && document.layers.iter().any(|e| e.tool == *tool));
         let material = (document.material_contexts.first())
             .and_then(|context| context.material.as_ref())
             .map(|material| material.id);
         match (material, self.material_catalogue()) {
-            (Some(id), Some((catalogue, _))) => catalogue.blade_settings(id, document.tool),
+            (Some(id), Some((catalogue, _))) => blades
+                .flat_map(|blade| {
+                    let offered = catalogue.blade_settings(id, blade);
+                    offered.into_iter().map(move |settings| (blade, settings))
+                })
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -60,7 +67,7 @@ impl Controller {
     /// module. Only ever on request; one undo step.
     pub fn update_layer_material(&mut self, layer: u8) -> Result<bool, CompositionError> {
         self.composition_edit()?;
-        self.document().require_laser()?;
+        self.document().require_laser_layer(layer)?;
         validate_layer_number(layer)?;
         let link = self.layer_link(layer)?;
         let now = self.material_now(&link).ok_or_else(|| {
@@ -114,16 +121,19 @@ impl Controller {
         let mut runs_list = false;
         if settings.is_none() {
             let default = self.layer_default(layer).map(|default| default.entry());
-            let (list, output) = next.list_for_new_colour(&ids, default.is_some())?;
+            let (list, tool, output) = next.list_for_new_colour(&ids, default.is_some())?;
             runs_list = list.is_some();
             let entry = default.or_else(|| list.map(|list| list.on_colour(layer)));
             settings = entry.as_ref().map(|entry| entry.settings.clone());
             let first = (next.processing_settings.iter()).find(|a| ids.contains(&a.shape_id));
             let entry =
                 entry.or_else(|| first.map(|a| Layer::with_operations(layer, a, true, vec![])));
-            if let Some(entry) = entry.filter(|entry| !entry.more.is_empty() || !output) {
+            if let Some(entry) =
+                entry.filter(|entry| !entry.more.is_empty() || !output || !tool.is_laser())
+            {
                 next.layers.push(Layer {
                     output,
+                    tool,
                     name: None,
                     ..entry
                 });
@@ -184,7 +194,7 @@ impl Controller {
         layer: u8,
         operation: crate::material_context::VectorOperation,
     ) -> Result<bool, CompositionError> {
-        self.edit_layer_operations(|next| next.add_layer_operation(layer, operation))
+        self.edit_layer_operations(layer, |next| next.add_layer_operation(layer, operation))
     }
 
     /// Remove a layer's operation `number`, 1 first.
@@ -193,7 +203,7 @@ impl Controller {
         layer: u8,
         number: usize,
     ) -> Result<bool, CompositionError> {
-        self.edit_layer_operations(|next| next.remove_layer_operation(layer, number))
+        self.edit_layer_operations(layer, |next| next.remove_layer_operation(layer, number))
     }
 
     /// Move a layer's operation `number` to place `to`, 1 first.
@@ -203,15 +213,16 @@ impl Controller {
         number: usize,
         to: usize,
     ) -> Result<bool, CompositionError> {
-        self.edit_layer_operations(|next| next.move_layer_operation(layer, number, to))
+        self.edit_layer_operations(layer, |next| next.move_layer_operation(layer, number, to))
     }
 
     fn edit_layer_operations(
         &mut self,
+        layer: u8,
         edit: impl FnOnce(&mut Document) -> Result<(), DocumentError>,
     ) -> Result<bool, CompositionError> {
         self.composition_edit()?;
-        self.document().require_laser()?;
+        self.document().require_laser_layer(layer)?;
         let mut next = self.document().clone();
         next.list_layers();
         edit(&mut next)?;

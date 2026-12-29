@@ -63,7 +63,7 @@ impl Pressed {
             passes: s.passes,
         })
     }
-    /// The settings of the pen this sheet uses.
+    /// The settings of the pen the object's layer uses.
     fn of(tool: Tool, binding: &VectorAssignment) -> Result<Self, PlanarJobError> {
         let object_id = binding.shape_id;
         if tool == Tool::Pen {
@@ -392,20 +392,16 @@ pub(crate) fn round3(value: f64) -> f64 {
     (value * 1000.).round() / 1000.
 }
 
-/// Whether the document's output uses another tool than the laser.
+/// Whether some of the document's output uses another tool than the laser.
 pub fn uses_accessory(document: &Document) -> bool {
-    !document.tool.is_laser()
-        && document
-            .output_shapes(crate::output::OutputScope::PRIMARY)
-            .next()
-            .is_some()
+    (document.tool_runs().iter()).any(|run| !run.tool.is_laser())
 }
 
 /// Lines a tool follows on one object.
 pub type ToolPaths = (u64, Vec<FoilStroke>);
 
 /// The lines another tool than the laser follows on each output object, in job
-/// order and document millimetres. Empty for a laser sheet.
+/// order and document millimetres. Laser layers are left out.
 pub fn accessory_paths(document: &Document) -> Result<Vec<ToolPaths>, PlanarJobError> {
     if !uses_accessory(document) {
         return Ok(Vec::new());
@@ -416,6 +412,7 @@ pub fn accessory_paths(document: &Document) -> Result<Vec<ToolPaths>, PlanarJobE
     let document = &*masked;
     let mut shapes: Vec<&Shape> = document
         .output_shapes(crate::output::OutputScope::PRIMARY)
+        .filter(|shape| !document.shape_tool(shape.id()).is_laser())
         .collect();
     let rank = document.output_rank();
     shapes.sort_by_key(|shape| rank(shape.id()));
@@ -428,15 +425,15 @@ pub fn accessory_paths(document: &Document) -> Result<Vec<ToolPaths>, PlanarJobE
                 .iter()
                 .find(|binding| binding.shape_id == object_id)
                 .ok_or(PlanarJobError::ImageNeedsLaser { object_id })?;
-            let paths = if let Some(blade) = crate::carriage_blade::CarriageBlade::of(document.tool)
-            {
+            let tool = document.binding_tool(binding);
+            let paths = if let Some(blade) = crate::carriage_blade::CarriageBlade::of(tool) {
                 crate::carriage_blade::shape_paths(blade, shape)
                     .ok_or(PlanarJobError::Blade { object_id })?
-            } else if document.tool == Tool::FineBlade {
+            } else if tool == Tool::FineBlade {
                 crate::blade::shape_outlines(shape).ok_or(PlanarJobError::Blade { object_id })?
             } else {
-                pressed_strokes(shape, &Pressed::of(document.tool, binding)?)
-                    .map_err(|cause| stroke_error(document.tool, object_id, cause))?
+                pressed_strokes(shape, &Pressed::of(tool, binding)?)
+                    .map_err(|cause| stroke_error(tool, object_id, cause))?
             };
             Ok((object_id, paths))
         })
@@ -451,16 +448,13 @@ fn stroke_error(tool: Tool, object_id: u64, cause: FoilError) -> PlanarJobError 
     }
 }
 
-/// A hot foil pen or drawing pen job; `None` for another tool or without
-/// output. Images and two foil tips are refused.
+/// A job for the hot foil pen or the drawing pen, `tool`, which makes all of
+/// the output. Two foil tips are refused.
 pub(crate) fn prepare_foil_job(
     document: &Document,
     context: &PlanarJobContext,
-) -> Result<Option<PreparedPlanarJob>, PlanarJobError> {
-    let tool = document.tool;
-    if !matches!(tool, Tool::HotFoilPen | Tool::Pen) || !uses_accessory(document) {
-        return Ok(None);
-    }
+    tool: Tool,
+) -> Result<PreparedPlanarJob, PlanarJobError> {
     let foil: std::collections::HashMap<u64, _> = document
         .processing_settings
         .iter()
@@ -550,9 +544,7 @@ pub(crate) fn prepare_foil_job(
         }
     }
     gcode.push_str(crate::job::GENERAL_TAIL);
-    Ok(Some(accessory_job(
-        document, context, gcode, metadata, length,
-    )))
+    Ok(accessory_job(document, context, gcode, metadata, length))
 }
 
 /// Refuse a point outside the bed, or that takes the head off the machine:

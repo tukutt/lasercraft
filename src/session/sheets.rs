@@ -96,7 +96,7 @@ impl SessionState {
     /// A blade in the carriage needs no Distance; back on another tool, the
     /// laser's own comes back when the material is still the same.
     pub(super) fn settle_tool_distance(&mut self) {
-        let in_carriage = self.document.controller.document().tool.in_carriage();
+        let in_carriage = !super::job::needs_distance(self.document.controller.document());
         let stand_in = self.job.preparation_distance.not_needed();
         if in_carriage == stand_in {
             return;

@@ -1754,7 +1754,8 @@ pub struct Document {
     /// Arrays whose copies follow their source.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arrays: Vec<crate::live_arrays::LiveArray>,
-    /// The tool the whole sheet is made with.
+    /// The one tool of a sheet saved before layers chose theirs. Opening the
+    /// project gives it to every layer and leaves Laser here.
     #[serde(default, skip_serializing_if = "crate::tool::Tool::is_laser")]
     pub tool: crate::tool::Tool,
     /// The material lies on the electrostatic mat, which raises it. Only the
@@ -2306,6 +2307,7 @@ impl Document {
         let mut doc: Document =
             serde_json::from_slice(bytes).map_err(|e| format!("Invalid document JSON: {e}"))?;
         doc.processing_settings.sort_by_key(|a| a.shape_id);
+        doc.adopt_sheet_tool();
         if doc.shapes.len() > MAX_SHAPES || doc.groups.len() > MAX_GROUPS {
             return Err("Document shape/group resource limit reached".into());
         }

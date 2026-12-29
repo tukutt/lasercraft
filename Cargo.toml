@@ -69,6 +69,10 @@ name = "ten_watt_module"
 path = "tests/ten_watt_module.rs"
 
 [[test]]
+name = "mixed_tools"
+path = "tests/mixed_tools.rs"
+
+[[test]]
 name = "carriage_blades"
 path = "tests/carriage_blades.rs"
 

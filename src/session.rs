@@ -2421,6 +2421,7 @@ impl SessionHandle {
                 | Command::OrdinaryProcessEstimateStatus(_)
                 | Command::SetOrdinaryProcessContext(_)
                 | Command::PrepareOrdinaryProcess(_)
+                | Command::ConfirmLaserOverMat(_)
                 | Command::PrepareOrdinaryProcessAgain(_)
         ) {
             let result = (|| -> Result<Value, ActionError> {
@@ -2478,6 +2479,9 @@ impl SessionHandle {
                     }
                     self.prepare_ordinary_process_again(&attempt)
                         .map(|value| json!(value))
+                } else if let Command::ConfirmLaserOverMat(_) = &request.command {
+                    self.confirm_laser_over_mat(document_id, revision)
+                        .map(|()| json!({"confirmed":true}))
                 } else if let Command::PrepareOrdinaryProcess(args) = &request.command {
                     self.prepare_ordinary_process(
                         document_id,
@@ -3042,6 +3046,9 @@ pub const LASER_MODULE_REQUIRED_TEXT: &str = "This needs the laser, but another 
 /// Why a blade's work is refused while it is not in the carriage.
 pub const CUTTING_BLADE_REQUIRED_TEXT: &str = "This sheet needs the cutting blade. Fit it in the multi-function module, put the module in place of the laser, then connect again.";
 pub const ROTARY_BLADE_REQUIRED_TEXT: &str = "This sheet needs the rotary blade. Fit it in the multi-function module, put the module in place of the laser, then connect again.";
+
+/// What must be read before the laser works over a blade's mat.
+pub const LASER_OVER_MAT_TEXT: &str = "This design uses the laser and a blade. The laser can burn a cutting mat, and some mats give off harmful fumes. Use a mat its maker allows under a laser, or do the laser layers without the mat. Keep the extraction on and stay with the machine.";
 
 /// Why new work is refused after a connection was lost during a job.
 pub const JOB_NOT_CONFIRMED_TEXT: &str = "The connection was lost during a job, so the laser may still be running. Check the machine itself, then reconnect. New work can start once it reports that it is idle.";

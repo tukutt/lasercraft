@@ -1113,7 +1113,7 @@ impl RetainedInstructionSession {
 
     pub(super) fn vendor_process_preflight(
         &mut self,
-        tool: TaskTool,
+        tools: &[TaskTool],
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
     ) -> Result<(), ProcessPreflightError> {
@@ -1125,14 +1125,15 @@ impl RetainedInstructionSession {
         if !reset_clear(&get(Command::ResetInterrupt, "reset_interrupt")?)? {
             return Err(ProcessPreflightError::Refused("homing_interrupted"));
         }
-        self.vendor_interlock_preflight(tool, revoked, authorize)
+        self.vendor_interlock_preflight(tools, revoked, authorize)
     }
 
     /// Fresh reads of the key, lid gap, support, head, homing and extraction
-    /// that every physical job needs, attended or not.
+    /// that every physical job needs, attended or not. Every one of `tools`
+    /// must be fitted.
     pub(super) fn vendor_interlock_preflight(
         &mut self,
-        tool: TaskTool,
+        tools: &[TaskTool],
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
     ) -> Result<(), ProcessPreflightError> {
@@ -1151,7 +1152,7 @@ impl RetainedInstructionSession {
         let extraction = get(Command::SmokingFan, "smoking_fan")?;
         let key_on = on(&key, "state")?;
         let gap_on = on(&gap, "state")?;
-        let blade = tool.carriage_blade();
+        let blade = tools.iter().find_map(|tool| tool.carriage_blade());
         self.require_module(&head, blade, revoked, authorize)?;
         // The blades need the baseplate under the material; on the riser it
         // would lie out of their reach.
@@ -1164,12 +1165,14 @@ impl RetainedInstructionSession {
         if !head_ok && ready_laser_power_w(&head)?.is_some() {
             return Err(ProcessPreflightError::Refused("module_changed"));
         }
-        if head_ok && !tool_fitted(&head, tool)? {
-            return Err(ProcessPreflightError::Refused(match tool {
-                TaskTool::FineBlade => "fine_blade_not_fitted",
-                TaskTool::Pen => "pen_not_fitted",
-                _ => "foil_pen_not_fitted",
-            }));
+        for tool in tools {
+            if head_ok && !tool_fitted(&head, *tool)? {
+                return Err(ProcessPreflightError::Refused(match tool {
+                    TaskTool::FineBlade => "fine_blade_not_fitted",
+                    TaskTool::Pen => "pen_not_fitted",
+                    _ => "foil_pen_not_fitted",
+                }));
+            }
         }
         let homing = homing["state"]
             .as_u64()

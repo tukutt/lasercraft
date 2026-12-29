@@ -164,10 +164,7 @@ impl Studio {
                     t!(
                         "{a} · {b} · {c} objects",
                         a = self.document.layer_title(row.layer),
-                        b = self
-                            .document
-                            .tool
-                            .operation_label(row.settings.active_operation),
+                        b = row.tool.operation_label(row.settings.active_operation),
                         c = row.objects
                     ),
                 )
