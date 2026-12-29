@@ -177,6 +177,10 @@ impl Document {
         for entry in &mut self.layers {
             if layer.is_none_or(|layer| layer == entry.layer) {
                 entry.tool = tool;
+                if !tool.is_laser() {
+                    // The one switch it has now says what it does.
+                    entry.output &= entry.any_operation_on();
+                }
                 found = true;
             }
         }
