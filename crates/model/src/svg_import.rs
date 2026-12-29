@@ -1354,7 +1354,7 @@ pub(crate) fn contour_leaves(
             false,
             &mut output,
         )
-        .and_then(|()| match output.pop() {
+        .and_then(|_| match output.pop() {
             Some(ParsedPath::Straight(points)) => {
                 let points_mm = points
                     .into_iter()
@@ -2113,6 +2113,8 @@ fn parse_design_leaf(
         b"polyline" | b"polygon" => {
             let polygon = name == b"polygon";
             let mut points = parse_svg_points(attrs.get("points").ok_or(SvgImportError::Invalid)?)?;
+            // Repeated points add no line.
+            points.dedup();
             if polygon {
                 if points.len() > 1 && points.first() == points.last() {
                     points.pop();
@@ -2523,7 +2525,8 @@ fn spans_area(points: &[Point]) -> bool {
 }
 
 /// Emit one contour. A `filled` contour that spans an area renders closed, so its
-/// closing edge is added; stroke-only contours stay open.
+/// closing edge is added; stroke-only contours stay open. Returns false for a
+/// contour that draws nothing, such as a lone point: other contours still count.
 fn finish_contour(
     points: &mut Vec<Point>,
     segments: &mut Vec<CurveSegment>,
@@ -2531,14 +2534,11 @@ fn finish_contour(
     saw_omitted_arc: bool,
     filled: bool,
     output: &mut Vec<ParsedPath>,
-) -> Result<(), SvgImportError> {
+) -> Result<bool, SvgImportError> {
     if points.len() < 2 {
-        if points.len() == 1 && saw_omitted_arc {
-            points.clear();
-            segments.clear();
-            return Ok(());
-        }
-        return Err(SvgImportError::Invalid);
+        points.clear();
+        segments.clear();
+        return Ok(saw_omitted_arc);
     }
     if filled && points.first() != points.last() && (curved || spans_area(points)) {
         segments.push(CurveSegment::Line { to: points[0] });
@@ -2582,7 +2582,13 @@ fn finish_contour(
         output.push(ParsedPath::Curve(geometry));
     } else {
         if closed && !spans_area(&points[..points.len() - 1]) {
-            return Err(SvgImportError::Invalid);
+            // A line there and back: nothing to fill, one line to stroke.
+            if filled {
+                points.clear();
+                segments.clear();
+                return Ok(false);
+            }
+            points.pop();
         }
         if points.len() > MAX_POINTS {
             return Err(SvgImportError::TooLarge);
@@ -2594,7 +2600,7 @@ fn finish_contour(
     if output.len() > MAX_CANDIDATES {
         return Err(SvgImportError::TooLarge);
     }
-    Ok(())
+    Ok(true)
 }
 fn curve_import_error(error: curves::CurveError) -> SvgImportError {
     match error {
@@ -2753,6 +2759,7 @@ fn parse_path_data(input: &str, filled: bool) -> Result<Vec<ParsedPath>, SvgImpo
     let mut current = Point { x: 0.0, y: 0.0 };
     let mut curved = false;
     let mut saw_omitted_arc = false;
+    let mut nothing_drawn = false;
     let mut previous_cubic_control2 = None;
     let mut previous_quadratic_control = None;
     while index < tokens.len() {
@@ -2760,16 +2767,15 @@ fn parse_path_data(input: &str, filled: bool) -> Result<Vec<ParsedPath>, SvgImpo
             command = Some(letter);
             index += 1;
             if matches!(letter, 'Z' | 'z') {
-                if points.len() < 2 && !saw_omitted_arc {
+                let Some(&start) = points.first() else {
                     return Err(SvgImportError::Invalid);
-                }
-                let start = points[0];
+                };
                 if points.len() > 1 && points.last() != Some(&start) {
                     segments.push(CurveSegment::Line { to: start });
                     points.push(start);
                 }
                 current = start;
-                finish_contour(
+                nothing_drawn |= !finish_contour(
                     &mut points,
                     &mut segments,
                     curved,
@@ -2785,7 +2791,7 @@ fn parse_path_data(input: &str, filled: bool) -> Result<Vec<ParsedPath>, SvgImpo
                 continue;
             }
             if matches!(letter, 'M' | 'm') && !points.is_empty() {
-                finish_contour(
+                nothing_drawn |= !finish_contour(
                     &mut points,
                     &mut segments,
                     curved,
@@ -2920,11 +2926,12 @@ fn parse_path_data(input: &str, filled: bool) -> Result<Vec<ParsedPath>, SvgImpo
                 previous_quadratic_control = None;
             }
         }
-        if !next.x.is_finite()
-            || !next.y.is_finite()
-            || (matches!(segment, CurveSegment::Line { .. }) && points.last() == Some(&next))
-        {
+        if !next.x.is_finite() || !next.y.is_finite() {
             return Err(SvgImportError::Invalid);
+        }
+        // Drawing apps leave lines of no length behind; they draw nothing.
+        if matches!(segment, CurveSegment::Line { .. }) && points.last() == Some(&next) {
+            continue;
         }
         if !points.is_empty() {
             segments.push(segment);
@@ -2939,7 +2946,7 @@ fn parse_path_data(input: &str, filled: bool) -> Result<Vec<ParsedPath>, SvgImpo
         }
     }
     if !points.is_empty() {
-        finish_contour(
+        nothing_drawn |= !finish_contour(
             &mut points,
             &mut segments,
             curved,
@@ -2948,7 +2955,7 @@ fn parse_path_data(input: &str, filled: bool) -> Result<Vec<ParsedPath>, SvgImpo
             &mut output,
         )?;
     }
-    if output.is_empty() && tokens.is_empty() {
+    if output.is_empty() && (nothing_drawn || tokens.is_empty()) {
         return Err(SvgImportError::Invalid);
     }
     Ok(output)
@@ -3087,7 +3094,17 @@ mod design_tests {
     #[test]
     fn straight_commands_and_open_flat_path_are_supported() {
         let candidate = parse_svg_design(svg(r#"<path d="M20,25 H30 v5 M40 40"/>"#).as_bytes());
-        assert_eq!(candidate, Err(SvgImportError::Empty));
+        // The lone point at the end draws nothing; the lines before it count.
+        assert_eq!(
+            candidate.unwrap().leaves,
+            [SvgGeometry::Path {
+                points_mm: vec![
+                    Point { x: 20.0, y: 10.0 },
+                    Point { x: 40.0, y: 10.0 },
+                    Point { x: 40.0, y: 20.0 }
+                ]
+            }]
+        );
         let candidate =
             parse_svg_design(svg(r#"<path d="M20,25 H30 v5 h-10"/>"#).as_bytes()).unwrap();
         assert_eq!(
@@ -3189,6 +3206,34 @@ mod design_tests {
         assert_eq!(design.leaves.len(), 1);
         let only = parse_svg_design(svg(r#"<rect width="3" height="3"/>"#).as_bytes()).unwrap();
         assert_eq!(design.leaves, only.leaves);
+    }
+
+    /// One line of no length used to lose the whole drawing it belongs to.
+    #[test]
+    fn contours_that_draw_nothing_do_not_lose_the_rest_of_the_path() {
+        let import = |body: &str| parse_svg_design(svg(body).as_bytes()).unwrap();
+        let curved = "M20 25 Q25 20 30 25 L30 35 L20 35 Z";
+        let plain = import(&format!(
+            r##"<path fill="#000" d="{curved} M40 25 L50 25 L50 35 Z"/>"##
+        ));
+        assert!(plain.warnings.is_empty());
+        for d in [
+            "M20 25 Q25 20 30 25 L30 25 L30 35 L20 35 Z M40 25 L50 25 L50 25 L50 35 Z",
+            "M20 25 Q25 20 30 25 l0 0 h0 v0 L30 35 L20 35 Z M40 25 H50 H50 V35 Z",
+            "M20 25 Q25 20 30 25 L30 35 L20 35 L20 25 L20 25 Z M40 25 L50 25 L50 35 Z",
+            "M20 25 Q25 20 30 25 L30 35 L20 35 Z M5 5 Z M40 25 L50 25 L50 35 Z M6 6",
+            "M20 25 Q25 20 30 25 L30 35 L20 35 Z M5 5 L5 5 Z M40 25 L50 25 L50 35 Z",
+            "M20 25 Q25 20 30 25 L30 35 L20 35 Z M5 5 L9 5 Z M40 25 L50 25 L50 35 Z",
+        ] {
+            let design = import(&format!(r##"<path fill="#000" d="{d}"/>"##));
+            assert_eq!(design.leaves, plain.leaves, "{d}");
+            assert!(design.warnings.is_empty(), "{d}");
+        }
+        let shape = |points: &str| import(&format!(r#"<polygon points="{points}"/>"#)).leaves;
+        assert_eq!(shape("5,5 9,5 9,5 9,9"), shape("5,5 9,5 9,9"));
+        // Stroked, a line there and back is one line.
+        let stroke = |d: &str| import(&format!(r##"<path fill="none" stroke="#f00" d="{d}"/>"##));
+        assert_eq!(stroke("M5 5 L9 5 Z").leaves, stroke("M5 5 L9 5").leaves);
     }
 
     #[test]
