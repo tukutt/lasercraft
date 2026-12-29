@@ -228,6 +228,6 @@ fn late_retained_idle_registration_requires_read_receipt_before_settings_advance
         }
         wait(|| f.s.device_settings_snapshot().state == IdentityState::Succeeded);
         f.finish(2);
-        fs::write(f.path.join("late-handoff.json"),serde_json::to_vec_pretty(&json!({"source_sha256":format!("{:x}",Sha256::digest(include_bytes!("processing_handoff_tests.rs"))),"barrier_first":barrier_first,"gate_receipt":receipt,"at_start":format!("{at:?}"),"late_read":format!("{late:?}"),"clock_steps_ms":if barrier_first{vec![100]}else{vec![100,100]},"result":"Settings succeeded; old path required explicit second diagnostic step"})).unwrap()).unwrap();
+        fs::write(f.path.join("late-handoff.json"),serde_json::to_vec_pretty(&json!({"source_sha256":format!("{:x}",Sha256::digest(include_bytes!("processing_handoff_tests.rs"))),"barrier_first":barrier_first,"gate_receipt":receipt,"at_start":format!("{at:?}"),"late_read":format!("{late:?}"),"clock_steps_ms":if barrier_first{vec![]}else{vec![100,100]},"result":"Settings succeeded; old path required explicit second diagnostic step"})).unwrap()).unwrap();
     }
 }

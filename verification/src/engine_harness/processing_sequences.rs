@@ -120,7 +120,7 @@ fn begin(
             CompletionPolicy::SimulatedCut,
         )
         .unwrap();
-    f.h.advance(Duration::from_millis(100)).unwrap();
+    f.hand_over();
     f.drive_prepared(&rs);
     expect_state(f, "prepared", a.attempt_id, a.connection_epoch, None);
     assert_eq!(
@@ -182,7 +182,7 @@ fn refused_upload_before_operator_reset(
         )
         .unwrap();
     *peers += 1;
-    f.h.advance(Duration::from_millis(100)).unwrap();
+    f.hand_over();
     let end = Instant::now() + Duration::from_secs(5);
     while !f.s.upload_status().is_some_and(|s| {
         s.outcome == Some(lasercraft::upload_attempt::UploadAttemptOutcome::PeerRejected)
