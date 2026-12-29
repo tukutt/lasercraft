@@ -46,7 +46,7 @@ graph TD
 
 | Crate | Owns | Never does |
 | --- | --- | --- |
-| `lasercraft-model` | The `Document`: shapes, groups, layers, sheets, processing settings, text, assets; geometry and curves; import (SVG, PNG/JPEG/WebP, PDF, DXF, xTool `.xs`, [LightBurn](lightburn-import.md)); the `.lcraft` project file; resource limits | I/O with the laser, GPUI |
+| `lasercraft-model` | The `Document`: shapes, groups, layers, sheets, processing settings, text, assets; geometry and curves; import (SVG, PNG/JPEG/WebP/BMP/GIF/TIFF, PDF, DXF, xTool `.xs`, [LightBurn](lightburn-import.md)); the `.lcraft` project file; resource limits | I/O with the laser, GPUI |
 | `lasercraft-plan` | Turning a document into a job: processing compilation, vector ordering, raster scans, foil, framing plans, estimates, the planar job and its task archive | Sockets, UI |
 | `lasercraft-xtool` | The M1 Ultra wire protocol: discovery, TLS pinning, WebSocket and HTTP channels, uploads, frames, settings, firmware, device snapshots | Documents or editing |
 | `lasercraft-ui-model` | GPUI-free view models (panels, docks, object rows, text drawer) so layout rules have plain unit tests | Rendering |

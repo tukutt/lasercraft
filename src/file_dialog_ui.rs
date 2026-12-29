@@ -27,9 +27,18 @@ pub(super) const PROJECT_EXTENSION: &str = "lcraft";
 #[cfg(target_os = "linux")]
 pub(super) const NO_PORTAL_MESSAGE: &str = "Can't open a file chooser. Install xdg-desktop-portal and xdg-desktop-portal-gtk (or your desktop's portal), then try again";
 
-/// Everything Import accepts: vector artwork, then bitmaps.
-pub(super) const IMPORT_EXTENSIONS: [&str; 8] =
-    ["svg", "dxf", "pdf", "ai", "png", "jpg", "jpeg", "webp"];
+/// What Import accepts as artwork, and below it as images.
+pub(super) const VECTOR_EXTENSIONS: [&str; 4] = ["svg", "dxf", "pdf", "ai"];
+pub(super) const IMAGE_EXTENSIONS: [&str; 8] =
+    ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"];
+
+pub(super) fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    path.extension().is_some_and(|own| {
+        extensions
+            .iter()
+            .any(|format| own.eq_ignore_ascii_case(format))
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Chooser {
@@ -82,8 +91,10 @@ impl Chooser {
                 ))
                 .glob(&format!("*.{extension}"))
             }
-            Self::ImportImage => IMPORT_EXTENSIONS.iter().fold(
-                FileFilter::new("Artwork and images (SVG, DXF, PDF, AI, PNG, JPEG, WebP)"),
+            Self::ImportImage => (VECTOR_EXTENSIONS.iter().chain(&IMAGE_EXTENSIONS)).fold(
+                FileFilter::new(
+                    "Artwork and images (SVG, DXF, PDF, AI, PNG, JPEG, WebP, BMP, GIF, TIFF)",
+                ),
                 |filter, extension| filter.glob(&format!("*.{extension}")),
             ),
             Self::ImportCsv => FileFilter::new("CSV data (.csv)").glob("*.csv"),
@@ -379,7 +390,8 @@ mod tests {
         assert_eq!(
             Chooser::ImportImage.filter().pattern_filters(),
             [
-                "*.svg", "*.dxf", "*.pdf", "*.ai", "*.png", "*.jpg", "*.jpeg", "*.webp"
+                "*.svg", "*.dxf", "*.pdf", "*.ai", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp",
+                "*.gif", "*.tif", "*.tiff"
             ]
         );
         assert_eq!(Chooser::ImportImage.title(), "Import");

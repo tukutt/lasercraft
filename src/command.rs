@@ -702,7 +702,8 @@ commands! {
     ImportSvg(SvgArgs) = NONE.guarded(),
     /// Import one supported SVG rectangle from a bounded local file into the current document.
     ImportSvgFile(FileArgs) = NONE.guarded(),
-    /// Import a PNG, JPEG or WebP image as retained editable artwork with one undo step; returns
+    /// Import a PNG, JPEG, WebP, BMP, GIF (first frame) or TIFF image as retained editable artwork
+    /// with one undo step; returns
     /// bounded asset metadata.
     ImportBitmapFile(BitmapFileArgs) = NONE.guarded(),
     /// Set retained Engrave settings for bitmap targets atomically. This does not generate or run a
@@ -2132,7 +2133,7 @@ pub struct SvgArgs {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BitmapFileArgs {
-    /// Local PNG, JPEG or WebP path; maximum 4096 UTF-8 bytes.
+    /// Local PNG, JPEG, WebP, BMP, GIF or TIFF path; maximum 4096 UTF-8 bytes.
     #[schemars(length(min = 1, max = 4096))]
     pub path: String,
     #[schemars(range(max = 300), extend("exclusiveMinimum" = 0))]

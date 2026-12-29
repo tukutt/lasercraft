@@ -3737,6 +3737,9 @@ impl Studio {
             .min_h(px(0.))
             .bg(rgb(palette().raised))
             .overflow_hidden()
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.import_dropped(paths, cx);
+            }))
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
                 // Overlaid panels can appear in the same scroll hit stack as
                 // the canvas. Let the foreground view own the event without

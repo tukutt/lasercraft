@@ -7011,6 +7011,50 @@ fn engrave_panel_sets_fill_type_engraving_mode_angle_ramp_and_offset_direction(
     assert!(view.read_with(cx, |studio, _| studio.handle.can_undo()));
 }
 
+/// A file dropped on the design is imported like a chosen one.
+#[gpui::test]
+fn files_dropped_on_the_design_are_imported(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-drop");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str| dir.join(format!("{}-{name}", std::process::id()));
+    let (picture, drawing, notes) = (file("photo.TIFF"), file("drawing.svg"), file("notes.txt"));
+    image::RgbImage::from_pixel(30, 20, image::Rgb([200, 30, 10]))
+        .save(&picture)
+        .unwrap();
+    std::fs::write(
+        &drawing,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm"><path d="M0 0h9v9z"/></svg>"#,
+    )
+    .unwrap();
+    std::fs::write(&notes, "hello").unwrap();
+    let drop = |cx: &mut VisualTestContext, file: &std::path::Path| {
+        let position = center(cx, "canvas-area");
+        cx.simulate_event(gpui::FileDropEvent::Entered {
+            position,
+            paths: gpui::ExternalPaths([file.to_owned()].into_iter().collect()),
+        });
+        cx.simulate_event(gpui::FileDropEvent::Submit { position });
+        cx.simulate_event(gpui::FileDropEvent::Ended);
+    };
+    drop(cx, &picture);
+    settle(cx, &view, "picture imported", |s| {
+        s.active_bitmap().is_some()
+    });
+    drop(cx, &drawing);
+    settle(cx, &view, "drawing imported", |s| {
+        s.document.shapes.len() == 2 && !s.file_busy
+    });
+    drop(cx, &notes);
+    settle(cx, &view, "refused", |s| {
+        s.message.contains("BMP, GIF or TIFF file")
+    });
+    view.read_with(cx, |s, _| assert_eq!(s.document.shapes.len(), 2));
+    for file in [picture, drawing, notes] {
+        std::fs::remove_file(file).unwrap();
+    }
+}
+
 /// The Object tab says whether a picture has enough pixels for its size, and
 /// opens Crop and Trace.
 #[gpui::test]
