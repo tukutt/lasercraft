@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-200 tools (* marks a required argument), full list sha256 4a1d94428e561fab305891f744ce28dd3f136da7492588d7fdd39c1e52a6beb5
+202 tools (* marks a required argument), full list sha256 d488e51a074af7dbfbc6fa7e19d42421cf74372924eafb829fab691b7b65ee0a
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -135,6 +135,18 @@ Scale the laser power of explicit targets to a percentage of what their settings
 arguments: targets*, percent*, expected_selection_epoch
 annotations: none
 schema sha256: 40e7f50a7cd21aa2
+
+## set_print_colours
+The colours explicit shapes and texts print in on a layer with the inkjet tool: `fill` for the inside, `line` for the outline, each "#RRGGBB" or "none", and the outline's width. What is left out stays as it is. By default the inside of a closed shape is black, and so is an open line. Images keep their own colours. One undoable edit.
+arguments: targets*, fill, line, line_width_mm, expected_selection_epoch
+annotations: none
+schema sha256: 6eae24e32f19ae76
+
+## set_images_printed
+Print explicit images in their own colours with the inkjet module (`printed` true), or give them back to the laser (false). `layer` names an inkjet layer or an unused colour; without it they go on the first inkjet layer, or on a new one at the top of the cut list. One undoable edit.
+arguments: targets*, printed*, layer, expected_selection_epoch
+annotations: none
+schema sha256: 47ebe0174a26126b
 
 ## align_to_marks
 Print and Cut: move the whole design of the active sheet so that two points of it lie on two points marked on the material, the first on the first. It is moved and turned, and scaled only if asked. Refused when either pair is under 20 mm apart, when their distances differ by over 3%, or when something output would pass the edge of the bed. Mark the points with a Line in `mark_area_open`; an export's `registration_marks` gives points to use in the design. One undoable edit.
@@ -306,9 +318,9 @@ schema sha256: 5bb7620b687c561c
 
 ## import_bitmap_file
 Import a PNG, JPEG, WebP, BMP, GIF (first frame) or TIFF image as retained editable artwork with one undo step; returns bounded asset metadata. An SVG is opened as one picture with its own colours, for printing; what it lost is listed in `warnings`. Import its outlines for the laser and the blades with import_design_file.
-arguments: path*, width_mm, unit_profile
+arguments: path*, width_mm, printed, unit_profile
 annotations: none
-schema sha256: c477d7695869c502
+schema sha256: 9e568984118bf81a
 
 ## set_engrave_settings
 Set retained Engrave settings for bitmap targets atomically. This does not generate or run a job.

@@ -40,9 +40,10 @@ impl Studio {
         let chooser = match action {
             FileAction::Save => file_dialog_ui::Chooser::SaveProject,
             FileAction::Export => file_dialog_ui::Chooser::Export(self.export_choice.format),
-            FileAction::Import | FileAction::ImportBitmap | FileAction::ImportBedPhoto => {
-                file_dialog_ui::Chooser::ImportImage
-            }
+            FileAction::Import
+            | FileAction::ImportBitmap
+            | FileAction::ImportPrint
+            | FileAction::ImportBedPhoto => file_dialog_ui::Chooser::ImportImage,
             _ => file_dialog_ui::Chooser::OpenProject,
         };
         let folder = file_dialog_ui::start_folder(self.metadata.path.as_deref());
@@ -113,6 +114,13 @@ impl Studio {
                     );
                     return;
                 }
+            }
+            (FileAction::ImportPrint, Some(path))
+                if !has_extension(path, &["svg"]) && !has_extension(path, &IMAGE_EXTENSIONS) =>
+            {
+                self.message =
+                    Notice::info("Choose an SVG, PNG, JPEG, WebP, BMP, GIF or TIFF file to print");
+                return;
             }
             (FileAction::ImportBedPhoto, Some(path))
                 if !has_extension(path, &["png", "jpg", "jpeg", "webp"]) =>
@@ -314,11 +322,16 @@ impl Studio {
                 path,
                 unit_profile: Some(guard.import_profile),
             }),
-            FileAction::ImportBitmap => cmd::Command::ImportBitmapFile(cmd::BitmapFileArgs {
-                path,
-                width_mm: None,
-                unit_profile: None,
-            }),
+            FileAction::ImportBitmap | FileAction::ImportPrint => {
+                cmd::Command::ImportBitmapFile(cmd::BitmapFileArgs {
+                    path,
+                    width_mm: None,
+                    printed: action == FileAction::ImportPrint,
+                    // Only an SVG has one, and it comes this way to be printed.
+                    unit_profile: (action == FileAction::ImportPrint)
+                        .then_some(guard.import_profile),
+                })
+            }
             FileAction::ImportBedPhoto => cmd::Command::ImportBedPhoto(cmd::FileArgs { path }),
             FileAction::Open => cmd::Command::OpenProject(cmd::FileArgs { path }),
             FileAction::Save => cmd::Command::SaveFile(cmd::FileArgs { path }),
@@ -448,7 +461,9 @@ impl Studio {
             } else {
                 match action {
                     FileAction::Import => import_notice(reply.result.as_ref(), "Artwork"),
-                    FileAction::ImportBitmap => import_notice(reply.result.as_ref(), "Image"),
+                    FileAction::ImportBitmap | FileAction::ImportPrint => {
+                        import_notice(reply.result.as_ref(), "Image")
+                    }
                     FileAction::ImportBedPhoto => self.place_new_bed_photo(reply.result.as_ref()),
                     FileAction::Open if self.foreign_project.is_some() => {
                         Notice::warning(foreign_project_ui::CHECK)

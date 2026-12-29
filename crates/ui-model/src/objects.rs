@@ -57,6 +57,11 @@ pub fn operations(document: &Document) -> impl Fn(u64) -> Work + '_ {
             };
             (binding.shape_id, Work { tool, operation })
         })
+        .chain((document.print_styles.iter()).filter_map(|style| {
+            let tool = document.layer_tool(document.image_print_layer(style.shape_id)?);
+            let operation = tool.operation(VectorOperation::Fill);
+            Some((style.shape_id, Work { tool, operation }))
+        }))
         .collect();
     move |id| {
         operations

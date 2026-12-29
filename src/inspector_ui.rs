@@ -731,7 +731,8 @@ impl Studio {
             .child(heading(title))
             .child(self.selection_layer_row(cx))
             .child(self.transform_fields(cx))
-            .children(self.power_scale_row(cx));
+            .children(self.power_scale_row(cx))
+            .children(self.print_colour_rows(cx));
         let options = div()
             .px(px(16.))
             .py(px(6.))
@@ -839,6 +840,7 @@ impl Studio {
             .flex()
             .flex_col()
             .child(self.selection_layer_row(cx))
+            .children(self.image_print_row(cx))
             .children(self.layer_name_row(cx))
             .children(self.tool_row(cx))
             .children(self.layer_material_row(cx))

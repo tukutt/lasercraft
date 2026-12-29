@@ -13,6 +13,7 @@ mod object_state;
 mod outline_edit;
 mod path_edit;
 mod path_ops;
+mod print_style;
 mod recipes;
 mod shape_nesting;
 mod shape_warp;
@@ -7168,14 +7169,16 @@ impl Controller {
         png: &[u8],
         options: crate::raster::BitmapImportOptions,
     ) -> Result<BitmapImportResult, crate::raster::RasterError> {
-        self.import_picture(png, options, Default::default())
+        self.import_picture(png, options, Default::default(), false)
     }
-    /// The same, with the pixel size of an SVG that gives none.
+    /// The same, with the pixel size of an SVG that gives none, and on an
+    /// Inkjet layer when it is to be `printed`.
     pub fn import_picture(
         &mut self,
         png: &[u8],
         options: crate::raster::BitmapImportOptions,
         profile: crate::svg_import::SvgUnitProfile,
+        printed: bool,
     ) -> Result<BitmapImportResult, crate::raster::RasterError> {
         use crate::raster::{self, EngraveSettings, RasterAssetRef, RasterError};
         if self.vector.is_some() || self.document.shapes.len() >= MAX_SHAPES {
@@ -7261,6 +7264,9 @@ impl Controller {
             },
             engrave: EngraveSettings::default(),
         });
+        if printed {
+            (next.print_images(&[id], None)).map_err(|_| RasterError::NoPrintLayer)?;
+        }
         self.check_retained_candidate(&next)?;
         let bounds = targets_bounds_in(&next, &[SelectionTarget::Shape { id }])
             .map_err(|_| RasterError::Invalid)?;

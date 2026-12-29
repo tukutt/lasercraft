@@ -613,6 +613,16 @@ commands! {
     /// 200 (100 takes the scale off). The result stays within 1 to 100% power. It belongs to the
     /// objects: layers, materials and pasted settings leave it alone. One undoable edit.
     SetPowerScale(SetPowerScaleArgs) = NONE.guarded(),
+    /// The colours explicit shapes and texts print in on a layer with the inkjet tool: `fill` for the
+    /// inside, `line` for the outline, each "#RRGGBB" or "none", and the outline's width. What is
+    /// left out stays as it is. By default the inside of a closed shape is black, and so is an open
+    /// line. Images keep their own colours. One undoable edit.
+    SetPrintColours(SetPrintColoursArgs) = NONE.guarded(),
+    /// Print explicit images in their own colours with the inkjet module (`printed` true), or give
+    /// them back to the laser (false). `layer` names an inkjet layer or an unused colour; without it
+    /// they go on the first inkjet layer, or on a new one at the top of the cut list. One undoable
+    /// edit.
+    SetImagesPrinted(SetImagesPrintedArgs) = NONE.guarded(),
     /// Print and Cut: move the whole design of the active sheet so that two points of it lie on two
     /// points marked on the material, the first on the first. It is moved and turned, and scaled
     /// only if asked. Refused when either pair is under 20 mm apart, when their distances differ
@@ -2000,6 +2010,66 @@ pub struct SetObjectStateArgs {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct SetPrintColoursArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    /// The inside: "#RRGGBB" or "none".
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "crate::print_style::PrintChoice")]
+    pub fill: Option<crate::print_style::PrintChoice>,
+    /// The outline: "#RRGGBB" or "none".
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "crate::print_style::PrintChoice")]
+    pub line: Option<crate::print_style::PrintChoice>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "f64", range(min = 0.05, max = 20))]
+    pub line_width_mm: Option<f64>,
+    /// Optional selection guard. For edits both ordered normalized targets and epoch must match.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetImagesPrintedArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    pub printed: bool,
+    /// Colour number, 1-16.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u8", range(min = 1, max = 16))]
+    pub layer: Option<u8>,
+    /// Optional selection guard. For edits both ordered normalized targets and epoch must match.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetPowerScaleArgs {
     #[schemars(length(min = 1, max = MAX_TARGETS))]
     pub targets: Vec<SelectionTarget>,
@@ -2158,6 +2228,9 @@ pub struct BitmapFileArgs {
     pub path: String,
     #[schemars(range(max = 300), extend("exclusiveMinimum" = 0))]
     pub width_mm: Option<f64>,
+    /// Print it with the inkjet module, on an inkjet layer, instead of engraving it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub printed: bool,
     /// The pixel size of an SVG: studio72 (default) or svg96.
     #[serde(
         default,

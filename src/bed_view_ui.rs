@@ -820,6 +820,13 @@ impl Studio {
                 (outline.id, self.canvas_colour(outline.id, selected))
             })
             .collect();
+        let printed = self.printed_looks();
+        text_stroke_ids.retain(|id| !printed.contains_key(id));
+        for outline in &mut outlines {
+            if let Some(paint) = printed.get(&outline.id) {
+                outline.filled = paint.fill.is_some();
+            }
+        }
         let paths = self.canvas_paths.clone();
         bed = bed.child(
             canvas(
@@ -853,6 +860,36 @@ impl Studio {
                             if !selected_here {
                                 continue;
                             }
+                        }
+                        if let Some(paint) = printed.get(&outline.id) {
+                            if let Some(ink) = paint.fill
+                                && let Some(path) =
+                                    paths.path(outline, false, viewport, bounds.origin, false)
+                            {
+                                window.paint_path(path, rgb(ink.rgb()));
+                            }
+                            let line = |width| {
+                                geometry::printed_line(
+                                    &outline.contours,
+                                    width,
+                                    viewport,
+                                    bounds.origin,
+                                )
+                            };
+                            if let Some(ink) = paint.line
+                                && let Some(path) =
+                                    line(paint.line_width_mm as f32 * viewport.scale)
+                            {
+                                window.paint_path(path, rgb(ink.rgb()));
+                            }
+                            // Its shape stays in sight when selected, or when it
+                            // prints nothing.
+                            if (selected_here || (paint.fill.is_none() && paint.line.is_none()))
+                                && let Some(path) = line(if selected_here { 2. } else { 1. })
+                            {
+                                window.paint_path(path, rgb(colours[&outline.id]));
+                            }
+                            continue;
                         }
                         let text_stroke = text_stroke_ids.contains(&outline.id);
                         let path = if index < accepted {

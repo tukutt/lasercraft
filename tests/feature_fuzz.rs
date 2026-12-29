@@ -100,7 +100,15 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
             .collect();
         if used.is_empty() { 1 } else { d.one(&used) }
     };
-    match d.roll(48) {
+    match d.roll(51) {
+        48 | 49 => (
+            "set_print_colours",
+            json!({"targets":targets,"fill":d.one(&["none", "#FF8000"]),"line":d.one(&["none", "#0000FF"]),"line_width_mm":1}),
+        ),
+        50 => (
+            "set_images_printed",
+            json!({"targets":targets,"printed":d.roll(3) != 0}),
+        ),
         45..=47 => {
             let tools = [
                 "laser",
@@ -401,7 +409,10 @@ fn expected(document: &Document) -> Burned {
             (scaled * 10.).round() as u32
         };
         if let Shape::Bitmap { engrave, .. } = shape {
-            powers.insert(id, [tenths(engrave.power_percent)].into());
+            // A printed picture is not the laser's: it must not burn.
+            if document.image_print_layer(id).is_none() {
+                powers.insert(id, [tenths(engrave.power_percent)].into());
+            }
             continue;
         }
         let own = document.vector_assignment(id).unwrap();

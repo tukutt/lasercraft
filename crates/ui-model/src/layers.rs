@@ -101,8 +101,10 @@ pub fn selection_layer(document: &Document, targets: &[SelectionTarget]) -> Opti
     let layers: HashSet<_> = resolve_targets(document, targets)
         .unwrap_or_default()
         .iter()
-        .filter_map(|id| document.vector_assignment(*id).ok())
-        .map(|a| a.layer)
+        .filter_map(|id| {
+            (document.vector_assignment(*id).ok().map(|a| a.layer))
+                .or_else(|| document.image_print_layer(*id))
+        })
         .collect();
     (layers.len() == 1)
         .then(|| layers.into_iter().next())
@@ -119,9 +121,16 @@ pub fn layer_targets(document: &Document, layer: u8) -> Vec<SelectionTarget> {
             .iter()
             .filter(move |a| a.layer == layer)
     };
+    let images = || {
+        (document.print_styles.iter())
+            .map(|style| style.shape_id)
+            .filter(move |id| document.image_print_layer(*id) == Some(layer))
+            .map(|id| SelectionTarget::Shape { id })
+    };
     let followers: Vec<_> = on_layer()
         .filter(|a| a.follow_layer)
         .map(|a| SelectionTarget::Shape { id: a.shape_id })
+        .chain(images())
         .collect();
     if followers.is_empty() {
         on_layer()

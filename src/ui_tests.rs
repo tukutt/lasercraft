@@ -1425,6 +1425,107 @@ fn blade_settings_in_properties_reach_the_simulator_as_a_blade_task(cx: &mut Tes
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// The print colours of a shape are offered on an Inkjet layer only.
+#[gpui::test]
+fn a_shape_on_an_inkjet_layer_gets_print_colours(cx: &mut TestAppContext) {
+    use lasercraft::print_style::PrintColour;
+    let (view, cx) = open(cx, Studio::new());
+    draw_rectangle(cx, &view);
+    click(cx, "properties-tab-object");
+    assert!(cx.debug_bounds("print-colours").is_none(), "a laser layer");
+    click(cx, "tool-6");
+    settle(cx, &view, "inkjet", |s| {
+        s.document.shape_tool(s.document.shapes[0].id()).prints()
+    });
+    let paint = |s: &Studio| s.document.print_paint(&s.document.shapes[0]);
+    click(cx, "print-fill-3");
+    settle(cx, &view, "red inside", |s| {
+        paint(s).fill == Some(PrintColour::new(0xe02020))
+    });
+    assert!(cx.debug_bounds("print-line-width").is_none(), "no outline");
+    for text in ["pink", "12"] {
+        type_into(cx, &[("print-line-text", text)]);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    }
+    view.read_with(cx, |s, _| {
+        assert_eq!(
+            s.message,
+            "Write a colour as # and six digits, such as #FF8000"
+        );
+        assert_eq!(paint(s).line, None);
+    });
+    type_into(cx, &[("print-line-text", "00ff80")]);
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "green outline", |s| {
+        paint(s).line == Some(PrintColour::new(0x00ff80))
+    });
+    type_into(cx, &[("print-line-width", "2")]);
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "2 mm", |s| paint(s).line_width_mm == 2.);
+    // Backspace in the field edits the text, not the design.
+    click(cx, "print-fill-text");
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    click(cx, "print-fill-0");
+    settle(cx, &view, "nothing inside", |s| paint(s).fill.is_none());
+    view.read_with(cx, |s, _| {
+        assert_eq!(s.document.shapes.len(), 1);
+        assert_eq!(s.printed_looks().len(), 1);
+    });
+    click(cx, "tool-0");
+    settle(cx, &view, "laser again", |s| s.printed_looks().is_empty());
+    assert!(cx.debug_bounds("print-colours").is_none());
+}
+
+/// An SVG imported to be printed keeps its colours on a layer of its own, and
+/// can be engraved instead.
+#[gpui::test]
+fn an_svg_is_imported_to_print_or_engraved_instead(cx: &mut TestAppContext) {
+    use lasercraft::tool::Tool;
+    let (view, cx) = open(cx, Studio::new());
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-print");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{}.svg", std::process::id()));
+    std::fs::write(
+        &file,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect width="40" height="20" fill="#ff8000"/></svg>"##,
+    )
+    .unwrap();
+    let import = |cx: &mut VisualTestContext, path: std::path::PathBuf| {
+        view.update(cx, |studio, cx| {
+            let guard = studio.import_guard();
+            studio.accept_file_choice(super::FileAction::ImportPrint, guard, Some(path), cx);
+        });
+    };
+    import(cx, "drawing.dxf".into());
+    view.read_with(cx, |s, _| {
+        assert_eq!(
+            s.message,
+            "Choose an SVG, PNG, JPEG, WebP, BMP, GIF or TIFF file to print"
+        );
+    });
+    import(cx, file.clone());
+    settle(cx, &view, "imported", |s| s.active_ink().is_some());
+    std::fs::remove_file(file).unwrap();
+    let id = view.read_with(cx, |s, _| {
+        assert_eq!(s.message, "Image imported");
+        let runs = s.document.tool_runs();
+        assert_eq!((runs.len(), runs[0].tool), (1, Tool::Inkjet));
+        s.document.shapes[0].id()
+    });
+    bounds(cx, "ink-settings");
+    click(cx, "image-print");
+    settle(cx, &view, "engraved", |s| {
+        s.document.shape_tool(id) == Tool::Laser
+    });
+    view.read_with(cx, |s, _| assert!(s.active_bitmap().is_some()));
+    click(cx, "image-print");
+    settle(cx, &view, "printed", |s| {
+        s.document.shape_tool(id) == Tool::Inkjet
+    });
+}
+
 /// A print through the window: its settings, the preview of its colours, the
 /// cap taken off before it goes out, and the reminder once it is done.
 #[gpui::test]
