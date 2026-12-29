@@ -14421,6 +14421,31 @@ fn preview_shows_a_picture_and_pen_lines_in_3d_and_says_what_it_cannot_show(
             shows(MarkKind::Image) && shows(MarkKind::Scored)
         })
     });
+    // A print beside the engraved picture: each side says what it leaves out.
+    view.update(cx, |studio, _| studio.close_preview());
+    action(&handle, "set_tool", json!({"tool":"inkjet"}));
+    settle(cx, &view, "print", |s| s.prints_something());
+    view.update(cx, |studio, cx| studio.start_preview(cx));
+    settle(cx, &view, "the printed side", |s| {
+        s.scene == Scene::Preview && !s.piece_view.shown
+    });
+    cx.run_until_parked();
+    bounds(cx, "preview-laser-missing");
+    view.read_with(cx, |studio, _| {
+        let geometry = studio.preview_geometry.as_ref().unwrap();
+        assert!(
+            geometry
+                .outlines
+                .iter()
+                .any(|outline| outline.image.is_some())
+        );
+    });
+    click(cx, "preview-3d");
+    settle(cx, &view, "3D beside the print", |s| {
+        s.piece_view.has_picture()
+    });
+    cx.run_until_parked();
+    bounds(cx, "preview-print-note");
     // What it cannot show, it says.
     let reason = lasercraft::finished_piece::FinishedPieceError::TooDetailed.to_string();
     view.update(cx, |studio, cx| {

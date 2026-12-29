@@ -179,12 +179,24 @@ impl Studio {
             .flat_map(|geometry| &geometry.outlines)
             .filter_map(|outline| Some((outline.image.clone()?, outline.bounds)))
             .collect();
+        let laser_missing =
+            (self.preview_geometry.as_ref()).is_some_and(|geometry| geometry.error.is_some());
         let print_note = self.prints_something().then(|| {
-            div()
+            let note = div()
                 .debug_selector(|| "preview-print-note".into())
                 .text_size(px(12.))
-                .text_color(rgb(palette().text_muted))
-                .child(tr("Printed colours are approximate: the material changes them. White is not printed, and black is a dark mix of the three inks."))
+                .text_color(rgb(palette().text_muted));
+            if self.piece_view.shown {
+                return note.child(tr("What is printed is not shown in 3D."));
+            }
+            note.child(tr("Printed colours are approximate: the material changes them. White is not printed, and black is a dark mix of the three inks."))
+                .when(laser_missing, |note| {
+                    note.child(
+                        div()
+                            .debug_selector(|| "preview-laser-missing".into())
+                            .child(tr("A layer the laser engraves with a picture is not shown here. Choose 3D to see it.")),
+                    )
+                })
         });
         let picture = canvas(
             |_, _, _| {},
@@ -349,11 +361,7 @@ impl Studio {
                 self.past_edge_note()
                     .map(|note| note.mx(px(20.)).my(px(8.))),
             )
-            .children(
-                print_note
-                    .filter(|_| !self.piece_view.shown)
-                    .map(|note| note.mx(px(20.)).my(px(8.))),
-            )
+            .children(print_note.map(|note| note.mx(px(20.)).my(px(8.))))
             .when(self.piece_view.shown, |page| {
                 page.child(self.piece_page(cx))
             })
