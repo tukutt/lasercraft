@@ -197,6 +197,7 @@ impl Studio {
                     .iter()
                     .flat_map(|panel| &panel.fields),
             )
+            .chain(self.piece_view.fields.iter().flatten())
             .map(|input| input.read(cx).focus_handle(cx))
             .chain(
                 self.text_content_input

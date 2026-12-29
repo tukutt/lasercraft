@@ -81,6 +81,8 @@ mod file_heartbeat;
 mod file_transfer;
 #[path = "fill_options_adapters.rs"]
 mod fill_options_adapters;
+#[path = "finished_piece.rs"]
+mod finished_piece;
 #[path = "firmware_archive.rs"]
 mod firmware_archive;
 #[path = "firmware_controller.rs"]

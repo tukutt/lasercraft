@@ -452,12 +452,14 @@ impl Geometry {
     }
 }
 
+/// A sheet with pictures has no laser path to trace here.
+pub const PICTURES_ERROR: &str =
+    "This view can't trace pictures. The 3D view shows them, and Process checks the whole job.";
+
 /// Why the outline preview is missing, without its bare codes.
 fn preview_error(error: &impl std::fmt::Display) -> String {
     match error.to_string().as_str() {
-        "raster_processing_not_implemented" => {
-            "Preview can't show a sheet with pictures yet. Process checks the whole job.".into()
-        }
+        "raster_processing_not_implemented" => PICTURES_ERROR.into(),
         error => format!("Processing preview unavailable: {error}"),
     }
 }

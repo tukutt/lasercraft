@@ -25,9 +25,14 @@ impl Studio {
         self.preview_geometry = None;
         self.preview_playback = None;
         self.preview_revision = None;
+        self.piece_view.close();
     }
 
     pub(super) fn toggle_preview_playback(&mut self) {
+        if self.piece_view.shown {
+            self.piece_view.toggle_play();
+            return;
+        }
         if let Some(playback) = self.preview_playback.as_mut() {
             playback.toggle_play(Instant::now());
         }
@@ -137,13 +142,14 @@ impl Studio {
             .border_b_1()
             .border_color(rgb(palette().divider))
             .child(div().text_size(px(18.)).child(tr("Preview")))
+            .child(self.preview_sides(cx))
             .child(
                 div()
                     .flex_1()
                     .min_w(px(0.))
                     .text_size(px(12.))
                     .text_color(rgb(palette().text_muted))
-                    .child(tr(summary)),
+                    .children((!self.piece_view.shown).then(|| tr(summary))),
             )
             .children(crossing_note)
             .children(shortened_note)
@@ -312,18 +318,33 @@ impl Studio {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(header)
-            .children(self.job_layers("preview-layers").map(|layers| {
-                layers
-                    .flex_shrink_0()
-                    .px(px(20.))
-                    .py(px(8.))
-                    .border_b_1()
-                    .border_color(rgb(palette().divider))
-            }))
-            .child(body)
-            .when_some(playback, |page, playback| {
-                page.child(self.preview_controls(&playback, cx))
+            .when(self.piece_view.shown, |page| {
+                page.child(self.piece_page(cx))
             })
+            .when(!self.piece_view.shown, |page| {
+                self.path_page(page, body, playback, cx)
+            })
+    }
+
+    fn path_page(
+        &self,
+        page: Div,
+        body: Div,
+        playback: Option<Playback>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        page.children(self.job_layers("preview-layers").map(|layers| {
+            layers
+                .flex_shrink_0()
+                .px(px(20.))
+                .py(px(8.))
+                .border_b_1()
+                .border_color(rgb(palette().divider))
+        }))
+        .child(body)
+        .when_some(playback, |page, playback| {
+            page.child(self.preview_controls(&playback, cx))
+        })
     }
 
     fn preview_controls(&self, playback: &Playback, cx: &mut Context<Self>) -> Div {
@@ -378,38 +399,7 @@ impl Studio {
                             cx.notify();
                         }
                     }))
-                    .child(
-                        canvas(
-                            move |b, _, _| bounds.set(Some(b)),
-                            move |b, _, window, _| {
-                                let track_y = b.origin.y + b.size.height / 2.0 - px(1.5);
-                                let track = Bounds::new(
-                                    point(b.origin.x, track_y),
-                                    size(b.size.width, px(3.0)),
-                                );
-                                window.paint_quad(
-                                    fill(track, rgb(palette().track)).corner_radii(px(1.5)),
-                                );
-                                let done = Bounds::new(
-                                    point(b.origin.x, track_y),
-                                    size(b.size.width * ratio, px(3.0)),
-                                );
-                                window.paint_quad(fill(done, rgb(TRACED)).corner_radii(px(1.5)));
-                                let x = b.origin.x + b.size.width * ratio;
-                                let thumb = Bounds::new(
-                                    point(x - px(6.0), b.origin.y + b.size.height / 2.0 - px(6.0)),
-                                    size(px(12.0), px(12.0)),
-                                );
-                                window.paint_quad(
-                                    fill(thumb, rgb(palette().panel))
-                                        .corner_radii(px(6.0))
-                                        .border_widths(px(2.0))
-                                        .border_color(rgb(TRACED)),
-                                );
-                            },
-                        )
-                        .size_full(),
-                    ),
+                    .child(scrub_bar(ratio, bounds)),
             )
             .child(
                 div()
@@ -462,4 +452,36 @@ impl Studio {
                     })),
             )
     }
+}
+
+/// A track filled up to `ratio`, with a handle there.
+pub(super) fn scrub_bar(
+    ratio: f32,
+    bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+) -> impl IntoElement {
+    canvas(
+        move |b, _, _| bounds.set(Some(b)),
+        move |b, _, window, _| {
+            let track_y = b.origin.y + b.size.height / 2.0 - px(1.5);
+            let track = Bounds::new(point(b.origin.x, track_y), size(b.size.width, px(3.0)));
+            window.paint_quad(fill(track, rgb(palette().track)).corner_radii(px(1.5)));
+            let done = Bounds::new(
+                point(b.origin.x, track_y),
+                size(b.size.width * ratio, px(3.0)),
+            );
+            window.paint_quad(fill(done, rgb(TRACED)).corner_radii(px(1.5)));
+            let x = b.origin.x + b.size.width * ratio;
+            let thumb = Bounds::new(
+                point(x - px(6.0), b.origin.y + b.size.height / 2.0 - px(6.0)),
+                size(px(12.0), px(12.0)),
+            );
+            window.paint_quad(
+                fill(thumb, rgb(palette().panel))
+                    .corner_radii(px(6.0))
+                    .border_widths(px(2.0))
+                    .border_color(rgb(TRACED)),
+            );
+        },
+    )
+    .size_full()
 }

@@ -868,7 +868,14 @@ impl Studio {
                 self.message = Notice::error(error);
             }
             Ok(geometry) => {
-                if let Some(error) = &geometry.error {
+                if geometry.error.as_deref() == Some(crate::geometry::PICTURES_ERROR) {
+                    // The laser path can't be traced; the 3D side can be shown.
+                    self.message.clear();
+                    self.preview_revision = Some((guard.document_id, guard.revision));
+                    self.preview_geometry = Some(geometry);
+                    self.piece_view.shown = true;
+                    self.scene = Scene::Preview;
+                } else if let Some(error) = &geometry.error {
                     self.message = Notice::error(error.clone());
                 } else {
                     self.message.clear();

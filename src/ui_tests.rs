@@ -13327,3 +13327,281 @@ fn sizes_on_the_drawing_stay_on_the_bed(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// Two squares, one of them held by tabs, both cut.
+fn two_cut_squares(studio: &Studio) {
+    let handle = &studio.handle;
+    let ids = [20., 80.].map(|x| handle.add_rectangle(x, 20., 40., 40.).unwrap());
+    for id in ids {
+        action(
+            handle,
+            "set_targets_processing_mode",
+            json!({"targets":[{"kind":"shape","id":id}],"mode":"cut"}),
+        );
+    }
+    action(
+        handle,
+        "patch_targets_process_settings",
+        json!({"targets":[{"kind":"shape","id":ids[1]}],"mode":"cut","patch":{"tabs_enabled":true}}),
+    );
+}
+
+/// Where a control of the 3D preview is. Unlike `bounds`, this never scrolls
+/// the Properties panel behind it.
+fn piece_bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
+    cx.run_until_parked();
+    cx.debug_bounds(selector).expect(selector)
+}
+
+fn piece_click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = piece_bounds(cx, selector).center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn preview_turns_the_finished_piece_in_3d(cx: &mut TestAppContext) {
+    let studio = Studio::new();
+    two_cut_squares(&studio);
+    let (view, cx) = open(cx, studio);
+    let before = view.read_with(cx, |studio, _| studio.handle.document_snapshot());
+    view.update(cx, |studio, cx| studio.start_preview(cx));
+    settle(cx, &view, "preview", |studio| {
+        studio.scene == Scene::Preview
+    });
+    piece_click(cx, "preview-3d");
+    settle(cx, &view, "picture", |s| s.piece_view.has_picture());
+    view.read_with(cx, |studio, _| {
+        let piece = studio.piece_view.piece().unwrap();
+        assert_eq!((piece.parts.len(), piece.held.len()), (2, 1));
+        // It starts from the untouched sheet: the bed, as nothing is known.
+        assert_eq!(studio.piece_view.progress, 0.);
+        assert_eq!(studio.piece_view.sheet().unwrap().size(), (300., 300.));
+    });
+    // Every control fits, at the smallest usual size too.
+    for (width, height) in [(1100., 740.), (1600., 900.)] {
+        resize(cx, width, height);
+        for name in [
+            "piece-picture",
+            "piece-in-place",
+            "piece-hidden",
+            "piece-leftover",
+            "piece-thickness",
+            "piece-reset",
+            "piece-play",
+            "piece-end",
+            "piece-notes",
+        ] {
+            let at = piece_bounds(cx, name);
+            assert!(
+                at.right() <= px(width) && at.bottom() <= px(height) && at.size.height > px(0.),
+                "{name}: {at:?}"
+            );
+        }
+        assert!(piece_bounds(cx, "piece-picture").size.height > px(400.));
+    }
+    let camera = |cx: &mut VisualTestContext| view.read_with(cx, |s, _| s.piece_view.camera);
+    let start = camera(cx);
+    // The mouse turns, moves with Shift, and the wheel zooms.
+    let middle = piece_bounds(cx, "piece-picture").center();
+    drag(cx, middle, middle + point(px(80.), px(-40.)));
+    let turned = camera(cx);
+    assert!(turned.turn != start.turn && turned.tilt < start.tilt);
+    assert_eq!(turned.pan, start.pan);
+    cx.simulate_event(gpui::ScrollEvent {
+        position: middle,
+        delta: gpui::ScrollDelta::Lines(point(0., 2.)),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
+    });
+    assert!(camera(cx).zoom > 1.2);
+    piece_click(cx, "piece-reset");
+    assert_eq!(camera(cx), start);
+    // The keyboard does the same.
+    cx.simulate_keystrokes("left up shift-right +");
+    let keyed = camera(cx);
+    assert!(keyed.turn != start.turn && keyed.tilt > start.tilt);
+    assert!(keyed.pan[0] > 0. && keyed.zoom > 1.);
+    cx.simulate_keystrokes("0 end p l");
+    view.read_with(cx, |studio, _| {
+        let shown = &studio.piece_view;
+        assert_eq!((shown.camera, shown.progress), (start, 1.));
+        assert_eq!(
+            shown.cut_out,
+            lasercraft_ui_model::piece_view::CutOut::Apart
+        );
+        assert!(!shown.leftover);
+    });
+    piece_click(cx, "piece-start");
+    cx.simulate_keystrokes("space");
+    assert!(view.read_with(cx, |s, _| s.piece_view.playing));
+    // Nothing of this touches the design.
+    let after = view.read_with(cx, |studio, _| studio.handle.document_snapshot());
+    assert_eq!(before.0, after.0);
+    assert_eq!(before.1.revision, after.1.revision);
+    cx.simulate_keystrokes("escape");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.scene, Scene::Editor);
+        assert!(!studio.piece_view.has_picture());
+    });
+}
+
+#[gpui::test]
+fn the_sheet_of_the_3d_preview_is_typed_and_not_saved(cx: &mut TestAppContext) {
+    let studio = Studio::new();
+    two_cut_squares(&studio);
+    let (view, cx) = open(cx, studio);
+    view.update(cx, |studio, cx| {
+        studio.piece_view.shown = true;
+        studio.start_preview(cx);
+    });
+    settle(cx, &view, "picture", |s| s.piece_view.has_picture());
+    let revision = view.read_with(cx, |s, _| s.handle.document_snapshot().1.revision);
+    let size = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |studio, _| {
+            let sheet = studio.piece_view.sheet().unwrap();
+            (sheet.size(), sheet.thickness_mm)
+        })
+    };
+    let type_in = |cx: &mut VisualTestContext, field: &'static str, text: &str| {
+        piece_click(cx, field);
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(text);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    };
+    type_in(cx, "piece-width", "160");
+    assert_eq!(size(cx), ((160., 300.), 3.));
+    settle(cx, &view, "new sheet", |s| s.piece_view.piece().is_some());
+    // Leaving a field takes its value and keeps the next one ready to type in.
+    piece_click(cx, "piece-width");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("170");
+    piece_click(cx, "piece-height");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("290");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(size(cx), ((170., 290.), 3.));
+    type_in(cx, "piece-width", "160");
+    type_in(cx, "piece-height", "300");
+    type_in(cx, "piece-thickness", "5");
+    assert_eq!(size(cx), ((160., 300.), 5.));
+    // Not a size: said so, and the sheet stays.
+    type_in(cx, "piece-height", "0");
+    assert_eq!(size(cx), ((160., 300.), 5.));
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.message,
+            "Enter a sheet width and height from 1 mm to 3 m"
+        );
+        assert_eq!(studio.handle.document_snapshot().1.revision, revision);
+    });
+    // It stays for this design while the window is open.
+    view.update(cx, |studio, cx| {
+        studio.close_preview();
+        studio.start_preview(cx);
+    });
+    settle(cx, &view, "picture again", |s| s.piece_view.has_picture());
+    assert_eq!(size(cx), ((160., 300.), 5.));
+}
+
+#[gpui::test]
+fn preview_opens_a_sheet_with_a_picture_in_3d_and_says_what_it_cannot_show(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = open(cx, Studio::new());
+    let path = std::env::temp_dir().join(format!("lasercraft-ui-3d-{}.png", std::process::id()));
+    std::fs::write(
+        &path,
+        include_bytes!("../tests/fixtures/specs/draft/fixtures/UI-019/opaque-asymmetric.png"),
+    )
+    .unwrap();
+    let imported = view.read_with(cx, |studio, _| {
+        studio
+            .handle
+            .action("import_bitmap_file", json!({"path":path}), false)
+    });
+    std::fs::remove_file(&path).unwrap();
+    assert!(imported.ok, "{imported:?}");
+    settle(cx, &view, "picture imported", |s| {
+        s.active_bitmap().is_some()
+    });
+    view.update(cx, |studio, cx| studio.start_preview(cx));
+    settle(cx, &view, "3D", |s| s.piece_view.has_picture());
+    view.read_with(cx, |studio, _| {
+        let surface = &studio.piece_view.piece().unwrap().surface;
+        assert!(
+            surface
+                .kind
+                .contains(&(lasercraft::finished_piece::MarkKind::Image as u8))
+        );
+    });
+    // A pen draws; there is no cut sheet to show.
+    view.update(cx, |studio, _| studio.close_preview());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    action(&handle, "set_tool", json!({"tool":"pen"}));
+    settle(cx, &view, "pen", |s| !s.document.tool.is_laser());
+    view.update(cx, |studio, cx| {
+        studio.piece_view.shown = true;
+        studio.scene = Scene::Preview;
+        cx.notify();
+    });
+    settle(cx, &view, "reason", |s| {
+        s.piece_view.failure()
+            == Some("The 3D view shows laser work only. This sheet uses another tool.")
+    });
+    piece_bounds(cx, "piece-status");
+}
+
+#[gpui::test]
+fn the_3d_preview_takes_the_largest_marked_area_as_the_sheet(cx: &mut TestAppContext) {
+    use super::marking_ui::{Area, Circle, Point as Marked, Shape as Marking};
+    let studio = Studio::new();
+    two_cut_squares(&studio);
+    let (view, cx) = open(cx, studio);
+    let at = |x, y| Marked { x, y };
+    view.update(cx, |studio, cx| {
+        studio.marking.areas = vec![
+            Area {
+                id: "round".into(),
+                shape: Marking::Circle,
+                points: vec![at(20., 50.), at(80., 50.), at(50., 20.)],
+                circle: Some(Circle {
+                    center: at(50., 50.),
+                    radius_mm: 30.,
+                    bounds_mm: (20., 20., 60., 60.),
+                }),
+            },
+            Area {
+                id: "sheet".into(),
+                shape: Marking::Rectangle,
+                points: vec![at(150., 90.), at(10., 10.)],
+                circle: None,
+            },
+        ];
+        studio.piece_view.shown = true;
+        studio.start_preview(cx);
+    });
+    settle(cx, &view, "picture", |s| s.piece_view.has_picture());
+    view.read_with(cx, |studio, _| {
+        let sheet = studio.piece_view.sheet().unwrap();
+        assert_eq!(sheet.ends(), [10., 10., 150., 90.]);
+        assert_eq!(
+            sheet.size_from,
+            lasercraft_ui_model::piece_view::Source::Known
+        );
+    });
+    // The round one alone.
+    view.update(cx, |studio, cx| {
+        studio.close_preview();
+        studio.marking.areas.pop();
+        studio.start_preview(cx);
+    });
+    settle(cx, &view, "round sheet", |s| s.piece_view.has_picture());
+    view.read_with(cx, |studio, _| {
+        let sheet = studio.piece_view.sheet().unwrap();
+        assert_eq!((sheet.size(), sheet.outline.len()), ((60., 60.), 128));
+        assert!(studio.piece_view.piece().unwrap().beside_sheet);
+    });
+}

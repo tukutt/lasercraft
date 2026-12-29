@@ -359,7 +359,7 @@ fn element_head(
     )
 }
 /// The cut paths of one vector motion block, by contour.
-type BlockPaths = Vec<(Option<u32>, CutPath)>;
+pub(crate) type BlockPaths = Vec<(Option<u32>, CutPath)>;
 
 // Serialize validated typed motion independently; diagnostic preview strings
 // remain untouched and are never an assembly input.
@@ -540,9 +540,50 @@ fn prepare_planar_job_with_context(
 }
 
 /// What the job writes next: a whole object, or one planned outline.
-enum JobStep<'a> {
+pub(crate) enum JobStep<'a> {
     Item(&'a crate::prepared_processing::PreparedItem),
     Run(&'a crate::vector_planning::VectorRun),
+}
+
+/// The job's objects and outlines, in the order it does them. Like Studio, a
+/// planned job writes Fills and images first, by layer, then the planned
+/// vector runs.
+pub(crate) fn job_steps<'a>(
+    document: &Document,
+    processing: &'a crate::prepared_processing::PreparedDocument,
+) -> Vec<JobStep<'a>> {
+    match &processing.vector_execution_plan {
+        Some(plan) => {
+            let rank = document.output_rank();
+            let mut others: Vec<_> = processing
+                .items
+                .iter()
+                .filter(|item| item.as_vector().is_none())
+                .collect();
+            others.sort_by_key(|item| rank(item.id()));
+            let mut steps: Vec<_> = (others.into_iter().map(JobStep::Item))
+                .chain(plan.runs.iter().map(JobStep::Run))
+                .collect();
+            // A layer with several operations runs them as listed, so the
+            // whole job keeps the cut list's order.
+            if document.several_operations {
+                steps.sort_by_key(|step| match step {
+                    JobStep::Item(item) => (rank(item.id()), false),
+                    JobStep::Run(run) => (rank(plan.records[run.record_index].source_id), true),
+                });
+            }
+            steps
+        }
+        None => processing.items.iter().map(JobStep::Item).collect(),
+    }
+}
+
+/// The cut paths of each vector step of the job, in its order, refused where
+/// the job would be.
+pub(crate) fn checked_cuts(
+    processing: &crate::prepared_processing::PreparedDocument,
+) -> Result<Vec<BlockPaths>, PlanarJobError> {
+    Ok(check_bed_bounds(processing)?.blocks)
 }
 
 fn prepare_expanded_job(
@@ -678,32 +719,7 @@ fn prepare_expanded_job(
     let mut motion_lines = MotionLines::default();
     append_job(&mut gcode, GENERAL_HEAD)?;
     append_job(&mut gcode, "\n")?;
-    // Like Studio, a planned job writes Fills and images first, by layer,
-    // then the planned vector runs.
-    let items: Vec<_> = match &processing.vector_execution_plan {
-        Some(plan) => {
-            let rank = document.output_rank();
-            let mut others: Vec<_> = processing
-                .items
-                .iter()
-                .filter(|item| item.as_vector().is_none())
-                .collect();
-            others.sort_by_key(|item| rank(item.id()));
-            let mut steps: Vec<_> = (others.into_iter().map(JobStep::Item))
-                .chain(plan.runs.iter().map(JobStep::Run))
-                .collect();
-            // A layer with several operations runs them as listed, so the
-            // whole job keeps the cut list's order.
-            if document.several_operations {
-                steps.sort_by_key(|step| match step {
-                    JobStep::Item(item) => (rank(item.id()), false),
-                    JobStep::Run(run) => (rank(plan.records[run.record_index].source_id), true),
-                });
-            }
-            steps
-        }
-        None => processing.items.iter().map(JobStep::Item).collect(),
-    };
+    let items = job_steps(document, &processing);
     // Studio starts each Offset Fill loop nearest the head, and after an
     // Offset Fill leaves Z where it is when the next section works at the
     // same height.
