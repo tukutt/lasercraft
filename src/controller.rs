@@ -2082,6 +2082,24 @@ impl Controller {
             .filter_map(|index| shape_ids.get(*index).copied())
             .collect();
         next.keep_own_operation(&marked);
+        let (bed_w, bed_h) = (next.width_mm, next.height_mm);
+        if span.x > bed_w + 1e-6 || span.y > bed_h + 1e-6 {
+            let size = format!(
+                "The drawing is {:.1} × {:.1} mm, larger than the {bed_w} × {bed_h} mm bed",
+                span.x, span.y
+            );
+            let imported = &next.shapes[next.shapes.len() - shape_ids.len()..];
+            if imported.iter().any(|shape| {
+                let (x, y, width, height) = shape.bounds();
+                !crate::model::placement_allowed(x, y, width, height, bed_w, bed_h)
+            }) {
+                return Err(format!(
+                    "{size}, and some of it would be off the bed. Split it into smaller files and import them one by one."
+                )
+                .into());
+            }
+            warnings.push(size);
+        }
         self.validate_document_candidate(&mut next)?;
         let next_epoch = self
             .selection_epoch
@@ -7050,6 +7068,13 @@ mod composition_capacity_tests {
     }
 }
 
+/// What a reply says about an opened project of another program.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ImportReport {
+    pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_machine: Option<crate::xs_machine::OtherMachine>,
+}
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct BitmapImportResult {
     pub id: u64,
@@ -7074,23 +7099,29 @@ impl Controller {
     pub fn open_xs_project(
         &mut self,
         bytes: &[u8],
-    ) -> Result<Vec<String>, crate::project::ProjectError> {
+    ) -> Result<ImportReport, crate::project::ProjectError> {
         let import =
             crate::xs_import::import_xs(bytes, &self.fonts).map_err(sheets::project_error)?;
         import.design.validate().map_err(sheets::project_error)?;
         self.install_design(import.design);
-        Ok(import.notes)
+        Ok(ImportReport {
+            warnings: import.notes,
+            other_machine: import.machine,
+        })
     }
     /// Open a LightBurn project as this project; returns notes on what was skipped.
     pub fn open_lbrn_project(
         &mut self,
         bytes: &[u8],
         name: Option<&str>,
-    ) -> Result<Vec<String>, crate::project::ProjectError> {
+    ) -> Result<ImportReport, crate::project::ProjectError> {
         let import = crate::lbrn_import::import_lbrn(bytes, name).map_err(sheets::project_error)?;
         import.design.validate().map_err(sheets::project_error)?;
         self.install_design(import.design);
-        Ok(import.notes)
+        Ok(ImportReport {
+            warnings: import.notes,
+            other_machine: None,
+        })
     }
     /// Replace the project with `design`, which the caller has validated.
     fn install_design(&mut self, design: crate::design::Design) {

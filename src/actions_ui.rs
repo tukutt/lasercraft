@@ -635,6 +635,7 @@ impl Studio {
             (self.material_test.is_some(), "material_test"),
             (self.generator.is_some(), "generator"),
             (self.nesting.is_some(), "nesting"),
+            (self.foreign_project_open(), "foreign_project"),
             (self.recipe_form.is_some(), "recipe_form"),
             (self.trace_dialog.is_some(), "trace_image"),
             (self.crop_dialog.is_some(), "crop_image"),

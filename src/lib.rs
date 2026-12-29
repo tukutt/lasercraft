@@ -9,7 +9,7 @@ pub use lasercraft_model::{
     node_edit, object_state, output, path_edit, path_ops, pdf_import, picture, power_scale,
     primitives, print_and_cut, project, raster, raster_preprocess, recipe_library, score,
     shape_nesting, shape_warp, slots, snapping, stencil, svg_import, text, text_variables, tool,
-    trace, trim, vector_fill, warp, xs_import,
+    trace, trim, vector_fill, warp, xs_import, xs_machine,
 };
 pub use lasercraft_plan::{
     accessory_policy, automatic_vector_mapping, automatic_vector_ordering, carriage_blade,

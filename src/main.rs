@@ -31,6 +31,7 @@ mod file_dialog_ui;
 mod fill_options_ui;
 mod fill_ui;
 mod foil_ui;
+mod foreign_project_ui;
 mod framing_panel;
 mod framing_ui;
 mod generator_ui;
@@ -1808,6 +1809,8 @@ struct Studio {
     /// The kerf last measured; a slot test opens with it.
     measured_kerf_mm: Option<f64>,
     nesting: Option<nesting_ui::NestingDialog>,
+    /// What to check in the project last opened, when another machine's.
+    foreign_project: Option<foreign_project_ui::ForeignProject>,
     /// The settings panel's layer colours are showing.
     layer_menu_open: bool,
     recipe_form: Option<recipe_ui::RecipeForm>,
@@ -2322,6 +2325,7 @@ impl Studio {
             last_box: None,
             measured_kerf_mm: None,
             nesting: None,
+            foreign_project: None,
             layer_menu_open: false,
             recipe_form: None,
             templates_focus: None,
@@ -4161,6 +4165,7 @@ impl Render for Studio {
             self.project_tab_scroll.scroll_to_item(index);
             self.project_tab_revealed = Some(self.metadata.document_id.clone());
         }
+        let foreign_project_open = self.foreign_project_open();
         let editor_focus = self
             .editor_root_focus
             .get_or_insert_with(|| cx.focus_handle());
@@ -4176,6 +4181,7 @@ impl Render for Studio {
             && self.material_test.is_none()
             && self.generator.is_none()
             && self.nesting.is_none()
+            && !foreign_project_open
             && self.recipe_form.is_none()
             && self.palette.is_none()
             && self.shortcuts_panel.is_none()
@@ -4192,6 +4198,7 @@ impl Render for Studio {
         }
         // New tab handles are absent from GPUI's previous dispatch tree.
         // Restore after the editor-root fallback so it cannot overwrite them.
+        self.focus_foreign_project(window, cx);
         self.restore_sheet_focus(window, cx);
         self.restore_object_tree_focus(window, cx);
         self.focus_size_field(window, cx);
@@ -4896,6 +4903,9 @@ impl Render for Studio {
                 self.nesting.is_some() && self.scene == Scene::Editor,
                 |root| root.child(self.nesting_overlay(cx)),
             )
+            .when(self.foreign_project_open(), |root| {
+                root.children(self.foreign_project_overlay(cx))
+            })
             .when(
                 self.text_panel.is_open(TextDrawer::Fonts)
                     && (self.text_creation.active || self.tool_options_shown()),

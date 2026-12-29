@@ -2906,6 +2906,88 @@ fn opens_a_studio_project_and_processes_it_to_the_simulator(cx: &mut TestAppCont
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// A project made for a larger machine opens with a window on what to check,
+/// and the parts it leaves over the edge are named in Preview and before Start.
+#[gpui::test]
+fn a_project_for_another_machine_says_what_to_check(cx: &mut TestAppContext) {
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    let handle = owner.client();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    let path = output.join("stand.xs");
+    std::fs::write(&path, lasercraft::xs_import::sample_xs_for_m2()).unwrap();
+    view.update(cx, |studio, cx| {
+        let guard = studio.guard();
+        studio.accept_file_choice(super::FileAction::Open, guard, Some(path), cx);
+    });
+    settle(cx, &view, "window open", Studio::foreign_project_open);
+    // It fits the smallest usual window, and its button can be reached.
+    let panel = cx.debug_bounds("foreign-project").unwrap();
+    assert!(panel.top() >= px(0.) && panel.bottom() <= px(740.));
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.message, super::foreign_project_ui::CHECK);
+        assert_eq!(studio.geometry.past_edge, 1, "the wide plate");
+    });
+    click(cx, "foreign-project-close");
+    settle(cx, &view, "closed", |studio| !studio.foreign_project_open());
+    // The status line opens it again; Escape closes it.
+    click(cx, "foreign-project-link");
+    settle(cx, &view, "open again", Studio::foreign_project_open);
+    press(cx, "escape");
+    settle(cx, &view, "closed again", |studio| {
+        !studio.foreign_project_open()
+    });
+
+    view.update(cx, |studio, cx| studio.start_preview(cx));
+    settle(cx, &view, "preview", |studio| {
+        studio.scene == Scene::Preview
+    });
+    assert!(cx.debug_bounds("past-edge-note").is_some());
+    view.update(cx, |studio, cx| {
+        studio.close_preview();
+        cx.notify();
+    });
+    let revision = handle.job().preparation_distance.revision;
+    action(
+        &handle,
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":revision}),
+    );
+    settle(cx, &view, "Distance accepted", |studio| {
+        studio
+            .automatic_distance
+            .ready(studio.upload.setup.distance_mm().ok())
+    });
+    click(cx, "process");
+    if view.read_with(cx, |studio, _| studio.process_tip_open.is_some()) {
+        click(cx, "process-tip-continue");
+    }
+    settle(cx, &view, "Process review open", |studio| {
+        studio.scene == Scene::Process && studio.upload.candidate.is_some() && !studio.upload.busy
+    });
+    // Beside Start, which the note does not block or push away.
+    let note = cx.debug_bounds("past-edge-note").unwrap();
+    let start = cx.debug_bounds("process-start").unwrap();
+    assert!(note.bottom() <= start.top() && start.bottom() <= px(740.));
+    view.read_with(cx, |studio, _| {
+        assert!(studio.process_start_readiness(None).0);
+    });
+
+    // The first sheet was moved onto the bed: nothing to point out there.
+    view.update(cx, |studio, cx| {
+        studio.request_upload_back(cx);
+        cx.notify();
+    });
+    settle(cx, &view, "editor", |studio| studio.scene == Scene::Editor);
+    click(cx, "sheet-tab-0");
+    settle(cx, &view, "Canvas1 active", |studio| {
+        studio.document.shapes.len() == 8
+    });
+    view.read_with(cx, |studio, _| assert_eq!(studio.geometry.past_edge, 0));
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 #[gpui::test]
 fn processes_a_material_test_grid_to_the_simulator(cx: &mut TestAppContext) {
     let (simulator, owner, output) = connected_simulator(HarnessOptions::default());

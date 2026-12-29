@@ -337,3 +337,12 @@ Destination sheet index is out of range
 moving a sheet
 Sheet {}
 deleting a sheet
+# Other machines, by name.
+F1 Ultra
+F2 Ultra
+F2 Ultra (Single)
+F2 Ultra UV
+Apparel Printer
+O1 omni printer
+Apparel Printer Plus
+MetalFab CNC Cutter

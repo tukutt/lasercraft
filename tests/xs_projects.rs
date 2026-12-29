@@ -61,3 +61,26 @@ fn open_file_through_a_session_leaves_a_studio_project_unsaved() {
     let metadata = handle.metadata();
     assert!(metadata.dirty && metadata.path.is_none());
 }
+
+#[test]
+fn the_reply_names_the_other_machine_a_project_was_made_for() {
+    let path = sample_path("other-machine.xs");
+    std::fs::write(&path, xs_import::sample_xs_for_m2()).unwrap();
+    let owner = SessionOwner::new().unwrap();
+    let handle = owner.client();
+    let result = (handle
+        .action("open_project", json!({"path": path}), false)
+        .result)
+        .unwrap();
+    let machine = &result["other_machine"];
+    assert_eq!(
+        (&machine["name"], &machine["known"]),
+        (&json!("M2"), &json!(true))
+    );
+    assert_eq!(machine["sheets"][1]["over_edge"], 1);
+    // A project made for this machine says nothing about it.
+    let path = sample_path("this-machine.xs");
+    let mut controller = Controller::new();
+    let result = run_action(&mut controller, "open_file", json!({"path": path})).unwrap();
+    assert!(result.get("other_machine").is_none());
+}

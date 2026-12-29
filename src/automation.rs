@@ -1,5 +1,6 @@
 //! Shared validated automation actions and bounded JSON-line input.
 use crate::command::*;
+use crate::controller::ImportReport;
 use crate::material_catalogue::{Catalogue, MaterialRecord, RecipeVariant};
 use crate::recipe_library::{RecipeLibrary, RecipeRef};
 use crate::{Controller, ErrorCode, io as file_io};
@@ -78,7 +79,7 @@ pub fn is_foreign_project(path: &str) -> bool {
     has_extension(path, &["xs", "lbrn2", "lbrn"])
 }
 /// Open such a project into `controller`; returns notes on what was skipped.
-pub fn open_foreign_project(controller: &mut Controller, path: &str) -> ActionResult<Vec<String>> {
+pub fn open_foreign_project(controller: &mut Controller, path: &str) -> ActionResult<ImportReport> {
     let bytes = file_io::read_project(path)?;
     if has_extension(path, &["xs"]) {
         return project(controller.open_xs_project(&bytes));
@@ -1235,8 +1236,10 @@ fn run_labelled_command(
             Ok(json!({"document": controller.document()}))
         }
         Command::OpenFile(a) if is_foreign_project(&a.path) => {
-            let warnings = open_foreign_project(controller, &a.path)?;
-            Ok(json!({"document": controller.document(), "warnings": warnings}))
+            let report = open_foreign_project(controller, &a.path)?;
+            let mut reply = json!(report);
+            reply["document"] = json!(controller.document());
+            Ok(reply)
         }
         Command::OpenFile(a) => {
             let bytes = file_io::read_project(&a.path)?;

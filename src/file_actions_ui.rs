@@ -441,6 +441,10 @@ impl Studio {
             let changed_after_action = current.document_id != reply.session.document_id
                 || current.revision != reply.session.revision;
             self.refresh();
+            if action == FileAction::Open {
+                self.foreign_project =
+                    foreign_project_ui::ForeignProject::read(reply.result.as_ref());
+            }
             self.message = if changed_after_action {
                 Notice::warning("Document changed after the file action; showing latest revision")
             } else {
@@ -448,6 +452,9 @@ impl Studio {
                     FileAction::Import => import_notice(reply.result.as_ref(), "Artwork"),
                     FileAction::ImportBitmap => Notice::done("Image imported"),
                     FileAction::ImportBedPhoto => self.place_new_bed_photo(reply.result.as_ref()),
+                    FileAction::Open if self.foreign_project.is_some() => {
+                        Notice::warning(foreign_project_ui::CHECK)
+                    }
                     FileAction::Open if reply.result.as_ref().is_some_and(|r| r.is_object()) => {
                         import_notice(reply.result.as_ref(), "Studio project")
                     }

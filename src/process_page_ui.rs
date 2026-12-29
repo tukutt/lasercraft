@@ -1647,6 +1647,7 @@ impl Studio {
                                                 .child(t!("Some settings are a {a} W recipe, but the {b} W laser is connected. Choose the material again before processing.", a = recipe.code(), b = module.code())),
                                         ),
                                     )
+                                    .children(self.past_edge_note())
                                     .child(
                                         div()
                                             .id("process-framing").when(can_frame, |control| control.track_focus(&self.process_action_focus.as_ref().expect("Process focus initialized")[2])).focus_visible(|s| s.border_2().border_color(rgb(palette().accent)).bg(rgb(palette().accent_soft)).text_color(rgb(palette().text)))
