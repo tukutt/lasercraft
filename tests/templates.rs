@@ -73,6 +73,21 @@ fn every_starter_imports_ready_to_run_and_fits_the_bed() {
 }
 
 #[test]
+fn the_bunny_is_engraved_then_its_holes_then_its_outline_are_cut() {
+    let mut controller = Controller::default();
+    let svg = find("stitch-marker-bunny").unwrap().svg(&[]).unwrap();
+    let imported = controller.import_svg_design(svg.as_bytes()).unwrap();
+    assert!(imported.warnings.is_empty());
+    let (operations, (left, top, right, bottom)) = import(&svg);
+    assert_eq!(operations[0], VectorOperation::Fill);
+    assert_eq!(operations[1..], [VectorOperation::Cut; 6]);
+    assert!((right - left - 61.8).abs() < 2. && (bottom - top - 74.6).abs() < 2.);
+    // The outline comes last, so the holes are cut while the piece is held.
+    let width = |i: usize| controller.document().shapes[i].bounds().2;
+    assert!((1..6).all(|i| (width(i) - 4.).abs() < 0.05) && width(6) > 60.);
+}
+
+#[test]
 fn starters_refuse_values_they_cannot_build() {
     for template in starters() {
         let defaults = template.defaults();

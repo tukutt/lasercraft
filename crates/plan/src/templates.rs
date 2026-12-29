@@ -859,6 +859,15 @@ fn stencil(v: &[f64]) -> Result<Art, String> {
 
 // ---- Organisers ----
 
+/// A bunny on a ball of yarn, with five holes along the bottom.
+fn stitch_marker_bunny(_: &[f64]) -> Result<Art, String> {
+    let mut a = Art::new(63.54, 76.3);
+    a.engrave += &path(include_str!("../assets/templates/bunny-engrave.txt").trim());
+    for d in include_str!("../assets/templates/bunny-cut.txt").lines() {
+        a.cut += &path(d);
+    }
+    Ok(a)
+}
 fn phone_stand(v: &[f64]) -> Result<Art, String> {
     let (w, t) = (v[0], v[1]);
     let mut a = Art::new((2. * (w + 2. * t) + 4.).max(204.), 178.);
@@ -1517,6 +1526,14 @@ pub const TEMPLATES: &[Template] = &[
             count("Slots", 4., 12.),
         ],
         cable_comb,
+    ),
+    drawing(
+        "stitch-marker-bunny",
+        "Stitch marker holder, bunny",
+        Organisers,
+        "Bunny on a ball of yarn, with five holes for knitting or crochet stitch markers.",
+        &[],
+        stitch_marker_bunny,
     ),
     generator(
         "box",
