@@ -441,6 +441,14 @@ fn carriage(data: &Value) -> Result<bool, RetainedError> {
     let code = data["driving"]
         .as_i64()
         .ok_or_else(|| failure(StageFailure::InvalidFrame))?;
+    Ok(HeadModule::from_code(code).is_some_and(HeadModule::in_carriage))
+}
+
+/// Whether a known module other than a laser is in the laser's place.
+fn laser_replaced(data: &Value) -> Result<bool, RetainedError> {
+    let code = data["driving"]
+        .as_i64()
+        .ok_or_else(|| failure(StageFailure::InvalidFrame))?;
     Ok(HeadModule::from_code(code).is_some_and(|module| !module.is_laser()))
 }
 
@@ -1077,15 +1085,14 @@ impl RetainedInstructionSession {
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
     ) -> Result<(), ProcessPreflightError> {
-        let in_carriage = carriage(head)?;
         let Some(blade) = blade else {
-            return if in_carriage {
+            return if laser_replaced(head)? {
                 Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED))
             } else {
                 Ok(())
             };
         };
-        let fitted = in_carriage && motion_head(head)? && {
+        let fitted = carriage(head)? && motion_head(head)? && {
             let tool = self.vendor_preflight_read(
                 Command::CarriageTool,
                 "carriage_tool",
@@ -1212,7 +1219,7 @@ impl RetainedInstructionSession {
             &mut guarded,
             &mut diagnostics,
         )?;
-        if carriage(&head)? {
+        if laser_replaced(&head)? {
             return Err(failure(StageFailure::LaserModuleRequired));
         }
         Ok(())
@@ -1686,6 +1693,11 @@ mod tests {
                 "{driving}"
             );
             assert_eq!(carriage(&head), Ok(driving == 29), "{driving}");
+            assert_eq!(
+                laser_replaced(&head),
+                Ok(matches!(driving, 29 | 31)),
+                "{driving}"
+            );
             for module in [10.0, 20.0] {
                 assert_eq!(
                     compatible_head(&head, module),

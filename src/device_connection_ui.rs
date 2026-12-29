@@ -375,6 +375,7 @@ pub(super) fn fitted_module_label(
         HeadModule::CuttingBlade => tr("Cutting blade").to_string(),
         HeadModule::RotaryBlade => tr("Rotary blade").to_string(),
         HeadModule::Carriage => tr("Multi-function module").to_string(),
+        HeadModule::Inkjet => tr("Inkjet module").to_string(),
     })
 }
 

@@ -345,6 +345,8 @@ pub enum HeadModule {
     RotaryBlade,
     /// The multi-function carriage, empty or with a tool it does not name.
     Carriage,
+    /// Recognised so that the machine still connects; no work uses it yet.
+    Inkjet,
 }
 impl HeadModule {
     /// The module behind a head code or a carriage tool code; `None` for no
@@ -355,6 +357,7 @@ impl HeadModule {
             23 => Some(Self::CuttingBlade),
             24 => Some(Self::RotaryBlade),
             CARRIAGE_HEAD => Some(Self::Carriage),
+            31 => Some(Self::Inkjet),
             _ => laser_module_power_w(code).map(|power| {
                 if power == 10.0 {
                     Self::Laser10W
@@ -372,6 +375,10 @@ impl HeadModule {
     }
     pub fn is_laser(self) -> bool {
         matches!(self, Self::Laser20W | Self::Laser10W)
+    }
+    /// The multi-function carriage, whatever it holds.
+    pub fn in_carriage(self) -> bool {
+        !self.is_laser() && self != Self::Inkjet
     }
 }
 
