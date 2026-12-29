@@ -427,7 +427,7 @@ impl Studio {
                 div()
                     .id(SharedString::from(format!("mode-{i}")))
                     .debug_selector(move || format!("mode-{i}"))
-                    .flex_1()
+                    .flex_grow(1.)
                     .flex()
                     .items_center()
                     .justify_center()

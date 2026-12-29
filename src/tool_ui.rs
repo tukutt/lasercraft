@@ -42,7 +42,7 @@ impl Studio {
                     .id(SharedString::from(format!("tool-{i}")))
                     .debug_selector(move || format!("tool-{i}"))
                     .h(px(26.))
-                    .px(px(8.))
+                    .px(px(6.))
                     .flex_grow(1.)
                     .flex()
                     .items_center()
