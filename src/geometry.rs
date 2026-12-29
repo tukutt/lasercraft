@@ -75,6 +75,9 @@ pub struct Geometry {
     pub crossing_leads: Vec<[Point; 2]>,
     /// Leads shortened or left out for lack of room.
     pub shortened_leads: usize,
+    /// Objects the job cuts off at the edge of the bed. Only the editor's
+    /// own geometry counts them.
+    pub past_edge: usize,
     pub error: Option<String>,
 }
 
@@ -329,6 +332,7 @@ impl Geometry {
             shared_edges: Vec::new(),
             crossing_leads: Vec::new(),
             shortened_leads: 0,
+            past_edge: document.output_past_edge().len(),
             error,
         }
     }
@@ -354,6 +358,7 @@ impl Geometry {
                 shared_edges: Vec::new(),
                 crossing_leads: Vec::new(),
                 shortened_leads: 0,
+                past_edge: 0,
                 error: None,
             },
             Err(error) => Self {
@@ -361,6 +366,7 @@ impl Geometry {
                 shared_edges: Vec::new(),
                 crossing_leads: Vec::new(),
                 shortened_leads: 0,
+                past_edge: 0,
                 error: Some(preview_error(&error)),
             },
         }
@@ -438,6 +444,7 @@ impl Geometry {
                     shared_edges,
                     crossing_leads,
                     shortened_leads,
+                    past_edge: 0,
                     error: None,
                 }
             }
@@ -446,6 +453,7 @@ impl Geometry {
                 shared_edges: Vec::new(),
                 crossing_leads: Vec::new(),
                 shortened_leads: 0,
+                past_edge: 0,
                 error: Some(preview_error(&error)),
             },
         }

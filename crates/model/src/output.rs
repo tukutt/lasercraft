@@ -1,5 +1,8 @@
 //! Retained processing eligibility, separate from artwork and physical connection.
-use crate::model::{Document, Shape};
+use crate::{
+    material_context::VectorOperation,
+    model::{Document, Shape},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -93,6 +96,38 @@ impl Document {
         let rank = self.output_rank();
         shapes.sort_by_cached_key(|shape| rank(shape.id()));
         shapes.into_iter()
+    }
+    /// Whether a shape's outline, `margin` further out, passes the bed's edge.
+    pub fn past_edge(&self, shape: &Shape, margin: f64) -> bool {
+        // Jobs are written to a micrometre.
+        let slack = 1e-3 - margin;
+        let (x, y, width, height) = shape.bounds();
+        x < -slack
+            || y < -slack
+            || x + width > self.width_mm + slack
+            || y + height > self.height_mm + slack
+    }
+    /// The objects going out with the job that it cuts off at the bed's edge.
+    /// A Cut or Score with a kerf offset runs that much further out.
+    pub fn output_past_edge(&self) -> Vec<u64> {
+        let kerf: std::collections::HashMap<u64, f64> = (self.processing_settings.iter())
+            .filter(|_| self.tool.is_laser())
+            .filter_map(|binding| {
+                let options = match binding.active_operation {
+                    VectorOperation::Cut => &binding.cut.settings.cut_options,
+                    VectorOperation::Score => &binding.score.settings.cut_options,
+                    _ => return None,
+                };
+                (options.kerf_enabled).then_some((binding.shape_id, options.kerf_distance_mm))
+            })
+            .collect();
+        self.output_shapes(OutputScope::PRIMARY)
+            .filter(|shape| {
+                let margin = kerf.get(&shape.id()).map_or(0., |kerf| kerf.max(0.));
+                self.past_edge(shape, margin)
+            })
+            .map(Shape::id)
+            .collect()
     }
     pub(crate) fn validate_output(&self) -> Result<(), crate::model::DocumentError> {
         if self.output_scopes.len() > 1 {

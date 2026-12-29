@@ -18,6 +18,7 @@ use crate::{
     raster::{self, BitmapMode, EngraveSettings, RasterAssetRef},
     svg_import::ImportWarnings,
     text::{FontRef, FontRegistry, SavedOutline, TextSpec},
+    xs_machine::OtherMachine,
 };
 use kurbo::{Affine, BezPath};
 use serde_json::{Map, Value};
@@ -28,6 +29,8 @@ use std::io::{Cursor, Read};
 pub struct XsImport {
     pub design: Design,
     pub notes: Vec<String>,
+    /// Set when the project was saved for a machine other than the M1 Ultra.
+    pub machine: Option<OtherMachine>,
 }
 
 /// Settings keys that map onto Lasercraft's, or that only name the laser and head.
@@ -113,6 +116,7 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
         vectors: shared_paths(&files),
         fonts,
     };
+    let mut machine = device.as_ref().and_then(OtherMachine::read);
     let mut notes = ImportWarnings::default();
     let mut read = Vec::new();
     for canvas_id in canvases.iter().filter_map(Value::as_str) {
@@ -161,8 +165,27 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
             .as_ref()
             .map(|device| &device["processing"][canvas_id]["modes"]["LASER_PLANE"])
             .filter(|mode| mode.is_object());
-        let mut document =
-            canvas_document(&displays, mode, &profiles, &layers, &resources, &mut notes)?;
+        let id = sheets.len() as u64 + 1;
+        let title = canvas["title"]
+            .as_str()
+            .unwrap_or("")
+            .replace("{panel}", "Canvas");
+        let name = crate::design::normalize_sheet_name(&title)
+            .ok()
+            .filter(|name| {
+                !sheets
+                    .iter()
+                    .any(|s: &DesignSheet| s.name.eq_ignore_ascii_case(name))
+            })
+            .unwrap_or_else(|| format!("Sheet {id}"));
+        let context = Context {
+            name: &name,
+            mode,
+            profiles: &profiles,
+            layers: &layers,
+            resources: &resources,
+        };
+        let mut document = canvas_document(&displays, &context, machine.as_mut(), &mut notes)?;
         // Studio lists the highest order first and, when it processes by layer,
         // runs the list from the top. Otherwise it cuts after everything else.
         let by_layer = mode.is_some_and(processes_by_layer);
@@ -189,22 +212,9 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
             .then(|| colours.first().copied())
             .flatten();
         name_layers(&mut document, &canvas["layerData"], &layers, only);
-        let id = sheets.len() as u64 + 1;
         if project["activeCanvasId"].as_str() == Some(canvas_id) {
             active_sheet_id = id;
         }
-        let title = canvas["title"]
-            .as_str()
-            .unwrap_or("")
-            .replace("{panel}", "Canvas");
-        let name = crate::design::normalize_sheet_name(&title)
-            .ok()
-            .filter(|name| {
-                !sheets
-                    .iter()
-                    .any(|s: &DesignSheet| s.name.eq_ignore_ascii_case(name))
-            })
-            .unwrap_or_else(|| format!("Sheet {id}"));
         if !complete {
             notes.note(format!(
                 "Part of sheet \"{name}\" is missing or damaged in the Studio file, so some of its objects are missing"
@@ -231,6 +241,7 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
             sheets,
         },
         notes: notes.messages(),
+        machine,
     })
 }
 
@@ -371,14 +382,29 @@ fn outline(path: &BezPath, even_odd: bool) -> Option<CompoundOutline> {
 
 const UNKNOWN_SETTINGS: &str = "Objects whose Studio settings are missing or damaged were imported with Output off and default settings: check them before turning Output on";
 
+/// What a canvas is read with besides its objects.
+struct Context<'a> {
+    /// The sheet it becomes.
+    name: &'a str,
+    mode: Option<&'a Value>,
+    profiles: &'a Value,
+    layers: &'a HashMap<u32, u8>,
+    resources: &'a Resources<'a>,
+}
+
 fn canvas_document(
     displays: &[Value],
-    mode: Option<&Value>,
-    profiles: &Value,
-    layers: &HashMap<u32, u8>,
-    resources: &Resources,
+    context: &Context,
+    mut machine: Option<&mut OtherMachine>,
     notes: &mut ImportWarnings,
 ) -> Result<Document, DesignError> {
+    let Context {
+        name,
+        mode,
+        profiles,
+        layers,
+        resources,
+    } = *context;
     let mut document = Document::default();
     let mut groups: HashMap<&str, ShapeGroup> = HashMap::new();
     let ignored: Vec<&str> = mode
@@ -388,23 +414,45 @@ fn canvas_document(
         .filter_map(Value::as_str)
         .collect();
     let mut disabled = Vec::new();
-    for display in displays {
+    // Read before any is placed: a block over the edge moves as a whole.
+    let mut shapes: Vec<_> = displays
+        .iter()
+        .take(MAX_SHAPES + 1)
+        .map(|display| shape(display, 1, resources, notes))
+        .collect();
+    let placed = machine.as_mut().is_some_and(|machine| {
+        let before = machine.sheets.len();
+        machine.place(name, shapes.iter_mut().flatten().collect());
+        machine.sheets.len() > before
+    });
+    let mut left_out = 0;
+    for (display, shape) in displays.iter().zip(shapes) {
         if document.shapes.len() == MAX_SHAPES {
             notes.note("Objects past the 100,000 object limit were skipped");
             break;
         }
         let id = document.shapes.len() as u64 + 1;
-        let (settings, known) = match mode.map(|mode| settings(display, mode, profiles, notes)) {
+        let (settings, known) = match mode.map(|mode| {
+            // Another machine's settings are listed by name and value instead.
+            let mut listed = ImportWarnings::default();
+            let notes = if machine.is_some() {
+                &mut listed
+            } else {
+                &mut *notes
+            };
+            settings(display, mode, profiles, notes)
+        }) {
             Some(Ok(settings)) => (settings, true),
             Some(Err(())) | None => (None, false),
         };
-        let mut shape = match shape(display, id, resources, notes) {
+        let mut shape = match shape {
             Ok(shape) => shape,
             Err(note) => {
                 notes.note(note);
                 continue;
             }
         };
+        shape.set_id(id);
         if let (Shape::Bitmap { engrave, .. }, Some((kind, values))) = (&mut shape, &settings)
             && kind == "BITMAP_ENGRAVING"
         {
@@ -428,7 +476,14 @@ fn canvas_document(
             notes.note(
                 "Objects outside the work area or with geometry Lasercraft can't draw were skipped",
             );
+            left_out += 1;
             continue;
+        }
+        if let Some(machine) = &mut machine
+            && let Some((_, values)) = &settings
+        {
+            machine.left(values, &MAPPED);
+            machine.chosen(&shape, trial.processing_settings.first());
         }
         document.shapes.push(shape);
         document
@@ -476,6 +531,12 @@ fn canvas_document(
     }
     if !layers.is_empty() {
         document.list_layers();
+    }
+    if placed && let Some(sheet) = machine.and_then(|machine| machine.sheets.last_mut()) {
+        sheet.left_out = left_out;
+        sheet.over_edge = (document.shapes.iter())
+            .filter(|shape| document.past_edge(shape, 0.))
+            .count();
     }
     document
         .validate()
@@ -930,6 +991,67 @@ pub fn sample_xs() -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// The sample saved for an M2 with a larger bed. The first canvas lies past the
+/// right edge and fits the bed as a block; the plate of the second is too wide.
+#[cfg(any(test, feature = "test-support"))]
+pub fn sample_xs_for_m2() -> Vec<u8> {
+    use serde_json::json;
+    fn shift(object: &mut Value) {
+        let x = object["transform"][4].as_f64().unwrap();
+        object["transform"][4] = json!(x + 200.);
+    }
+    edited_sample(|name, bytes| {
+        let mut file: Value = match name {
+            "devices/device-ZH009-1.json"
+            | "canvases/c1/displays-0.json"
+            | "canvases/c2/displays-0.json" => serde_json::from_slice(&bytes).unwrap(),
+            _ => return Some(bytes),
+        };
+        if name.starts_with("devices/") {
+            file["deviceCode"] = json!("JS002");
+            file["extName"] = json!("M2");
+            file["power"] = json!([10]);
+            let mode = &mut file["processing"]["c1"]["modes"]["LASER_PLANE"];
+            mode["patches"]["patch:1"]["overrides"] = json!({
+                "power": 85, "laser": "laser_blue_10W", "airPump": 100,
+                "powerCutoffType": "FOLLOW_ACTUALLY_POWER", "powerCutoffValue": 15,
+                "outlineTrace": true, "wobbleEnable": false,
+            });
+        } else if name.starts_with("canvases/c1") {
+            for display in file["displays"].as_array_mut().unwrap() {
+                shift(display);
+                for glyph in display["charJSONs"].as_array_mut().into_iter().flatten() {
+                    shift(glyph);
+                }
+            }
+        } else {
+            file["displays"][0]["width"] = json!(330);
+        }
+        Some(serde_json::to_vec(&file).unwrap())
+    })
+}
+
+/// The sample's bytes with each file passed through `edit`; `None` leaves it out.
+#[cfg(any(test, feature = "test-support"))]
+fn edited_sample(edit: impl Fn(&str, Vec<u8>) -> Option<Vec<u8>>) -> Vec<u8> {
+    use std::io::Write;
+    let mut sample = zip::ZipArchive::new(Cursor::new(sample_xs())).unwrap();
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..sample.len() {
+        let mut entry = sample.by_index(i).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let Some(bytes) = edit(&name, bytes) else {
+            continue;
+        };
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&bytes).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1217,25 +1339,8 @@ mod tests {
         );
     }
 
-    /// The sample with each file passed through `edit`; `None` leaves it out.
     fn edited(edit: impl Fn(&str, Vec<u8>) -> Option<Vec<u8>>) -> XsImport {
-        use std::io::Write;
-        let mut sample = zip::ZipArchive::new(Cursor::new(sample_xs())).unwrap();
-        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        for i in 0..sample.len() {
-            let mut entry = sample.by_index(i).unwrap();
-            let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes).unwrap();
-            let name = entry.name().unwrap().into_owned();
-            let Some(bytes) = edit(&name, bytes) else {
-                continue;
-            };
-            zip.start_file(name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            zip.write_all(&bytes).unwrap();
-        }
-        let bytes = zip.finish().unwrap().into_inner();
-        import_xs(&bytes, &FontRegistry::bundled()).unwrap()
+        import_xs(&edited_sample(edit), &FontRegistry::bundled()).unwrap()
     }
 
     fn without(name: &'static str) -> XsImport {
@@ -1409,5 +1514,139 @@ mod tests {
         zip.start_file("project.json", zip::write::SimpleFileOptions::default())
             .unwrap();
         assert!(import_xs(&zip.finish().unwrap().into_inner(), &fonts).is_err());
+    }
+
+    fn for_m2() -> XsImport {
+        import_xs(&sample_xs_for_m2(), &FontRegistry::bundled()).unwrap()
+    }
+
+    /// The sample with the device record's `key`s set.
+    fn on_device(record: Value) -> XsImport {
+        edited(|name, bytes| {
+            if !name.starts_with("devices/") {
+                return Some(bytes);
+            }
+            let mut device: Value = serde_json::from_slice(&bytes).unwrap();
+            let fields = device.as_object_mut().unwrap();
+            fields.extend(record.as_object().unwrap().clone());
+            Some(serde_json::to_vec(&device).unwrap())
+        })
+    }
+
+    #[test]
+    fn only_a_known_other_machine_is_named_with_certainty() {
+        use serde_json::json;
+        let plain = opened();
+        for record in [
+            json!({}),
+            json!({"deviceCode": ""}),
+            json!({"deviceCode": "ZH009", "extName": "M1 Ultra", "power": [10]}),
+            json!({"deviceCode": "ZH999", "extName": "M1 Ultra"}),
+        ] {
+            let import = on_device(record);
+            assert_eq!(import.machine, None);
+            assert_eq!(import.design, plain.design);
+            assert_eq!(import.notes, plain.notes);
+        }
+        let machine = |record| on_device(record).machine.unwrap();
+        // Some files leave the name empty.
+        let f1 = machine(json!({"deviceCode": "MF1", "extName": "", "power": [10, 2]}));
+        assert_eq!((f1.name.as_str(), f1.known, f1.laser), ("F1", true, None));
+        let new = machine(json!({"deviceCode": "XX100", "extName": "Z9", "power": [40]}));
+        assert_eq!((new.name.as_str(), new.known), ("Z9", false));
+        assert_eq!(new.laser.as_deref(), Some("40 W laser"));
+        assert_eq!(new.sheets, [], "artwork on the bed needs no note");
+        assert_eq!(machine(json!({"deviceCode": "XX100"})).name, "XX100");
+    }
+
+    #[test]
+    fn a_block_over_the_edge_moves_onto_the_bed_when_it_fits() {
+        let (import, plain) = (for_m2(), opened());
+        import.design.validate().unwrap();
+        let machine = import.machine.unwrap();
+        assert!(machine.known && machine.name == "M2");
+        let [moved, wide] = &machine.sheets[..] else {
+            panic!("{:?}", machine.sheets)
+        };
+        let (dx, dy) = moved.moved_mm.unwrap();
+        assert_eq!((moved.name.as_str(), dy), ("Canvas1", 0.));
+        assert_eq!((moved.over_edge, moved.left_out), (0, 0));
+        // Every object is there, moved by the same distance.
+        let shapes = |import: &Design| import.sheets[0].document.shapes.clone();
+        let (after, before) = (shapes(&import.design), shapes(&plain.design));
+        assert_eq!(after.len(), before.len());
+        for (after, before) in after.iter().zip(&before) {
+            let ((x, y, w, h), (x0, y0, w0, h0)) = (after.bounds(), before.bounds());
+            for (a, b) in [(x, x0 + 200. + dx), (y, y0), (w, w0), (h, h0)] {
+                assert!((a - b).abs() < 1e-6, "{after:?}");
+            }
+            assert!(x >= 0. && x + w <= 300., "{after:?}");
+        }
+        // The plate is wider than the bed: nothing on that sheet moves.
+        assert_eq!((wide.name.as_str(), wide.moved_mm), ("Canvas2", None));
+        assert_eq!((wide.width_mm, wide.over_edge, wide.left_out), (330., 1, 0));
+        let plate = import.design.sheets[1].document.shapes[0].bounds();
+        assert_eq!((plate.0, plate.1), (20., 20.));
+    }
+
+    #[test]
+    fn an_unknown_machines_artwork_is_not_moved() {
+        let bytes = edited_sample(|name, bytes| {
+            Some(if name.starts_with("canvases/c2/") {
+                let mut file: Value = serde_json::from_slice(&bytes).unwrap();
+                file["displays"][0]["transform"][4] = serde_json::json!(270);
+                serde_json::to_vec(&file).unwrap()
+            } else if name.starts_with("devices/") {
+                let mut file: Value = serde_json::from_slice(&bytes).unwrap();
+                file["deviceCode"] = serde_json::json!("XX100");
+                serde_json::to_vec(&file).unwrap()
+            } else {
+                bytes
+            })
+        });
+        let import = import_xs(&bytes, &FontRegistry::bundled()).unwrap();
+        let machine = import.machine.unwrap();
+        assert_eq!(machine.sheets.len(), 1);
+        assert_eq!(machine.sheets[0].moved_mm, None);
+        assert_eq!(machine.sheets[0].over_edge, 1);
+        assert_eq!(import.design.sheets[1].document.shapes[0].bounds().0, 270.);
+    }
+
+    #[test]
+    fn another_machines_settings_are_listed_in_words() {
+        let import = for_m2();
+        assert_eq!(
+            import.notes,
+            opened().notes,
+            "settings are not raw notes too"
+        );
+        let machine = import.machine.unwrap();
+        let list = |settings: &[crate::xs_machine::LeftSetting]| -> Vec<String> {
+            let line = |s: &crate::xs_machine::LeftSetting| {
+                format!("{}: {}", s.label, s.values.join(", "))
+            };
+            settings.iter().map(line).collect()
+        };
+        assert_eq!(
+            list(&machine.unused),
+            [
+                "Air pump strength: 100%",
+                "Power control: Dynamic",
+                "Lowest power: 15%"
+            ]
+        );
+        assert_eq!(
+            list(&machine.not_imported),
+            ["Outline after engraving: On"],
+            "a setting that is off is not listed"
+        );
+        assert_eq!(machine.laser.as_deref(), Some("10 W blue laser"));
+        // Each value once, as it was imported.
+        let chosen: Vec<_> = (machine.to_test.iter())
+            .map(|c| (c.operation.as_str(), c.power_percent, c.speed_mm_s))
+            .collect();
+        assert!(chosen.contains(&("Cut", 85., 10.)), "{chosen:?}");
+        assert!(chosen.contains(&("Image", 40., 300.)), "{chosen:?}");
+        assert_eq!(chosen.iter().filter(|c| c.0 == "Score").count(), 1);
     }
 }

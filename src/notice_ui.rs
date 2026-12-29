@@ -256,6 +256,7 @@ impl Studio {
                                     })),
                             )
                         })
+                        .children(self.foreign_project_link(cx))
                         .child(
                             div()
                                 .id("message-dismiss")

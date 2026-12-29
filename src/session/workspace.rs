@@ -328,7 +328,11 @@ impl SessionState {
             self.adopt_recovered(&info);
         }
         Ok(match import_notes {
-            Some(warnings) => json!({"projects": self.project_tabs(), "warnings": warnings}),
+            Some(report) => {
+                let mut reply = json!(report);
+                reply["projects"] = json!(self.project_tabs());
+                reply
+            }
             None => json!(self.project_tabs()),
         })
     }

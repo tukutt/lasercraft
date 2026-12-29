@@ -71,6 +71,7 @@ pub mod trim;
 pub mod vector_fill;
 pub mod warp;
 pub mod xs_import;
+pub mod xs_machine;
 
 /// A domain error with a stable machine-readable code for the adapter wire.
 /// Adapters show `code()` beside the `Display` message; match the code or the

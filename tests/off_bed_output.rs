@@ -89,6 +89,61 @@ fn dragging_a_rectangle_partly_off_the_bed_is_allowed_and_clipped() {
 }
 
 #[test]
+fn objects_the_job_cuts_off_at_the_edge_are_counted() {
+    let mut c = Controller::new();
+    let flush = c.add_rectangle(100., 0., 200., 300.).unwrap();
+    assert_eq!(c.document().output_past_edge(), [0; 0]);
+    let over = c.add_rectangle(10., 10., 40., 20.).unwrap();
+    c.set_bounds(over, -0.5, 10., 40., 20.).unwrap();
+    assert_eq!(c.document().output_past_edge(), [over]);
+    // Output off: the job leaves it out whole.
+    let mut document = c.document().clone();
+    document
+        .output_scopes
+        .push(lasercraft::output::OutputScopeState {
+            scope: lasercraft::output::OutputScope::PRIMARY,
+            disabled_shape_ids: vec![over],
+        });
+    assert_eq!(document.output_past_edge(), [0; 0]);
+    // A kerf offset takes the cut of a flush part past the edge.
+    let binding = (document.processing_settings.iter_mut())
+        .find(|binding| binding.shape_id == flush)
+        .unwrap();
+    binding.active_operation = VectorOperation::Cut;
+    binding.cut.settings.cut_options.kerf_enabled = true;
+    binding.cut.settings.cut_options.kerf_distance_mm = 0.1;
+    assert_eq!(document.output_past_edge(), [flush]);
+}
+
+#[test]
+fn a_drawing_too_large_for_the_bed_is_refused_with_both_sizes() {
+    let svg = |inner: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="445.2mm" height="750.2mm" viewBox="0 0 445.2 750.2">{inner}</svg>"#
+        )
+    };
+    let mut c = Controller::new();
+    let corners = r#"<path d="M0 0H50V50H0Z"/><path d="M395.2 700.2H445.2V750.2H395.2Z"/>"#;
+    let error = c
+        .import_svg_design(svg(corners).as_bytes())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("445.2 × 750.2 mm, larger than the 300 × 300 mm bed"),
+        "{error}"
+    );
+    assert!(c.document().shapes.is_empty());
+    // One outline may still hang off the bed on purpose; a note says so.
+    let whole = c
+        .import_svg_design(svg(r#"<path d="M0 0H445.2V750.2H0Z"/>"#).as_bytes())
+        .unwrap();
+    assert_eq!(
+        whole.warnings,
+        ["The drawing is 445.2 × 750.2 mm, larger than the 300 × 300 mm bed"]
+    );
+}
+
+#[test]
 fn every_shape_kind_may_hang_off_the_bed() {
     let mut c = Controller::new();
     c.add_ellipse(-20., 100., 60., 40.).unwrap();

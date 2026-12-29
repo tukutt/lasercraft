@@ -318,6 +318,10 @@ impl Studio {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(header)
+            .children(
+                self.past_edge_note()
+                    .map(|note| note.mx(px(20.)).my(px(8.))),
+            )
             .when(self.piece_view.shown, |page| {
                 page.child(self.piece_page(cx))
             })
