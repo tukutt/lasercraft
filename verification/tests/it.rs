@@ -28,6 +28,8 @@ mod import_resource_faults;
 mod import_svg_file_boundaries;
 #[path = "import_view_owner.rs"]
 mod import_view_owner;
+#[path = "inkjet_print.rs"]
+mod inkjet_print;
 #[path = "local_numeric_boundary_corpus.rs"]
 mod local_numeric_boundary_corpus;
 #[path = "local_preview_boundaries.rs"]

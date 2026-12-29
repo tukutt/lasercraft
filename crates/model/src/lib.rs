@@ -23,6 +23,7 @@ pub mod hand_tabs;
 pub mod handles;
 pub mod history;
 pub mod index;
+pub mod ink;
 pub mod io;
 pub mod laser_speed;
 pub mod layer_material;

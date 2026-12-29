@@ -16,6 +16,7 @@ mod cut_path;
 pub mod finished_piece;
 pub mod foil;
 pub mod framing;
+pub mod inkjet;
 pub mod job;
 pub mod job_archive;
 mod leads;

@@ -3,19 +3,19 @@ pub use lasercraft_model::ErrorCode;
 pub use lasercraft_model::{
     alignment, arc, arrays, bed_markers, bed_photo, clip_mask, code, composition, compound,
     construction, corners, curves, design, detail_test, dxf_import, engraving_geometry, export,
-    flip, font_inventory, generators, hand_tabs, handles, index, io, laser_speed, layer_material,
-    layer_operations, layer_ordering, layers, lbrn_import, live_arrays, material_catalogue,
-    material_context, material_test, measure, model, native_spaced, native_uniform, nesting,
-    node_edit, object_state, output, path_edit, path_ops, pdf_import, picture, power_scale,
-    primitives, print_and_cut, print_render, print_style, project, raster, raster_preprocess,
-    recipe_library, score, shape_nesting, shape_warp, slots, snapping, stencil, svg_import, text,
-    text_variables, tool, trace, trim, vector_fill, warp, xs_import, xs_machine,
+    flip, font_inventory, generators, hand_tabs, handles, index, ink, io, laser_speed,
+    layer_material, layer_operations, layer_ordering, layers, lbrn_import, live_arrays,
+    material_catalogue, material_context, material_test, measure, model, native_spaced,
+    native_uniform, nesting, node_edit, object_state, output, path_edit, path_ops, pdf_import,
+    picture, power_scale, primitives, print_and_cut, print_render, print_style, project, raster,
+    raster_preprocess, recipe_library, score, shape_nesting, shape_warp, slots, snapping, stencil,
+    svg_import, text, text_variables, tool, trace, trim, vector_fill, warp, xs_import, xs_machine,
 };
 pub use lasercraft_plan::{
     accessory_policy, automatic_vector_mapping, automatic_vector_ordering, carriage_blade,
-    finished_piece, foil, framing, job, job_archive, planar_calibration, prepared_processing,
-    process_estimator, processing, raster_scan, shared_edges, templates, vector_ordering,
-    vector_planning,
+    finished_piece, foil, framing, inkjet, job, job_archive, planar_calibration,
+    prepared_processing, process_estimator, processing, raster_scan, shared_edges, templates,
+    vector_ordering, vector_planning,
 };
 pub use lasercraft_xtool::{
     accessory_settings, checksum, device_diagnostics, device_error, device_settings, envelope,
