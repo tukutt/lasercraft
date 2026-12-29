@@ -740,6 +740,11 @@ impl Studio {
             refuse_busy(self, "An earlier send_to_laser is still under way");
             return;
         }
+        if self.job_unconfirmed() {
+            let reason = lasercraft::session::JOB_NOT_CONFIRMED_TEXT;
+            self.send_to_laser = Some(SendToLaser::refused(request, reason.into()));
+            return;
+        }
         // A finished job's Process page closes first, as Back would.
         if matches!(self.scene, Scene::Process | Scene::Upload) {
             let busy = self.upload.busy

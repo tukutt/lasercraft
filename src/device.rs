@@ -2,9 +2,11 @@
 
 mod capture;
 mod firmware;
+mod lost_job;
 mod owner_work;
 use crate::firmware_update::AcceptedSimulatorFirmware;
 pub(crate) use capture::{EvidenceCollector, FrameEvidenceCollector};
+pub use lost_job::LostJob;
 
 use crate::ErrorCode;
 use crate::automatic_distance::AutomaticDistancePhase;
@@ -636,6 +638,7 @@ struct State {
     vendor_marking_control: Option<VendorControl>,
     automatic_distance: Option<AutomaticDistanceWireSnapshot>,
     firmware: Option<firmware::FirmwareState>,
+    lost_jobs: lost_job::LostJobs,
 }
 
 /// Private owner tuple captured under the device lock. No endpoint or bearer
@@ -1110,6 +1113,8 @@ pub struct DeviceSnapshot {
     pub hardware_position: Option<crate::hardware_position::Observation>,
     /// The connection epoch a repeat of `upload` would use, while one is allowed.
     pub repeat_epoch: Option<u64>,
+    /// A job of this machine whose end the app does not know.
+    pub lost_job: Option<LostJob>,
     placement_owner: Option<PlacementOwnerBinding>,
     placement_record: Option<PlacementRecord>,
 }
@@ -1157,6 +1162,7 @@ impl DevicePublisher {
             upload_admission_readiness: UploadAdmissionReadiness::Disconnected,
             hardware_position: None,
             repeat_epoch: None,
+            lost_job: None,
             placement_owner: None,
             placement_record: None,
         };
@@ -1207,6 +1213,7 @@ impl DevicePublisher {
                 )
                 .ok()
             }),
+            lost_job: state.lost_job().cloned(),
             placement_owner: placement_owner(state),
             placement_record: state.retained_placement_record.clone().map(PlacementRecord),
         };
@@ -1297,6 +1304,8 @@ pub struct DeviceService {
     synthetic_loopback: Option<SyntheticLoopbackCapability>,
     retirement_hook: Option<Arc<dyn Fn() + Send + Sync>>,
     discovery: crate::device_discovery::DiscoveryNetwork,
+    /// The machines last stored as having a job without a known end.
+    unconfirmed_jobs: Arc<Mutex<Vec<String>>>,
 }
 
 impl DeviceService {
@@ -1399,6 +1408,7 @@ impl DeviceService {
             synthetic_loopback: self.synthetic_loopback,
             retirement_hook: self.retirement_hook.clone(),
             discovery: self.discovery.clone(),
+            unconfirmed_jobs: self.unconfirmed_jobs.clone(),
         }
     }
 
@@ -1428,9 +1438,11 @@ impl DeviceService {
         {
             anyhow::bail!("Application storage must be bound before device setup");
         }
-        state.remembered_database = Some(lease.database().to_path_buf());
+        let database = lease.database().to_path_buf();
+        state.remembered_database = Some(database.clone());
         state.application_lease = Some(lease);
-        Ok(())
+        drop(state);
+        self.restore_unconfirmed_jobs(&database)
     }
 
     fn require_system_time(&self) -> Result<(), DeviceError> {
@@ -1944,7 +1956,9 @@ impl DeviceService {
         }) {
             return false;
         }
-        if let Some(upload) = state.upload.as_ref() {
+        // A lost job never ends here. Its machine keeps refusing new work,
+        // whatever is open.
+        if let Some(upload) = state.upload.as_ref().filter(|_| !state.upload_lost()) {
             use crate::upload_attempt::UploadAttemptPhase as Phase;
             match upload.phase {
                 Phase::Cancelled | Phase::Failed => {}
@@ -2223,6 +2237,7 @@ impl DeviceService {
         if state.closing || self.retained_work_closed() {
             return Err(Refused("device_shutting_down"));
         }
+        state.require_no_lost_job()?;
         if state.connection.state != ConnectionState::Connected
             || state.connection.epoch != expected_epoch
         {
@@ -2388,6 +2403,7 @@ impl DeviceService {
             if state.closing || self.retained_work_closed() {
                 return Err(Refused("device_shutting_down"));
             }
+            state.require_no_lost_job()?;
             if state.connection.state != ConnectionState::Connected
                 || state.connection.epoch != expected_connection_epoch
                 || summary.connection_epoch != expected_connection_epoch
@@ -3066,6 +3082,7 @@ impl DeviceService {
         if state.closing || self.retained_work_closed() {
             return Err(Refused("device_shutting_down"));
         }
+        state.require_no_lost_job()?;
         if state.connection.state != ConnectionState::Connected
             || state.connection.epoch != expected_connection_epoch
         {
@@ -3242,6 +3259,7 @@ impl DeviceService {
             if state.closing || self.retained_work_closed() {
                 return Err(Refused("device_shutting_down"));
             }
+            state.require_no_lost_job()?;
             if state.connection.epoch != expected_connection_epoch
                 || state.connection.state != ConnectionState::Connected
             {
@@ -3370,6 +3388,7 @@ impl DeviceService {
             }
             state.retained_runtime = None;
             state.runtime_anchor = None;
+            state.forget_lost_job();
             state.upload = Some(snapshot.clone());
             state.upload_profile_generation = Some((attempt, state.generation));
             state.upload_control = Some(control.clone());
@@ -3632,6 +3651,17 @@ impl DeviceService {
                         && snapshot.phase == crate::upload::UploadPhase::Configured
                         && snapshot.outcome == Some(crate::upload::UploadOutcome::Configured)
                 })));
+        // "Interrupted" is an idle machine without a proven end.
+        let followed = state
+            .upload_control
+            .as_ref()
+            .and_then(UploadControl::processing_snapshot)
+            .map(|p| matches!(p.state.as_str(), "finished" | "stopped" | "interrupted"));
+        let lost = match (followed, &result) {
+            (Some(ended), _) => !ended,
+            (None, Err(error)) => state.job_may_run() && error.remote_outcome_unknown(),
+            (None, Ok(_)) => false,
+        };
         state.in_flight = None;
         state.upload_control = None;
         state.connection.pending_operation = None;
@@ -3668,6 +3698,9 @@ impl DeviceService {
                     snapshot.error = Some(format!("{error:?}"));
                 }
             }
+        }
+        if lost {
+            state.lose_job();
         }
         if reuse {
             if !safe_preflight {
@@ -3960,6 +3993,7 @@ impl DeviceService {
             state.attended_permit = None;
             state.retained_runtime = None;
             state.runtime_anchor = None;
+            state.expire_machine_report();
             state.runtime.last_success = None;
             state.settings =
                 DeviceSettingsSnapshot::empty(state.connection.configured, state.connection.epoch);
@@ -4308,6 +4342,7 @@ impl DeviceService {
             if state.closing || self.retained_work_closed() {
                 return Err(Refused("device_shutting_down"));
             }
+            state.require_no_lost_job()?;
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
             let endpoint = prepare_read(profile)
                 .map_err(|_| Refused("invalid_endpoint"))?
@@ -4413,6 +4448,7 @@ impl DeviceService {
             if state.closing || self.retained_work_closed() {
                 return Err(Refused("device_shutting_down"));
             }
+            state.require_no_lost_job()?;
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
             let endpoint = prepare_read(profile)
                 .map_err(|_| Refused("invalid_endpoint"))?
@@ -4962,6 +4998,7 @@ impl DeviceService {
             if state.closing || self.retained_work_closed() {
                 return Err(Refused("device_shutting_down"));
             }
+            state.require_no_lost_job()?;
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
             let endpoint = prepare_read(profile)
                 .map_err(|_| Refused("invalid_endpoint"))?
@@ -5513,6 +5550,8 @@ impl DeviceService {
                         if let Some(capture) = capture.as_mut() {
                             capture.bind(command.flight.attempt_id, 1);
                         }
+                        // Before the first byte, so that even a crash leaves it.
+                        self.store_unconfirmed_jobs();
                         let result = (|| {
                             let endpoint = prepare_read(profile)
                                 .map_err(|_| {
@@ -5635,7 +5674,10 @@ impl DeviceService {
                             Ok(completion) => (completion.result, completion.retained),
                             Err(error) => (Err(error), None),
                         };
-                        if self.upload_finished_inner(command.flight, result, retained.is_some()) {
+                        let reuse =
+                            self.upload_finished_inner(command.flight, result, retained.is_some());
+                        self.store_unconfirmed_jobs();
+                        if reuse {
                             session = retained;
                             continue;
                         }
@@ -6241,6 +6283,19 @@ impl DeviceService {
         result: Result<ReadOutcome, PublicFailure>,
         edit_outcome: Option<crate::device_settings::SettingsWriteOutcome>,
     ) -> bool {
+        let completed = self.publish_connected_read(flight, result, edit_outcome);
+        if flight.kind == PendingOperation::Runtime {
+            self.store_unconfirmed_jobs();
+        }
+        completed
+    }
+
+    fn publish_connected_read(
+        &self,
+        flight: InFlight,
+        result: Result<ReadOutcome, PublicFailure>,
+        edit_outcome: Option<crate::device_settings::SettingsWriteOutcome>,
+    ) -> bool {
         let result = result.and_then(|value| now_ms().map(|time| (time, value)));
         let interrupt = {
             let mut state = self.lock_state();
@@ -6317,6 +6372,7 @@ impl DeviceService {
                                 })
                                 .then(|| Arc::new(record))
                         });
+                    state.machine_reported(&runtime);
                     state.runtime.state = IdentityState::Succeeded;
                     state.runtime.last_success = Some(RuntimeObservation {
                         observed_at_ms,
@@ -7099,6 +7155,9 @@ impl DeviceService {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let result = (controller.runner)(flight.kind, &profile);
                 controller.complete(flight, result);
+                if flight.kind == PendingOperation::Runtime {
+                    controller.store_unconfirmed_jobs();
+                }
                 if let Some(hook) = &controller.retirement_hook {
                     hook();
                 }
@@ -7155,6 +7214,7 @@ impl DeviceService {
                 if flight.kind == PendingOperation::Runtime =>
             {
                 state.runtime.state = IdentityState::Succeeded;
+                state.machine_reported(&runtime);
                 state.runtime.last_success = Some(RuntimeObservation {
                     observed_at_ms,
                     identity,
@@ -7371,6 +7431,7 @@ impl State {
         self.planted = false;
     }
     fn invalidate_frame_position_on_retirement(&mut self) {
+        self.expire_machine_report();
         self.settings.last_success = None;
         self.hardware_position = None;
         self.hardware_position_refused = None;
@@ -7429,6 +7490,9 @@ impl State {
                 self.identity.last_error = Some(error);
             }
             PendingOperation::Upload => {
+                if self.job_may_run() {
+                    self.lose_job();
+                }
                 if let Some(snapshot) = self.upload.as_mut() {
                     if snapshot.phase == UploadAttemptPhase::Queued {
                         snapshot.phase = UploadAttemptPhase::Cancelled;

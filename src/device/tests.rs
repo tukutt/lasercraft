@@ -4415,7 +4415,7 @@ fn private_profile_rejects_permissions_symlinks_unknown_fields_and_invalid_origi
     );
     fs::remove_dir_all(dir).unwrap();
 }
-fn guest_setup() -> GuestProfileSetup {
+pub(super) fn guest_setup() -> GuestProfileSetup {
     GuestProfileSetup {
         ip: "127.0.0.1".parse().unwrap(),
         port: 28900,

@@ -1379,6 +1379,9 @@ impl Studio {
         };
     }
     pub(super) fn process_page(&self, window_size: Size<Pixels>, cx: &mut Context<Self>) -> Div {
+        if let Some(job) = self.shown_lost_job() {
+            return self.lost_job_page(&job, cx);
+        }
         let recovery = self.process_connection_recovery();
         let side = (f32::from(window_size.width) - 288. - 190.)
             .min(f32::from(window_size.height) - self.topbar_height() - 70.)

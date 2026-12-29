@@ -18,6 +18,19 @@ Attached CLI and MCP use the same `prepare_upload`, `begin_upload`, `upload_stat
 
 Cancellation is guarded by attempt ID and connection epoch, independently of document revision. It can interrupt file opening/writes while preserving the instruction channel for the bounded transfer-abort exchange. Cancellation does not prove physical stop or remote rollback. Disconnect/shutdown cancels a still-queued attempt as `cancelled_before_send`. Once the worker has moved it to Opening, disconnect invalidates it as `remote_outcome_unknown`; late completion cannot overwrite that uncertainty. The state lock orders this transition, and cancellation before Opening prevents transport writes.
 
+A job whose connection ends before its result is known is a **lost job**
+(`src/device/lost_job.rs`). It is kept per machine, by certificate pin. Until a
+runtime read on a later connection reports `P_IDLE`, every start of device work
+(job, frame, head movement, measurement, marking, firmware) is refused with
+`job_not_confirmed`, from the window, the CLI and MCP alike. Working, paused,
+finished and unknown modes, sleep included, keep the refusal, and a connection
+that ends takes its reports along. The pin is stored in the library database
+before a job is sent and removed once its end is known, so that a restart, even
+after a crash, keeps the refusal; the job itself is not stored. The Process page
+then shows what the machine reports, with Reconnect and Back to editor. It
+offers no command: Pause and Stop are bound to the attempt and connection that
+sent the job.
+
 Retirement acknowledgement prevents a new connection owner from being admitted while an old attempt still owns sockets. No failed or ambiguous upload is automatically replayed.
 
 ## Qualification boundary

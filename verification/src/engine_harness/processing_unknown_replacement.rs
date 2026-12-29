@@ -29,6 +29,19 @@ fn unknown_stop_then_replacement_rejects_old_cancel_and_rebound_stop() {
     // The actual host Stop has already happened; no out-of-band reset or fake
     // response is used to make the following transfer admissible.
     f.retire_next(old_epoch);
+    // Until that Stop is reported, the replacement is refused.
+    let candidate = f.prepare();
+    let refusal =
+        f.s.begin_upload(
+            &candidate.candidate_id,
+            &candidate.document_id,
+            candidate.revision,
+            f.epoch(),
+            CompletionPolicy::SimulatedCut,
+        )
+        .unwrap_err();
+    assert_eq!(refusal.code, "job_not_confirmed");
+    f.next_runtime(f.epoch());
     drop(registrations);
     let epoch = f.epoch();
     let (current, registrations) = f.begin();

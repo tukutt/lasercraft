@@ -404,6 +404,9 @@ impl Studio {
 
     /// Measure, Home and jog share one guarded device attempt.
     pub(super) fn begin_head_action(&mut self, action: HeadAction, cx: &mut Context<Self>) {
+        if self.open_lost_job() {
+            return;
+        }
         if let HeadAction::Jog(dx, dy) = action
             && self.jog_running()
         {

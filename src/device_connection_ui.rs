@@ -352,7 +352,7 @@ fn duration_label(seconds: u64) -> String {
 }
 
 /// The last connection problem in plain words.
-fn connection_problem(kind: &str) -> String {
+pub(super) fn connection_problem(kind: &str) -> String {
     match kind {
         "timeout" => "The machine did not answer in time. Check that it is on and on the same network, then connect again.".into(),
         "disconnected" | "transport" => "The connection to the machine was lost. Check that it is on and on the same network, then connect again.".into(),
@@ -1681,6 +1681,7 @@ impl Studio {
         self.request_device_details();
         self.synthetic_simulator = device.simulator_authorized;
         self.observe_processing_status(device.processing.clone());
+        self.observe_lost_job();
         self.show_session_processing();
         self.upload.observe_connection(connection.clone());
         self.observe_hardware_position();
@@ -1768,13 +1769,13 @@ impl Studio {
             self.poll_ip_search(connection.epoch, cx);
             cx.notify();
         }
-        let refresh_due =
-            self.device_connection
-                .state
-                .runtime_request
-                .is_none_or(|(epoch, started)| {
-                    epoch != connection.epoch || started.elapsed() >= Duration::from_secs(10)
-                });
+        // A lost job's state is awaited, so it is read more often.
+        let every = Duration::from_secs(if self.job_unconfirmed() { 2 } else { 10 });
+        let refresh_due = self
+            .device_connection
+            .state
+            .runtime_request
+            .is_none_or(|(epoch, started)| epoch != connection.epoch || started.elapsed() >= every);
         if connection.state == ConnectionState::Connected
             && !matches!(
                 self.device_connection.state.dialog,

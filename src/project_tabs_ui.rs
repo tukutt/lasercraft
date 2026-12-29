@@ -79,6 +79,11 @@ impl Studio {
         if self.scene != Scene::Process {
             return self.can_close_workspace();
         }
+        if self.shown_lost_job().is_some() {
+            // Nothing here can be waited for or stopped.
+            self.leave_lost_job();
+            return self.can_close_workspace();
+        }
         if self.upload.busy
             || self.upload.begin_pending
             || self.processing_command_pending.is_some()

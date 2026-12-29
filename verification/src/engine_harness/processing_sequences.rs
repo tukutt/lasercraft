@@ -140,22 +140,14 @@ fn finish_naturally(f: &Fixture, rs: &flume::Receiver<super::super::time::TimerR
     f.h.advance(Duration::from_secs(10)).unwrap();
     wait_done(f, "finished");
 }
-fn refused_upload_before_operator_reset(
-    f: &Fixture,
-    peers: &mut usize,
-    calls: &mut u64,
-    rs: &flume::Receiver<super::super::time::TimerReceipt>,
-) -> Value {
+fn refused_upload_before_idle_report(f: &Fixture, calls: &mut u64) -> Value {
     let before = f.h.operator(json!({"action":"query"})).unwrap();
     assert_eq!(before["state"]["status"], "WORK_PREPARED");
-    let configs = requests(f)
-        .iter()
-        .filter(|r| r["url"] == "/v1/processing/upload/config")
-        .count();
-    let transfer_sha = format!(
-        "{:x}",
-        Sha256::digest(fs::read(f.path.join("last-transfer.bin")).unwrap())
-    );
+    let transfer = fs::read(f.path.join("last-transfer.bin")).unwrap();
+    // The machine says that the job is still there: that does not admit work.
+    *calls += 1;
+    f.next_runtime(f.epoch());
+    let sent = requests(f).len();
     let m = f.s.metadata();
     *calls += 1;
     let c =
@@ -171,8 +163,9 @@ fn refused_upload_before_operator_reset(
         )
         .unwrap();
     let _ = f.idle_read();
+    let attempt = f.s.upload_status();
     *calls += 1;
-    let a =
+    let refusal =
         f.s.begin_upload(
             &c.candidate_id,
             &c.document_id,
@@ -180,57 +173,24 @@ fn refused_upload_before_operator_reset(
             f.epoch(),
             CompletionPolicy::SimulatedCut,
         )
-        .unwrap();
-    *peers += 1;
-    f.hand_over();
-    let end = Instant::now() + Duration::from_secs(5);
-    while !f.s.upload_status().is_some_and(|s| {
-        s.outcome == Some(lasercraft::upload_attempt::UploadAttemptOutcome::PeerRejected)
-    }) {
-        assert!(
-            Instant::now() < end,
-            "expected negotiation refusal watchdog"
-        );
-        if let Ok(r) = rs.recv_timeout(Duration::from_millis(10)) {
-            let now = f.h.clock().unwrap().now();
-            if r.deadline > now && r.deadline <= now + Duration::from_millis(2) {
-                f.h.advance(r.deadline - now).unwrap();
-            }
-        }
-    }
-    wait(|| f.s.device_connection_snapshot().pending_operation.is_none());
-    let failed = f.s.upload_status().unwrap();
-    assert_eq!(failed.sent_bytes, 0);
-    assert_eq!(failed.covered_bytes, 0);
+        .unwrap_err();
+    assert_eq!(refusal.code, "job_not_confirmed");
+    // Refused here, before anything reached the machine.
+    assert_eq!(json!(f.s.upload_status()), json!(attempt));
+    assert_eq!(
+        f.s.device_connection_snapshot().state,
+        ConnectionState::Connected
+    );
+    assert_eq!(requests(f).len(), sent);
     let after = f.h.operator(json!({"action":"query"})).unwrap();
+    assert_eq!(before["state"], after["state"]);
     assert_eq!(
-        before["state"]["transfer_phase"],
-        after["state"]["transfer_phase"]
+        transfer,
+        fs::read(f.path.join("last-transfer.bin")).unwrap()
     );
-    assert_eq!(after["state"]["status"], "WORK_PREPARED");
-    assert_eq!(
-        configs,
-        requests(f)
-            .iter()
-            .filter(|r| r["url"] == "/v1/processing/upload/config")
-            .count()
-    );
-    assert_eq!(
-        transfer_sha,
-        format!(
-            "{:x}",
-            Sha256::digest(fs::read(f.path.join("last-transfer.bin")).unwrap())
-        )
-    );
-    json!({"attempt":a.attempt_id,"outcome":"PeerRejected","transfer_phase_observable_unchanged":true,"archive_sha256_unchanged":transfer_sha,"no_new_configure":true})
+    json!({"code":refusal.code,"transfer_unchanged":true,"nothing_sent":true})
 }
-fn retire(
-    f: &mut Fixture,
-    peers: &mut usize,
-    calls: &mut u64,
-    prove_refusal: bool,
-    rs: &flume::Receiver<super::super::time::TimerReceipt>,
-) -> Value {
+fn retire(f: &mut Fixture, peers: &mut usize, calls: &mut u64, prove_refusal: bool) -> Value {
     wait(|| f.s.device_connection_snapshot().state == ConnectionState::Disconnected);
     let joined = f.h.close_connections().unwrap_or_else(|error| {
         let command_channel_disconnected=f.h.connector.commands.is_disconnected();
@@ -256,25 +216,12 @@ fn retire(
     assert!(f.epoch() > old);
     *calls += 1;
     f.next_settings(f.epoch());
-    let refused = prove_refusal.then(|| refused_upload_before_operator_reset(f, peers, calls, rs));
+    let refused = prove_refusal.then(|| refused_upload_before_idle_report(f, calls));
     let stopped = f.h.operator(json!({"action":"stop"})).unwrap();
     assert_eq!(stopped["state"]["status"], "WORK_STOPED");
-    let rejected_owner_joined = if refused.is_some() {
-        wait(|| f.s.device_connection_snapshot().state == ConnectionState::Disconnected);
-        let joined = f.h.close_connections().unwrap();
-        assert_eq!(joined.len(), *peers);
-        assert_eq!(f.h.clock().unwrap().active_timers(), 0);
-        *peers = 0;
-        *calls += 1;
-        f.connect();
-        *peers += 1;
-        *calls += 1;
-        f.next_settings(f.epoch());
-        Some(joined.iter().map(|r|json!({"id":r.connection_id,"generation":r.generation,"role":format!("{:?}",r.role)})).collect::<Vec<_>>())
-    } else {
-        None
-    };
-    json!({"operator_stop_required_after_unknown":stopped,"definite_refusal_owner_joined":rejected_owner_joined,"public_retry_refused_before_reset":refused,"joined":joined.iter().map(|r|json!({"id":r.connection_id,"generation":r.generation,"role":format!("{:?}",r.role)})).collect::<Vec<_>>(),"old_epoch":old,"new_epoch":f.epoch()})
+    *calls += 1;
+    f.next_runtime(f.epoch());
+    json!({"operator_stop_required_after_unknown":stopped,"public_retry_refused_before_idle_report":refused,"joined":joined.iter().map(|r|json!({"id":r.connection_id,"generation":r.generation,"role":format!("{:?}",r.role)})).collect::<Vec<_>>(),"old_epoch":old,"new_epoch":f.epoch()})
 }
 fn requests(f: &Fixture) -> Vec<Value> {
     f.requests()
@@ -403,7 +350,7 @@ fn public_processing_workflows_recorded_100_seeds_by_100() {
             0x7b24_85f1_ace0_190du64.wrapping_add((i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))
         })
         .collect::<Vec<_>>();
-    fs::write(root.join("manifest.json"),serde_json::to_vec_pretty(&json!({"start_seed":start_seed,"seeds":seeds,"workflow_transitions_per_seed":100,"required_family_gate":"LASERCRAFT_PROCESSING_SEQUENCE_SEEDS=100; ordinary default1 does not imply100coverage","forced_prefix_classes":9,"scope":"sameSession,one authored rectangle; workflows comprise multiple publiccommands; statuspolls separatelycounted; unknown requires explicit simulator-operator Stop intervention before fresh upload","source_sha256":format!("{:x}",Sha256::digest(include_bytes!("processing_sequences.rs"))),"lock_sha256":format!("{:x}",Sha256::digest(include_bytes!("../../../Cargo.lock"))),"pins":{"fixture":format!("{:x}",Sha256::digest(include_bytes!("controlled_processing_tests.rs"))),"monitor":format!("{:x}",Sha256::digest(include_bytes!("../../../crates/xtool/src/transport/processing_monitor.rs"))),"device":format!("{:x}",Sha256::digest(include_bytes!("../../../src/device.rs"))),"session":format!("{:x}",Sha256::digest(include_bytes!("../../../src/session.rs"))),"host":format!("{:x}",Sha256::digest(include_bytes!("../../../simulator/src/host.rs")))},"resources_before":resources()})).unwrap()).unwrap();
+    fs::write(root.join("manifest.json"),serde_json::to_vec_pretty(&json!({"start_seed":start_seed,"seeds":seeds,"workflow_transitions_per_seed":100,"required_family_gate":"LASERCRAFT_PROCESSING_SEQUENCE_SEEDS=100; ordinary default1 does not imply100coverage","forced_prefix_classes":9,"scope":"sameSession,one authored rectangle; workflows comprise multiple publiccommands; statuspolls separatelycounted; unknown requires explicit simulator-operator Stop intervention and an idle report before fresh upload","source_sha256":format!("{:x}",Sha256::digest(include_bytes!("processing_sequences.rs"))),"lock_sha256":format!("{:x}",Sha256::digest(include_bytes!("../../../Cargo.lock"))),"pins":{"fixture":format!("{:x}",Sha256::digest(include_bytes!("controlled_processing_tests.rs"))),"monitor":format!("{:x}",Sha256::digest(include_bytes!("../../../crates/xtool/src/transport/processing_monitor.rs"))),"device":format!("{:x}",Sha256::digest(include_bytes!("../../../src/device.rs"))),"session":format!("{:x}",Sha256::digest(include_bytes!("../../../src/session.rs"))),"host":format!("{:x}",Sha256::digest(include_bytes!("../../../simulator/src/host.rs")))},"resources_before":resources()})).unwrap()).unwrap();
     let mut totals = BTreeMap::new();
     let mut total_calls = 0u64;
     let mut total_polls = 0u64;
@@ -509,7 +456,7 @@ fn public_processing_workflows_recorded_100_seeds_by_100() {
                         )
                     );
                     terminal = "unknown";
-                    extra = retire(&mut f, &mut peers, &mut calls, kind == 3 && step == 3, &rs);
+                    extra = retire(&mut f, &mut peers, &mut calls, kind == 3 && step == 3);
                 }
                 5 => {
                     let p = poll;
@@ -527,7 +474,7 @@ fn public_processing_workflows_recorded_100_seeds_by_100() {
                         )
                     );
                     terminal = "unknown";
-                    extra = json!({"fault":fired,"retirement":retire(&mut f,&mut peers,&mut calls,false,&rs)});
+                    extra = json!({"fault":fired,"retirement":retire(&mut f,&mut peers,&mut calls,false)});
                 }
                 6 => {
                     let runtime = pending_runtime(&f, poll);
@@ -546,13 +493,13 @@ fn public_processing_workflows_recorded_100_seeds_by_100() {
                         )
                     );
                     terminal = "unknown";
-                    extra = json!({"pending_runtime":runtime,"timer_id":timer.id,"retirement":retire(&mut f,&mut peers,&mut calls,false,&rs)});
+                    extra = json!({"pending_runtime":runtime,"timer_id":timer.id,"retirement":retire(&mut f,&mut peers,&mut calls,false)});
                 }
                 _ => unreachable!(),
             }
             if terminal == "unknown" {
                 // The failed attempt may have been followed by an explicitly recorded
-                // refused retry/new owner; terminal identity is checked before retirement.
+                // refused retry; terminal identity is checked before retirement.
                 assert!(
                     extra["operator_stop_required_after_unknown"].is_object()
                         || extra["retirement"]["operator_stop_required_after_unknown"].is_object()

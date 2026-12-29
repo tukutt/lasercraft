@@ -1819,6 +1819,212 @@ fn rectangle_job_ready(
     (simulator, view, cx, output)
 }
 
+/// The rectangle job of `rectangle_job_ready`, running, with its connection
+/// then lost.
+fn lost_rectangle_job(
+    cx: &mut TestAppContext,
+) -> (
+    Harness,
+    Entity<Studio>,
+    &mut VisualTestContext,
+    std::path::PathBuf,
+) {
+    let (simulator, view, cx, output) = rectangle_job_ready(cx);
+    simulator.operator(json!({"action":"start"})).unwrap();
+    settle(cx, &view, "job working", |studio| {
+        (studio.processing_status.as_ref()).is_some_and(|status| status.state == "working")
+    });
+    lose_connection(cx, &view, &simulator);
+    (simulator, view, cx, output)
+}
+
+/// The simulator drops the connection at its next request.
+fn lose_connection(cx: &mut VisualTestContext, view: &Entity<Studio>, simulator: &Harness) {
+    simulator
+        .operator(json!({"action":"fault","kind":"disconnect"}))
+        .unwrap();
+    settle(cx, view, "connection lost", |studio| {
+        let connection = &studio.handle.device().connection;
+        matches!(
+            connection.state,
+            ConnectionState::Disconnected | ConnectionState::Failed
+        ) && connection.pending_operation.is_none()
+    });
+}
+
+/// What the machine reports of a lost job, on a live connection.
+fn lost_job_report(studio: &Studio) -> Option<&'static str> {
+    let device = studio.handle.device();
+    if device.connection.state != ConnectionState::Connected {
+        return None;
+    }
+    device.lost_job.as_ref()?.report
+}
+
+fn wait_for_report(cx: &mut VisualTestContext, view: &Entity<Studio>, state: &'static str) {
+    settle(cx, view, state, |studio| {
+        lost_job_report(studio) == Some(state)
+    });
+}
+
+/// Head movement and marking are refused with the reason, as the CLI and MCP
+/// send them. Process has its own page for it, also for `send_to_laser`.
+fn assert_no_new_work(cx: &mut VisualTestContext, view: &Entity<Studio>, place: &str) {
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let status = action(&handle, "preparation_distance_status", json!({}));
+    let distance = &status["preparation"]["revision"];
+    let epoch = handle.device_connection_snapshot().epoch;
+    for (name, mut arguments) in [
+        (
+            "home_device",
+            json!({"expected_preparation_revision":distance}),
+        ),
+        (
+            "jog_device",
+            json!({"expected_preparation_revision":distance,"dx_mm":1.,"dy_mm":0.}),
+        ),
+        ("mark_area_open", json!({})),
+    ] {
+        arguments["expected_connection_epoch"] = json!(epoch);
+        let reply = handle.action(name, arguments, false);
+        assert_eq!(
+            (reply.ok, reply.code.as_deref()),
+            (false, Some("job_not_confirmed")),
+            "{place}: {name}: {reply:?}"
+        );
+        assert_eq!(
+            reply.error.as_deref(),
+            Some(lasercraft::session::JOB_NOT_CONFIRMED_TEXT)
+        );
+    }
+    action(&handle, "send_to_laser", json!({}));
+    cx.run_until_parked();
+    let sent = action(&handle, "ui_state", json!({}))["send_to_laser"].clone();
+    assert_eq!(sent["stage"], "refused", "{place}: {sent}");
+    assert_eq!(sent["message"], lasercraft::session::JOB_NOT_CONFIRMED_TEXT);
+}
+
+/// A connection lost during a job: the page says that the laser may still be
+/// running, and offers Reconnect and Back to editor. Nothing new is sent until
+/// the machine reports that it is idle, wherever the person goes meanwhile.
+#[gpui::test]
+fn a_connection_lost_during_a_job_offers_reconnect_and_back(cx: &mut TestAppContext) {
+    let (simulator, view, cx, output) = lost_rectangle_job(cx);
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    bounds(cx, "lost-job-reconnect");
+    assert_no_new_work(cx, &view, "disconnected");
+    click(cx, "lost-job-back");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.scene, Scene::Editor);
+        assert_eq!(studio.message, *lasercraft::session::JOB_NOT_CONFIRMED_TEXT);
+    });
+    // The drawing can be copied and edited; Process shows that page again.
+    let copy = json!({"targets":[{"kind":"shape","id":1}]});
+    action(&handle, "duplicate_targets", copy);
+    cx.run_until_parked();
+    click(cx, "process");
+    bounds(cx, "lost-job-reconnect");
+    assert!(cx.debug_bounds("process-start").is_none());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    view.read_with(cx, |studio, _| assert_eq!(studio.scene, Scene::Editor));
+    // So do framing, head movement and marking.
+    for start in [
+        (|studio, _| studio.open_framing()) as fn(&mut Studio, &mut gpui::Context<Studio>),
+        |studio, cx| studio.begin_head_action(crate::HeadAction::Home, cx),
+        |studio, cx| studio.begin_automatic_distance(cx),
+        |studio, cx| studio.open_mark_area(cx),
+    ] {
+        view.update(cx, start);
+        assert!(view.read_with(cx, |studio, _| studio.shown_lost_job().is_some()));
+        view.update(cx, |studio, _| studio.leave_lost_job());
+    }
+
+    // Another project opens; the refusal stays with the machine.
+    action(&handle, "new_project", json!({}));
+    settle(cx, &view, "new project", |studio| {
+        studio.document.shapes.is_empty()
+    });
+    click(cx, "process");
+    click(cx, "lost-job-reconnect");
+    wait_for_report(cx, &view, "working");
+    assert_no_new_work(cx, &view, "still working");
+    // No command is offered that could not reach the job.
+    for absent in ["process-stop", "process-pause", "lost-job-reconnect"] {
+        assert!(cx.debug_bounds(absent).is_none(), "{absent}");
+    }
+
+    // A second loss forgets that report; then paused at the machine, and resumed.
+    lose_connection(cx, &view, &simulator);
+    view.read_with(cx, |studio, _| {
+        assert_eq!(lost_job_report(studio), None);
+        assert!(studio.job_unconfirmed());
+    });
+    bounds(cx, "lost-job-problem");
+    simulator.operator(json!({"action":"pause"})).unwrap();
+    click(cx, "lost-job-reconnect");
+    wait_for_report(cx, &view, "paused");
+    simulator.operator(json!({"action":"resume"})).unwrap();
+    wait_for_report(cx, &view, "working");
+    assert_no_new_work(cx, &view, "resumed");
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
+/// Once the machine reports that it is idle, the page says so without
+/// claiming that the job was completed, and the next job goes out as usual.
+#[gpui::test]
+fn an_idle_report_after_a_lost_job_allows_new_work(cx: &mut TestAppContext) {
+    let (simulator, view, cx, output) = lost_rectangle_job(cx);
+    // Lost again while it reconnects: nothing was reported.
+    simulator
+        .operator(json!({"action":"fault","kind":"disconnect"}))
+        .unwrap();
+    click(cx, "lost-job-reconnect");
+    settle(cx, &view, "reconnect failed", |studio| {
+        let connection = &studio.handle.device().connection;
+        connection.state == ConnectionState::Failed && connection.pending_operation.is_none()
+    });
+    bounds(cx, "lost-job-problem");
+    assert_no_new_work(cx, &view, "failed reconnect");
+
+    // The job ends unseen.
+    simulator
+        .operator(json!({"action":"advance","ms":3_600_000}))
+        .unwrap();
+    click(cx, "lost-job-reconnect");
+    wait_for_report(cx, &view, "idle");
+    assert!(cx.debug_bounds("lost-job-reconnect").is_none());
+    click(cx, "lost-job-back");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.scene, Scene::Editor);
+        assert!(studio.message.is_empty(), "{}", studio.message);
+    });
+    process_on_simulator(cx, &view, &simulator, &output);
+    assert!(view.read_with(cx, |studio, _| {
+        studio.handle.device().lost_job.is_none() && studio.shown_lost_job().is_none()
+    }));
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
+/// The window closes from that page: the warning was given, and the next
+/// start keeps the refusal.
+#[gpui::test]
+fn the_window_can_close_after_a_lost_job(cx: &mut TestAppContext) {
+    let (simulator, view, cx, output) = lost_rectangle_job(cx);
+    let closed = view.update(cx, |studio, cx| studio.window_should_close(cx));
+    assert!(!closed, "the drawing is unsaved");
+    settle(cx, &view, "asked to save first", |studio| {
+        studio.close_project_prompt
+    });
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// An attached session (CLI or MCP) sends the open design to the laser in one
 /// step: the window runs Process and Start for it, shows the job, and the
 /// laser waits for its own button before anything runs.

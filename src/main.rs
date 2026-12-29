@@ -50,6 +50,7 @@ mod layers_ui;
 mod length_field_ui;
 mod local_frame_ui;
 mod local_upload_ui;
+mod lost_job_ui;
 mod manual_setup_ui;
 mod marking_ui;
 mod marking_window_ui;
@@ -1734,6 +1735,8 @@ struct Studio {
     processing_cancel: Option<(u64, u64)>,
     processing_close: Option<(u64, u64)>,
     close_after_process: bool,
+    /// The Process page shows a job whose connection was lost.
+    lost_job_open: bool,
     process_close_back_started: bool,
     processing_feedback: Option<(u64, u64, &'static str)>,
     process_preview: Option<PreviewBinding>,
@@ -2220,6 +2223,7 @@ impl Studio {
             processing_cancel: None,
             processing_close: None,
             close_after_process: false,
+            lost_job_open: false,
             process_close_back_started: false,
             processing_feedback: None,
             process_preview: None,

@@ -28,3 +28,6 @@ impl crate::ErrorCode for DeviceError {
         }
     }
 }
+
+/// The refusal of new work after a connection was lost during a job.
+pub const JOB_NOT_CONFIRMED: &str = "job_not_confirmed";

@@ -2547,8 +2547,8 @@ impl SessionHandle {
                 preparation_guard,
             )
             .map_err(|code| {
-                ActionError::new(
-                    code.code(),
+                admission_error(
+                    code,
                     "Upload was not admitted by the connected device session",
                 )
             })?;
@@ -3030,8 +3030,8 @@ impl SessionHandle {
                 },
             )
             .map_err(|code| {
-                ActionError::new(
-                    code.code(),
+                admission_error(
+                    code,
                     "Frame was not admitted by the connected device session",
                 )
             })?;
@@ -3081,8 +3081,8 @@ impl SessionHandle {
                 },
             )
             .map_err(|code| {
-                ActionError::new(
-                    code.code(),
+                admission_error(
+                    code,
                     "Frame was not admitted by the connected device session",
                 )
             })?;
@@ -3443,10 +3443,7 @@ impl SessionHandle {
             }
             Err(code) => {
                 Self::rollback_marking_begin(&mut state, &id);
-                Err(ActionError::new(
-                    code.code(),
-                    "Marking Begin was not admitted",
-                ))
+                Err(admission_error(code, "Marking Begin was not admitted"))
             }
         }
     }
@@ -3795,8 +3792,8 @@ impl SessionHandle {
                 state.job.mark_area = previous;
                 state.job.mark_area_cancel = None;
                 state.job.mark_area_rx = None;
-                Err(ActionError::new(
-                    code.code(),
+                Err(admission_error(
+                    code,
                     match code.code() {
                         "m1_mark_area_not_qualified" => {
                             "Mark area requires a connected, trusted M1 Ultra"
@@ -4150,10 +4147,7 @@ impl SessionHandle {
             Err(code) => {
                 state.job.preparation_distance = previous;
                 state.job.automatic_distance_cancel = None;
-                Err(ActionError::new(
-                    code.code(),
-                    "Automatic Distance was not admitted",
-                ))
+                Err(admission_error(code, "Automatic Distance was not admitted"))
             }
         }
     }
