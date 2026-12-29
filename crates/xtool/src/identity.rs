@@ -351,6 +351,8 @@ pub fn laser_module_power_w(driving: i64) -> Option<f64> {
 /// The multi-function carriage as the head read names it, whatever it holds;
 /// a second read (`knife_head`) names the tool.
 pub const CARRIAGE_HEAD: i64 = 29;
+/// What the machine reports with nothing on the head (read on a real M1 Ultra).
+pub const NO_HEAD: i64 = 0;
 pub const INKJET_HEAD: i64 = 31;
 
 /// The module on the driving side of the head, as the machine reports it.
@@ -368,24 +370,27 @@ pub enum HeadModule {
     Carriage,
     /// Prints; it has no laser and no carriage.
     Inkjet,
+    /// Nothing on the head, or a module not pushed in far enough to be read.
+    NoModule,
+    /// A module this app does not know, by its head code. Nothing may run or
+    /// move with it: its size and its reach are not known.
+    Unknown(i64),
 }
 impl HeadModule {
-    /// The module behind a head code or a carriage tool code; `None` for no
-    /// module or one this app does not use.
-    pub fn from_code(code: i64) -> Option<Self> {
+    /// The module behind a head code or a carriage tool code.
+    pub fn from_code(code: i64) -> Self {
         match code {
-            22 => Some(Self::FoilTransferTip),
-            23 => Some(Self::CuttingBlade),
-            24 => Some(Self::RotaryBlade),
-            CARRIAGE_HEAD => Some(Self::Carriage),
-            INKJET_HEAD => Some(Self::Inkjet),
-            _ => laser_module_power_w(code).map(|power| {
-                if power == 10.0 {
-                    Self::Laser10W
-                } else {
-                    Self::Laser20W
-                }
-            }),
+            NO_HEAD => Self::NoModule,
+            22 => Self::FoilTransferTip,
+            23 => Self::CuttingBlade,
+            24 => Self::RotaryBlade,
+            CARRIAGE_HEAD => Self::Carriage,
+            INKJET_HEAD => Self::Inkjet,
+            _ => match laser_module_power_w(code) {
+                Some(10.0) => Self::Laser10W,
+                Some(_) => Self::Laser20W,
+                None => Self::Unknown(code),
+            },
         }
     }
     pub fn is_blade(self, blade: CarriageBlade) -> bool {
@@ -408,7 +413,10 @@ impl HeadModule {
     }
     /// The multi-function carriage, whatever it holds.
     pub fn in_carriage(self) -> bool {
-        !self.is_laser() && self != Self::Inkjet
+        matches!(
+            self,
+            Self::FoilTransferTip | Self::CuttingBlade | Self::RotaryBlade | Self::Carriage
+        )
     }
 }
 
@@ -448,6 +456,15 @@ impl ExpectedIdentity {
                 .firmware
                 .as_ref()
                 .is_none_or(|expected| identity.firmware.as_ref() == Some(expected))
+    }
+    /// Whether this is the expected machine with another laser power: its
+    /// module was changed, or came off.
+    pub fn differs_only_in_power(&self, identity: &PublicIdentity) -> bool {
+        let any_power = Self {
+            laser_power: NO_LASER_W,
+            ..self.clone()
+        };
+        identity.laser_power.is_some() && any_power.matches(identity) && !self.matches(identity)
     }
 }
 
@@ -671,6 +688,7 @@ mod expectation_tests {
         };
         assert!(expected.validate());
         assert!(!expected.matches(&PublicIdentity::default()));
+        assert!(!expected.differs_only_in_power(&PublicIdentity::default()));
         let mut actual = PublicIdentity {
             machine_type: Some("M1 Ultra".into()),
             laser_power: Some(20.0),

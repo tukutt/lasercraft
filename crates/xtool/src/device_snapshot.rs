@@ -17,6 +17,38 @@ pub struct PublicFailure {
     pub phase: &'static str,
     pub kind: &'static str,
     pub device_code: Option<i64>,
+    /// What was wrong with the machine or its head, when that was the reason.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<IdentityRefusal>,
+}
+
+/// Why a machine that answered was refused, with the two values that decide
+/// it. Nothing that names one machine belongs here.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+pub struct IdentityRefusal {
+    pub cause: IdentityCause,
+    /// The head code the machine gave, if it was read.
+    pub head_code: Option<i64>,
+    /// The laser power its identity gave.
+    pub laser_power_w: Option<f64>,
+}
+// The power comes from a projection that only lets finite numbers through.
+impl Eq for IdentityRefusal {}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityCause {
+    OtherModel,
+    OtherFirmware,
+    /// The machine did not say what is on its head, nor give a known power.
+    HeadNotRead,
+    NoModule,
+    UnknownModule,
+    /// A laser module is on the head, but the identity gives no power for it.
+    LaserPowerMissing,
+    LaserPowerUnsupported,
+    /// The connected machine now has another module.
+    ModuleChanged,
 }
 
 impl PublicFailure {
@@ -25,6 +57,7 @@ impl PublicFailure {
             phase: "transport",
             kind,
             device_code: None,
+            identity: None,
         }
     }
 }
@@ -96,7 +129,7 @@ pub struct ConnectionSnapshot {
     pub attempt_id: Option<u64>,
     pub connected_at_ms: Option<u64>,
     /// The module on the head when this connection was made; `None` while
-    /// there is no connection.
+    /// there is no connection, or when the machine did not say.
     pub module: Option<HeadModule>,
     pub last_error: Option<PublicFailure>,
     pub pending_operation: Option<PendingOperation>,

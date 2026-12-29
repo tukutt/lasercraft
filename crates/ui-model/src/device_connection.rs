@@ -11,6 +11,7 @@ use lasercraft_xtool::device_snapshot::{
 use lasercraft_xtool::discovery_snapshot::{
     ConnectionReview, DeviceTrust, DiscoveredDevice, DiscoverySnapshot,
 };
+use lasercraft_xtool::identity::HeadModule;
 use std::time::Instant;
 
 /// The tabs of the device settings dialog.
@@ -147,6 +148,14 @@ pub fn status_at(
                 )
             }) {
                 return ("Busy", StatusTone::Warning);
+            }
+            // Idle, but nothing can run or move.
+            match connection.module {
+                Some(HeadModule::NoModule) => {
+                    return ("No module detected", StatusTone::Danger);
+                }
+                Some(HeadModule::Unknown(_)) => return ("Unknown module", StatusTone::Danger),
+                _ => {}
             }
             match current.and_then(|observation| observation.runtime.mode.as_deref()) {
                 Some("P_IDLE") => ("Ready", StatusTone::Success),
@@ -501,6 +510,11 @@ mod tests {
             status_at(&connection, Some(&runtime), Some(10_200)).0,
             "Ready"
         );
+        for (code, label) in [(0, "No module detected"), (99, "Unknown module")] {
+            let mut empty = connected();
+            empty.module = Some(HeadModule::from_code(code));
+            assert_eq!(status_at(&empty, Some(&runtime), Some(10_200)).0, label);
+        }
         runtime.0 = 6;
         assert_ne!(
             status_at(&connection, Some(&runtime), Some(10_200)).0,

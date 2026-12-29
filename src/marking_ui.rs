@@ -95,6 +95,12 @@ fn failure_message(error: Option<&str>) -> &'static str {
         Some("LaserModuleRequired") => {
             "The laser module is not in the machine, so nothing was sent. Fit it, connect again, then mark the area again."
         }
+        Some("NoModule") => {
+            "No module detected on the head, so nothing was sent. Push the module in until it clicks, or fit one, then connect again."
+        }
+        Some("UnknownModule") => {
+            "Lasercraft does not know the module on the head, so nothing was sent. Fit another module, then connect again."
+        }
         Some("Timeout" | "CommandTimeout") => {
             "The device did not respond in time. Marking stopped before completion"
         }

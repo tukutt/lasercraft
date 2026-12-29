@@ -1175,7 +1175,7 @@ fn ordinary_physical_frame_stop_requires_readback_after_clean_file_close() {
                     }
                     "/v1/peripheral/param" => match req["params"]["type"].as_str().unwrap() {
                         "workhead_ID" => {
-                            json!({"driving":1,"drived":2,"drivingLock":1,"drivingError":0})
+                            json!({"driving":3,"drived":41,"drivingLock":1,"drivingError":0})
                         }
                         "position" => json!({"X":12.3456,"Y":23.4567}),
                         "crossred_Offset" => {

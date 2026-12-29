@@ -138,7 +138,8 @@ impl Fixture {
             Some(PublicFailure {
                 phase,
                 kind,
-                device_code: None
+                device_code: None,
+                identity: None,
             })
         );
         assert!(
@@ -344,7 +345,8 @@ fn abrupt_byte_eof_during_held_settings_reply_has_no_partial_snapshot_and_same_h
         Some(PublicFailure {
             phase: "identity",
             kind: "disconnected",
-            device_code: None
+            device_code: None,
+            identity: None,
         })
     );
 }

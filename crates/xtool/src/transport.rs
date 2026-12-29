@@ -146,6 +146,11 @@ pub enum StageFailure {
     DeviceNotIdle,
     HomingInterrupted,
     LaserModuleRequired,
+    /// Nothing on the head, or a module with a code this app does not know.
+    NoModule,
+    UnknownModule,
+    /// The connected machine now reports another laser power.
+    ModuleChanged,
 }
 
 /// Out-of-band controls for one I/O connection. Protocol/session logic never
@@ -933,6 +938,10 @@ pub struct RetainedInstructionSession {
     guest_empty_token_admitted: bool,
     placement_terminal: bool,
     simulated_completion: Option<SimulatedCompletion>,
+    /// The last head code read by `read_head_module`.
+    head_code: Option<i64>,
+    /// The identity that no longer matched the pinned one.
+    refused_identity: Option<identity::PublicIdentity>,
 }
 
 /// One task on this socket, installed by an explicit lifecycle upload policy.
@@ -1347,11 +1356,19 @@ pub fn connect_retained_expected_with_runtime(
         guest_empty_token_admitted,
         placement_terminal: false,
         simulated_completion: None,
+        head_code: None,
+        refused_identity: None,
     };
     Ok((session, responses.identity))
 }
 
 impl RetainedInstructionSession {
+    pub fn head_code(&self) -> Option<i64> {
+        self.head_code
+    }
+    pub fn take_refused_identity(&mut self) -> Option<identity::PublicIdentity> {
+        self.refused_identity.take()
+    }
     /// Pin the identity read at admission when the caller connected without
     /// one. Every later read on this session is checked against it; an
     /// identity that is already pinned never changes.
@@ -1695,8 +1712,20 @@ impl RetainedInstructionSession {
                     let response = received
                         .response
                         .ok_or(RetainedError::new(phase, StageFailure::InvalidFrame))?;
-                    identity_gate(self.expected_identity.as_ref(), &response)
-                        .map_err(|failure| RetainedError::new(phase, failure))?;
+                    if let Err(refused) = identity_gate(self.expected_identity.as_ref(), &response)
+                    {
+                        self.refused_identity = identity::project_public_identity(&response);
+                        // Still the same machine: name what changed.
+                        let swapped = (self.expected_identity.as_ref())
+                            .zip(self.refused_identity.as_ref())
+                            .is_some_and(|(pinned, now)| pinned.differs_only_in_power(now));
+                        let failure = if swapped {
+                            StageFailure::ModuleChanged
+                        } else {
+                            refused
+                        };
+                        return Err(RetainedError::new(phase, failure));
+                    }
                     return Ok(response);
                 }
                 ReceiveClassification::DeviceError => {
@@ -2465,7 +2494,7 @@ impl RetainedInstructionSession {
         ];
         let reads = if inkjet {
             &points[..]
-        } else if module.is_some_and(|module| !module.is_laser()) {
+        } else if module.is_some_and(crate::identity::HeadModule::in_carriage) {
             &reads[..]
         } else {
             &reads[..3]
@@ -2791,6 +2820,9 @@ pub fn identity_failure_label(failure: StageFailure) -> &'static str {
         StageFailure::DeviceNotIdle => "device_not_idle",
         StageFailure::HomingInterrupted => "homing_interrupted",
         StageFailure::LaserModuleRequired => crate::device_error::LASER_MODULE_REQUIRED,
+        StageFailure::NoModule => crate::device_error::NO_MODULE,
+        StageFailure::UnknownModule => crate::device_error::UNKNOWN_MODULE,
+        StageFailure::ModuleChanged => crate::device_error::MODULE_CHANGED,
     }
 }
 

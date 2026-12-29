@@ -3081,7 +3081,10 @@ fn admission_error(error: DeviceError, message: impl Into<String>) -> ActionErro
     if error.code() == crate::device_error::ROTARY_BLADE_NOT_FITTED {
         return ActionError::new(error.code(), ROTARY_BLADE_REQUIRED_TEXT);
     }
-    if let Some(text) = inkjet_refusal(error.code()) {
+    if let DeviceError::UnknownModule(code) = error {
+        return ActionError::new(error.code(), unknown_module_text(code));
+    }
+    if let Some(text) = module_refusal(error.code()) {
         return ActionError::new(error.code(), text);
     }
     ActionError::new(error.code(), message)
@@ -3094,10 +3097,24 @@ pub const LASER_MODULE_REQUIRED_TEXT: &str = "This needs the laser, but another 
 pub const CUTTING_BLADE_REQUIRED_TEXT: &str = "This sheet needs the cutting blade. Fit it in the multi-function module, put the module in place of the laser, then connect again.";
 pub const ROTARY_BLADE_REQUIRED_TEXT: &str = "This sheet needs the rotary blade. Fit it in the multi-function module, put the module in place of the laser, then connect again.";
 
-/// Why a print or an ink test is refused, one text for each thing to put right.
-pub fn inkjet_refusal(code: &str) -> Option<&'static str> {
+/// Why nothing runs or moves with a module this app does not know.
+pub fn unknown_module_text(code: i64) -> String {
+    format!(
+        "Lasercraft does not know the module on the head (code {code}), so nothing can run or move. Fit another module, then connect again."
+    )
+}
+
+/// Why nothing runs or moves with this head, or why a print or an ink test is
+/// refused: one text for each thing to put right.
+pub fn module_refusal(code: &str) -> Option<&'static str> {
     use crate::device_error as e;
     Some(match code {
+        e::NO_MODULE => {
+            "No module detected on the head, so nothing can run or move. Push the module in until it clicks, or fit one, then connect again."
+        }
+        e::UNKNOWN_MODULE => {
+            "Lasercraft does not know the module on the head, so nothing can run or move. Fit another module, then connect again."
+        }
         e::INKJET_NOT_FITTED => {
             "This needs the inkjet module. Put it in the place of the laser, then connect again."
         }

@@ -147,6 +147,9 @@ impl Studio {
                                     | lasercraft::upload::FrameOutcome::DeviceNotIdle
                                     | lasercraft::upload::FrameOutcome::HomingInterrupted
                                     | lasercraft::upload::FrameOutcome::LaserModuleRequired
+                                    | lasercraft::upload::FrameOutcome::NoModule
+                                    | lasercraft::upload::FrameOutcome::UnknownModule
+                                    | lasercraft::upload::FrameOutcome::ModuleChanged
                                     | lasercraft::upload::FrameOutcome::BladeNotFitted
                                     | lasercraft::upload::FrameOutcome::PositionChanged
                                     | lasercraft::upload::FrameOutcome::PreflightRefused

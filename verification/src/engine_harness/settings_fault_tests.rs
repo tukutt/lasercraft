@@ -158,7 +158,8 @@ impl Fixture {
             Some(PublicFailure {
                 phase: "identity",
                 kind,
-                device_code: code
+                device_code: code,
+                identity: None,
             })
         );
         assert!(state.last_success.is_none());

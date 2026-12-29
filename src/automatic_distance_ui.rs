@@ -161,7 +161,7 @@ pub fn is_jog_progress(message: &str) -> bool {
 
 fn ink_test_failure(current: &Preparation) -> &'static str {
     let code = current.attempt_error.as_deref();
-    if let Some(text) = code.and_then(lasercraft::session::inkjet_refusal) {
+    if let Some(text) = code.and_then(lasercraft::session::module_refusal) {
         return text;
     }
     match code {
@@ -180,6 +180,10 @@ fn ink_test_failure(current: &Preparation) -> &'static str {
 }
 
 fn jog_failure(current: &Preparation) -> &'static str {
+    let code = current.attempt_error.as_deref();
+    if let Some(text) = code.and_then(lasercraft::session::module_refusal) {
+        return text;
+    }
     match current.attempt_error.as_deref() {
         Some("runtime_not_idle") => "Wait until the device is idle before moving the head.",
         Some("usb_key_unavailable") => "Insert the safety key before moving the head.",
@@ -527,7 +531,7 @@ impl AutomaticDistanceUi {
                     Some("Check the baseplate or riser door before homing.")
                 }
                 Some("head_incompatible") => Some("Install and lock a module before homing."),
-                _ => None,
+                code => code.and_then(lasercraft::session::module_refusal),
             };
             if guard.is_some() {
                 return guard;
@@ -593,8 +597,8 @@ impl AutomaticDistanceUi {
                 "Homing could not be confirmed. Check the device and reconnect before trying Home again."
             }
             Some("homing_active") => "The laser head is already homing. Wait for it to finish.",
-            Some(code) if lasercraft::session::inkjet_refusal(code).is_some() => {
-                return lasercraft::session::inkjet_refusal(code);
+            Some(code) if lasercraft::session::module_refusal(code).is_some() => {
+                return lasercraft::session::module_refusal(code);
             }
             Some("usb_key_unavailable") => "Insert the safety key before measuring",
             Some("gap_unavailable") => "Close the cover before measuring",

@@ -421,6 +421,7 @@ fn public_snapshot_contract_matrix_refuses_unknown_and_preserves_full_observatio
         phase: "settings",
         kind: "refused",
         device_code: Some(-1),
+        identity: None,
     });
     assert_unavailable(changed);
     let mut changed = base.clone();

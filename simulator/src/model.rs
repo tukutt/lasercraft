@@ -674,6 +674,16 @@ impl Machine {
                 }
                 self.state["adsorption_mat_present"] = o["present"].clone();
             }
+            // The power given with the identity, whatever is on the head;
+            // `null` follows the head again.
+            "laser_power" => {
+                if !keys(o, &["action", "value"])
+                    || !(o["value"].is_null() || integer_range(&o["value"], 0, 255))
+                {
+                    return Err(err("laser power model range"));
+                }
+                self.state["laser_power"] = o["value"].clone();
+            }
             // The inkjet module's own cable, apart from its place in the head.
             "inkjet_cable" => {
                 if !keys(o, &["action", "connected"]) || !o["connected"].is_boolean() {
@@ -1578,7 +1588,7 @@ impl Machine {
             }
             if route == "/v1/device/machineInfo" && *p == json!({}) && *d == json!({}) {
                 return Ok(
-                    json!({"machineType":"M1 Ultra","laserPower":laser_power_w(&self.state["head"]),"laserType":"ACTIVE_LASER","deviceCode":"ZH009","deviceName":"Lasercraft M1 Ultra simulator","deviceId":"lasercraft-simulator","sn":"SIMULATOR-M1-ULTRA-0001","uuid":"","machineSubType":"","mac":"","ip":{"wlan0-ip":self.advertise_address,"usb0-ip":"","eth0-0-ip":""},"firmware":{"package_version":self.state["installed_firmware"],"version":{},"buildTime":"","modules":[],"accessories":{"airassistV2_app":self.state["air_pump_v2_firmware"],"airassist_app":""}}}),
+                    json!({"machineType":"M1 Ultra","laserPower":self.state["laser_power"].as_f64().unwrap_or_else(||laser_power_w(&self.state["head"])),"laserType":"ACTIVE_LASER","deviceCode":"ZH009","deviceName":"Lasercraft M1 Ultra simulator","deviceId":"lasercraft-simulator","sn":"SIMULATOR-M1-ULTRA-0001","uuid":"","machineSubType":"","mac":"","ip":{"wlan0-ip":self.advertise_address,"usb0-ip":"","eth0-0-ip":""},"firmware":{"package_version":self.state["installed_firmware"],"version":{},"buildTime":"","modules":[],"accessories":{"airassistV2_app":self.state["air_pump_v2_firmware"],"airassist_app":""}}}),
                 );
             }
             if route == "/v1/device/runtime-infos" && *p == json!({}) && *d == json!({}) {
@@ -2109,10 +2119,11 @@ fn inkjet_ready(head: &Value) -> bool {
     head["driving"] == INKJET_HEAD && head["drivingLock"] == 1 && head["drivingError"] == 0
 }
 
-/// The power the machine gives with its identity. Zero with the carriage or
-/// the inkjet module fitted is a model: a real machine was not read then.
+/// The power the machine gives with its identity. A real machine was seen
+/// giving zero with nothing on the head; zero with the carriage or the inkjet
+/// module, and 20 with a head code nobody knows, are a model.
 fn laser_power_w(head: &Value) -> f64 {
-    if is_carriage(head) || head["driving"] == INKJET_HEAD {
+    if head["driving"] == 0 || is_carriage(head) || head["driving"] == INKJET_HEAD {
         0.0
     } else if head["driving"] == TEN_WATT_HEAD {
         10.0

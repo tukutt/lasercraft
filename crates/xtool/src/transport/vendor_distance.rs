@@ -10,7 +10,7 @@ use crate::automatic_distance::{
 };
 use crate::device_error::{
     DeviceError, INKJET_CABLE, INKJET_FAULT, INKJET_NOT_FITTED, INKJET_NOT_LOCKED,
-    LASER_MODULE_REQUIRED, not_fitted,
+    LASER_MODULE_REQUIRED, MODULE_CHANGED, not_fitted, unusable_module,
 };
 use crate::identity::HeadModule;
 use crate::job_archive::{LaserPlace, TaskTool};
@@ -500,7 +500,7 @@ fn ready_laser_power_w(data: &Value) -> Result<Option<f64>, RetainedError> {
 fn inkjet_head(data: &Value) -> Result<Option<&'static str>, RetainedError> {
     let read = |key: &str| (data[key].as_i64()).ok_or_else(|| failure(StageFailure::InvalidFrame));
     Ok(
-        if HeadModule::from_code(read("driving")?) != Some(HeadModule::Inkjet) {
+        if HeadModule::from_code(read("driving")?) != HeadModule::Inkjet {
             Some(INKJET_NOT_FITTED)
         } else if read("drivingLock")? != 1 {
             Some(INKJET_NOT_LOCKED)
@@ -533,18 +533,25 @@ fn motion_head(data: &Value) -> Result<bool, RetainedError> {
 
 /// Whether the multi-function carriage is in place of the laser module.
 fn carriage(data: &Value) -> Result<bool, RetainedError> {
-    let code = data["driving"]
-        .as_i64()
-        .ok_or_else(|| failure(StageFailure::InvalidFrame))?;
-    Ok(HeadModule::from_code(code).is_some_and(HeadModule::in_carriage))
+    Ok(fitted_module(data)?.in_carriage())
+}
+
+fn fitted_module(data: &Value) -> Result<HeadModule, RetainedError> {
+    (data["driving"].as_i64())
+        .map(HeadModule::from_code)
+        .ok_or_else(|| failure(StageFailure::InvalidFrame))
+}
+
+/// Refuses a head that holds nothing, or a module this app does not know.
+fn unusable_head(data: &Value) -> Result<Option<&'static str>, RetainedError> {
+    use crate::ErrorCode;
+    Ok(unusable_module(fitted_module(data)?).map(|refusal| refusal.code()))
 }
 
 /// Whether a known module other than a laser is in the laser's place.
 fn laser_replaced(data: &Value) -> Result<bool, RetainedError> {
-    let code = data["driving"]
-        .as_i64()
-        .ok_or_else(|| failure(StageFailure::InvalidFrame))?;
-    Ok(HeadModule::from_code(code).is_some_and(|module| !module.is_laser()))
+    let module = fitted_module(data)?;
+    Ok(module.in_carriage() || module == HeadModule::Inkjet)
 }
 
 /// A job needs the very module this connection was opened with: settings are
@@ -687,7 +694,8 @@ impl From<RetainedError> for ProcessPreflightError {
 
 impl RetainedInstructionSession {
     /// The module on the head, and for the carriage the tool it holds. `None`
-    /// when nothing this app uses is fitted or the machine refuses to say.
+    /// when the machine refuses to say or gives no code, which is not the same
+    /// as a head it reports empty.
     pub fn read_head_module(
         &mut self,
         revoked: &AtomicBool,
@@ -698,7 +706,7 @@ impl RetainedInstructionSession {
             revoked,
             &|| Ok(()),
         ) {
-            Ok(data) => Ok(data["driving"].as_i64().and_then(HeadModule::from_code)),
+            Ok(data) => Ok(data["driving"].as_i64()),
             Err(ProcessPreflightError::Read(error))
                 if matches!(error.failure, StageFailure::DeviceCode(_)) =>
             {
@@ -707,13 +715,17 @@ impl RetainedInstructionSession {
             Err(ProcessPreflightError::Read(error)) => Err(error),
             Err(ProcessPreflightError::Refused(_)) => Err(failure(StageFailure::Cancelled)),
         };
-        let module = read(Command::InstalledHead, "head_module")?;
-        if module != Some(HeadModule::Carriage) {
-            return Ok(module);
-        }
+        let code = read(Command::InstalledHead, "head_module")?;
+        let module = code.map(HeadModule::from_code);
+        let tool = if module == Some(HeadModule::Carriage) {
+            read(Command::CarriageTool, "carriage_tool")?
+        } else {
+            None
+        };
+        self.head_code = code;
         // A tool this app does not know leaves the bare carriage.
-        Ok(read(Command::CarriageTool, "carriage_tool")?
-            .filter(|tool| !tool.is_laser())
+        Ok((tool.map(HeadModule::from_code))
+            .filter(|tool| tool.in_carriage())
             .or(module))
     }
 
@@ -896,6 +908,9 @@ impl RetainedInstructionSession {
             return Ok(Some("support_unavailable"));
         }
         let head = read(self, Command::InstalledHead, "head")?;
+        if let Some(refusal) = unusable_head(&head)? {
+            return Ok(Some(refusal));
+        }
         if ink_test {
             if let Some(refusal) = inkjet_head(&head)? {
                 return Ok(Some(refusal));
@@ -1362,8 +1377,7 @@ impl RetainedInstructionSession {
         self.require_module(&head, place, revoked, authorize)
     }
 
-    /// Refuses unless the module on the head is the one a job needs. The laser
-    /// is only refused when a known module is in its place.
+    /// Refuses unless the module on the head is the one a job needs.
     fn require_module(
         &mut self,
         head: &Value,
@@ -1371,6 +1385,9 @@ impl RetainedInstructionSession {
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
     ) -> Result<(), ProcessPreflightError> {
+        if let Some(refusal) = unusable_head(head)? {
+            return Err(ProcessPreflightError::Refused(refusal));
+        }
         match place {
             LaserPlace::Laser if laser_replaced(head)? => {
                 return Err(ProcessPreflightError::Refused(LASER_MODULE_REQUIRED));
@@ -1402,7 +1419,7 @@ impl RetainedInstructionSession {
             )?;
             tool["driving"]
                 .as_i64()
-                .and_then(HeadModule::from_code)
+                .map(HeadModule::from_code)
                 .is_some_and(|module| module.is_for(place))
         };
         if fitted {
@@ -1472,7 +1489,7 @@ impl RetainedInstructionSession {
         let head_ok = place != LaserPlace::Laser || compatible_head(&head, power_w)?;
         // The other laser, swapped in since the connection.
         if !head_ok && ready_laser_power_w(&head)?.is_some() {
-            return Err(ProcessPreflightError::Refused("module_changed"));
+            return Err(ProcessPreflightError::Refused(MODULE_CHANGED));
         }
         for tool in tools {
             if head_ok && !tool_fitted(&head, *tool)? {
@@ -1550,6 +1567,11 @@ impl RetainedInstructionSession {
             &mut guarded,
             &mut diagnostics,
         )?;
+        match fitted_module(&head)? {
+            HeadModule::NoModule => return Err(failure(StageFailure::NoModule)),
+            HeadModule::Unknown(_) => return Err(failure(StageFailure::UnknownModule)),
+            _ => {}
+        }
         if laser_replaced(&head)? {
             return Err(failure(StageFailure::LaserModuleRequired));
         }
@@ -1629,6 +1651,9 @@ impl RetainedInstructionSession {
             &mut send,
             diagnostics,
         )?;
+        if let Some(refusal) = unusable_head(&head)? {
+            return Ok(outcome(refusal, None, None, true, false));
+        }
         if let MeasureAt::PictureCentre { .. } = measure {
             if let Some(refusal) = inkjet_head(&head)? {
                 return Ok(outcome(refusal, None, None, true, false));
@@ -2118,6 +2143,21 @@ mod tests {
                     "{driving} on a {module} W connection"
                 );
             }
+        }
+        for (driving, refusal) in [
+            (0, Some("no_module")),
+            (14, Some("unknown_module")),
+            (255, Some("unknown_module")),
+            (15, None),
+            (29, None),
+            (31, None),
+        ] {
+            let head = json!({"driving":driving,"drived":41,"drivingLock":1,"drivingError":0});
+            assert_eq!(unusable_head(&head), Ok(refusal), "{driving}");
+        }
+        // A reply without a readable code is a failed read, not an empty head.
+        for broken in [json!({}), json!({"driving":null}), json!({"driving":"0"})] {
+            assert!(unusable_head(&broken).is_err(), "{broken}");
         }
         for driving in [15, 29] {
             let loose = json!({"driving":driving,"drived":41,"drivingLock":0,"drivingError":0});

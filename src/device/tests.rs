@@ -3747,6 +3747,7 @@ fn connected_refusal_retires_owner_without_retry_or_cache_loss() {
             phase: "identity",
             kind: "device_refused",
             device_code: Some(406),
+            identity: None,
         })
     ));
     let failed = controller.connection_snapshot();
@@ -4128,6 +4129,7 @@ fn identity_and_runtime_share_one_slot_but_keep_independent_records() {
             phase: "runtime",
             kind: "device_refused",
             device_code: Some(-6),
+            identity: None,
         }),
     ))
     .unwrap();
@@ -4236,6 +4238,7 @@ fn pending_is_nonblocking_busy_is_single_worker_and_failure_retains_success() {
         phase: "parity",
         kind: "device_refused",
         device_code: Some(406),
+        identity: None,
     }))
     .unwrap();
     let second = wait_terminal(&controller);
@@ -4877,5 +4880,111 @@ fn detected_module_keeps_model_firmware_and_supported_power_checks() {
                 .kind,
             "identity_mismatch"
         );
+    }
+}
+
+/// An empty head or an unknown module binds to no laser, whatever power the
+/// identity gives; the model and the firmware still have to be right. A head
+/// that could not be read is neither.
+#[test]
+fn an_empty_or_unknown_head_connects_without_a_laser() {
+    let mut profile = guest_setup().into_profile().unwrap();
+    profile.expected_identity.as_mut().unwrap().firmware = Some("v1".into());
+    profile.detect_module = true;
+    let observed = |machine: &str, firmware: &str, power| PublicIdentity {
+        machine_type: Some(machine.into()),
+        firmware: Some(firmware.into()),
+        laser_power: power,
+    };
+    for module in [HeadModule::from_code(0), HeadModule::from_code(99)] {
+        for power in [Some(0.0), Some(10.0), Some(20.0), None] {
+            let bound = profile
+                .with_detected_module(&observed("M1 Ultra", "v1", power), Some(module))
+                .unwrap();
+            assert_eq!(bound.expected_identity.unwrap().laser_power, NO_LASER_W);
+        }
+        for wrong in [
+            observed("other", "v1", Some(0.0)),
+            observed("M1 Ultra", "v2", Some(0.0)),
+        ] {
+            let refused = profile.with_detected_module(&wrong, Some(module));
+            assert_eq!(refused.err().unwrap().kind, "identity_mismatch");
+        }
+    }
+    let unread = profile.with_detected_module(&observed("M1 Ultra", "v1", Some(0.0)), None);
+    assert_eq!(unread.err().unwrap().kind, "identity_mismatch");
+}
+
+/// Each refusal says which check failed, in the failure and on standard error.
+#[test]
+fn a_refused_identity_names_its_cause() {
+    let mut profile = guest_setup().into_profile().unwrap();
+    profile.expected_identity.as_mut().unwrap().firmware = Some("v1".into());
+    profile.detect_module = true;
+    let laser = Some(HeadModule::Laser10W);
+    for (machine, firmware, power, module, cause) in [
+        ("other", "v1", Some(10.0), laser, IdentityCause::OtherModel),
+        (
+            "M1 Ultra",
+            "v2",
+            Some(10.0),
+            laser,
+            IdentityCause::OtherFirmware,
+        ),
+        (
+            "M1 Ultra",
+            "v1",
+            Some(0.0),
+            laser,
+            IdentityCause::LaserPowerMissing,
+        ),
+        (
+            "M1 Ultra",
+            "v1",
+            None,
+            laser,
+            IdentityCause::LaserPowerMissing,
+        ),
+        (
+            "M1 Ultra",
+            "v1",
+            Some(5.0),
+            laser,
+            IdentityCause::LaserPowerUnsupported,
+        ),
+        (
+            "M1 Ultra",
+            "v1",
+            Some(0.0),
+            None,
+            IdentityCause::HeadNotRead,
+        ),
+    ] {
+        let observed = PublicIdentity {
+            machine_type: Some(machine.into()),
+            firmware: Some(firmware.into()),
+            laser_power: power,
+        };
+        let error = profile
+            .with_detected_module(&observed, module)
+            .err()
+            .unwrap();
+        assert_eq!(error.kind, "identity_mismatch");
+        let refusal = error.identity.unwrap();
+        assert_eq!((refusal.cause, refusal.laser_power_w), (cause, power));
+        assert!(connection_failure_line(&error).contains(&format!("reason={cause:?}")));
+    }
+    let expected = profile.expected_identity.as_ref().unwrap();
+    for (code, cause) in [
+        (0, IdentityCause::NoModule),
+        (99, IdentityCause::UnknownModule),
+    ] {
+        let observed = PublicIdentity {
+            machine_type: Some("M1 Ultra".into()),
+            firmware: Some("v1".into()),
+            laser_power: Some(0.0),
+        };
+        let module = Some(HeadModule::from_code(code));
+        assert_eq!(identity_refusal(expected, &observed, module).cause, cause);
     }
 }

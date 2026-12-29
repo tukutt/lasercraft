@@ -183,6 +183,15 @@ impl FrameUi {
                     Some(FrameOutcome::LaserModuleRequired) => {
                         "The laser module is not in the machine. No frame was sent. Fit it, connect again, then prepare again."
                     }
+                    Some(FrameOutcome::NoModule) => {
+                        "No module detected on the head. No frame was sent. Push the module in until it clicks, or fit one, connect again, then prepare again."
+                    }
+                    Some(FrameOutcome::UnknownModule) => {
+                        "Lasercraft does not know the module on the head. No frame was sent. Fit another module, connect again, then prepare again."
+                    }
+                    Some(FrameOutcome::ModuleChanged) => {
+                        "The module on the head was changed or came off since the connection. No frame was sent. Connect again, then prepare again."
+                    }
                     Some(FrameOutcome::PreflightRefused) => {
                         "The prepared frame is no longer current. No frame was sent; go back and prepare again."
                     }
@@ -464,6 +473,9 @@ impl FrameUi {
                                         | FrameOutcome::DeviceNotIdle
                                         | FrameOutcome::HomingInterrupted
                                         | FrameOutcome::LaserModuleRequired
+                                        | FrameOutcome::NoModule
+                                        | FrameOutcome::UnknownModule
+                                        | FrameOutcome::ModuleChanged
                                         | FrameOutcome::BladeNotFitted
                                         | FrameOutcome::PositionChanged
                                         | FrameOutcome::PreflightRefused
@@ -999,6 +1011,9 @@ impl FrameUi {
             Some(FrameOutcome::DeviceNotIdle) => "Device busy; no frame sent",
             Some(FrameOutcome::HomingInterrupted) => "Needs homing; no frame sent",
             Some(FrameOutcome::LaserModuleRequired) => "No laser module; no frame sent",
+            Some(FrameOutcome::NoModule) => "No module detected; no frame sent",
+            Some(FrameOutcome::ModuleChanged) => "Module changed; no frame sent",
+            Some(FrameOutcome::UnknownModule) => "Unknown module; no frame sent",
             Some(FrameOutcome::BladeNotFitted) => "Another tool is fitted; no frame sent",
             Some(FrameOutcome::PositionChanged) => "Head position changed; no frame sent",
             Some(FrameOutcome::PreflightRefused) => "Frame needs preparation; no frame sent",
