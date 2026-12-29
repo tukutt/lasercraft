@@ -1215,6 +1215,9 @@ impl Studio {
                                 .child(tr("▾  Safety reminder")).child(tr("Do not leave the device unattended when it is working.")))
                             .child(div().p(px(10.)).rounded(px(4.)).bg(rgb(palette().accent_soft)).child(tr("Safety")))))
                         .children(self.steps_card(cx))
+                        .when(status.mat_unchecked && phase == "prepared", |panel| panel.child(
+                            div().debug_selector(|| "process-mat-unchecked".into()).p(px(10.)).rounded(px(4.)).bg(rgb(palette().warning_soft))
+                                .child(tr("The machine could not say whether the electrostatic mat is in. Look before you press its button: the laser would burn the mat, and a blade needs the right height."))))
                         .child(div().flex_1().min_h(px(220.)).flex().flex_col().items_center().justify_center().gap(px(16.))
                             .child(if phase == "prepared" || continued {
                                 div().w(px(190.)).h(px(126.)).relative()

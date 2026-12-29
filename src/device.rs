@@ -2079,6 +2079,7 @@ impl DeviceService {
                 error: None,
                 simulated: true,
                 elapsed: None,
+                mat_unchecked: false,
             },
         ));
         state.upload = Some(attempt);

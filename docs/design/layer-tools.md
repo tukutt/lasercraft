@@ -69,7 +69,12 @@ Automation has `process_steps`, `confirm_process_step` and
 - The laser is refused on the electrostatic mat. That covers a design with a
   blade layer that is kept out of the job, since its material is still on the
   mat.
-- A design with laser and blade layers asks once, while it is open, that a
+- Before every job and step the machine is asked whether the electrostatic mat is
+  in. A laser or a pen on it is refused, and so is a blade whose Electrostatic
+  mat switch says otherwise, because its height would be wrong. Firmware that
+  can't answer leaves the job allowed; the window then says that the mat was not
+  checked, before the machine's button is pressed.
+- A sticky cutting mat can't be detected. A design with laser and blade layers asks once, while it is open, that a
   person has read about burning a cutting mat and its fumes. The session checks
   this where every client's job is sent.
 - The laser's height comes from Distance, measured on the material whatever is

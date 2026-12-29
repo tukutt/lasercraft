@@ -162,7 +162,9 @@ impl Bench {
     fn press_start_and_finish(&self) {
         operator(self.port, json!({"action":"start"}));
         wait("working", || self.processing() == "working");
-        assert_eq!(self.at().0, "running");
+        if !self.steps().is_null() {
+            assert_eq!(self.at().0, "running");
+        }
         operator(self.port, json!({"action":"advance","ms":3_600_000}));
         wait("finished", || self.processing() == "finished");
         idle(&self.h);
@@ -359,6 +361,75 @@ fn a_cancel_a_lost_connection_or_another_design_stops_the_steps() {
     edit(&bench.h, "undo", json!({}));
     assert_eq!(bench.at(), ("stopped".into(), 2));
     assert_eq!(bench.transfers(), sent);
+    bench.confirm(2).unwrap();
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.at(), ("finished".into(), 2));
+}
+
+#[test]
+fn the_machine_says_whether_the_electrostatic_mat_suits_each_step() {
+    let bench = Bench::new("mat-read", 3, 43);
+    bench.measure();
+    let mat = |present: Value| {
+        operator(
+            bench.port,
+            json!({"action":"adsorption_mat","present":present}),
+        );
+    };
+    let refused = |code: &str| {
+        let ready = prepare(&bench.h).unwrap().candidate.candidate_id;
+        let before = bench.transfers();
+        send(&bench.h, &ready).unwrap();
+        idle(&bench.h);
+        let status = format!("{:?}", bench.h.upload_status().unwrap());
+        assert!(status.contains(code), "{code}: {status}");
+        assert_eq!(bench.transfers(), before);
+    };
+    let choose = |on: bool| edit(&bench.h, "set_tool", json!({"electrostatic_mat":on}));
+    draw(&bench.h, &["laser"]);
+    mat(json!(true));
+    refused("electrostatic_mat_under_laser");
+
+    edit(&bench.h, "set_tool", json!({"tool":"fine_blade"}));
+    refused("electrostatic_mat_not_chosen");
+    choose(true);
+    mat(json!(false));
+    refused("electrostatic_mat_not_fitted");
+
+    // Switch and machine agree.
+    mat(json!(true));
+    bench.prepare_and_send();
+    let unchecked = || edit(&bench.h, "processing_status", json!({}))["mat_unchecked"].clone();
+    assert_eq!(unchecked(), Value::Null);
+    bench.press_start_and_finish();
+
+    // Firmware that does not know the question: said, never assumed.
+    mat(Value::Null);
+    bench.prepare_and_send();
+    assert_eq!(unchecked(), true);
+    bench.press_start_and_finish();
+
+    mat(json!(true));
+    head(bench.port, 3, 42);
+    edit(&bench.h, "set_tool", json!({"tool":"pen"}));
+    refused("electrostatic_mat_under_pen");
+
+    // The mat put in between two steps stops the second one.
+    mat(json!(false));
+    head(bench.port, 3, 43);
+    choose(false);
+    edit(&bench.h, "set_tool", json!({"tool":"fine_blade"}));
+    draw(&bench.h, &["fine_blade", "pen"]);
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    head(bench.port, 3, 42);
+    mat(json!(true));
+    bench.confirm(2).unwrap();
+    refused("electrostatic_mat_under_pen");
+    assert_eq!(bench.at(), ("stopped".into(), 2));
+    assert_eq!(bench.steps()["stopped"]["begun"], false);
+    mat(json!(false));
     bench.confirm(2).unwrap();
     bench.prepare_and_send();
     bench.press_start_and_finish();

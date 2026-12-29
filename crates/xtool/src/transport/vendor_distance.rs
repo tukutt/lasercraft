@@ -45,6 +45,8 @@ enum Command {
     Drawer,
     Heighten,
     InstalledHead,
+    /// The electrostatic mat, which announces itself.
+    AdsorptionMat,
     CarriageTool,
     Homing,
     Home,
@@ -96,6 +98,13 @@ impl Command {
                 "GET",
                 PERIPHERAL,
                 json!({"type":"machine_lock"}),
+                json!({"action":"get"}),
+                Duration::from_secs(8),
+            ),
+            Self::AdsorptionMat => (
+                "GET",
+                PERIPHERAL,
+                json!({"type":"adsorption_mat"}),
                 json!({"action":"get"}),
                 Duration::from_secs(8),
             ),
@@ -456,6 +465,46 @@ fn laser_replaced(data: &Value) -> Result<bool, RetainedError> {
 /// a percentage of its power, so a swapped module would burn differently.
 fn compatible_head(data: &Value, power_w: f64) -> Result<bool, RetainedError> {
     Ok(ready_laser_power_w(data)? == Some(power_w))
+}
+
+/// What a task needs of the machine before it is sent.
+#[derive(Clone, Copy)]
+pub(super) struct TaskNeeds<'a> {
+    pub tools: &'a [TaskTool],
+    /// Its blade heights are made for the electrostatic mat.
+    pub electrostatic_mat: bool,
+}
+
+/// Whether the machine could say if the electrostatic mat is fitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MatCheck {
+    Checked,
+    Unknown,
+}
+
+/// A laser would burn the electrostatic mat, a pen's height does not allow for
+/// it, and a blade cuts at a height that must match it. `None` is a machine
+/// that did not say.
+fn check_mat(needs: TaskNeeds<'_>, mat: Option<bool>) -> Result<MatCheck, ProcessPreflightError> {
+    let refuse = |code| Err(ProcessPreflightError::Refused(code));
+    let Some(fitted) = mat else {
+        return Ok(MatCheck::Unknown);
+    };
+    if fitted && !needs.tools.iter().all(|tool| tool.is_blade()) {
+        return refuse(if needs.tools.contains(&TaskTool::Laser) {
+            "electrostatic_mat_under_laser"
+        } else {
+            "electrostatic_mat_under_pen"
+        });
+    }
+    if needs.tools.iter().any(|tool| tool.is_blade()) && fitted != needs.electrostatic_mat {
+        return refuse(if fitted {
+            "electrostatic_mat_not_chosen"
+        } else {
+            "electrostatic_mat_not_fitted"
+        });
+    }
+    Ok(MatCheck::Checked)
 }
 
 /// The accessory-side codes the laser reports with these tools fitted.
@@ -1113,10 +1162,10 @@ impl RetainedInstructionSession {
 
     pub(super) fn vendor_process_preflight(
         &mut self,
-        tools: &[TaskTool],
+        task: TaskNeeds<'_>,
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
-    ) -> Result<(), ProcessPreflightError> {
+    ) -> Result<MatCheck, ProcessPreflightError> {
         let mut get =
             |command, stage| self.vendor_preflight_read(command, stage, revoked, authorize);
         if !idle(&get(Command::Runtime, "runtime")?)? {
@@ -1125,7 +1174,7 @@ impl RetainedInstructionSession {
         if !reset_clear(&get(Command::ResetInterrupt, "reset_interrupt")?)? {
             return Err(ProcessPreflightError::Refused("homing_interrupted"));
         }
-        self.vendor_interlock_preflight(tools, revoked, authorize)
+        self.vendor_interlock_preflight(task, revoked, authorize)
     }
 
     /// Fresh reads of the key, lid gap, support, head, homing and extraction
@@ -1133,10 +1182,11 @@ impl RetainedInstructionSession {
     /// must be fitted.
     pub(super) fn vendor_interlock_preflight(
         &mut self,
-        tools: &[TaskTool],
+        task: TaskNeeds<'_>,
         revoked: &AtomicBool,
         authorize: &dyn Fn() -> Result<(), DeviceError>,
-    ) -> Result<(), ProcessPreflightError> {
+    ) -> Result<MatCheck, ProcessPreflightError> {
+        let TaskNeeds { tools, .. } = task;
         let power_w = self
             .expected_identity
             .as_ref()
@@ -1181,11 +1231,30 @@ impl RetainedInstructionSession {
         let extraction = extraction["exist"]
             .as_bool()
             .ok_or_else(|| failure(StageFailure::InvalidFrame))?;
-        if key_on && gap_on && supported && head_ok && homing == 0 && extraction {
-            Ok(())
-        } else {
-            Err(ProcessPreflightError::Refused("interlock_not_ready"))
+        if !(key_on && gap_on && supported && head_ok && homing == 0 && extraction) {
+            return Err(ProcessPreflightError::Refused("interlock_not_ready"));
         }
+        let mat = match self.vendor_preflight_read(
+            Command::AdsorptionMat,
+            "adsorption_mat",
+            revoked,
+            authorize,
+        ) {
+            Ok(data) => on(&data, "state").ok(),
+            // Older firmware does not know the question.
+            Err(ProcessPreflightError::Read(error))
+                if matches!(
+                    error.failure,
+                    StageFailure::DeviceCode(_)
+                        | StageFailure::InvalidFrame
+                        | StageFailure::Timeout
+                ) =>
+            {
+                None
+            }
+            Err(error) => return Err(error),
+        };
+        check_mat(task, mat)
     }
 
     pub(super) fn vendor_marking_preflight(
@@ -1447,6 +1516,52 @@ impl RetainedInstructionSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_electrostatic_mat_has_to_suit_every_tool() {
+        use TaskTool::*;
+        let check = |tools: &[TaskTool], chosen, mat| {
+            let needs = TaskNeeds {
+                tools,
+                electrostatic_mat: chosen,
+            };
+            match check_mat(needs, mat) {
+                Ok(MatCheck::Checked) => "ok",
+                Ok(MatCheck::Unknown) => "unknown",
+                Err(ProcessPreflightError::Refused(code)) => code,
+                Err(_) => "read",
+            }
+        };
+        for chosen in [false, true] {
+            assert_eq!(
+                check(&[Laser], chosen, Some(true)),
+                "electrostatic_mat_under_laser"
+            );
+            assert_eq!(check(&[Laser], chosen, Some(false)), "ok");
+            assert_eq!(
+                check(&[Laser, FineBlade], chosen, Some(true)),
+                "electrostatic_mat_under_laser"
+            );
+            for pen in [Pen, HotPen] {
+                assert_eq!(
+                    check(&[pen], chosen, Some(true)),
+                    "electrostatic_mat_under_pen"
+                );
+            }
+            for blade in [FineBlade, CuttingBlade, RotaryBlade] {
+                assert_eq!(check(&[blade], chosen, Some(chosen)), "ok");
+                assert_eq!(check(&[blade], chosen, None), "unknown");
+            }
+        }
+        assert_eq!(
+            check(&[FineBlade], false, Some(true)),
+            "electrostatic_mat_not_chosen"
+        );
+        assert_eq!(
+            check(&[CuttingBlade], true, Some(false)),
+            "electrostatic_mat_not_fitted"
+        );
+    }
 
     #[test]
     fn home_command_and_notification_do_not_confuse_ack_or_wrong_module() {

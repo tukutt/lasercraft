@@ -133,6 +133,7 @@ mod tests {
                 basis: ProcessingElapsedBasis::HostMonotonicSinceFirstWorkingIncludingPauses,
                 estimated_remaining_ms: Some(0),
             }),
+            mat_unchecked: false,
         }
     }
 

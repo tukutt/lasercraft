@@ -65,6 +65,10 @@ pub struct ProcessingSnapshot {
     /// Host-observed elapsed time for this attempt, absent until working is observed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub elapsed: Option<ProcessingElapsedObservation>,
+    /// The machine could not say whether the electrostatic mat is fitted, so a
+    /// person has to look before pressing its button.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mat_unchecked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -197,6 +201,8 @@ pub struct UploadControl {
     command: Arc<Mutex<Option<PendingCommand>>>,
     processing_wake: Arc<processing_monitor::ProcessingWake>,
     modelled_duration_ms: Option<u64>,
+    /// The machine did not say whether the electrostatic mat is fitted.
+    mat_unchecked: Arc<AtomicBool>,
     observer: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl UploadControl {
@@ -1156,7 +1162,11 @@ pub fn upload_admitted_guest_captured_retained(
     if let Some(error) = boundary(true) {
         refuse!(error);
     }
-    let tools = archive.tools.clone();
+    let (tools, electrostatic_mat) = (archive.tools.clone(), archive.electrostatic_mat);
+    let needs = super::vendor_distance::TaskNeeds {
+        tools: &tools,
+        electrostatic_mat,
+    };
     let machine = upload::new_upload(archive, identity, upload::UploadLimits::default())
         .map_err(|_| UploadSessionError::Archive)?;
     let accepted = instruction.ws.time.now();
@@ -1205,15 +1215,18 @@ pub fn upload_admitted_guest_captured_retained(
     // Both physical paths read the interlocks fresh; the attended path has
     // already checked idle and homing above under its permit.
     let preflight = if ordinary {
-        Some(instruction.vendor_process_preflight(&tools, &control.cancelled, &authorize_read))
+        Some(instruction.vendor_process_preflight(needs, &control.cancelled, &authorize_read))
     } else if policy == CompletionPolicy::PhysicalProcess {
-        Some(instruction.vendor_interlock_preflight(&tools, &control.cancelled, &authorize_read))
+        Some(instruction.vendor_interlock_preflight(needs, &control.cancelled, &authorize_read))
     } else {
         None
     };
     if let Some(preflight) = preflight {
         match preflight {
-            Ok(()) => (),
+            Ok(checked) => control.mat_unchecked.store(
+                checked == super::vendor_distance::MatCheck::Unknown,
+                Ordering::Release,
+            ),
             Err(super::vendor_distance::ProcessPreflightError::Refused(reason)) => {
                 refuse!(UploadSessionError::PreflightRefused(reason))
             }
@@ -3266,6 +3279,7 @@ mod physical_processing_policy_tests {
             error: None,
             simulated: false,
             elapsed: None,
+            mat_unchecked: false,
         });
         assert!(!control.request_processing_command("start"));
         assert!(!control.request_processing_command("continue"));
@@ -4701,6 +4715,7 @@ mod heartbeat_tests {
             error: None,
             simulated: true,
             elapsed: None,
+            mat_unchecked: false,
         });
         assert!(!control.request_processing_command("start"));
         assert!(control.request_processing_command("stop"));
@@ -4740,6 +4755,7 @@ mod heartbeat_tests {
             error: None,
             simulated: true,
             elapsed: None,
+            mat_unchecked: false,
         });
         assert!(control.request_processing_command("pause"));
         assert!(control.request_processing_command("stop"));
