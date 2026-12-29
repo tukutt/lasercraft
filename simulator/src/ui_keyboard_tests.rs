@@ -212,6 +212,7 @@ fn the_window_fits_another_module_except_during_a_job(cx: &mut TestAppContext) {
     };
     for (selector, side, code) in [
         ("sim-drived-43", "drived", 43),
+        ("sim-driving-24", "driving", 24),
         ("sim-driving-15", "driving", 15),
     ] {
         click(cx, selector);
@@ -232,7 +233,7 @@ fn the_window_fits_another_module_except_during_a_job(cx: &mut TestAppContext) {
         ui.state.as_ref().unwrap()["status"] == "WORK_STARTED"
     });
     click(cx, "sim-drived-44");
-    assert_eq!(view.read_with(cx, |ui, _| ui.requests.generation), 2);
+    assert_eq!(view.read_with(cx, |ui, _| ui.requests.generation), 3);
     drop(view);
     drop(runtime);
 }

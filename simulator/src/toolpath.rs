@@ -4,6 +4,11 @@
 use serde::{Deserialize, Serialize};
 use std::io::{Cursor, Read};
 
+/// How far left of the head's own coordinates a tool in the multi-function
+/// carriage works, and how far its turning axis may stand off the bed: the
+/// cutting blade trails it, and calibration moves it a little.
+const CARRIAGE_X: f64 = 29.0;
+const CARRIAGE_MARGIN: f64 = 1.6;
 /// The hot foil pen's rest height on the V axis (Studio's `empty_Z`).
 const PEN_UP_V: f64 = 18.0;
 pub(crate) const MAX_BYTES: usize = 2 * 1024 * 1024;
@@ -103,7 +108,7 @@ impl Preview {
             }
             let description: serde_json::Value =
                 serde_json::from_str(&description).map_err(|_| "invalid task description JSON")?;
-            // One task with one cycle: the laser, a pen or the blade.
+            // One task with one cycle: the laser, a pen or a blade.
             let file = match (
                 description["t_0"]["tool_type"].as_str(),
                 description["t_0"]["file_name"].as_str(),
@@ -118,12 +123,16 @@ impl Preview {
                     ),
                 )
                 | (Some("Knife_Drived"), Some(file @ "1-passive_knife_gcode.txt"))
+                | (
+                    Some("Knife_Driving"),
+                    Some(file @ ("1-active_cut_gcode.txt" | "1-active_disc_gcode.txt")),
+                )
                 | (Some("Brush"), Some(file @ "1-Office brush 1 black-brush_gcode.txt")) => {
                     file.to_owned()
                 }
                 _ => {
                     return Err(
-                        "preview supports one Laser, Hot_Pen, Knife_Drived or Brush task".into(),
+                        "preview supports one Laser, Hot_Pen, Knife_Drived, Knife_Driving or Brush task".into(),
                     );
                 }
             };
@@ -231,6 +240,15 @@ struct Parser {
     block_index: Option<usize>,
     air_slot: AirSlot,
     pen_down: bool,
+    blade: Blade,
+}
+/// The blade block the program is in. A blade cuts on every G1.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Blade {
+    None,
+    Accessory,
+    /// In the multi-function carriage, which turns it with W.
+    Carriage,
 }
 impl Default for Parser {
     fn default() -> Self {
@@ -254,12 +272,21 @@ impl Default for Parser {
             block_index: None,
             air_slot: AirSlot::Closed,
             pen_down: false,
+            blade: Blade::None,
         }
     }
 }
 impl Parser {
     fn line(&mut self, line: &str) -> Result<(), String> {
         let line = line.trim();
+        match line {
+            "# M1 LITE KNIFE VECTOR START" => self.blade = Blade::Accessory,
+            "# M1 LITE ACTIVE KNIFE VECTOR START" => self.blade = Blade::Carriage,
+            "# M1 LITE KNIFE VECTOR TAIL" | "# M1 LITE ACTIVE KNIFE VECTOR TAIL" => {
+                self.blade = Blade::None;
+            }
+            _ => {}
+        }
         let block = match line {
             "# M1 LITE LASER VECTOR START" => Some(LaserBlockKind::Vector),
             "# M1 LITE BITMAP START" => Some(LaserBlockKind::Bitmap),
@@ -421,6 +448,8 @@ impl Parser {
                 }
                 Ok(())
             }
+            // The turned blade's angle counts from zero again.
+            ('M', 4000.0) if parameters.is_empty() && self.blade == Blade::Carriage => Ok(()),
             ('S', power) if parameters.is_empty() => {
                 self.power = power;
                 Ok(())
@@ -468,12 +497,17 @@ impl Parser {
                     bounded_coordinate(value)?;
                     self.pen_down = value > PEN_UP_V;
                 }
+                'W' if self.blade == Blade::Carriage => bounded_coordinate(value)?,
                 'U' | 'W' if value != 0.0 => return Err("unsupported rotary movement".into()),
                 _ => {}
             }
         }
         // Every X/Y past the bed, however far, is a travel-limit stop.
-        bounded_bed_position(next)?;
+        if self.blade == Blade::Carriage {
+            bounded_carriage_position(next)?;
+        } else if next != self.xy {
+            bounded_bed_position(next)?;
+        }
         let distance = (next[0] - self.xy[0]).hypot(next[1] - self.xy[1]);
         if distance > 0.0 {
             let start_ms = self.elapsed_ms;
@@ -492,7 +526,10 @@ impl Parser {
                 to: next,
                 start_ms,
                 end_ms: self.elapsed_ms,
-                laser: !rapid && (self.laser_enabled && self.power > 0.0 || self.pen_down),
+                laser: !rapid
+                    && (self.laser_enabled && self.power > 0.0
+                        || self.pen_down
+                        || self.blade != Blade::None),
                 rapid,
                 power: if !rapid && self.laser_enabled {
                     (self.power / 1000.0).clamp(0.0, 1.0)
@@ -599,6 +636,15 @@ fn bounded_bed_position(position: [f64; 2]) -> Result<(), String> {
         .into_iter()
         .all(|value| value.is_finite() && (0.0..=300.0).contains(&value))
     {
+        Ok(())
+    } else {
+        Err(OUTSIDE_BED.into())
+    }
+}
+
+fn bounded_carriage_position([x, y]: [f64; 2]) -> Result<(), String> {
+    let axis = -CARRIAGE_MARGIN..=300.0 + CARRIAGE_MARGIN;
+    if axis.contains(&(x + CARRIAGE_X)) && axis.contains(&y) {
         Ok(())
     } else {
         Err(OUTSIDE_BED.into())
@@ -807,6 +853,23 @@ mod tests {
         assert_eq!(preview.segments.iter().filter(|s| s.laser).count(), 4);
         assert_eq!(preview.segments[0].to, [50.0, 50.0]);
         assert_eq!(preview.segments[1].to, [60.0, 50.0]);
+    }
+    #[test]
+    fn a_blade_in_the_carriage_turns_and_works_left_of_the_heads_own_coordinates() {
+        let job = |x: f64| {
+            format!(
+                "G0 F9600\nM4 S0\nG90\n# M1 LITE ACTIVE KNIFE VECTOR START\nM4010 S5\nM204 V0\n\nG1 S0 F600\nG0 X{x} Y100 \nG0 W0\nG0 V24.41\nG1 W0\nG1 X20 Y100 \nG0 V20\nG0 X17 Y103.1 \nG0 W90\nG0 V24.41\nG1 X17 Y120 \nG0 V20\nG0 W360\nM4000\nG0 W0\n\n# motion_end\n# M1 LITE ACTIVE KNIFE VECTOR TAIL\n\nG0 Z0\nG0 W0\nG0 X0 Y0\n"
+            )
+        };
+        let preview = Preview::from_gcode(job(-26.5).as_bytes()).unwrap();
+        let cuts: Vec<_> = preview.segments.iter().filter(|s| s.laser).collect();
+        assert_eq!(cuts.len(), 2);
+        assert_eq!((cuts[0].from, cuts[0].to), ([-26.5, 100.0], [20.0, 100.0]));
+        assert!(preview.segments.iter().all(|s| s.power == 0.0));
+        assert!(Preview::from_gcode(job(-31.0).as_bytes()).is_err());
+        // Only this carriage turns a tool.
+        let accessory = job(10.0).replace("ACTIVE KNIFE", "KNIFE");
+        assert!(Preview::from_gcode(accessory.as_bytes()).is_err());
     }
     #[test]
     fn frame_refuses_positive_power_without_emitted_laser_segment() {
