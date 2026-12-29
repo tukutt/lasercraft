@@ -1645,8 +1645,8 @@ commands! {
     /// module. Moves the print head after the same checks as Home, and clears prepared jobs. A person
     /// has to take the magnetic cap off first: cap_is_off is their word, never say it for them.
     /// Observe automatic_distance_status; then ask them whether cyan, magenta and yellow are all on
-    /// the paper. If one is missing, the outlet is wiped gently with a soft tissue and the test
-    /// done again. Non-idempotent.
+    /// the paper. If one is missing, a person cleans the nozzle plate of the cartridge with a damp
+    /// paper towel, and the test is done again. Non-idempotent.
     InkTest(InkTestArgs) = DEVICE.guarded().attached(),
     /// Read local shared automatic Distance phase, accepted value/provenance and wire owner
     /// snapshot. Terminal failure or unknown position is not a measured result.

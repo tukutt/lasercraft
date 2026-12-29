@@ -1726,6 +1726,7 @@ fn an_ink_test_asks_for_the_cap_and_then_for_the_colours(cx: &mut TestAppContext
     cx.run_until_parked();
     click(cx, "ink-test-missing");
     cx.run_until_parked();
+    bounds(cx, "ink-test-step-5");
     // A fault on the way is told in the same window.
     peer::operator(port, json!({"action":"inkjet_cable","connected":false}));
     settle(cx, &view, "free again", |studio| {
@@ -1745,6 +1746,111 @@ fn an_ink_test_asks_for_the_cap_and_then_for_the_colours(cx: &mut TestAppContext
     settle(cx, &view, "the reminder", |studio| studio.ink_cap.is_some());
     cx.run_until_parked();
     bounds(cx, "ink-cap-reminder");
+    drop(view);
+    drop(bridge);
+    drop(machine);
+    let _ = std::fs::remove_dir_all(output);
+}
+
+/// The ink test from the Machine tab: only beside a connected inkjet module,
+/// with an empty sheet, and the same as the one of a print layer.
+#[gpui::test]
+fn the_machine_tab_offers_the_ink_test_with_nothing_selected(cx: &mut TestAppContext) {
+    use crate::ink_ui::InkTestStep;
+    use lasercraft::panels::{Dock, Panel, Target};
+    let (machine, port, output) = peer::simulator("ui-ink-machine");
+    let fit = |driving: u64| {
+        let head = json!({"driving":driving,"drived":41,"drivingLock":1,"drivingError":0});
+        peer::operator(port, json!({"action":"head","value":head}));
+    };
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    let handle = owner.client();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    cx.simulate_resize(size(px(800.), px(560.)));
+    click(cx, "properties-tab-machine");
+    assert!(cx.debug_bounds("machine-ink-test").is_none());
+    let connect = |cx: &mut VisualTestContext| {
+        peer::connect(&handle);
+        peer::idle(&handle);
+        settle(cx, &view, "connected", |studio| {
+            studio.handle.device().connection.state == ConnectionState::Connected
+                && studio.automatic_distance_blocker().is_none()
+        });
+        cx.run_until_parked();
+    };
+    let disconnect = |cx: &mut VisualTestContext| {
+        action(&handle, "disconnect_device", json!({}));
+        settle(cx, &view, "disconnected", |studio| {
+            studio.handle.device().connection.state == ConnectionState::Disconnected
+        });
+        cx.run_until_parked();
+    };
+    // A laser, nothing at all, and a module nobody knows.
+    for other in [15, 0, 99] {
+        fit(other);
+        connect(cx);
+        assert!(cx.debug_bounds("machine-ink-test").is_none(), "{other}");
+        disconnect(cx);
+    }
+    fit(31);
+    connect(cx);
+    view.read_with(cx, |studio, _| assert!(studio.document.shapes.is_empty()));
+
+    // In view without scrolling, in the smallest window.
+    let button = cx.debug_bounds("machine-ink-test").expect("offered");
+    let panel = bounds(cx, "properties-panel");
+    assert!(button.top() >= panel.top() && button.bottom() <= panel.bottom());
+
+    // Busy: the reason, and no window.
+    view.update(cx, |studio, _| studio.file_busy = true);
+    click(cx, "machine-ink-test");
+    view.update(cx, |studio, _| {
+        assert_eq!(studio.message, "Finish the current action first");
+        assert!(studio.ink_test.is_none());
+        studio.file_busy = false;
+    });
+
+    // From the keyboard: past the three buttons of the device.
+    click(cx, "properties-tab-machine");
+    cx.update(|window, cx| (0..4).for_each(|_| window.focus_next(cx)));
+    press(cx, "enter");
+    cx.run_until_parked();
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.ink_test, Some(InkTestStep::TakeCapOff));
+    });
+    click(cx, "ink-test-run");
+    settle(cx, &view, "the question", |studio| {
+        studio.ink_test == Some(InkTestStep::Look)
+    });
+    cx.run_until_parked();
+    click(cx, "ink-test-close");
+    settle(cx, &view, "the reminder", |studio| studio.ink_cap.is_some());
+    cx.run_until_parked();
+    click(cx, "ink-cap-back");
+
+    // Beside the settings of a print layer, each button is its own.
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    draw_rectangle(cx, &view);
+    click(cx, "tool-6");
+    settle(cx, &view, "inkjet chosen", |studio| {
+        studio.active_ink().is_some() && studio.automatic_distance_blocker().is_none()
+    });
+    view.update(cx, |studio, cx| {
+        studio.set_panel_open(Panel::Run, true, cx);
+        let (dock, index) = (Dock::Left, 0);
+        studio.drop_panel(Panel::Run, Target::Split { dock, index }, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    for id in ["ink-test", "machine-ink-test"] {
+        assert!(cx.debug_bounds(id).is_some(), "{id}");
+        click(cx, id);
+        view.read_with(cx, |studio, _| assert!(studio.ink_test.is_some(), "{id}"));
+        click(cx, "ink-test-close");
+    }
+    disconnect(cx);
+    assert!(cx.debug_bounds("machine-ink-test").is_none());
     drop(view);
     drop(bridge);
     drop(machine);
