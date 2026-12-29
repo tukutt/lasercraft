@@ -34,6 +34,9 @@ const RETURN_POLL_INTERVAL: Duration = Duration::from_millis(100);
 // (+10 mm Y jog to 10.16 read 9.80; issue #236). Re-measure with 1, 10 and
 // 50 mm steps in both axes at the next attended session.
 const SETTLE_TOLERANCE_MM: f64 = 0.5;
+/// The pad of test papers, right of the bed; its Y depends on the support.
+const TEST_PAPERS_X_MM: u16 = 318;
+const TEST_PAPERS_CLEAR_MM: u16 = 50;
 // How far outside the bed a position reading may be and still be trusted as
 // the head's start for a jog. A homed head reads about -0.06, -0.02.
 const START_TOLERANCE_MM: f64 = 1.0;
@@ -68,6 +71,19 @@ enum Command {
     GoTo {
         x: f64,
         y: f64,
+    },
+    /// A step of the print head's own test.
+    InkTest(&'static str),
+    /// Over the test papers, whose place depends on the support.
+    OverTestPapers {
+        y: u16,
+    },
+    /// Down to the test papers.
+    LowerToTestPapers,
+    RaiseFromTestPapers,
+    /// Aside, so that the papers can be seen.
+    ClearTestPapers {
+        y: u16,
     },
 }
 
@@ -196,6 +212,41 @@ impl Command {
                 HEAD,
                 json!({"canOpenGap":false}),
                 json!({"action":"go_to","waitTime":2000,"f":8400,"x":x,"y":y}),
+                Duration::from_secs(15),
+            ),
+            Self::InkTest(action) => (
+                "PUT",
+                PERIPHERAL,
+                json!({"type":"inkjet_printer"}),
+                json!({"action":action}),
+                Duration::from_secs(15),
+            ),
+            Self::OverTestPapers { y } => (
+                "PUT",
+                HEAD,
+                json!({"canOpenGap":false}),
+                json!({"action":"go_to","waitTime":2000,"f":8400,"x":TEST_PAPERS_X_MM,"y":y}),
+                Duration::from_secs(15),
+            ),
+            Self::LowerToTestPapers => (
+                "PUT",
+                HEAD,
+                json!({}),
+                json!({"action":"go_to_bltouch","waitTime":5000}),
+                Duration::from_secs(15),
+            ),
+            Self::RaiseFromTestPapers => (
+                "PUT",
+                HEAD,
+                json!({"canOpenGap":false}),
+                json!({"action":"go_to","waitTime":2000,"f":8400,"z":0}),
+                Duration::from_secs(15),
+            ),
+            Self::ClearTestPapers { y } => (
+                "PUT",
+                HEAD,
+                json!({"canOpenGap":false}),
+                json!({"action":"go_to","waitTime":2000,"f":8400,"y":y}),
                 Duration::from_secs(15),
             ),
             Self::GoTo { x, y } => (
@@ -740,7 +791,9 @@ impl RetainedInstructionSession {
         diagnostics: &mut DistanceDiagnostics,
     ) -> Result<DistanceRunOutcome, RetainedError> {
         stage(AutomaticDistancePhase::Inspecting);
-        if let Some(refusal) = self.vendor_motion_guards("home", revoked, &mut send, diagnostics)? {
+        if let Some(refusal) =
+            self.vendor_motion_guards("home", false, revoked, &mut send, diagnostics)?
+        {
             return Ok(outcome(refusal, None, None, true, false));
         }
         // Retire queued notifications from an earlier lifecycle. Like the
@@ -810,9 +863,11 @@ impl RetainedInstructionSession {
 
     /// Idle, safety key, cover, support, head and homing guards that precede
     /// any commanded head motion. A refusal names the first failing guard.
+    /// The inkjet module may only move for its own test, `ink_test`.
     fn vendor_motion_guards(
         &mut self,
         prefix: &str,
+        ink_test: bool,
         revoked: &AtomicBool,
         send: &mut impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
         diagnostics: &mut DistanceDiagnostics,
@@ -840,7 +895,16 @@ impl RetainedInstructionSession {
         if !support(&drawer, &riser)? {
             return Ok(Some("support_unavailable"));
         }
-        if !motion_head(&read(self, Command::InstalledHead, "head")?)? {
+        let head = read(self, Command::InstalledHead, "head")?;
+        if ink_test {
+            if let Some(refusal) = inkjet_head(&head)? {
+                return Ok(Some(refusal));
+            }
+            let cable = read(self, Command::InkjetCable, "cable")?;
+            if let Some(refusal) = inkjet_cable(&cable)? {
+                return Ok(Some(refusal));
+            }
+        } else if !motion_head(&head)? {
             return Ok(Some("head_incompatible"));
         }
         if read(self, Command::Homing, "active")?["state"].as_u64() != Some(0) {
@@ -863,7 +927,9 @@ impl RetainedInstructionSession {
         diagnostics: &mut DistanceDiagnostics,
     ) -> Result<DistanceRunOutcome, RetainedError> {
         stage(AutomaticDistancePhase::Inspecting);
-        if let Some(refusal) = self.vendor_motion_guards("jog", revoked, &mut send, diagnostics)? {
+        if let Some(refusal) =
+            self.vendor_motion_guards("jog", false, revoked, &mut send, diagnostics)?
+        {
             return Ok(outcome(refusal, None, None, true, false));
         }
         let reset = self.vendor_distance_exchange(
@@ -930,6 +996,128 @@ impl RetainedInstructionSession {
         };
         result.return_position = settled.observation;
         Ok(result)
+    }
+
+    /// Spray a little of each colour on the test papers of the support that is
+    /// in. The head goes down only once it is read over them. `send` is refused
+    /// when the test is cancelled; `finish` still raises the head and leaves
+    /// the test after that, or after a refused step.
+    pub fn run_vendor_ink_test(
+        &mut self,
+        revoked: &AtomicBool,
+        mut send: impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
+        mut finish: impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
+        mut stage: impl FnMut(AutomaticDistancePhase),
+        diagnostics: &mut DistanceDiagnostics,
+    ) -> Result<DistanceRunOutcome, RetainedError> {
+        stage(AutomaticDistancePhase::Inspecting);
+        if let Some(refusal) =
+            self.vendor_motion_guards("ink_test", true, revoked, &mut send, diagnostics)?
+        {
+            return Ok(outcome(refusal, None, None, true, false));
+        }
+        let reset = self.vendor_distance_exchange(
+            Command::ResetInterrupt,
+            "ink_test_reset_interrupt",
+            revoked,
+            &mut send,
+            diagnostics,
+        )?;
+        if !reset_clear(&reset)? {
+            return Ok(outcome("inkjet_needs_home", None, None, true, false));
+        }
+        let drawer = self.vendor_distance_exchange(
+            Command::Drawer,
+            "ink_test_support",
+            revoked,
+            &mut send,
+            diagnostics,
+        )?;
+        let y = match print_support(&drawer)? {
+            PrintSupport::Baseplate => 218,
+            PrintSupport::Riser => 236,
+        };
+        stage(AutomaticDistancePhase::Moving);
+        let mut lowered = false;
+        let sprayed = self.vendor_spray(y, &mut lowered, revoked, &mut send, diagnostics);
+        // From here on nothing can cancel: a head left down dries on the paper.
+        let never = AtomicBool::new(false);
+        let mut last = |owner: &mut Self, command, label: &str| {
+            owner.vendor_distance_exchange(command, label, &never, &mut finish, diagnostics)
+        };
+        let raised = if lowered {
+            let raised = last(self, Command::RaiseFromTestPapers, "ink_test_raise");
+            if raised.is_ok() {
+                self.ws.time.sleep(Duration::from_secs(1));
+                last(
+                    self,
+                    Command::ClearTestPapers {
+                        y: y - TEST_PAPERS_CLEAR_MM,
+                    },
+                    "ink_test_clear",
+                )
+                .map(|_| ())
+            } else {
+                raised.map(|_| ())
+            }
+        } else {
+            Ok(())
+        };
+        let left = last(self, Command::InkTest("spit_exit"), "ink_test_leave");
+        raised?;
+        left?;
+        Ok(match sprayed {
+            Ok(None) => DistanceRunOutcome {
+                error: None,
+                raw_value: None,
+                candidate_mm: None,
+                position_known: true,
+                recovery_requested: false,
+                recovery_confirmed: false,
+                retire: false,
+                return_position: None,
+            },
+            Ok(Some(refusal)) => outcome(refusal, None, None, true, false),
+            Err(error) if error.failure == StageFailure::Cancelled => {
+                outcome("ink_test_stopped", None, None, true, false)
+            }
+            Err(_) => outcome("ink_test_failed", None, None, true, false),
+        })
+    }
+
+    fn vendor_spray(
+        &mut self,
+        y: u16,
+        lowered: &mut bool,
+        revoked: &AtomicBool,
+        send: &mut impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
+        diagnostics: &mut DistanceDiagnostics,
+    ) -> Result<Option<&'static str>, RetainedError> {
+        let mut step = |owner: &mut Self, command, label: &str| {
+            owner.vendor_distance_exchange(command, label, revoked, send, diagnostics)
+        };
+        step(self, Command::InkTest("spit_enter"), "ink_test_enter")?;
+        step(self, Command::OverTestPapers { y }, "ink_test_over")?;
+        let limit = self.ws.time.now() + RETURN_SETTLE_LIMIT;
+        loop {
+            let at = position(&step(self, Command::Position, "ink_test_position")?)?;
+            if (at.0 - f64::from(TEST_PAPERS_X_MM)).abs() <= SETTLE_TOLERANCE_MM
+                && (at.1 - f64::from(y)).abs() <= SETTLE_TOLERANCE_MM
+            {
+                break;
+            }
+            if self.ws.time.now() >= limit {
+                return Ok(Some("ink_test_position"));
+            }
+            self.ws.time.sleep(RETURN_POLL_INTERVAL);
+        }
+        // Even a refused or unanswered move may have lowered the head.
+        *lowered = true;
+        step(self, Command::LowerToTestPapers, "ink_test_lower")?;
+        self.ws.time.sleep(Duration::from_secs(1));
+        step(self, Command::InkTest("spit"), "ink_test_spray")?;
+        self.ws.time.sleep(Duration::from_secs(3));
+        Ok(None)
     }
 
     /// After one acknowledged absolute move, only GETs settle it. There is
@@ -1494,7 +1682,12 @@ impl RetainedInstructionSession {
         let (over, start_matters) = match measure {
             MeasureAt::Head => (original, true),
             MeasureAt::PictureCentre { x_mm, y_mm } => ((x_mm, y_mm), false),
+            MeasureAt::TestPapers => return Err(failure(StageFailure::InvalidConfiguration)),
         };
+        if start_matters && original.0 > BED_MAX_MM + START_TOLERANCE_MM {
+            // Where a print or an ink test leaves the head.
+            return Ok(outcome("head_beside_bed", None, None, true, false));
+        }
         let touch = (
             to_fixed_number(over.0 - 16.5, 3).map_err(|_| failure(StageFailure::InvalidFrame))?,
             to_fixed_number(over.1, 3).map_err(|_| failure(StageFailure::InvalidFrame))?,
@@ -1541,7 +1734,7 @@ impl RetainedInstructionSession {
         }
         let corrected = |raw| match measure {
             MeasureAt::Head => corrected_distance(raw),
-            MeasureAt::PictureCentre { .. } => inkjet_distance(raw),
+            MeasureAt::PictureCentre { .. } | MeasureAt::TestPapers => inkjet_distance(raw),
         };
         // Source 4/7 may launch a non-awaited inverse move. The retained owner
         // cannot prove the touch position after a failure, so no recovery is sent.

@@ -78,6 +78,13 @@ always a step of its own, since the module takes the laser's place.
   person says that the cap is off, and every print asks again. Afterwards the app
   says to put it back, with a stronger message when the print was cancelled, failed
   or was lost, until a person says that it is on.
+- **Ink test.** After the person has taken the cap off, the head enters its test mode,
+  goes to X318 and Y218 (baseplate) or Y236 (riser), down to the paper, sprays each
+  colour, goes up, moves 50 mm aside and leaves the mode. The app adds one check: the
+  position has to be read over the papers before the head goes down. When the test is
+  stopped or a step is refused, the head still goes up and leaves the mode. Whether
+  the colours are there is the person's answer. No cleaning command is known, so the
+  advice for a missing colour is to wipe the outlet with a soft tissue.
 - **Home and moves** stay refused with this module: no height is known to be safe
   for the print head.
 - **Framing** uses the laser pointer of the module, without an offset.

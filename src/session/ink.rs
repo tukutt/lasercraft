@@ -19,10 +19,13 @@ pub(super) struct InkCap {
     off: Option<CapOff>,
 }
 
-#[derive(Clone, Copy)]
-struct CapOff {
-    attempt: u64,
-    epoch: u64,
+enum CapOff {
+    Print {
+        attempt: u64,
+        epoch: u64,
+    },
+    /// The attempt of an ink test.
+    Test(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -62,13 +65,32 @@ impl SessionState {
         if place == LaserPlace::Inkjet {
             self.job.ink_cap = InkCap {
                 confirmed: None,
-                off: Some(CapOff { attempt, epoch }),
+                off: Some(CapOff::Print { attempt, epoch }),
             };
         }
     }
 
+    pub(super) fn ink_test_begun(&mut self, id: String) {
+        self.job.ink_cap = InkCap {
+            confirmed: None,
+            off: Some(CapOff::Test(id)),
+        };
+    }
+
     fn cap_status(&self, device: &DeviceService) -> Option<CapStatus> {
-        let CapOff { attempt, epoch } = self.job.ink_cap.off?;
+        let (attempt, epoch) = match self.job.ink_cap.off.as_ref()? {
+            CapOff::Print { attempt, epoch } => (*attempt, *epoch),
+            CapOff::Test(id) => {
+                let distance = &self.job.preparation_distance;
+                let testing = distance.attempt_running()
+                    && (distance.attempt.as_ref()).is_some_and(|attempt| attempt.id == *id);
+                return Some(if testing {
+                    CapStatus::InUse
+                } else {
+                    CapStatus::PutBack
+                });
+            }
+        };
         let processing = (device.processing_status())
             .filter(|status| (status.attempt_id, status.connection_epoch) == (attempt, epoch));
         let upload = (device.upload_status()).filter(|status| status.attempt_id == attempt);

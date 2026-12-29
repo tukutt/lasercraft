@@ -366,6 +366,7 @@ fn home_guard_fixture() -> (SessionOwner, AutomaticDistanceSourceGuard) {
         let attempt = AutomaticDistanceAttempt {
             home_only: true,
             jog: None,
+            ink_test: false,
             id: "home-test".into(),
             phase: AutomaticDistancePhase::Starting,
             document_id: state.document.document_id.clone(),
@@ -580,6 +581,7 @@ fn automatic_distance_rejected_capability_and_epoch_leave_no_attempt() {
                 expected_connection_epoch: 2,
             },
             None,
+            false,
         );
         assert!(bad_epoch.is_err());
         let rejected = handle.automatic_distance_begin(
@@ -589,6 +591,7 @@ fn automatic_distance_rejected_capability_and_epoch_leave_no_attempt() {
                 expected_connection_epoch: 1,
             },
             None,
+            false,
         );
         assert_eq!(rejected.unwrap_err().code, "measurement_identity_required");
         let state = handle.state.lock();
@@ -622,6 +625,7 @@ fn automatic_distance_first_write_waits_for_source_and_rejects_same_value_overri
         let attempt = AutomaticDistanceAttempt {
             home_only: false,
             jog: None,
+            ink_test: false,
             id: "test-attempt".into(),
             phase: AutomaticDistancePhase::Starting,
             document_id: state.document.document_id.clone(),
@@ -694,6 +698,7 @@ fn automatic_distance_failed_return_revokes_prior_auto_value_across_adapters() {
             let attempt = AutomaticDistanceAttempt {
                 home_only: false,
                 jog: None,
+                ink_test: false,
                 id: "failed-return".into(),
                 phase: AutomaticDistancePhase::Returning,
                 document_id: state.document.document_id.clone(),
@@ -2528,6 +2533,7 @@ fn estimate_read_rejects_distance_attempt_diagnostic_change_even_with_same_candi
             Some(crate::automatic_distance::AutomaticDistanceAttempt {
                 home_only: false,
                 jog: None,
+                ink_test: false,
                 id: "diagnostic-change".into(),
                 phase: crate::automatic_distance::AutomaticDistancePhase::Failed,
                 document_id: meta.document_id,

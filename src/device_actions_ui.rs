@@ -454,6 +454,11 @@ impl Studio {
         let command = match action {
             HeadAction::Measure => cmd::Command::AutomaticDistanceBegin(device),
             HeadAction::Home => cmd::Command::HomeDevice(device),
+            HeadAction::InkTest => cmd::Command::InkTest(cmd::InkTestArgs {
+                expected_preparation_revision,
+                expected_connection_epoch: epoch,
+                cap_is_off: true,
+            }),
             HeadAction::Jog(dx_mm, dy_mm) => cmd::Command::JogDevice(cmd::JogDeviceArgs {
                 expected_preparation_revision,
                 expected_connection_epoch: epoch,
@@ -499,10 +504,13 @@ impl Studio {
                                 studio.automatic_distance.message =
                                     Notice::progress(automatic_distance_ui::JOG_MOVING);
                             }
-                            HeadAction::Measure => {}
+                            HeadAction::Measure | HeadAction::InkTest => {}
                         }
                     }
-                    if !(reply.ok && matches!(action, HeadAction::Jog(..))) {
+                    if !reply.ok && action == HeadAction::InkTest {
+                        studio.ink_test_refused(reply.error.clone());
+                    }
+                    if !(reply.ok && matches!(action, HeadAction::Jog(..) | HeadAction::InkTest)) {
                         studio.message = studio.automatic_distance.message.clone();
                     }
                     studio.invalidate_upload_candidate();

@@ -4,6 +4,19 @@ use super::*;
 use lasercraft::ink::{InkSettings, InkSettingsPatch};
 use lasercraft::session::CapStatus;
 
+/// Where the window of the ink test stands.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum InkTestStep {
+    /// The cap has to come off first.
+    TakeCapOff,
+    Running,
+    /// Are all the colours on the paper?
+    Look,
+    /// One is not: how to clean, and again.
+    Missing,
+    Failed(String),
+}
+
 impl Studio {
     /// The layer of the selection and how it prints, when it prints.
     pub(super) fn active_ink(&self) -> Option<(u8, InkSettings)> {
@@ -63,6 +76,148 @@ impl Studio {
             ))
             .child(note("There is no white and no black ink. White stays the colour of the material, and black is mixed from the three colours."))
             .child(note("Print area: from 4 to 300 mm across and from 13 to 299 mm down."))
+            .child(
+                Self::cap_button("ink-test", "Ink test", false).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.open_ink_test();
+                        cx.notify();
+                    },
+                )),
+            )
+    }
+
+    fn open_ink_test(&mut self) {
+        match self.automatic_distance_blocker() {
+            Some(reason) => self.message = Notice::info(reason),
+            None => self.ink_test = Some(InkTestStep::TakeCapOff),
+        }
+    }
+
+    fn run_ink_test(&mut self, cx: &mut Context<Self>) {
+        if let Some(reason) = self.automatic_distance_blocker() {
+            self.ink_test = Some(InkTestStep::Failed(reason.into()));
+            return;
+        }
+        self.ink_test = Some(InkTestStep::Running);
+        self.begin_head_action(HeadAction::InkTest, cx);
+        if self.automatic_distance.pending.is_none() {
+            self.ink_test = Some(InkTestStep::Failed(self.message.text.clone()));
+        }
+    }
+
+    pub(super) fn ink_test_refused(&mut self, error: Option<String>) {
+        self.ink_test = Some(InkTestStep::Failed(error.unwrap_or_default()));
+    }
+
+    /// Follow the running test to its question.
+    pub(super) fn observe_ink_test(&mut self) {
+        if self.ink_test != Some(InkTestStep::Running) || self.automatic_distance.pending.is_some()
+        {
+            return;
+        }
+        let Some(current) = (self.automatic_distance.current.as_ref()).filter(|v| v.ink_test)
+        else {
+            return;
+        };
+        self.ink_test = match current.attempt_phase.as_deref() {
+            Some("complete") => Some(InkTestStep::Look),
+            Some("failed") => Some(InkTestStep::Failed(
+                (self.automatic_distance.failure_label())
+                    .unwrap_or_default()
+                    .into(),
+            )),
+            _ => return,
+        };
+    }
+
+    pub(super) fn ink_test_overlay(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let step = self.ink_test.as_ref()?;
+        let close = |label, main| {
+            Self::cap_button("ink-test-close", label, main).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.ink_test = None;
+                    cx.notify();
+                },
+            ))
+        };
+        let run = |label| {
+            Self::cap_button("ink-test-run", label, true).on_click(cx.listener(|this, _, _, cx| {
+                this.run_ink_test(cx);
+                cx.notify();
+            }))
+        };
+        let (text, more, buttons): (String, _, _) = match step {
+            InkTestStep::TakeCapOff => (
+                tr(lasercraft::session::CAP_OFF_TEXT).into(),
+                Some(tr(
+                    "The print head then goes to the pad of test papers, right of the work area, and sprays a little of each colour. If the top sheet is full, peel it off first.",
+                )),
+                vec![
+                    close("Not now", false),
+                    run("The cap is off, start the test"),
+                ],
+            ),
+            InkTestStep::Running => (
+                tr("Testing the ink. Keep the cover closed.").into(),
+                None,
+                vec![],
+            ),
+            InkTestStep::Look => (
+                tr("Look at the test paper. Are cyan (blue), magenta (pink) and yellow all there?")
+                    .into(),
+                None,
+                vec![
+                    Self::cap_button("ink-test-missing", "A colour is missing", false).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.ink_test = Some(InkTestStep::Missing);
+                            cx.notify();
+                        }),
+                    ),
+                    close("All three are there", true),
+                ],
+            ),
+            InkTestStep::Missing => (
+                tr(
+                    "Wipe the outlet of the print head gently with a soft tissue, without rubbing, then test again. You can also stop here and print as it is.",
+                )
+.into(),
+                None,
+                vec![close("Stop here", false), run("Test again")],
+            ),
+            InkTestStep::Failed(error) => (tr_text(error), None, vec![close("Close", true)]),
+        };
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x11182766))
+                .child(
+                    div()
+                        .debug_selector(|| "ink-test-window".into())
+                        .w(px(560.))
+                        .p(px(24.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.))
+                        .bg(rgb(palette().panel))
+                        .text_color(rgb(palette().text))
+                        .text_size(px(13.))
+                        .rounded(px(11.))
+                        .child(
+                            div()
+                                .text_size(px(17.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(tr("Ink test")),
+                        )
+                        .child(SharedString::from(text))
+                        .children(more)
+                        .child(div().flex().justify_end().gap(px(12.)).children(buttons)),
+                ),
+        )
     }
 
     /// Whether a print layer goes out, for what Preview has to say about it.
@@ -143,7 +298,7 @@ impl Studio {
             .child(
                 div()
                     .debug_selector(|| "ink-cap-question".into())
-                    .w(px(480.))
+                    .w(px(560.))
                     .p(px(24.))
                     .flex()
                     .flex_col()
@@ -162,8 +317,18 @@ impl Studio {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .justify_end()
                             .gap(px(12.))
+                            .child(
+                                Self::cap_button("ink-cap-test", "Test the ink first", false)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.ink_cap_question = false;
+                                        this.request_upload_back(cx);
+                                        this.open_ink_test();
+                                        cx.notify();
+                                    })),
+                            )
                             .child(
                                 Self::cap_button("ink-cap-later", "Not now", false).on_click(
                                     cx.listener(|this, _, _, cx| {

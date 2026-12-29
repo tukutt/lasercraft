@@ -1631,6 +1631,13 @@ commands! {
     /// Keeps Distance; clears placement and prepared jobs. Completion requires settled position and
     /// idle reads; admission is not completion. Observe automatic_distance_status. Non-idempotent.
     JogDevice(JogDeviceArgs) = DEVICE.guarded().attached(),
+    /// Spray a little of each ink on the test papers of the support that is in, with the inkjet
+    /// module. Moves the print head after the same checks as Home, and clears prepared jobs. A person
+    /// has to take the magnetic cap off first: cap_is_off is their word, never say it for them.
+    /// Observe automatic_distance_status; then ask them whether cyan, magenta and yellow are all on
+    /// the paper. If one is missing, the outlet is wiped gently with a soft tissue and the test
+    /// done again. Non-idempotent.
+    InkTest(InkTestArgs) = DEVICE.guarded().attached(),
     /// Read local shared automatic Distance phase, accepted value/provenance and wire owner
     /// snapshot. Terminal failure or unknown position is not a measured result.
     AutomaticDistanceStatus(NoArgs) = READ.attached(),
@@ -4112,6 +4119,14 @@ pub struct SetPreparationDistanceArgs {
 pub struct DistanceDeviceArgs {
     pub expected_preparation_revision: u64,
     pub expected_connection_epoch: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InkTestArgs {
+    pub expected_preparation_revision: u64,
+    pub expected_connection_epoch: u64,
+    /// A person took the magnetic cap off the print head.
+    pub cap_is_off: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

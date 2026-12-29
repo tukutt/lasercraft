@@ -1534,6 +1534,60 @@ fn a_print_asks_for_the_cap_and_reminds_of_it_afterwards(cx: &mut TestAppContext
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// The ink test through the window: the cap, the question, a missing colour.
+#[gpui::test]
+fn an_ink_test_asks_for_the_cap_and_then_for_the_colours(cx: &mut TestAppContext) {
+    use crate::ink_ui::InkTestStep;
+    let (machine, port, output) = peer::simulator("ui-ink-test");
+    let head = json!({"driving":31,"drived":41,"drivingLock":1,"drivingError":0});
+    peer::operator(port, json!({"action":"head","value":head}));
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    peer::connect(&owner.client());
+    peer::idle(&owner.client());
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    cx.run_until_parked();
+    draw_rectangle(cx, &view);
+    click(cx, "tool-6");
+    settle(cx, &view, "inkjet chosen", |studio| {
+        studio.active_ink().is_some() && studio.automatic_distance_blocker().is_none()
+    });
+    click(cx, "ink-test");
+    cx.run_until_parked();
+    bounds(cx, "ink-test-window");
+    click(cx, "ink-test-run");
+    settle(cx, &view, "the question", |studio| {
+        studio.ink_test == Some(InkTestStep::Look)
+    });
+    cx.run_until_parked();
+    click(cx, "ink-test-missing");
+    cx.run_until_parked();
+    // A fault on the way is told in the same window.
+    peer::operator(port, json!({"action":"inkjet_cable","connected":false}));
+    settle(cx, &view, "free again", |studio| {
+        studio.automatic_distance_blocker().is_none()
+    });
+    click(cx, "ink-test-run");
+    settle(
+        cx,
+        &view,
+        "refused",
+        |studio| matches!(&studio.ink_test, Some(InkTestStep::Failed(text)) if text.contains("USB-C")),
+    );
+    cx.run_until_parked();
+    click(cx, "ink-test-close");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ink-test-window").is_none());
+    settle(cx, &view, "the reminder", |studio| studio.ink_cap.is_some());
+    cx.run_until_parked();
+    bounds(cx, "ink-cap-reminder");
+    drop(view);
+    drop(bridge);
+    drop(machine);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// Both blades of the multi-function module through the window: their settings,
 /// and a refusal in words while the laser module is still fitted. The job itself
 /// is in `tests/carriage_blades.rs`.

@@ -495,7 +495,7 @@ impl Studio {
                     self.automatic_distance
                         .current
                         .as_ref()
-                        .is_some_and(|v| v.busy() && !v.jog),
+                        .is_some_and(|v| v.busy() && !v.jog && !v.ink_test),
                     |el| {
                         el.child(
                             div()

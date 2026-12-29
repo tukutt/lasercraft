@@ -916,6 +916,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "Say you have read the warning about the laser over a cutting mat",
     ),
     (
+        "device",
+        "ink-test",
+        "ink_test",
+        "Spray a little of each ink on the test papers, once the cap is off",
+    ),
+    (
         "process",
         "confirm-cap-off",
         "confirm_cap_off",
