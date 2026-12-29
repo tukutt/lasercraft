@@ -1493,7 +1493,7 @@ fn an_svg_is_imported_to_print_or_engraved_instead(cx: &mut TestAppContext) {
     )
     .unwrap();
     click(cx, "menubar-file");
-    bounds(cx, "editor-menu-file.import_print");
+    bounds(cx, "editor-menu-import-print");
     cx.simulate_keystrokes("escape");
     let import = |cx: &mut VisualTestContext, path: std::path::PathBuf| {
         view.update(cx, |studio, cx| {
