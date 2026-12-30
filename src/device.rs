@@ -1212,7 +1212,7 @@ struct DevicePublisher {
     tx: tokio::sync::watch::Sender<Arc<DeviceSnapshot>>,
     work: std::sync::Weak<owner_work::OwnerWork>,
     dirty: AtomicBool,
-    last_laser: crate::machine::LastLaser,
+    laser_choice: crate::machine::LaserChoice,
 }
 
 impl DevicePublisher {
@@ -1242,14 +1242,17 @@ impl DevicePublisher {
             tx: tokio::sync::watch::Sender::new(Arc::new(snapshot)),
             work,
             dirty: AtomicBool::new(false),
-            last_laser: Default::default(),
+            laser_choice: Default::default(),
         }
     }
     /// State is locked: publishes a new snapshot if anything in it changed.
     fn publish(&self, state: &State, synthetic_loopback: Option<SyntheticLoopbackCapability>) {
         self.dirty.store(false, Ordering::Release);
-        self.last_laser
-            .set((state.profile.as_ref()).and_then(|profile| profile.last_laser));
+        self.laser_choice.read(
+            (state.profile.as_ref()).and_then(|profile| profile.last_laser),
+            state.connection.state == ConnectionState::Connected
+                && state.connection.module.is_some_and(HeadModule::is_laser),
+        );
         let pending = self.work.upgrade().and_then(|work| work.pending_kind());
         let mut next = DeviceSnapshot {
             sequence: 0,
@@ -1732,9 +1735,9 @@ impl DeviceService {
             .and_then(|profile| profile.expected_identity.as_ref())
             .map_or(M1_ULTRA_20W.laser_power_w, |identity| identity.laser_power)
     }
-    /// The last laser, kept up to date for readers that can't take the lock.
-    pub fn last_laser(&self) -> crate::machine::LastLaser {
-        self.publisher.last_laser.clone()
+    /// The laser settings are proposed for, for readers that can't take the lock.
+    pub fn laser_choice(&self) -> crate::machine::LaserChoice {
+        self.publisher.laser_choice.clone()
     }
     pub fn simulator_authorized(&self) -> bool {
         Self::simulator_authorized_in(&self.lock_state(), self.synthetic_loopback)

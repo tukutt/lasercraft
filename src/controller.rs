@@ -633,7 +633,7 @@ pub struct Controller {
     recipes: recipes::SharedRecipes,
     layer_defaults: layer_defaults::SharedLayerDefaults,
     /// The machine's laser module, which colour defaults depend on.
-    laser_module: crate::machine::LastLaser,
+    laser_module: crate::machine::LaserChoice,
     fonts: Arc<FontRegistry>,
     document: Arc<Document>,
     vector: Option<VectorDraft>,
@@ -7100,8 +7100,12 @@ impl Controller {
         bytes: &[u8],
         name: Option<&str>,
     ) -> Result<ImportReport, crate::project::ProjectError> {
-        let import = crate::lac_import::import_lac(bytes, name, self.laser_module.known())
-            .map_err(sheets::project_error)?;
+        let import = crate::lac_import::import_lac(
+            bytes,
+            name,
+            self.laser_module.known().map(|(laser, _)| laser),
+        )
+        .map_err(sheets::project_error)?;
         import.design.validate().map_err(sheets::project_error)?;
         self.install_design(import.design);
         Ok(ImportReport {

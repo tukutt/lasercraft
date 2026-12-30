@@ -1993,6 +1993,114 @@ fn turning_blades_are_set_in_properties_and_refused_without_their_module(cx: &mu
     }
 }
 
+/// My machine: opened from the menu and the Machine tab, ticked from the
+/// keyboard, and only after Save are the unticked tools no longer offered. A
+/// tool the project already uses stays, with a note.
+#[gpui::test]
+fn my_machine_hides_the_tools_that_are_not_ticked(cx: &mut TestAppContext) {
+    use lasercraft::{material_context::LaserModule, my_machine::OwnedItem, tool::Tool};
+    let path = std::env::temp_dir().join(format!("lc-ui-my-machine-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let owner = SessionOwner::new_with_preferences(path.clone()).unwrap();
+    let (view, cx) = open(cx, Studio::new_with_handle(false, owner));
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    draw_rectangle(cx, &view);
+    let id = handle.document().shapes[0].id();
+    let offered = |cx: &mut VisualTestContext| -> Vec<usize> {
+        bounds(cx, "layer-tool");
+        (0..Tool::ALL.len())
+            .filter(|i| {
+                let id: &'static str = Box::leak(format!("tool-{i}").into_boxed_str());
+                cx.debug_bounds(id).is_some()
+            })
+            .collect()
+    };
+    let saved = || handle.editor().preferences.my_machine.clone();
+    assert_eq!(offered(cx), [0, 1, 2, 3, 4, 5, 6], "never saved: as before");
+
+    // From the menu, then left with Escape: nothing is saved.
+    view.update_in(cx, |studio, window, cx| {
+        studio.perform_action(lasercraft::keymap::Action::MyMachine, window, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let page = cx.debug_bounds("my-machine").unwrap();
+    assert!(
+        page.top() >= px(0.) && page.bottom() <= px(740.),
+        "{page:?}"
+    );
+    for item in OwnedItem::TOOLS {
+        let name = json!(item);
+        let id = format!("own-{}", name.as_str().unwrap());
+        assert!(cx.debug_bounds(Box::leak(id.into_boxed_str())).is_some());
+    }
+    press(cx, "escape");
+    view.read_with(cx, |studio, _| assert!(studio.my_machine.is_none()));
+    assert_eq!(saved(), None);
+
+    // From the Machine tab; the first Tab lands on the first tick.
+    click(cx, "properties-tab-machine");
+    click(cx, "my-machine-open");
+    cx.update(|window, cx| window.focus_next(cx));
+    press(cx, "space");
+    click(cx, "own-pen");
+    click(cx, "own-cutting_blade");
+    bounds(cx, "my-machine-needs-module");
+    click(cx, "own-rotary_blade");
+    click(cx, "own-rotary_blade");
+    assert_eq!(saved(), None, "nothing counts before Save");
+    click(cx, "my-machine-save");
+    settle(cx, &view, "saved", |studio| !studio.preference_busy);
+    assert_eq!(
+        saved().unwrap().into_iter().collect::<Vec<_>>(),
+        [OwnedItem::Laser10W, OwnedItem::CuttingBlade, OwnedItem::Pen]
+    );
+    assert_eq!(offered(cx), [0, 1, 4], "the laser is always offered");
+    assert!(cx.debug_bounds("tool-not-ticked").is_none());
+    view.read_with(cx, |studio, _| {
+        assert!(studio.my_machine_notes().is_empty());
+        assert_eq!(studio.handle.known_laser(), Some(LaserModule::W10));
+    });
+
+    // The cutting blade is ticked, its module is not.
+    click(cx, "tool-4");
+    settle(cx, &view, "cutting blade", |studio| {
+        studio.document.shape_tool(id) == Tool::CuttingBlade
+    });
+    cx.run_until_parked();
+    bounds(cx, "tool-not-ticked");
+
+    // A project that uses something else keeps it.
+    action(&handle, "set_tool", json!({"tool":"inkjet","layer":1}));
+    settle(cx, &view, "inkjet", |studio| {
+        studio.document.shape_tool(id) == Tool::Inkjet
+    });
+    cx.run_until_parked();
+    assert_eq!(offered(cx), [0, 1, 4, 6]);
+    bounds(cx, "tool-not-ticked");
+    click(cx, "properties-tab-machine");
+    bounds(cx, "my-machine-note-0");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.my_machine_notes(),
+            ["Used in this sheet but not ticked in My machine: Inkjet module."]
+        );
+    });
+    assert_eq!(handle.document().shape_tool(id), Tool::Inkjet);
+
+    // Both lasers, neither ever connected: the window says it assumes.
+    action(
+        &handle,
+        "set_my_machine",
+        json!({"items":["laser_10w","laser_20w"]}),
+    );
+    view.read_with(cx, |studio, _| {
+        assert!(studio.material_module_text().contains("assumes this one"));
+    });
+    drop(view);
+    let _ = std::fs::remove_file(path);
+}
+
 /// Each layer has its own tool: switching one keeps the other's, the list says
 /// which is which, and the laser over a mat is asked about before Process.
 #[gpui::test]
@@ -12423,7 +12531,7 @@ fn material_window_states_the_laser_module_without_a_choice(cx: &mut TestAppCont
 fn material_window_says_how_the_laser_is_known(cx: &mut TestAppContext) {
     let (machine, port, output) = peer::simulator("ui-last-laser");
     let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
-    let owner = SessionOwner::new().unwrap();
+    let owner = SessionOwner::new_with_preferences(output.join("preferences.json")).unwrap();
     let handle = owner.client();
     let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
     let connect = |driving: u64, cx: &mut VisualTestContext| {
@@ -12452,7 +12560,10 @@ fn material_window_says_how_the_laser_is_known(cx: &mut TestAppContext) {
             studio.material.open = false;
         });
     };
-    says("Settings for the 20 W laser. Connect your machine", cx);
+    says(
+        "Settings for the 20 W laser. To use those of your laser",
+        cx,
+    );
     connect(31, cx);
     says("Settings for the 20 W laser. Lasercraft does not know", cx);
     disconnect(cx);
@@ -12463,6 +12574,24 @@ fn material_window_says_how_the_laser_is_known(cx: &mut TestAppContext) {
     says("Settings for your 10 W laser, seen the last time", cx);
     connect(31, cx);
     says("Settings for your 10 W laser, seen the last time", cx);
+    let notes =
+        |cx: &mut VisualTestContext| view.read_with(cx, |studio, _| studio.my_machine_notes());
+    assert!(notes(cx).is_empty(), "no list yet");
+    action(&handle, "set_my_machine", json!({"items":["laser_20w"]}));
+    assert_eq!(
+        notes(cx),
+        ["On the machine but not ticked in My machine: Inkjet module."]
+    );
+    says("Settings for your 20 W laser, the one ticked", cx);
+    disconnect(cx);
+    connect(15, cx);
+    says("Settings for your 10 W laser.", cx);
+    assert_eq!(
+        notes(cx),
+        [
+            "The machine has the 10 W laser, but 20 W is ticked in My machine. The settings are those of the laser fitted."
+        ]
+    );
     drop(view);
     drop(bridge);
     drop(machine);

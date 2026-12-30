@@ -64,6 +64,7 @@ mod material_ui;
 mod measure_ui;
 mod menubar_ui;
 mod mirror_ui;
+mod my_machine_ui;
 mod nesting_ui;
 mod node_corner_ui;
 mod notice_ui;
@@ -1812,6 +1813,7 @@ struct Studio {
     ink_cap_question: bool,
     /// The window of the ink test.
     ink_test: Option<ink_ui::InkTestStep>,
+    my_machine: Option<my_machine_ui::MyMachineDraft>,
     /// The steps of a design that needs a change of tool, as last seen.
     process_steps: Option<lasercraft::session::ProcessSteps>,
     /// The machine is being read for a confirmation.
@@ -2319,6 +2321,7 @@ impl Studio {
             ink_cap: None,
             ink_cap_question: false,
             ink_test: None,
+            my_machine: None,
             process_steps: None,
             step_pending: false,
             step_message: None,
@@ -4248,6 +4251,7 @@ impl Render for Studio {
             && self.generator.is_none()
             && self.nesting.is_none()
             && !foreign_project_open
+            && self.my_machine.is_none()
             && self.recipe_form.is_none()
             && self.palette.is_none()
             && self.shortcuts_panel.is_none()
@@ -4265,6 +4269,7 @@ impl Render for Studio {
         // New tab handles are absent from GPUI's previous dispatch tree.
         // Restore after the editor-root fallback so it cannot overwrite them.
         self.focus_foreign_project(window, cx);
+        self.focus_my_machine(window, cx);
         self.restore_sheet_focus(window, cx);
         self.restore_object_tree_focus(window, cx);
         self.focus_size_field(window, cx);
@@ -5015,6 +5020,7 @@ impl Render for Studio {
             })
             .when(self.scene == Scene::Editor, |root| {
                 root.children(self.ink_test_overlay(cx))
+                    .children(self.my_machine_overlay(cx))
             })
             .when(self.scene == Scene::Editor, |root| {
                 root.children(

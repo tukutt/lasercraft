@@ -41,6 +41,7 @@ pub mod material_download;
 pub mod material_provider;
 
 pub mod mcp;
+pub mod my_machine;
 
 pub mod session;
 pub use controller::Controller;

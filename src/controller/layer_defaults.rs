@@ -106,8 +106,13 @@ fn detach<T>(profile: &mut RetainedProfile<T>) {
 
 impl Controller {
     /// Follow the machine's laser module, which decides whose defaults apply.
-    pub(crate) fn follow_laser_module(&mut self, module: crate::machine::LastLaser) {
+    pub(crate) fn follow_laser_module(&mut self, module: crate::machine::LaserChoice) {
         self.laser_module = module;
+    }
+    /// Follow what My machine says about the lasers; none leaves the choice to
+    /// the last one read.
+    pub(crate) fn tick_laser(&self, laser: Option<LaserModule>) {
+        self.laser_module.tick(laser);
     }
     pub fn laser_module(&self) -> LaserModule {
         self.laser_module.or_default()
@@ -419,12 +424,12 @@ mod tests {
     #[test]
     fn each_laser_module_has_its_own_defaults() {
         let mut c = Controller::new();
-        let module = crate::machine::LastLaser::default();
+        let module = crate::machine::LaserChoice::default();
         c.follow_laser_module(module.clone());
         draw(&mut c, Some(2));
         cut(&mut c, 2, 30.);
         c.save_layer_default(2).unwrap();
-        module.set(Some(LaserModule::W10));
+        module.read(Some(LaserModule::W10), true);
         assert!(c.layers_with_defaults().is_empty());
         cut(&mut c, 2, 90.);
         c.save_layer_default(2).unwrap();
@@ -432,7 +437,7 @@ mod tests {
         let id = draw(&mut other, Some(2));
         assert_eq!(power(&other, id).2, 90.);
         assert!(other.undo());
-        module.set(Some(LaserModule::W20));
+        module.read(Some(LaserModule::W20), true);
         let id = draw(&mut other, Some(2));
         assert_eq!(power(&other, id).2, 30.);
     }

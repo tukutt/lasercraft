@@ -1352,6 +1352,11 @@ commands! {
     /// Show the window in English, French or the system's language (`system`, the default).
     /// Commands, errors and files stay English. An application preference; no document guards.
     SetLanguage(LanguageArgs) = SET.attached(),
+    /// Replace the list of what the owner has (My machine). It never changes by itself, not even
+    /// from what the machine reports, and no check relies on it: it chooses which tools the window
+    /// offers, and which laser settings are for while the machine has none fitted. An application
+    /// preference; no document guards.
+    SetMyMachine(MyMachineArgs) = SET.attached(),
     /// Remember where the bed's corners were marked on a bed photo, so the next photo of the
     /// same size on the same bed is placed without marking; null forgets them. An application
     /// preference; no document guards.
@@ -3812,6 +3817,12 @@ pub struct AppearanceArgs {
 #[serde(deny_unknown_fields)]
 pub struct LanguageArgs {
     pub language: crate::app_preferences::Language,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MyMachineArgs {
+    /// Everything ticked; what is left out is not owned.
+    pub items: std::collections::BTreeSet<crate::my_machine::OwnedItem>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

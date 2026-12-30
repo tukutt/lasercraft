@@ -113,6 +113,7 @@ impl SessionOwner {
             let mut state = handle.state.lock();
             state.library.preferences =
                 crate::app_preferences::Preferences::load_application(path.clone());
+            (handle.device.laser_choice()).tick(state.library.preferences.current().ticked_laser());
             if let Err(error) = state
                 .document
                 .controller
@@ -272,11 +273,13 @@ impl SessionOwner {
         network_services: NetworkServices,
         project_persistence: Arc<dyn crate::io::ProjectPersistence>,
     ) -> anyhow::Result<Self> {
-        controller.follow_laser_module(device.client().last_laser());
+        let laser = device.client().laser_choice();
+        controller.follow_laser_module(laser.clone());
         let saved_json = controller.metadata_for_comparison()?;
         let document_id = random_id()?;
         let keymap = path.as_ref().map(|path| path.with_extension("keymap.json"));
         let preferences = crate::app_preferences::Preferences::load(path).with_keymap(keymap);
+        laser.tick(preferences.current().ticked_laser());
         let editor = document::EditorPublisher::new(
             controller.shared_document().clone(),
             preferences.snapshot(),

@@ -2,11 +2,12 @@
 use crate::{
     automation::ActionError,
     keymap::{Action, Chord, Keymap, Overrides},
+    my_machine::OwnedItem,
     panels::{PanelLayout, Workspace},
     svg_import::SvgUnitProfile,
 };
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Read, path::PathBuf};
+use std::{collections::BTreeSet, fs::File, io::Read, path::PathBuf};
 
 const MAX_BYTES: u64 = crate::application_storage::PREFERENCES_MAX_BYTES as u64;
 /// Favourite font families kept, each at most `MAX_FAMILY_BYTES` long.
@@ -220,6 +221,9 @@ pub struct PreferenceSnapshot {
     pub appearance: Appearance,
     #[serde(default)]
     pub language: Language,
+    /// What the owner ticked in My machine; none until it was saved once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub my_machine: Option<BTreeSet<OwnedItem>>,
     /// The last marked bed photo corners.
     #[serde(default)]
     pub bed_photo_corners: Option<BedPhotoCorners>,
@@ -237,6 +241,12 @@ pub struct PreferenceSnapshot {
     pub keymap_file: Option<PathBuf>,
     pub persistence_available: bool,
     pub diagnostic: Option<String>,
+}
+
+impl PreferenceSnapshot {
+    pub fn ticked_laser(&self) -> Option<crate::material_context::LaserModule> {
+        crate::my_machine::ticked_laser(self.my_machine.as_ref()?)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -273,6 +283,8 @@ struct StoredPreferences {
     appearance: Appearance,
     #[serde(default, skip_serializing_if = "is_default")]
     language: Language,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    my_machine: Option<BTreeSet<OwnedItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bed_photo_corners: Option<BedPhotoCorners>,
 }
@@ -330,6 +342,7 @@ fn decode(bytes: &[u8]) -> Result<StoredPreferences, String> {
                 other_layout: None,
                 appearance: Appearance::default(),
                 language: Language::default(),
+                my_machine: None,
                 bed_photo_corners: None,
             })
         }
@@ -504,6 +517,7 @@ impl Preferences {
                     preferences.snapshot.other_layout = stored.other_layout;
                     preferences.snapshot.appearance = stored.appearance;
                     preferences.snapshot.language = stored.language;
+                    preferences.snapshot.my_machine = stored.my_machine;
                     preferences.snapshot.bed_photo_corners = stored.bed_photo_corners;
                     preferences.snapshot.diagnostic = None;
                 }
@@ -538,6 +552,7 @@ impl Preferences {
             autosave: Autosave::default(),
             appearance: Appearance::default(),
             language: Language::default(),
+            my_machine: None,
             bed_photo_corners: None,
             panel_layout: PanelLayout::default(),
             workspace: Workspace::default(),
@@ -564,6 +579,7 @@ impl Preferences {
                     snapshot.other_layout = stored.other_layout;
                     snapshot.appearance = stored.appearance;
                     snapshot.language = stored.language;
+                    snapshot.my_machine = stored.my_machine;
                     snapshot.bed_photo_corners = stored.bed_photo_corners;
                 }
                 Ok(None) => (),
@@ -745,6 +761,14 @@ impl Preferences {
         next.language = language;
         self.store(next)
     }
+    pub(crate) fn set_my_machine(
+        &mut self,
+        items: BTreeSet<OwnedItem>,
+    ) -> Result<PreferenceSnapshot, ActionError> {
+        let mut next = self.snapshot();
+        next.my_machine = Some(items);
+        self.store(next)
+    }
     /// Remember (or with `None` forget) the last marked bed photo corners.
     pub(crate) fn set_bed_photo_corners(
         &mut self,
@@ -773,6 +797,7 @@ impl Preferences {
             && self.snapshot.other_layout == next.other_layout
             && self.snapshot.appearance == next.appearance
             && self.snapshot.language == next.language
+            && self.snapshot.my_machine == next.my_machine
             && self.snapshot.bed_photo_corners == next.bed_photo_corners
         {
             return Ok(self.snapshot());
@@ -835,6 +860,7 @@ impl From<&PreferenceSnapshot> for StoredPreferences {
             other_layout: snapshot.other_layout.clone(),
             appearance: snapshot.appearance,
             language: snapshot.language,
+            my_machine: snapshot.my_machine.clone(),
             bed_photo_corners: snapshot.bed_photo_corners,
         }
     }
@@ -1237,6 +1263,32 @@ mod tests {
         owner.set_language(Language::System).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("language"), "{text}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Never saved and saved empty differ: only the first offers everything.
+    #[test]
+    fn my_machine_is_kept_and_only_one_ticked_laser_decides() {
+        use crate::material_context::LaserModule;
+        let dir = directory();
+        let path = dir.join("settings.json");
+        let mut owner = Preferences::load(Some(path.clone()));
+        assert_eq!(owner.snapshot().my_machine, None);
+        let load = || Preferences::load(Some(path.clone())).snapshot();
+        for (items, laser) in [
+            (
+                vec![OwnedItem::Laser10W, OwnedItem::Pen],
+                Some(LaserModule::W10),
+            ),
+            (vec![OwnedItem::Laser20W], Some(LaserModule::W20)),
+            (vec![OwnedItem::Laser10W, OwnedItem::Laser20W], None),
+            (vec![], None),
+        ] {
+            let items = BTreeSet::from_iter(items);
+            owner.set_my_machine(items.clone()).unwrap();
+            assert_eq!(load().my_machine, Some(items));
+            assert_eq!(load().ticked_laser(), laser);
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

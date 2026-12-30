@@ -4840,8 +4840,11 @@ fn enrolled_module_is_detected() {
         );
         assert_eq!(device.module_power_w(), power);
         assert_eq!(
-            device.last_laser().known(),
-            Some(crate::material_context::LaserModule::from_power_w(power))
+            device.laser_choice().known(),
+            Some((
+                crate::material_context::LaserModule::from_power_w(power),
+                crate::machine::LaserSource::Fitted
+            ))
         );
         device.owner_stopped(37);
     }

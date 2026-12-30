@@ -107,10 +107,10 @@ impl Studio {
         })
         .detach();
     }
-    /// The laser last read on the machine, else the one the design already uses.
+    /// The known laser, else the one the design already uses.
     fn material_module(&self) -> lasercraft::material_context::LaserModule {
         use lasercraft::material_context::{LaserModule, ProfileOrigin, VectorOperation};
-        if let Some(laser) = self.handle.last_laser() {
+        if let Some(laser) = self.handle.known_laser() {
             return laser;
         }
         self.document
@@ -135,30 +135,30 @@ impl Studio {
     }
     /// States which laser the settings are for, and how it is known.
     pub(super) fn material_module_text(&self) -> String {
+        use lasercraft::machine::LaserSource;
         let code = self.material.module.code();
-        let connection = &self.handle.device().connection;
-        if self.handle.last_laser().is_none() {
-            return if connection.configured {
-                t!(
-                    "Settings for the {code} W laser. Lasercraft does not know which laser your machine has yet: connect it once with its laser fitted.",
-                    code = code
-                )
-            } else {
-                t!(
-                    "Settings for the {code} W laser. Connect your machine to use the settings of its laser.",
-                    code = code
-                )
-            };
-        }
-        let fitted = connection.state == lasercraft::device::ConnectionState::Connected
-            && connection.module.is_some_and(|module| module.is_laser());
-        if fitted {
-            t!("Settings for your {code} W laser.", code = code)
-        } else {
-            t!(
+        match self.handle.laser_source() {
+            Some(LaserSource::Fitted) => t!("Settings for your {code} W laser.", code = code),
+            Some(LaserSource::Ticked) => t!(
+                "Settings for your {code} W laser, the one ticked in My machine.",
+                code = code
+            ),
+            Some(LaserSource::LastRead) => t!(
                 "Settings for your {code} W laser, seen the last time your machine was connected with its laser.",
                 code = code
-            )
+            ),
+            None if self.owns_both_lasers() => t!(
+                "Settings for the {code} W laser. Both lasers are ticked in My machine and neither was connected yet, so Lasercraft assumes this one.",
+                code = code
+            ),
+            None if self.handle.device().connection.configured => t!(
+                "Settings for the {code} W laser. Lasercraft does not know which laser your machine has yet: connect it once with its laser fitted, or tick the laser in My machine.",
+                code = code
+            ),
+            None => t!(
+                "Settings for the {code} W laser. To use those of your laser, connect your machine or tick the laser in My machine.",
+                code = code
+            ),
         }
     }
     fn material_module_note(&self) -> Div {

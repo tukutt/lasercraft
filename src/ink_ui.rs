@@ -288,7 +288,7 @@ impl Studio {
         }
     }
 
-    fn cap_button(id: &'static str, label: &'static str, main: bool) -> Stateful<Div> {
+    pub(super) fn cap_button(id: &'static str, label: &'static str, main: bool) -> Stateful<Div> {
         div()
             .id(id)
             .debug_selector(move || id.into())
