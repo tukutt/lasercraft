@@ -88,8 +88,20 @@ always a step of its own, since the module takes the laser's place.
   with warm water, or in a little warm water for 2 to 3 minutes when the ink has dried,
   with the chip and the contacts kept dry. The test is in the settings of a print layer,
   and in the Machine tab while the module is connected, with nothing selected.
-- **Home and moves** stay refused with this module: no height is known to be safe
-  for the print head.
+- **Home** runs when a person asks for it, after the same checks as with a laser, with
+  the module locked and without a fault. The machine can report that its homing was
+  interrupted. The ink test, Distance and a print are then refused and offer Home;
+  nothing starts by itself after it, and Distance never homes by itself as it does with
+  a laser. The homing command is not tied to a module. What is not known is the height
+  the print head travels at during homing, and whether it is raised first. So a person
+  first confirms, once, that nothing on the bed stands higher than the support, that the
+  cap is off and in its place, and that nothing touches the head. The cap is asked for
+  because the machine reports neither the cap nor whether the head stands over its
+  place, and because a cap still on the head could catch. That the head clears a cap
+  lying in its place is an assumption, taken from the ink test and the print, which
+  also move with it there. Afterwards the app says to put the cap back.
+- **Moves by hand** stay refused with this module: no height is known to be safe for the
+  print head.
 - **Framing** uses the laser pointer of the module, without an offset.
 - **Preview** shows likely colours. The look of the covered paper is an assumption,
   not a measurement, and the 3D side does not show prints.

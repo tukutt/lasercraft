@@ -386,7 +386,7 @@ impl Machine {
     }
     /// Idle, not homing, key, cover, support and head: required before Home
     /// or a commanded move.
-    fn motion_guards(&self, owner: &Owner) -> bool {
+    fn motion_guards(&self, owner: &Owner, home: bool) -> bool {
         let accessories = &self.state["process_accessories"];
         self.idle_for_preparation(owner)
             && self.state["startup_homing"]["active"] == false
@@ -395,7 +395,9 @@ impl Machine {
             && (accessories["drawer_closed"] == true
                 || accessories["heighten_present"] == true
                     && accessories["heighten_door_closed"] == true)
-            && (laser_head_ready(&self.state["head"]) || carriage_ready(&self.state["head"]))
+            && (laser_head_ready(&self.state["head"])
+                || carriage_ready(&self.state["head"])
+                || home && inkjet_ready(&self.state["head"]))
     }
     pub fn firmware_busy(&self) -> bool {
         let s = &self.state;
@@ -1111,7 +1113,7 @@ impl Machine {
         }
         if stage == "return_absolute" && self.state["automatic_distance"].is_null() {
             // Outside a measurement this tuple is Studio's checked move (jog).
-            if !self.motion_guards(owner)
+            if !self.motion_guards(owner, false)
                 || !truth(&self.state["interlock"])
                 || truth(&self.state["startup_homing"]["interrupted"])
             {
@@ -1553,7 +1555,7 @@ impl Machine {
                 || *p != json!({})
                 || *d != json!({"action":"go_home"})
                 || ident > 65500
-                || !self.motion_guards(owner)
+                || !self.motion_guards(owner, true)
             {
                 return Err(err("home tuple or safety guard"));
             }

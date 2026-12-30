@@ -6,6 +6,8 @@ use crate::job_archive::LaserPlace;
 
 /// What to do before the head prints.
 pub const CAP_OFF_TEXT: &str = "Take the magnetic cap off the print head by hand and put it in its place on the support. Then confirm.";
+/// What to do before Home with the inkjet module.
+pub const CLEAR_BED_TEXT: &str = "The head will move across the bed to its zero point. How high it goes with the inkjet module is not known, so clear the bed: nothing may stand higher than the support. Take the magnetic cap off the print head by hand and put it in its place on the support. Nothing may touch the print head. Then confirm.";
 /// What to do after it.
 pub const CAP_BACK_TEXT: &str =
     "Put the cap back on the print head by hand now. Ink dries in an open head.";
@@ -24,8 +26,8 @@ enum CapOff {
         attempt: u64,
         epoch: u64,
     },
-    /// The attempt of an ink test.
-    Test(String),
+    /// The attempt of an ink test or of Home.
+    Move(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -70,21 +72,21 @@ impl SessionState {
         }
     }
 
-    pub(super) fn ink_test_begun(&mut self, id: String) {
+    pub(super) fn cap_taken_off(&mut self, id: String) {
         self.job.ink_cap = InkCap {
             confirmed: None,
-            off: Some(CapOff::Test(id)),
+            off: Some(CapOff::Move(id)),
         };
     }
 
     fn cap_status(&self, device: &DeviceService) -> Option<CapStatus> {
         let (attempt, epoch) = match self.job.ink_cap.off.as_ref()? {
             CapOff::Print { attempt, epoch } => (*attempt, *epoch),
-            CapOff::Test(id) => {
+            CapOff::Move(id) => {
                 let distance = &self.job.preparation_distance;
-                let testing = distance.attempt_running()
+                let moving = distance.attempt_running()
                     && (distance.attempt.as_ref()).is_some_and(|attempt| attempt.id == *id);
-                return Some(if testing {
+                return Some(if moving {
                     CapStatus::InUse
                 } else {
                     CapStatus::PutBack

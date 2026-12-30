@@ -1638,8 +1638,9 @@ commands! {
     /// interlocks. Guarded by document, preparation revision and connection epoch. Moves the head
     /// and clears previous Distance and prepared jobs. Completion requires the device homing event
     /// and fresh readiness reads; admission is not completion. Observe automatic_distance_status.
-    /// Non-idempotent.
-    HomeDevice(DistanceDeviceArgs) = DEVICE.guarded().attached(),
+    /// With the inkjet module a person first clears the bed and takes the magnetic cap off:
+    /// bed_is_clear is their word, never say it for them. Non-idempotent.
+    HomeDevice(HomeDeviceArgs) = DEVICE.guarded().attached(),
     /// Move the qualified attached M1 Ultra head by dx_mm/dy_mm (bed millimetres, Y towards the
     /// front) after the same idle and safety checks as Home. The target is computed from a fresh
     /// position read and must lie inside the 300 mm bed; an interrupted reset requires Home first.
@@ -4203,6 +4204,16 @@ pub struct SetPreparationDistanceArgs {
 pub struct DistanceDeviceArgs {
     pub expected_preparation_revision: u64,
     pub expected_connection_epoch: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HomeDeviceArgs {
+    pub expected_preparation_revision: u64,
+    pub expected_connection_epoch: u64,
+    /// Needed with the inkjet module: a person cleared the bed and took the magnetic cap off the
+    /// print head.
+    #[serde(default)]
+    pub bed_is_clear: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

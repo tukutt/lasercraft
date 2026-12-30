@@ -506,9 +506,10 @@ impl Studio {
                         div()
                             .mt(px(4.))
                             .text_color(rgb(palette().danger))
-                            .child(failure),
+                            .child(tr(failure)),
                     )
                 })
+                .children((self.home_offer("distance-home", cx)).map(|offer| offer.mt(px(6.))))
                 .when(
                     self.automatic_distance
                         .current

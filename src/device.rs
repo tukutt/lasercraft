@@ -5333,7 +5333,9 @@ impl DeviceService {
             if !home_only && jog.is_none() {
                 state.require_module(match measure {
                     MeasureAt::Head => LaserPlace::Laser,
-                    MeasureAt::PictureCentre { .. } | MeasureAt::TestPapers => LaserPlace::Inkjet,
+                    MeasureAt::PictureCentre { .. }
+                    | MeasureAt::TestPapers
+                    | MeasureAt::ClearedBed => LaserPlace::Inkjet,
                 })?;
             }
             let profile = state.profile.as_ref().ok_or(DeviceError::NotConfigured)?;
@@ -5696,6 +5698,7 @@ impl DeviceService {
                                 )
                             } else if automatic.home_only {
                                 active.run_vendor_home(
+                                    automatic.measure == MeasureAt::ClearedBed,
                                     automatic.source.cancelled(),
                                     send,
                                     stage,
