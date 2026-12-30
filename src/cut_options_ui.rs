@@ -386,6 +386,7 @@ impl Studio {
             let id = match choice {
                 TabPlacement::Count => "cut-option-tabs-by-count",
                 TabPlacement::Spacing => "cut-option-tabs-by-spacing",
+                TabPlacement::Placed => "cut-option-tabs-by-hand",
             };
             self.option_choice(
                 id,
@@ -474,16 +475,17 @@ impl Studio {
                         .gap(px(4.))
                         .text_size(px(11.))
                         .child(placement("By number", TabPlacement::Count, cx))
-                        .child(placement("By spacing", TabPlacement::Spacing, cx)),
+                        .child(placement("By spacing", TabPlacement::Spacing, cx))
+                        .child(placement("By hand only", TabPlacement::Placed, cx)),
                 )
-                .child(self.cut_value_row(
+                .children(
                     match options.tab_placement {
-                        TabPlacement::Count => Value::TabCount,
-                        TabPlacement::Spacing => Value::TabSpacing,
-                    },
-                    &options,
-                    cx,
-                ))
+                        TabPlacement::Count => Some(Value::TabCount),
+                        TabPlacement::Spacing => Some(Value::TabSpacing),
+                        TabPlacement::Placed => None,
+                    }
+                    .map(|value| self.cut_value_row(value, &options, cx)),
+                )
                 .child(self.cut_value_row(Value::TabSize, &options, cx))
                 .child(self.cut_value_row(Value::TabPower, &options, cx))
                 .child(self.cut_toggle_row(

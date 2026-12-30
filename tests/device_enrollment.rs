@@ -193,6 +193,22 @@ fn physical_device_journey(driving: u64, power_w: f64) {
     assert!(h.firmware_update_status().is_none());
     assert!(bridge.stats().tls_connections >= 3);
     assert_eq!(h.module_power_w(), power_w);
+    let first = h.metadata().document_id;
+    // A project of another program keeps its power and speed only when it was
+    // made for a laser as powerful as the one that was fitted: 10 W here.
+    let project = out.join("shelf.lac");
+    std::fs::write(&project, lasercraft::lac_import::sample_lac()).unwrap();
+    let opened = h.action("open_project", json!({"path": project}), false);
+    assert!(opened.ok, "{opened:?}");
+    let machine = &opened.result.unwrap()["other_machine"];
+    let same = power_w == 10.;
+    assert_eq!(machine["settings_left"] == true, !same, "{machine}");
+    assert_eq!(machine["to_test"] != json!([]), same, "{machine}");
+    let cut = h.document().vector_assignment(2).unwrap().cut.clone();
+    assert_eq!(cut.settings.power_percent == 95., same);
+    let back = h.action("switch_project", json!({"document_id": first}), false);
+    assert!(back.ok, "{back:?}");
+    assert_eq!(h.document(), original);
     operator(
         port,
         json!({"action":"move","units":"mm","x":100.0,"y":80.0}),

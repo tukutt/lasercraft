@@ -74,13 +74,14 @@ impl Chooser {
     #[cfg(target_os = "linux")]
     fn filter(self) -> FileFilter {
         match self {
-            Self::OpenProject => {
-                FileFilter::new("Projects (Lasercraft, LightBurn, xTool Studio .xs)")
-                    .glob("*.lcraft")
-                    .glob("*.xs")
-                    .glob("*.lbrn2")
-                    .glob("*.lbrn")
-            }
+            Self::OpenProject => FileFilter::new(
+                "Projects (Lasercraft, LightBurn, xTool Studio .xs, Bambu Suite .lac)",
+            )
+            .glob("*.lcraft")
+            .glob("*.xs")
+            .glob("*.lac")
+            .glob("*.lbrn2")
+            .glob("*.lbrn"),
             Self::SaveProject => FileFilter::new("Lasercraft project (.lcraft)").glob("*.lcraft"),
             Self::Export(format) => {
                 let extension = format.extension();
@@ -385,7 +386,7 @@ mod tests {
     fn choosers_filter_by_file_type() {
         assert_eq!(
             Chooser::OpenProject.filter().pattern_filters(),
-            ["*.lcraft", "*.xs", "*.lbrn2", "*.lbrn"]
+            ["*.lcraft", "*.xs", "*.lac", "*.lbrn2", "*.lbrn"]
         );
         assert_eq!(
             Chooser::ImportImage.filter().pattern_filters(),

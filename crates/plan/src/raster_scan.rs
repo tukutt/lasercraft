@@ -3,7 +3,7 @@ use crate::model::Point;
 use crate::score::{PlanarTranslation, TranslationProvenance, plain_decimal, quantize};
 use std::fmt::{self, Write};
 
-const OVER: f64 = 10.0;
+use lasercraft_model::raster::RUN_UP_MM as OVER;
 /// Scan moves one job may hold: a 2048 × 2048 noisy photo at one record per
 /// pixel, which is about what the job's G-code budget can carry.
 pub(crate) const MAX_RECORDS: usize = MAX_BYTES / 64;
@@ -290,7 +290,7 @@ pub fn compile_grayscale_scan(
 ) -> Result<RasterScanPlan, RasterScanError> {
     let len = width
         .checked_mul(height)
-        .filter(|&n| n <= 4_194_304)
+        .filter(|&n| u64::from(n) <= lasercraft_model::raster::MAX_SCAN_PIXELS)
         .ok_or(RasterScanError::InvalidDimensions)?;
     if width == 0 || height == 0 || width > 8192 || height > 8192 || pixels.len() != len as usize {
         return Err(RasterScanError::InvalidDimensions);

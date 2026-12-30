@@ -25,6 +25,7 @@ pub mod history;
 pub mod index;
 pub mod ink;
 pub mod io;
+pub mod lac_import;
 pub mod laser_speed;
 pub mod layer_material;
 pub mod layer_operations;

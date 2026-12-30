@@ -7093,6 +7093,22 @@ impl Controller {
             other_machine: import.machine,
         })
     }
+    /// Open a Bambu Suite `.lac` project as this project, with its power and
+    /// speed when they suit the laser fitted; returns notes on what was skipped.
+    pub fn open_lac_project(
+        &mut self,
+        bytes: &[u8],
+        name: Option<&str>,
+    ) -> Result<ImportReport, crate::project::ProjectError> {
+        let import = crate::lac_import::import_lac(bytes, name, self.laser_module())
+            .map_err(sheets::project_error)?;
+        import.design.validate().map_err(sheets::project_error)?;
+        self.install_design(import.design);
+        Ok(ImportReport {
+            warnings: import.notes,
+            other_machine: Some(import.machine),
+        })
+    }
     /// Open a LightBurn project as this project; returns notes on what was skipped.
     pub fn open_lbrn_project(
         &mut self,

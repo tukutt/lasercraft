@@ -311,11 +311,14 @@ pub fn compile_compound(
                 ]
             },
         );
-        // A closed contour needs an area; an open stroke only a length.
-        if (source.closed && (!distinct || points.first() != points.last()))
+        // A closed contour needs an area; an open stroke only a length, however
+        // close to upright or level it is.
+        if (source.closed
+            && (!distinct
+                || points.first() != points.last()
+                || (bounds.width > 0.0 && spans[0] == spans[1])
+                || (bounds.height > 0.0 && spans[2] == spans[3])))
             || points.len() < 2
-            || (bounds.width > 0.0 && spans[0] == spans[1])
-            || (bounds.height > 0.0 && spans[2] == spans[3])
         {
             return Err(ScoreError::QuantizedSegmentCollapse);
         }

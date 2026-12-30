@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-202 tools (* marks a required argument), full list sha256 d488e51a074af7dbfbc6fa7e19d42421cf74372924eafb829fab691b7b65ee0a
+202 tools (* marks a required argument), full list sha256 ac6c187dd9372260b7b52bb38bfad851f89ed2b3553b7ce35e651c352299edf6
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -245,7 +245,7 @@ annotations: none
 schema sha256: 2a0be8bc0fb27458
 
 ## open_file
-Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
+Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs`, Bambu Suite `.lac` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
 arguments: path*
 annotations: none
 schema sha256: 5bb7620b687c561c
@@ -656,13 +656,13 @@ schema sha256: 4dc1074e9c5f41d2
 Set one processing profile on explicit targets, retaining other profiles.
 arguments: targets*, mode*, settings*, expected_selection_epoch
 annotations: none
-schema sha256: a0e12f05dcafc645
+schema sha256: 30c96e4b05e27006
 
 ## patch_targets_process_settings
 Patch supplied power, speed or passes on matching active Score/Cut leaves in one undoable edit; omitted fields retain each leaf's value. Rejects Fill and mixed active modes. Cut also takes kerf offset (mm, positive moves outer outlines outward and holes inward), overcut and tabs (by count or spacing, size, power); they apply to closed outlines. Both take perforation (cut and skip length in mm, laser off in the gaps) and shared edges (cut once where outlines with the same settings touch) on any outline.
 arguments: targets*, mode*, patch*, expected_selection_epoch
 annotations: none
-schema sha256: 411ef2fd508d0506
+schema sha256: d7aebe57604c5119
 
 ## copy_processing_settings
 Copy identical full active Score/Cut profiles and Output from explicit targets to the application buffer. Conservative full-profile equality; no document edit. Retained across project switches in this process.
@@ -698,7 +698,7 @@ schema sha256: 30579a51350afca0
 Change one layer: its name, output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
 arguments: layer*, name, output, number, operation, score, cut, fill, foil, blade, cutting_blade, rotary_blade, pen, ink
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 17bf14627d03e709
+schema sha256: a14e2da954c81cc8
 
 ## move_layer
 Move a layer to a position in the cut list (0 runs first). One undoable edit.
@@ -860,7 +860,7 @@ schema sha256: c703ba22bf5a8bbf
 Update a retained processing profile for every group member in one Undo transaction.
 arguments: settings*, mode*, group_id*
 annotations: none
-schema sha256: d4b936cc8805ec40
+schema sha256: 61f2a687ddcb2af5
 
 ## ungroup
 Remove a group while preserving its shapes and settings; one Undo transaction.
@@ -902,7 +902,7 @@ schema sha256: 07e8be2faced62a7
 Add a material test grid as one Undo step and select it: one cell per column and row, each with its own Score, Engrave (fill), Cut or Bitmap settings (Bitmap cells are black images engraved as bitmaps; column and row parameters among power, speed, passes and focus, spaced linearly and rounded to whole numbers, or tenths of a mm for focus), plus text labels scored at 50 % and 150 mm/s. A focus test steps the focus offset: each cell's Z is the Distance plus its offset, and Process refuses a Z outside 0–33 mm. Without a position the grid is centred on the canvas; without a grid it is a Score test of power 10–100 % in 5 columns by speed 10–300 mm/s in 5 rows.
 arguments: grid, position, expected_selection_epoch*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: e9419918ae38286d
+schema sha256: d6e11190d5bd0124
 
 ## create_detail_test
 Add a test of what a material can show, as one Undo step, and select it. `fine_detail` engraves text, round holes and line pairs of decreasing size; `image_modes` engraves the same gradient in every bitmap mode. All use the given power, speed and lines per cm; the labels are scored at 50 % and 150 mm/s. Without a position the test is centred on the canvas.
@@ -1202,7 +1202,7 @@ schema sha256: 2870f96b4cd82b4f
 Edit the named Score/Cut profile without activating it; power, speed and 1–10 passes, one undoable edit.
 arguments: id*, mode*, settings*
 annotations: none
-schema sha256: de8773d4e6f9d01a
+schema sha256: 44fe036d3ce4a143
 
 ## preview_processing_document
 Compile active Score/Cut profiles for rectangles, paths and retained curves into an offline preview with per-object passes, polyline lengths and explicit curve approximation bounds. Local document order; no full machine job or hardware operation.

@@ -672,7 +672,7 @@ commands! {
     /// refused. Clears undo history. Use open_file for self-contained bitmap projects.
     LoadJson(LoadArgs) = NONE.guarded().replaces_document(),
     /// Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio
-    /// `.xs` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history
+    /// `.xs`, Bambu Suite `.lac` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history
     /// on success.
     OpenFile(FileArgs) = NONE.guarded().replaces_document(),
     /// Save the complete current project, including bitmap assets when present, with atomic
@@ -1240,8 +1240,8 @@ commands! {
     ListProjects(NoArgs) = NONE.attached(),
     /// Create and activate a new project tab, preserving the prior project and its history.
     NewProject(NoArgs) = NONE.guarded().attached(),
-    /// Open a saved project in a new tab, preserving all existing projects. An xTool Studio `.xs`
-    /// or LightBurn `.lbrn2` or `.lbrn` project opens unsaved, with `warnings` naming what was skipped.
+    /// Open a saved project in a new tab, preserving all existing projects. An xTool Studio `.xs`,
+    /// Bambu Suite `.lac` or LightBurn `.lbrn2` or `.lbrn` project opens unsaved, with `warnings` naming what was skipped.
     OpenProject(FileArgs) = NONE.guarded().attached(),
     /// Activate an open project by document_id; retains independent history and rejects stale work.
     SwitchProject(SwitchProjectArgs) = NONE.guarded().attached(),

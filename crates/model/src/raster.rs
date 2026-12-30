@@ -13,6 +13,10 @@ pub const MAX_ASSETS: usize = 64;
 pub const MAX_DOCUMENT_ENCODED: usize = 256 * 1024 * 1024;
 pub const MAX_DOCUMENT_RGBA: usize = 512 * 1024 * 1024;
 pub const MAX_RETAINED_BYTES: usize = 1024 * 1024 * 1024;
+/// Pixels a picture may have once resampled to its scan lines.
+pub const MAX_SCAN_PIXELS: u64 = 4_194_304;
+/// Room the head needs past both ends of a picture's lines to turn round.
+pub const RUN_UP_MM: f64 = 10.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RasterError {
     #[error("Invalid bitmap data or settings")]
@@ -1034,7 +1038,7 @@ pub fn transformed_rgba(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, RasterError> {
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 4_194_304 {
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_SCAN_PIXELS {
         return Err(RasterError::Invalid);
     }
     let (x, y, w, h) = asset.bounds(transform)?;
