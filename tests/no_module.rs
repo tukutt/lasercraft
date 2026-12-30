@@ -1,7 +1,9 @@
 //! A machine with nothing on the head, or with a module this app does not
 //! know, connects and is named; every job, frame, mark, test, Distance, Home
 //! and move is refused, and a module that comes off or is fitted while
-//! connected is noticed. The simulator is reached like a real machine.
+//! connected is noticed. The laser last read stays remembered, for the
+//! settings proposed and nothing else. The simulator is reached like a real
+//! machine.
 #[path = "support/peer.rs"]
 mod peer;
 use lasercraft::{
@@ -11,6 +13,7 @@ use lasercraft::{
     frame_position::FramePositionState,
     identity::HeadModule,
     job::PlanarAccessories,
+    material_context::LaserModule::{self, W10, W20},
     process_preparation::{
         OrdinaryProcessSelection, ProcessMaterialSelection, ProcessPlacementSelection,
     },
@@ -25,8 +28,9 @@ struct Bench {
     h: SessionHandle,
     port: u64,
     out: PathBuf,
-    _owner: SessionOwner,
-    _bridge: unverified_device::UnverifiedDevice,
+    owner: Option<SessionOwner>,
+    /// None while the machine is off.
+    bridge: Option<unverified_device::UnverifiedDevice>,
     _peer: Peer,
 }
 impl Drop for Bench {
@@ -38,24 +42,52 @@ impl Drop for Bench {
 impl Bench {
     /// Connected with `code` on the head, a square drawn and Distance set.
     fn new(name: &str, code: u64) -> Self {
+        Self::with(name, code, || SessionOwner::new().unwrap())
+    }
+    fn with(name: &str, code: u64, owner: impl FnOnce() -> SessionOwner) -> Self {
         let (peer, port, out) = simulator(name);
         let bridge = unverified_device::UnverifiedDevice::start().unwrap();
-        let owner = SessionOwner::new().unwrap();
+        let owner = owner();
         let bench = Self {
             h: owner.client(),
             port,
             out,
-            _owner: owner,
-            _bridge: bridge,
+            owner: Some(owner),
+            bridge: Some(bridge),
             _peer: peer,
         };
         bench.fit(code);
         connect(&bench.h);
         idle(&bench.h);
-        let shape = json!({"x":100.0,"y":100.0,"width":20.0,"height":20.0});
-        bench.act("add_rectangle", shape).unwrap();
-        bench.set_distance();
+        bench.draw();
         bench
+    }
+    fn draw(&self) {
+        let shape = json!({"x":100.0,"y":100.0,"width":20.0,"height":20.0});
+        self.act("add_rectangle", shape).unwrap();
+        self.set_distance();
+    }
+    /// Closes the application and opens it again, with the machine on or off.
+    fn restart(&mut self, on: bool) {
+        let owner = self.owner.take().unwrap();
+        owner.shutdown(lasercraft::session::SHUTDOWN_LIMIT).unwrap();
+        drop(owner);
+        // The last client holds the application's files.
+        self.h = SessionOwner::new().unwrap().client();
+        self.bridge = None;
+        if on {
+            self.bridge = Some(unverified_device::UnverifiedDevice::start().unwrap());
+        }
+        let owner = SessionOwner::new_application().unwrap();
+        self.h = owner.client();
+        self.owner = Some(owner);
+        let end = if on {
+            ConnectionState::Connected
+        } else {
+            ConnectionState::Failed
+        };
+        wait("remembered machine", || self.state() == end);
+        idle(&self.h);
     }
     /// What a real machine reports: no lock without a module.
     fn fit(&self, code: u64) {
@@ -196,6 +228,43 @@ impl Bench {
             .filter(|line| !line.contains("studio_event_sent"))
             .map(str::to_owned)
             .collect()
+    }
+    /// The module connected, the laser settings are for, and the power pinned.
+    fn fitted(&self) -> (HeadModule, LaserModule, f64) {
+        let module = self.h.device_connection_snapshot().module.unwrap();
+        (
+            module,
+            self.h.last_laser().unwrap(),
+            self.h.module_power_w(),
+        )
+    }
+    /// The laser whose settings a material gives when the other is asked for.
+    fn applied_power(&self) -> String {
+        self.act("new_project", json!({})).unwrap();
+        let load = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/model/assets/materials/starter-m1-ultra-20w.json");
+        self.act("load_material_catalogue", json!({"path":load}))
+            .unwrap();
+        let recipes = json!({"material_id":1137,"offset":0,"limit":20});
+        let digest = self.act("material_recipes", recipes).unwrap()["snapshot_sha256"].clone();
+        let scope = lasercraft::output::OutputScope::PRIMARY;
+        let state = (self.act("canvas_material_state", json!({"scope":scope}))).unwrap();
+        let other = match self.h.laser_module() {
+            W10 => "20",
+            W20 => "10",
+        };
+        let applied = self
+            .act(
+                "apply_canvas_material",
+                json!({"scope":scope,"material_choice":{"kind":"catalogue","material_id":1137},
+                    "explicit_variants":[],"laser_power_code":other,"expected_catalogue_sha256":digest,
+                    "expected_selection_epoch":state["selection_epoch"],
+                    "expected_context_fingerprint":state["context_fingerprint"]}),
+            )
+            .unwrap();
+        let cut = &applied["contexts"][0]["defaults"]["cut"];
+        let power = &cut["origin"]["provenance"]["recipe_key"]["laser_power_code"];
+        power.as_str().unwrap_or_else(|| panic!("{cut}")).to_owned()
     }
     fn reconnect(&self) {
         if self.state() == ConnectionState::Connected {
@@ -415,4 +484,130 @@ fn a_laser_without_a_usable_power_is_refused_and_named() {
     operator(bench.port, json!({"action":"laser_power","value":null}));
     bench.reconnect();
     assert_eq!(bench.motion("home_device").unwrap()["phase"], "complete");
+}
+
+/// The other laser fitted while connected is refused before the job, and a new
+/// connection takes the laser that is there, whichever was remembered.
+#[test]
+fn the_other_laser_is_noticed_before_a_job_and_at_connection() {
+    for (first, second, laser) in [
+        (15, 3, (HeadModule::Laser20W, W20, 20.)),
+        (3, 15, (HeadModule::Laser10W, W10, 10.)),
+    ] {
+        let bench = Bench::new("other-laser", first);
+        let job = bench.prepare().unwrap();
+        bench.fit(second);
+        let sent = bench.trace().len();
+        assert_eq!(
+            bench.send(&job).unwrap(),
+            r#"PreflightRefused("module_changed")"#
+        );
+        assert!(!bench.trace()[sent..].contains("/v1/filetransfer/"));
+        wait("disconnect", || bench.state() != ConnectionState::Connected);
+        assert_ne!(bench.h.last_laser(), Some(laser.1), "not connected with it");
+        bench.reconnect();
+        assert_eq!(bench.fitted(), laser);
+        let job = bench.prepare().unwrap();
+        assert_eq!(bench.send(&job).unwrap(), "");
+    }
+}
+
+/// The laser last read is kept through connections without one and restarts,
+/// serves with the machine off, and gives way to the one that is fitted.
+#[test]
+fn the_last_laser_is_remembered_and_never_taken_for_the_fitted_one() {
+    const NAME: &str = "the_last_laser_is_remembered_and_never_taken_for_the_fitted_one";
+    // The application's own files, so in a process with its own folders.
+    if std::env::var_os("LASERCRAFT_LASER_TEST_CHILD").is_none() {
+        let home = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("target/laser-home-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&home).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture"])
+            .env("LASERCRAFT_LASER_TEST_CHILD", "1")
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", &home)
+            .env("XDG_CONFIG_HOME", &home)
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(home).unwrap();
+        assert!(status.success());
+        return;
+    }
+    let mut bench = Bench::with("last-laser", 29, || {
+        SessionOwner::new_application().unwrap()
+    });
+    let shelf = bench.out.join("shelf.lac");
+    std::fs::write(&shelf, lasercraft::lac_import::sample_lac()).unwrap();
+    // Whether a project made for a 10 W laser keeps its power and speed.
+    let keeps = |bench: &Bench| {
+        let opened = bench.act("open_project", json!({"path":shelf})).unwrap();
+        opened["other_machine"]["settings_left"] != true
+    };
+
+    // Never seen with a laser: remembered as such, not as a 20 W.
+    assert_eq!(bench.h.last_laser(), None);
+    bench.restart(false);
+    assert_eq!(bench.h.last_laser(), None);
+    assert_eq!(bench.h.laser_module(), W20, "the settings shown meanwhile");
+    assert!(!keeps(&bench));
+
+    bench.fit(15);
+    bench.restart(true);
+    assert_eq!(bench.fitted(), (HeadModule::Laser10W, W10, 10.));
+    for code in [31, 29, 0, 99] {
+        bench.fit(code);
+        bench.reconnect();
+        assert_eq!(bench.h.last_laser(), Some(W10), "code {code}");
+        assert_eq!(bench.h.module_power_w(), 0., "no laser is fitted");
+    }
+    bench.restart(false);
+    assert_eq!(bench.h.last_laser(), Some(W10));
+    assert!(keeps(&bench));
+    assert_eq!(bench.applied_power(), "10");
+
+    // Remembered 10 W, 20 W fitted, and the reverse.
+    for (code, laser) in [
+        (3, (HeadModule::Laser20W, W20, 20.)),
+        (15, (HeadModule::Laser10W, W10, 10.)),
+    ] {
+        bench.fit(code);
+        bench.restart(true);
+        assert_eq!(bench.fitted(), laser);
+        // The job before was left waiting for its button: see it is over.
+        bench.h.refresh_runtime_connected(bench.epoch()).unwrap();
+        idle(&bench.h);
+        bench.draw();
+        let job = bench.prepare().unwrap();
+        assert_eq!(bench.send(&job).unwrap(), "");
+        operator(bench.port, json!({"action":"reset"}));
+        bench.restart(false);
+        assert_eq!(bench.h.last_laser(), Some(laser.1));
+        assert_eq!(keeps(&bench), laser.1 == W10);
+        assert_eq!(bench.applied_power(), laser.1.code());
+    }
+
+    // A record from before says 20 W after any connection without a laser: it
+    // is not believed, and the next connection with a laser settles it.
+    let database = lasercraft::application_storage::application_path().unwrap();
+    let db = rusqlite::Connection::open(database).unwrap();
+    let read = "SELECT value FROM settings WHERE key='trusted_devices_v1'";
+    let bytes: Vec<u8> = db.query_row(read, [], |row| row.get(0)).unwrap();
+    let mut saved: Value = serde_json::from_slice(&bytes).unwrap();
+    let device = saved["profiles"][0].as_object_mut().unwrap();
+    assert_eq!(device.remove("laser_seen"), Some(json!(true)));
+    device["expected_identity"]["laser_power"] = json!(20.0);
+    db.execute(
+        "UPDATE settings SET value=?1 WHERE key='trusted_devices_v1'",
+        [serde_json::to_vec(&saved).unwrap()],
+    )
+    .unwrap();
+    drop(db);
+    bench.fit(31);
+    bench.restart(true);
+    assert_eq!(bench.h.last_laser(), None);
+    bench.fit(15);
+    bench.reconnect();
+    bench.restart(false);
+    assert_eq!(bench.h.last_laser(), Some(W10));
 }

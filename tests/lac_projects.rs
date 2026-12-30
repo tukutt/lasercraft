@@ -30,8 +30,7 @@ fn a_lac_project_opens_as_a_new_unsaved_project() {
         assert!(reply.ok, "{action}: {reply:?}");
         let result = reply.result.unwrap();
         assert!(!result["warnings"].as_array().unwrap().is_empty());
-        // Nothing is connected: the laser taken for granted is not the file's
-        // 10 W one, so its power and speed are left behind.
+        // No laser is known, so the file's power and speed are left behind.
         let machine = &result["other_machine"];
         assert_eq!(machine["name"], "Bambu Lab H2S");
         assert_eq!(machine["settings_left"], true);
@@ -73,7 +72,7 @@ fn a_damaged_lac_project_leaves_the_open_one_alone() {
 #[test]
 fn an_imported_sheet_makes_a_job_with_the_authors_tabs() {
     let laser = lasercraft::material_context::LaserModule::W10;
-    let import = lac_import::import_lac(&lac_import::sample_lac(), None, laser).unwrap();
+    let import = lac_import::import_lac(&lac_import::sample_lac(), None, Some(laser)).unwrap();
     let document = &import.design.sheets[0].document;
     let prepared = prepare_ordinary_planar_job(
         document,

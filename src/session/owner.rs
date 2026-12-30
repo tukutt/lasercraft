@@ -272,7 +272,7 @@ impl SessionOwner {
         network_services: NetworkServices,
         project_persistence: Arc<dyn crate::io::ProjectPersistence>,
     ) -> anyhow::Result<Self> {
-        controller.follow_laser_module(device.client().fitted_module());
+        controller.follow_laser_module(device.client().last_laser());
         let saved_json = controller.metadata_for_comparison()?;
         let document_id = random_id()?;
         let keymap = path.as_ref().map(|path| path.with_extension("keymap.json"));

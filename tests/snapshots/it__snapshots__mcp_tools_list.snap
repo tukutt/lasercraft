@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-202 tools (* marks a required argument), full list sha256 ac6c187dd9372260b7b52bb38bfad851f89ed2b3553b7ce35e651c352299edf6
+202 tools (* marks a required argument), full list sha256 8bbdb4ac894f4385ea302e7a8c8bbf6c8c218d656e4e1a332473cae29a7cb5bf
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -74,13 +74,13 @@ schema sha256: 838dccf746daad35
 Preview applying a canvas Material choice and explicit recipe variants without editing the document.
 arguments: scope*, material_choice*, explicit_variants*, laser_power_code, expected_catalogue_sha256*, expected_selection_epoch*, expected_context_fingerprint*
 annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
-schema sha256: d120102909001944
+schema sha256: 788bc9e3b3a7a22e
 
 ## apply_canvas_material
 Apply a canvas Material choice and explicit recipe variants against the previewed context fingerprint as one undoable edit.
 arguments: scope*, material_choice*, explicit_variants*, laser_power_code, expected_catalogue_sha256*, expected_selection_epoch*, expected_context_fingerprint*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
-schema sha256: d120102909001944
+schema sha256: 788bc9e3b3a7a22e
 
 ## set_vector_operation
 Set one shape's vector operation (Score, Fill, Cut or Info) with a selection epoch guard.

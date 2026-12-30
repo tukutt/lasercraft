@@ -1294,8 +1294,8 @@ pub struct ApplyCanvasMaterial {
     /// At most one per operation; other operations take the material's default.
     #[schemars(length(max = 3))]
     pub explicit_variants: Vec<VariantChoice>,
-    /// Laser module the recipes are for, 20 W when omitted. A configured device's
-    /// own module always replaces it.
+    /// Laser module the recipes are for, 20 W when omitted. The laser last read on
+    /// the configured device always replaces it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub laser_power_code: Option<LaserModule>,
     #[serde(deserialize_with = "required_option")]

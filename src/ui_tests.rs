@@ -12417,6 +12417,58 @@ fn material_window_states_the_laser_module_without_a_choice(cx: &mut TestAppCont
     assert_eq!((settings.power_percent, settings.speed_mm_s), (70., 75.));
 }
 
+/// The Material window says which laser its settings are for and how it is
+/// known: never seen, fitted now, or last seen with the machine off.
+#[gpui::test]
+fn material_window_says_how_the_laser_is_known(cx: &mut TestAppContext) {
+    let (machine, port, output) = peer::simulator("ui-last-laser");
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    let handle = owner.client();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    let connect = |driving: u64, cx: &mut VisualTestContext| {
+        let head = json!({"driving":driving,"drived":41,"drivingLock":1,"drivingError":0});
+        peer::operator(port, json!({"action":"head","value":head}));
+        peer::connect(&handle);
+        peer::idle(&handle);
+        cx.run_until_parked();
+    };
+    let disconnect = |cx: &mut VisualTestContext| {
+        action(&handle, "disconnect_device", json!({}));
+        settle(cx, &view, "disconnected", |studio| {
+            studio.handle.device().connection.state == ConnectionState::Disconnected
+        });
+    };
+    let says = |text: &str, cx: &mut VisualTestContext| {
+        settle(cx, &view, "free", |s| s.selection_blocker().is_none());
+        view.update(cx, |studio, cx| studio.open_materials(cx));
+        settle(cx, &view, "materials", |studio| {
+            studio.material.open && !studio.material.opening && !studio.material.busy
+        });
+        bounds(cx, "material-module");
+        view.update(cx, |studio, _| {
+            let said = studio.material_module_text();
+            assert!(said.starts_with(text), "{said}");
+            studio.material.open = false;
+        });
+    };
+    says("Settings for the 20 W laser. Connect your machine", cx);
+    connect(31, cx);
+    says("Settings for the 20 W laser. Lasercraft does not know", cx);
+    disconnect(cx);
+    says("Settings for the 20 W laser. Lasercraft does not know", cx);
+    connect(15, cx);
+    says("Settings for your 10 W laser.", cx);
+    disconnect(cx);
+    says("Settings for your 10 W laser, seen the last time", cx);
+    connect(31, cx);
+    says("Settings for your 10 W laser, seen the last time", cx);
+    drop(view);
+    drop(bridge);
+    drop(machine);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// The attended session: the canvas material was another material while the
 /// artwork had a Birch recipe. Material says before Apply, and the editor
 /// after it, that the Birch recipe gives way; the measured Distance stays.

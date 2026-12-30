@@ -56,7 +56,9 @@ The normal device picker supports M1 Ultra first-use enrollment. The 20 W
 1.9.36 uses one G-code, one set of offsets and one set of limits for both. A job
 runs only while the module read at connection is still fitted. Discovery does not report the
 module, so its power is read from the device at each connection and then pinned
-for that connection. The head is read right after the identity: with the
+for that connection. The laser last read is remembered with the machine and only
+chooses the settings proposed, also with the machine off; a connection without a
+laser leaves it as it was. The head is read right after the identity: with the
 multi-function carriage (code 29) a second read names its tool, and the
 connection is pinned to no laser. Laser jobs, laser frames, marking and automatic
 Distance are then refused with `laser_module_required`; Home and movement stay

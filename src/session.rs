@@ -2258,14 +2258,13 @@ impl SessionHandle {
         self.with_state(|s| (s.document.controller.document().clone(), s.metadata()))
     }
 
-    /// A recipe is made for one laser module, and the configured machine decides
-    /// which; a request's own choice only counts without a machine. Takes the
-    /// device lock, so call it before the session's.
+    /// A recipe is made for one laser module, and the laser last read on the
+    /// machine decides which; a request's own choice only counts until then.
     fn resolve_laser_module(&self, command: &mut Command) {
         if let Command::PreviewCanvasMaterial(args) | Command::ApplyCanvasMaterial(args) = command
-            && self.device.connection_snapshot().configured
+            && let Some(laser) = self.last_laser()
         {
-            args.laser_power_code = Some(self.device.fitted_module().get());
+            args.laser_power_code = Some(laser);
         }
     }
 

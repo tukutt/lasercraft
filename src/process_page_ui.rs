@@ -1671,7 +1671,8 @@ impl Studio {
                                     })
                                     .when_some(
                                         (self.handle.device().connection.state == lasercraft::device::ConnectionState::Connected)
-                                            .then(|| self.handle.laser_module())
+                                            .then(|| self.handle.last_laser())
+                                            .flatten()
                                             .and_then(|module| self.document.recipe_for_other_module(module).map(|recipe| (module, recipe))),
                                         |panel, (module, recipe)| panel.child(
                                             div().id("process-module-note").debug_selector(|| "process-module-note".into())
