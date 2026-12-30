@@ -73,6 +73,10 @@ name = "accessories"
 path = "tests/accessories.rs"
 
 [[test]]
+name = "machine_address"
+path = "tests/machine_address.rs"
+
+[[test]]
 name = "no_module"
 path = "tests/no_module.rs"
 

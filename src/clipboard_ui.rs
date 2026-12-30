@@ -187,6 +187,7 @@ impl Studio {
             .chain(self.text_font_search_input.iter())
             .chain(self.material_search_input.iter())
             .chain(self.rename_input.iter())
+            .chain(self.address_input())
             .chain(self.layer_names.inputs())
             .chain(self.layer_operations.inputs())
             .chain(self.sheets.input.iter())

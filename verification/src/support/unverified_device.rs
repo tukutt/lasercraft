@@ -41,18 +41,23 @@ pub(crate) struct UnverifiedDevice {
 
 impl UnverifiedDevice {
     pub(crate) fn start() -> io::Result<Self> {
-        let udp = UdpSocket::bind((BRIDGE_IP, DISCOVERY_PORT))?;
-        let tcp = TcpListener::bind((BRIDGE_IP, TLS_PORT))?;
+        Self::start_at(BRIDGE_IP, SocketAddr::from((BACKEND_IP, TLS_PORT)))
+    }
+
+    /// A device at `ip` whose TLS connections go to `backend`.
+    pub(crate) fn start_at(ip: Ipv4Addr, backend: SocketAddr) -> io::Result<Self> {
+        let udp = UdpSocket::bind((ip, DISCOVERY_PORT))?;
+        let tcp = TcpListener::bind((ip, TLS_PORT))?;
         udp.set_read_timeout(Some(Duration::from_millis(100)))?;
         tcp.set_nonblocking(true)?;
         let stop = Arc::new(AtomicBool::new(false));
         let stats = Arc::new(Mutex::new(BridgeStats::default()));
         let udp_stop = Arc::clone(&stop);
         let udp_stats = Arc::clone(&stats);
-        let udp_thread = thread::spawn(move || discovery_loop(udp, udp_stop, udp_stats));
+        let udp_thread = thread::spawn(move || discovery_loop(udp, ip, udp_stop, udp_stats));
         let tcp_stop = Arc::clone(&stop);
         let tcp_stats = Arc::clone(&stats);
-        let tcp_thread = thread::spawn(move || bridge_loop(tcp, tcp_stop, tcp_stats));
+        let tcp_thread = thread::spawn(move || bridge_loop(tcp, backend, tcp_stop, tcp_stats));
         Ok(Self {
             stop,
             udp: Some(udp_thread),
@@ -84,7 +89,7 @@ fn key(raw: &[u8]) -> [u8; 32] {
     out
 }
 
-fn discovery_reply(frame: &[u8]) -> Option<Vec<u8>> {
+fn discovery_reply(frame: &[u8], ip: Ipv4Addr) -> Option<Vec<u8>> {
     if !(32..=2048).contains(&frame.len()) || !frame.len().is_multiple_of(16) {
         return None;
     }
@@ -106,8 +111,8 @@ fn discovery_reply(frame: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let reply = json!({"type":"deviceFind","method":"response","data":{
-        "requestId":data["requestId"], "deviceIp":BRIDGE_IP.to_string(),
-        "ip":BRIDGE_IP.to_string(), "version":"1.0", "deviceCode":"ZH009",
+        "requestId":data["requestId"], "deviceIp":ip.to_string(),
+        "ip":ip.to_string(), "version":"1.0", "deviceCode":"ZH009",
         "deviceId":"enrollment-loopback-bridge", "deviceSn":"ENROLLMENT-LOOPBACK-0001",
         "deviceName":"Enrollment M1 Ultra fixture", "firmwareVersion":FIRMWARE
     }});
@@ -120,7 +125,12 @@ fn discovery_reply(frame: &[u8]) -> Option<Vec<u8>> {
     Some(answer)
 }
 
-fn discovery_loop(socket: UdpSocket, stop: Arc<AtomicBool>, stats: Arc<Mutex<BridgeStats>>) {
+fn discovery_loop(
+    socket: UdpSocket,
+    ip: Ipv4Addr,
+    stop: Arc<AtomicBool>,
+    stats: Arc<Mutex<BridgeStats>>,
+) {
     let mut frame = [0; 4096];
     while !stop.load(Ordering::Acquire) {
         let Ok((length, peer)) = socket.recv_from(&mut frame) else {
@@ -130,7 +140,7 @@ fn discovery_loop(socket: UdpSocket, stop: Arc<AtomicBool>, stats: Arc<Mutex<Bri
         if !peer.ip().is_loopback() {
             continue;
         }
-        if let Some(reply) = discovery_reply(&frame[..length])
+        if let Some(reply) = discovery_reply(&frame[..length], ip)
             && socket.send_to(&reply, peer).is_ok()
         {
             stats.lock().expect("bridge stats").discovery_responses += 1;
@@ -138,14 +148,19 @@ fn discovery_loop(socket: UdpSocket, stop: Arc<AtomicBool>, stats: Arc<Mutex<Bri
     }
 }
 
-fn bridge_loop(listener: TcpListener, stop: Arc<AtomicBool>, stats: Arc<Mutex<BridgeStats>>) {
+fn bridge_loop(
+    listener: TcpListener,
+    backend: SocketAddr,
+    stop: Arc<AtomicBool>,
+    stats: Arc<Mutex<BridgeStats>>,
+) {
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((client, peer)) if peer.ip().is_loopback() => {
                 stats.lock().expect("bridge stats").tls_connections += 1;
                 let stats = Arc::clone(&stats);
                 thread::spawn(move || {
-                    let _ = forward(client, stats);
+                    let _ = forward(client, backend, stats);
                 });
             }
             Ok(_) => {}
@@ -157,11 +172,12 @@ fn bridge_loop(listener: TcpListener, stop: Arc<AtomicBool>, stats: Arc<Mutex<Br
     }
 }
 
-fn forward(mut client: TcpStream, stats: Arc<Mutex<BridgeStats>>) -> io::Result<()> {
-    let backend = TcpStream::connect_timeout(
-        &SocketAddr::from((BACKEND_IP, TLS_PORT)),
-        Duration::from_secs(2),
-    )?;
+fn forward(
+    mut client: TcpStream,
+    backend: SocketAddr,
+    stats: Arc<Mutex<BridgeStats>>,
+) -> io::Result<()> {
+    let backend = TcpStream::connect_timeout(&backend, Duration::from_secs(2))?;
     client.set_read_timeout(Some(Duration::from_secs(30)))?;
     backend.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut client_read = client.try_clone()?;

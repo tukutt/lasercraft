@@ -58,7 +58,12 @@ runs only while the module read at connection is still fitted. Discovery does no
 module, so its power is read from the device at each connection and then pinned
 for that connection. The laser last read is remembered with the machine and only
 chooses the settings proposed, also with the machine off; a connection without a
-laser leaves it as it was. The head is read right after the identity: with the
+laser leaves it as it was. A remembered machine is its certificate, not its
+address: seen at another one, by **IP connection** or typed in My machine, it
+keeps its record and needs no new review. An address typed there waits beside
+the old one. Each connection first observes the certificate at the waiting
+address, sends nothing if it is not the machine's, and then uses the old one;
+the record moves once the machine is connected at the new one. The head is read right after the identity: with the
 multi-function carriage (code 29) a second read names its tool, and the
 connection is pinned to no laser. Laser jobs, laser frames, marking and automatic
 Distance are then refused with `laser_module_required`; Home and movement stay

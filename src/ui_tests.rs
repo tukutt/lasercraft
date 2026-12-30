@@ -2101,6 +2101,67 @@ fn my_machine_hides_the_tools_that_are_not_ticked(cx: &mut TestAppContext) {
     let _ = std::fs::remove_file(path);
 }
 
+/// The address of the machine in My machine: only for a remembered machine,
+/// typed and changed from the keyboard, with the outcome in words.
+#[gpui::test]
+fn my_machine_shows_and_changes_the_address(cx: &mut TestAppContext) {
+    let (machine, _port, output) = peer::simulator("ui-address");
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    let handle = owner.client();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    draw_rectangle(cx, &view);
+    let shapes =
+        |cx: &mut VisualTestContext| view.read_with(cx, |studio, _| studio.document.shapes.len());
+    click(cx, "properties-tab-machine");
+    click(cx, "my-machine-open");
+    assert!(cx.debug_bounds("my-machine-address").is_none());
+    press(cx, "escape");
+    peer::connect(&handle);
+    peer::idle(&handle);
+    action(&handle, "disconnect_device", json!({}));
+    settle(cx, &view, "disconnected", |studio| {
+        studio.handle.device().connection.state == ConnectionState::Disconnected
+    });
+    cx.run_until_parked();
+    click(cx, "my-machine-open");
+    let page = cx.debug_bounds("my-machine").unwrap();
+    assert!(
+        page.top() >= px(0.) && page.bottom() <= px(740.),
+        "{page:?}"
+    );
+    let typed = |cx: &mut VisualTestContext, text: &str| {
+        click(cx, "my-machine-address");
+        cx.simulate_keystrokes("ctrl-a backspace");
+        cx.simulate_input(text);
+        press(cx, "enter");
+    };
+    view.read_with(cx, |studio, cx| {
+        let shown = studio.address_input().unwrap().read(cx).value();
+        assert_eq!(shown, "127.0.0.2");
+    });
+    typed(cx, "192.168.1");
+    bounds(cx, "my-machine-address-note");
+    assert_eq!(
+        handle.remembered_address(),
+        Some(("127.0.0.2".parse().unwrap(), None))
+    );
+    assert_eq!(shapes(cx), 1, "Backspace stayed in the field");
+    typed(cx, "127.0.0.3");
+    settle(cx, &view, "waiting there", |studio| {
+        (studio.handle.remembered_address())
+            .is_some_and(|(_, next)| next == Some("127.0.0.3".parse().unwrap()))
+    });
+    cx.run_until_parked();
+    bounds(cx, "my-machine-address-note");
+    assert!(cx.debug_bounds("my-machine-address-other").is_none());
+    press(cx, "escape");
+    drop(view);
+    drop(bridge);
+    drop(machine);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// Each layer has its own tool: switching one keeps the other's, the list says
 /// which is which, and the laser over a mat is asked about before Process.
 #[gpui::test]

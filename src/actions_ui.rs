@@ -479,7 +479,7 @@ impl Studio {
             A::EditMenu => self.open_bar_menu(EditorMenu::BarEdit, window, cx),
             A::ShowMenuBar => self.open_bar_menu(EditorMenu::BarFile, window, cx),
             A::ConnectDevice => self.open_devices(window, cx),
-            A::MyMachine => self.open_my_machine(),
+            A::MyMachine => self.open_my_machine(window, cx),
             A::MoveHead => self.toggle_jog_panel(),
             A::HomeDevice => self.begin_head_action(HeadAction::Home, cx),
             A::MarkArea => self.open_mark_area(cx),

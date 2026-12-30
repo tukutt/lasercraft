@@ -16,6 +16,7 @@ fn profile() -> PrivateIdentityProfile {
         mode: ProfileMode::Private,
         detect_module: false,
         last_laser: None,
+        pending_address: None,
     }
 }
 
@@ -4830,7 +4831,9 @@ fn enrolled_module_is_detected() {
     for power in [20.0, 10.0] {
         let owner = crate::device::DeviceOwner::new(None);
         let device = owner.client();
-        device.configure_enrolled(guest_setup(), None, 0).unwrap();
+        device
+            .configure_enrolled(guest_setup(), None, None, 0)
+            .unwrap();
         let _receiver = admit_network_simulator_for_test(
             &device,
             PublicIdentity {
@@ -4991,4 +4994,25 @@ fn a_refused_identity_names_its_cause() {
         let module = Some(HeadModule::from_code(code));
         assert_eq!(identity_refusal(expected, &observed, module).cause, cause);
     }
+}
+
+/// The address stays as it is while the end of a job is unknown.
+#[test]
+fn the_address_does_not_change_after_a_lost_job() {
+    let owner = crate::device::DeviceOwner::new(None);
+    let device = owner.client();
+    device
+        .configure_enrolled(guest_setup(), None, None, 0)
+        .unwrap();
+    let before = device.remembered_address();
+    device.state.lock().lose_job();
+    let refused = device.change_address("127.0.0.9".parse().unwrap());
+    assert_eq!(
+        refused.unwrap_err().code(),
+        crate::device_error::JOB_NOT_CONFIRMED
+    );
+    assert_eq!(device.remembered_address(), before);
+    device.state.lock().forget_lost_job();
+    let changed = device.change_address("127.0.0.9".parse().unwrap());
+    assert_eq!(changed, Ok(AddressChange::NoAnswer));
 }
