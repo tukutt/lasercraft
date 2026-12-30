@@ -44,6 +44,7 @@ fn nondefault_preferences_busy_and_release() {
         autosave: Default::default(),
         appearance: Default::default(),
         language: Default::default(),
+        my_machine: None,
         bed_photo_corners: None,
         panel_layout: Default::default(),
         workspace: Default::default(),

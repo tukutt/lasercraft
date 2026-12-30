@@ -89,22 +89,49 @@ pub trait Machine {
     ) -> Result<DeviceSettingsSnapshot, DeviceError>;
 }
 
-/// The laser last read on the configured machine, readable without its lock.
-/// It only chooses which settings are proposed: every job reads the module
-/// from the machine again.
-#[derive(Clone, Debug, Default)]
-pub struct LastLaser(Arc<parking_lot::RwLock<Option<LaserModule>>>);
+/// How the laser that settings are proposed for is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaserSource {
+    /// On the head of the connected machine.
+    Fitted,
+    /// The only laser ticked in My machine.
+    Ticked,
+    /// Read the last time the machine was connected with a laser.
+    LastRead,
+}
 
-impl LastLaser {
-    /// `None` until a laser was read on this machine.
-    pub fn known(&self) -> Option<LaserModule> {
-        *self.0.read()
+/// The laser settings are proposed for, readable without the device lock. It
+/// admits nothing: every job reads the module from the machine again.
+#[derive(Clone, Debug, Default)]
+pub struct LaserChoice(Arc<parking_lot::RwLock<LaserFacts>>);
+
+#[derive(Clone, Copy, Debug, Default)]
+struct LaserFacts {
+    ticked: Option<LaserModule>,
+    read: Option<LaserModule>,
+    fitted: bool,
+}
+
+impl LaserChoice {
+    /// `None` until a laser was ticked or read.
+    pub fn known(&self) -> Option<(LaserModule, LaserSource)> {
+        let facts = *self.0.read();
+        let read = |source| facts.read.map(|laser| (laser, source));
+        (read(LaserSource::Fitted).filter(|_| facts.fitted))
+            .or(facts.ticked.map(|laser| (laser, LaserSource::Ticked)))
+            .or(read(LaserSource::LastRead))
     }
-    /// The laser settings are proposed for: 20 W until one is known.
+    /// 20 W until one is known.
     pub fn or_default(&self) -> LaserModule {
-        self.known().unwrap_or_default()
+        self.known().map(|(laser, _)| laser).unwrap_or_default()
     }
-    pub(crate) fn set(&self, laser: Option<LaserModule>) {
-        *self.0.write() = laser;
+    /// The laser last read on the machine, and whether it is on it now.
+    pub(crate) fn read(&self, laser: Option<LaserModule>, fitted: bool) {
+        let mut facts = self.0.write();
+        (facts.read, facts.fitted) = (laser, fitted);
+    }
+    /// The only laser ticked in My machine; none when it does not decide.
+    pub(crate) fn tick(&self, laser: Option<LaserModule>) {
+        self.0.write().ticked = laser;
     }
 }

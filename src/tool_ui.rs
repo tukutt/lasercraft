@@ -77,6 +77,10 @@ impl Studio {
             .rounded(px(6.));
         for (i, tool) in SheetTool::ALL.into_iter().enumerate() {
             let selected = tool == current;
+            // The layer's own tool stays in sight, ticked or not.
+            if !selected && !self.owns_tool(tool) {
+                continue;
+            }
             choices = choices.child(
                 div()
                     .id(SharedString::from(format!("tool-{i}")))
@@ -128,7 +132,14 @@ impl Studio {
                 .px(px(16.))
                 .py(px(6.))
                 .text_size(px(11.))
-                .child(choices),
+                .child(choices)
+                .children(self.tool_not_ticked(current).map(|note| {
+                    div()
+                        .debug_selector(|| "tool-not-ticked".into())
+                        .pt(px(6.))
+                        .text_color(rgb(palette().text_muted))
+                        .child(note)
+                })),
         )
     }
 }

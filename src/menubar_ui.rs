@@ -144,6 +144,7 @@ fn items(menu: EditorMenu) -> Option<&'static [Item]> {
         ],
         EditorMenu::BarDevice => &[
             A(X::ConnectDevice),
+            A(X::MyMachine),
             A(X::HomeDevice),
             A(X::MoveHead),
             Sep,

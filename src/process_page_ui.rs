@@ -1670,8 +1670,8 @@ impl Studio {
                                                     })))))
                                     })
                                     .when_some(
-                                        (self.handle.device().connection.state == lasercraft::device::ConnectionState::Connected)
-                                            .then(|| self.handle.last_laser())
+                                        (self.handle.laser_source() == Some(lasercraft::machine::LaserSource::Fitted))
+                                            .then(|| self.handle.known_laser())
                                             .flatten()
                                             .and_then(|module| self.document.recipe_for_other_module(module).map(|recipe| (module, recipe))),
                                         |panel, (module, recipe)| panel.child(

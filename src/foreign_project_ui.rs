@@ -191,7 +191,7 @@ impl Studio {
         }
         if machine.settings_left {
             // A laser learned since the file was opened may be the file's own.
-            let other = (self.handle.last_laser().map(|own| own.code()))
+            let other = (self.handle.known_laser().map(|own| own.code()))
                 .filter(|own| machine.laser != Some(format!("{own} W laser")));
             let about = match (&machine.laser, other) {
                 (Some(laser), Some(power)) => t!(

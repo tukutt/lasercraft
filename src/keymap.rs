@@ -213,6 +213,7 @@ actions! {
     MeasureTool "tools.measure" ["measure_tool"] "Measure tool" Tools Canvas ["m"],
     PenTool "tools.pen" ["pen_tool"] "Pen tool" Tools Canvas ["p"],
     ConnectDevice "device.connect" [] "Connect device…" Device Editor [],
+    MyMachine "device.my_machine" [] "My machine…" Device Editor [],
     MoveHead "device.move_head" [] "Move head" Device Editor [],
     HomeDevice "device.home" [] "Home the laser" Device Editor [],
     MarkArea "device.mark_area" [] "Mark area…" Device Editor [],

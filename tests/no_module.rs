@@ -13,6 +13,7 @@ use lasercraft::{
     frame_position::FramePositionState,
     identity::HeadModule,
     job::PlanarAccessories,
+    machine::LaserSource,
     material_context::LaserModule::{self, W10, W20},
     process_preparation::{
         OrdinaryProcessSelection, ProcessMaterialSelection, ProcessPlacementSelection,
@@ -234,7 +235,7 @@ impl Bench {
         let module = self.h.device_connection_snapshot().module.unwrap();
         (
             module,
-            self.h.last_laser().unwrap(),
+            self.h.known_laser().unwrap(),
             self.h.module_power_w(),
         )
     }
@@ -504,7 +505,11 @@ fn the_other_laser_is_noticed_before_a_job_and_at_connection() {
         );
         assert!(!bench.trace()[sent..].contains("/v1/filetransfer/"));
         wait("disconnect", || bench.state() != ConnectionState::Connected);
-        assert_ne!(bench.h.last_laser(), Some(laser.1), "not connected with it");
+        assert_ne!(
+            bench.h.known_laser(),
+            Some(laser.1),
+            "not connected with it"
+        );
         bench.reconnect();
         assert_eq!(bench.fitted(), laser);
         let job = bench.prepare().unwrap();
@@ -546,9 +551,9 @@ fn the_last_laser_is_remembered_and_never_taken_for_the_fitted_one() {
     };
 
     // Never seen with a laser: remembered as such, not as a 20 W.
-    assert_eq!(bench.h.last_laser(), None);
+    assert_eq!(bench.h.known_laser(), None);
     bench.restart(false);
-    assert_eq!(bench.h.last_laser(), None);
+    assert_eq!(bench.h.known_laser(), None);
     assert_eq!(bench.h.laser_module(), W20, "the settings shown meanwhile");
     assert!(!keeps(&bench));
 
@@ -558,11 +563,11 @@ fn the_last_laser_is_remembered_and_never_taken_for_the_fitted_one() {
     for code in [31, 29, 0, 99] {
         bench.fit(code);
         bench.reconnect();
-        assert_eq!(bench.h.last_laser(), Some(W10), "code {code}");
+        assert_eq!(bench.h.known_laser(), Some(W10), "code {code}");
         assert_eq!(bench.h.module_power_w(), 0., "no laser is fitted");
     }
     bench.restart(false);
-    assert_eq!(bench.h.last_laser(), Some(W10));
+    assert_eq!(bench.h.known_laser(), Some(W10));
     assert!(keeps(&bench));
     assert_eq!(bench.applied_power(), "10");
 
@@ -582,7 +587,7 @@ fn the_last_laser_is_remembered_and_never_taken_for_the_fitted_one() {
         assert_eq!(bench.send(&job).unwrap(), "");
         operator(bench.port, json!({"action":"reset"}));
         bench.restart(false);
-        assert_eq!(bench.h.last_laser(), Some(laser.1));
+        assert_eq!(bench.h.known_laser(), Some(laser.1));
         assert_eq!(keeps(&bench), laser.1 == W10);
         assert_eq!(bench.applied_power(), laser.1.code());
     }
@@ -605,9 +610,66 @@ fn the_last_laser_is_remembered_and_never_taken_for_the_fitted_one() {
     drop(db);
     bench.fit(31);
     bench.restart(true);
-    assert_eq!(bench.h.last_laser(), None);
+    assert_eq!(bench.h.known_laser(), None);
     bench.fit(15);
     bench.reconnect();
     bench.restart(false);
-    assert_eq!(bench.h.last_laser(), Some(W10));
+    assert_eq!(bench.h.known_laser(), Some(W10));
+}
+
+/// The list of My machine only serves while no laser is fitted. It never
+/// changes by itself, and the checks before a job do not read it.
+#[test]
+fn the_ticked_laser_gives_way_to_the_fitted_one() {
+    for (ticked, code, other_code, laser) in [
+        ("laser_10w", 3, 15, (HeadModule::Laser20W, W20, 20.)),
+        ("laser_20w", 15, 3, (HeadModule::Laser10W, W10, 10.)),
+    ] {
+        let settings = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("target/ticked-{}.json", rand::random::<u32>()));
+        let bench = Bench::with("ticked-laser", code, || {
+            SessionOwner::new_with_preferences(settings.clone()).unwrap()
+        });
+        let tick = |items: Value| {
+            bench.act("set_my_machine", json!({"items":items})).unwrap()["my_machine"].clone()
+        };
+        let list = tick(json!([ticked]));
+        assert_eq!(bench.fitted(), laser, "the machine decides");
+        assert_eq!(bench.h.laser_source(), Some(LaserSource::Fitted));
+        assert_eq!(bench.applied_power(), laser.1.code());
+        bench.draw();
+        let job = bench.prepare().unwrap();
+        // The module ticked, fitted unannounced, is refused like any other.
+        bench.fit(other_code);
+        assert_eq!(
+            bench.send(&job).unwrap(),
+            r#"PreflightRefused("module_changed")"#
+        );
+        wait("disconnect", || {
+            matches!(
+                bench.state(),
+                ConnectionState::Disconnected | ConnectionState::Failed
+            )
+        });
+
+        // Without a machine the tick wins over the laser read last.
+        let other = if laser.1 == W10 { W20 } else { W10 };
+        assert_eq!(bench.h.known_laser(), Some(other));
+        assert_eq!(bench.h.laser_source(), Some(LaserSource::Ticked));
+        assert_eq!(bench.applied_power(), other.code());
+        // Another module on the head is not a laser: the tick still serves.
+        bench.fit(31);
+        bench.reconnect();
+        assert_eq!(bench.h.known_laser(), Some(other));
+        assert_eq!(bench.h.module_power_w(), 0.);
+        let kept = bench.act("application_preferences", json!({})).unwrap();
+        assert_eq!(kept["my_machine"], list, "never changed by the machine");
+        // Both or none ticked: the last one read.
+        for items in [json!(["laser_10w", "laser_20w"]), json!([])] {
+            tick(items);
+            assert_eq!(bench.h.known_laser(), Some(laser.1));
+            assert_eq!(bench.h.laser_source(), Some(LaserSource::LastRead));
+        }
+        std::fs::remove_file(settings).unwrap();
+    }
 }

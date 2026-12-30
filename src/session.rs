@@ -458,6 +458,7 @@ impl SessionState {
                 | Command::SetAutosave(_)
                 | Command::SetAppearance(_)
                 | Command::SetLanguage(_)
+                | Command::SetMyMachine(_)
                 | Command::SetBedPhotoCorners(_)
         ) {
             if request.expected_document_id.is_some()
@@ -505,6 +506,11 @@ impl SessionState {
                     .preferences
                     .set_language(args.language)
                     .map(|value| json!(value)),
+                Command::SetMyMachine(args) => {
+                    let saved = self.library.preferences.set_my_machine(args.items)?;
+                    self.document.controller.tick_laser(saved.ticked_laser());
+                    Ok(json!(saved))
+                }
                 Command::SetBedPhotoCorners(args) => self
                     .library
                     .preferences
@@ -2258,11 +2264,11 @@ impl SessionHandle {
         self.with_state(|s| (s.document.controller.document().clone(), s.metadata()))
     }
 
-    /// A recipe is made for one laser module, and the laser last read on the
-    /// machine decides which; a request's own choice only counts until then.
+    /// A recipe is made for one laser module, and the machine or its
+    /// owner's list decides which; a request's own choice only counts until one is known.
     fn resolve_laser_module(&self, command: &mut Command) {
         if let Command::PreviewCanvasMaterial(args) | Command::ApplyCanvasMaterial(args) = command
-            && let Some(laser) = self.last_laser()
+            && let Some(laser) = self.known_laser()
         {
             args.laser_power_code = Some(laser);
         }

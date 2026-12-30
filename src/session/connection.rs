@@ -72,16 +72,20 @@ impl SessionHandle {
         self.device.address()
     }
 
-    /// The laser recipes are chosen for: the last one read on the machine, 20 W
-    /// until then.
+    /// The laser recipes are chosen for: the known one, 20 W until then.
     pub fn laser_module(&self) -> crate::material_context::LaserModule {
-        self.device.last_laser().or_default()
+        self.device.laser_choice().or_default()
     }
 
-    /// The laser last read on the machine, also with the machine off; `None`
-    /// when it was never connected with one.
-    pub fn last_laser(&self) -> Option<crate::material_context::LaserModule> {
-        self.device.last_laser().known()
+    /// The laser on the machine, else the one ticked in My machine, else the
+    /// last one read; `None` when none of them says.
+    pub fn known_laser(&self) -> Option<crate::material_context::LaserModule> {
+        self.device.laser_choice().known().map(|(laser, _)| laser)
+    }
+
+    /// How [`Self::known_laser`] is known.
+    pub fn laser_source(&self) -> Option<crate::machine::LaserSource> {
+        self.device.laser_choice().known().map(|(_, source)| source)
     }
 
     /// The power of the connected laser module; 20 W before a connection and

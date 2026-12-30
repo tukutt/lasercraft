@@ -177,6 +177,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         | A::CompactLayout
         | A::WideLayout
         | A::ConnectDevice
+        | A::MyMachine
         | A::HomeDevice
         | A::MoveHead
         | A::MarkArea
@@ -307,9 +308,13 @@ impl Studio {
                 self.workspace == Workspace::Design && self.panels != Preset::Wide.layout()
             }
             A::ConnectDevice => self.selection_blocker().is_none(),
-            A::HomeDevice | A::MoveHead | A::MarkArea | A::Preview | A::Framing | A::Process => {
-                self.editor_activity_blocker(false).is_none()
-            }
+            A::MyMachine
+            | A::HomeDevice
+            | A::MoveHead
+            | A::MarkArea
+            | A::Preview
+            | A::Framing
+            | A::Process => self.editor_activity_blocker(false).is_none(),
             A::MaterialTest => self.composition_blocker().is_none(),
             A::SnapObjects | A::SnapGrid => !self.preference_busy,
             A::DisplayUnits => {
@@ -474,6 +479,7 @@ impl Studio {
             A::EditMenu => self.open_bar_menu(EditorMenu::BarEdit, window, cx),
             A::ShowMenuBar => self.open_bar_menu(EditorMenu::BarFile, window, cx),
             A::ConnectDevice => self.open_devices(window, cx),
+            A::MyMachine => self.open_my_machine(),
             A::MoveHead => self.toggle_jog_panel(),
             A::HomeDevice => self.begin_head_action(HeadAction::Home, cx),
             A::MarkArea => self.open_mark_area(cx),
@@ -639,6 +645,7 @@ impl Studio {
             (self.generator.is_some(), "generator"),
             (self.nesting.is_some(), "nesting"),
             (self.foreign_project_open(), "foreign_project"),
+            (self.my_machine.is_some(), "my_machine"),
             (self.recipe_form.is_some(), "recipe_form"),
             (self.trace_dialog.is_some(), "trace_image"),
             (self.crop_dialog.is_some(), "crop_image"),
