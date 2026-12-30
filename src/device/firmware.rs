@@ -601,6 +601,7 @@ impl DeviceService {
                 expected_identity: Some(expected),
                 mode: profile.mode,
                 detect_module: profile.detect_module,
+                last_laser: profile.last_laser,
             };
             let firmware = state
                 .firmware

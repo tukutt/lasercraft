@@ -107,11 +107,11 @@ impl Studio {
         })
         .detach();
     }
-    /// The configured machine's module, else the one the design already uses.
+    /// The laser last read on the machine, else the one the design already uses.
     fn material_module(&self) -> lasercraft::material_context::LaserModule {
         use lasercraft::material_context::{LaserModule, ProfileOrigin, VectorOperation};
-        if self.handle.device().connection.configured {
-            return self.handle.laser_module();
+        if let Some(laser) = self.handle.last_laser() {
+            return laser;
         }
         self.document
             .material_contexts
@@ -133,19 +133,40 @@ impl Studio {
             })
             .unwrap_or_default()
     }
-    /// States which laser module the settings are for. The machine decides it.
-    fn material_module_note(&self) -> Div {
+    /// States which laser the settings are for, and how it is known.
+    pub(super) fn material_module_text(&self) -> String {
         let code = self.material.module.code();
-        let configured = self.handle.device().connection.configured;
+        let connection = &self.handle.device().connection;
+        if self.handle.last_laser().is_none() {
+            return if connection.configured {
+                t!(
+                    "Settings for the {code} W laser. Lasercraft does not know which laser your machine has yet: connect it once with its laser fitted.",
+                    code = code
+                )
+            } else {
+                t!(
+                    "Settings for the {code} W laser. Connect your machine to use the settings of its laser.",
+                    code = code
+                )
+            };
+        }
+        let fitted = connection.state == lasercraft::device::ConnectionState::Connected
+            && connection.module.is_some_and(|module| module.is_laser());
+        if fitted {
+            t!("Settings for your {code} W laser.", code = code)
+        } else {
+            t!(
+                "Settings for your {code} W laser, seen the last time your machine was connected with its laser.",
+                code = code
+            )
+        }
+    }
+    fn material_module_note(&self) -> Div {
         div()
             .debug_selector(|| "material-module".into())
             .text_size(px(12.))
             .text_color(rgb(palette().text_muted))
-            .child(if configured {
-                t!("Settings for your {code} W laser.", code = code)
-            } else {
-                t!("Settings for the {code} W laser. Connect your machine to use the settings of its laser.", code = code)
-            })
+            .child(self.material_module_text())
     }
     pub(super) fn material_origin_current(&self) -> bool {
         self.material.origin.as_ref().is_some_and(|o| {

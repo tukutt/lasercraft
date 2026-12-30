@@ -249,8 +249,20 @@ pub(crate) struct TrustedDevice {
     pub leaf_sha256: String,
     pub timezone: String,
     pub expected_identity: crate::identity::ExpectedIdentity,
+    /// Whether the laser power above was read on this machine. Without it, 20 W
+    /// is only the default: records from before this field held 20 W after
+    /// every connection made without a laser.
+    #[serde(default)]
+    pub laser_seen: bool,
 }
 impl TrustedDevice {
+    /// The laser last read on this machine. A power other than the default was
+    /// read, whatever the age of the record.
+    pub(crate) fn last_laser(&self) -> Option<crate::material_context::LaserModule> {
+        let power = self.expected_identity.laser_power;
+        (self.laser_seen || power != crate::device::M1_ULTRA_20W.laser_power_w)
+            .then(|| crate::material_context::LaserModule::from_power_w(power))
+    }
     pub(crate) fn setup(&self) -> crate::device::GuestProfileSetup {
         crate::device::GuestProfileSetup {
             ip: self.address.ip(),
@@ -301,17 +313,24 @@ fn read_trusted_devices(connection: &Connection) -> Result<TrustedDevices, Stora
     profiles.validate()?;
     Ok(profiles)
 }
-pub(crate) fn save_trusted_device(path: &Path, profile: TrustedDevice) -> Result<(), StorageError> {
+/// Remember an admitted machine. One connected without a laser keeps the laser
+/// already remembered for it.
+pub(crate) fn save_trusted_device(
+    path: &Path,
+    mut profile: TrustedDevice,
+) -> Result<(), StorageError> {
     let mut connection = open(path)?;
     let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let mut stored = read_trusted_devices(&tx)?;
-    if let Some(old) = stored
-        .profiles
-        .iter()
-        .find(|old| old.address == profile.address)
-        && old.leaf_sha256 != profile.leaf_sha256
-    {
+    let old = (stored.profiles.iter()).find(|old| old.address == profile.address);
+    if old.is_some_and(|old| old.leaf_sha256 != profile.leaf_sha256) {
         return Err("Remembered device certificate changed".into());
+    }
+    if profile.expected_identity.laser_power == crate::identity::NO_LASER_W {
+        (profile.expected_identity.laser_power, profile.laser_seen) = old
+            .map_or((crate::device::M1_ULTRA_20W.laser_power_w, false), |old| {
+                (old.expected_identity.laser_power, old.laser_seen)
+            });
     }
     stored.profiles.retain(|old| old.address != profile.address);
     if stored.profiles.len() >= 16 {
@@ -1291,7 +1310,47 @@ mod trusted_device_tests {
                 laser_power: 20.0,
                 firmware: Some("1.0".into()),
             },
+            laser_seen: true,
         }
+    }
+
+    /// A connection without a laser keeps the last one, one with a laser
+    /// replaces it, and the 20 W of an older record is not taken for a reading.
+    #[test]
+    fn the_last_laser_survives_connections_without_one() {
+        use crate::material_context::LaserModule::{W10, W20};
+        let directory =
+            PathBuf::from("target").join(format!("trusted-laser-{}", rand::random::<u64>()));
+        let path = directory.join("library.sqlite3");
+        let saved = |power: f64| {
+            let mut device = profile();
+            device.expected_identity.laser_power = power;
+            device.laser_seen = power != crate::identity::NO_LASER_W;
+            save_trusted_device(&path, device).unwrap();
+            trusted_devices(&path).unwrap().profiles[0].last_laser()
+        };
+        assert_eq!(saved(0.), None, "never seen with a laser");
+        for (power, laser) in [(10., W10), (0., W10), (20., W20), (0., W20), (10., W10)] {
+            assert_eq!(saved(power), Some(laser));
+        }
+        for (power, laser) in [(20., None), (10., Some(W10))] {
+            let mut old = serde_json::to_value(profile()).unwrap();
+            old.as_object_mut().unwrap().remove("laser_seen");
+            old["expected_identity"]["laser_power"] = serde_json::json!(power);
+            let old = serde_json::to_vec(&serde_json::json!({"profiles":[old]})).unwrap();
+            open(&path)
+                .unwrap()
+                .execute(
+                    "UPDATE settings SET value=?1 WHERE key='trusted_devices_v1'",
+                    [old],
+                )
+                .unwrap();
+            let read = trusted_devices(&path).unwrap().profiles[0].last_laser();
+            assert_eq!(read, laser);
+            assert_eq!(saved(0.), laser, "still not taken for a reading");
+        }
+        assert_eq!(saved(20.), Some(W20), "read, so known from now on");
+        std::fs::remove_dir_all(directory).unwrap();
     }
     #[test]
     fn trusted_device_storage_roundtrip_and_pin_continuity() {

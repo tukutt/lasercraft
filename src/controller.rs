@@ -633,7 +633,7 @@ pub struct Controller {
     recipes: recipes::SharedRecipes,
     layer_defaults: layer_defaults::SharedLayerDefaults,
     /// The machine's laser module, which colour defaults depend on.
-    laser_module: crate::machine::FittedModule,
+    laser_module: crate::machine::LastLaser,
     fonts: Arc<FontRegistry>,
     document: Arc<Document>,
     vector: Option<VectorDraft>,
@@ -7094,13 +7094,13 @@ impl Controller {
         })
     }
     /// Open a Bambu Suite `.lac` project as this project, with its power and
-    /// speed when they suit the laser fitted; returns notes on what was skipped.
+    /// speed when they suit the machine's laser; returns notes on what was skipped.
     pub fn open_lac_project(
         &mut self,
         bytes: &[u8],
         name: Option<&str>,
     ) -> Result<ImportReport, crate::project::ProjectError> {
-        let import = crate::lac_import::import_lac(bytes, name, self.laser_module())
+        let import = crate::lac_import::import_lac(bytes, name, self.laser_module.known())
             .map_err(sheets::project_error)?;
         import.design.validate().map_err(sheets::project_error)?;
         self.install_design(import.design);

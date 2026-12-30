@@ -15,6 +15,7 @@ fn profile() -> PrivateIdentityProfile {
         expected_identity: None,
         mode: ProfileMode::Private,
         detect_module: false,
+        last_laser: None,
     }
 }
 
@@ -4829,7 +4830,7 @@ fn enrolled_module_is_detected() {
     for power in [20.0, 10.0] {
         let owner = crate::device::DeviceOwner::new(None);
         let device = owner.client();
-        device.configure_enrolled(guest_setup(), 0).unwrap();
+        device.configure_enrolled(guest_setup(), None, 0).unwrap();
         let _receiver = admit_network_simulator_for_test(
             &device,
             PublicIdentity {
@@ -4839,8 +4840,8 @@ fn enrolled_module_is_detected() {
         );
         assert_eq!(device.module_power_w(), power);
         assert_eq!(
-            device.fitted_module().get(),
-            crate::material_context::LaserModule::from_power_w(power)
+            device.last_laser().known(),
+            Some(crate::material_context::LaserModule::from_power_w(power))
         );
         device.owner_stopped(37);
     }

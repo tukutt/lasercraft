@@ -190,18 +190,25 @@ impl Studio {
             body = body.child(section("Place on the bed", None, lines));
         }
         if machine.settings_left {
-            let about = match &machine.laser {
-                Some(laser) => t!(
+            // A laser learned since the file was opened may be the file's own.
+            let other = (self.handle.last_laser().map(|own| own.code()))
+                .filter(|own| machine.laser != Some(format!("{own} W laser")));
+            let about = match (&machine.laser, other) {
+                (Some(laser), Some(power)) => t!(
                     "They were chosen for a {laser}, and yours is {power} W: they were not imported.",
                     laser = laser,
-                    power = self.handle.laser_module().code()
+                    power = power
                 ),
-                None => tr("The file does not say which laser they were chosen for: they were not imported.")
+                (Some(laser), None) => t!(
+                    "They were chosen for a {laser}. Lasercraft did not know which laser you have when it opened this file: they were not imported.",
+                    laser = laser
+                ),
+                (None, _) => tr("The file does not say which laser they were chosen for: they were not imported.")
                     .to_owned(),
             };
             let lines = [
                 "Every operation starts at 1 % power. Choose your material or your own settings, and test them on scrap first.",
-                "If your machine was not connected yet, connect it and open the file again: Lasercraft then knows which laser is fitted.",
+                "If your machine was never connected with its laser, connect it and open the file again: Lasercraft then knows which laser you have.",
             ];
             body = body.child(section(
                 "Power and speed to choose",

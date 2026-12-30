@@ -23,6 +23,7 @@ use crate::identity::{
 };
 use crate::job_archive::LaserPlace;
 use crate::machine::{Capabilities, Machine};
+use crate::material_context::LaserModule;
 use crate::parity::Credentials;
 use crate::placement_evidence::{
     MAX_OBSERVATION_AGE_MS, PlacementObservationSummary, ReviewedInstalledHead,
@@ -93,6 +94,10 @@ pub struct PrivateIdentityProfile {
     /// requiring the expected one: discovery does not report the module.
     #[serde(skip)]
     detect_module: bool,
+    /// The laser last read on this machine, kept while another module is on
+    /// the head. It chooses the settings proposed and admits nothing.
+    #[serde(skip)]
+    last_laser: Option<LaserModule>,
 }
 
 /// Explicit local setup input; Debug omits endpoint, pin and identity values.
@@ -118,16 +123,20 @@ impl std::fmt::Debug for GuestProfileSetup {
 impl GuestProfileSetup {
     /// Whether this is a valid remembered device, with any supported module.
     pub(crate) fn validate_enrolled(self) -> Result<(), DeviceError> {
-        self.into_enrolled_profile().map(|_| ())
+        self.into_enrolled_profile(None).map(|_| ())
     }
     /// An explicit guest: the fully supported 20 W module only.
     fn into_profile(self) -> Result<PrivateIdentityProfile, DeviceError> {
         self.into_profile_with(&[M1_ULTRA_20W.laser_power_w])
     }
     /// A discovered device: its module is read from the device at connection.
-    fn into_enrolled_profile(self) -> Result<PrivateIdentityProfile, DeviceError> {
+    fn into_enrolled_profile(
+        self,
+        last_laser: Option<LaserModule>,
+    ) -> Result<PrivateIdentityProfile, DeviceError> {
         let mut profile = self.into_profile_with(&SUPPORTED_MODULES_W)?;
         profile.detect_module = true;
+        profile.last_laser = last_laser;
         Ok(profile)
     }
     fn into_profile_with(self, modules_w: &[f64]) -> Result<PrivateIdentityProfile, DeviceError> {
@@ -142,6 +151,9 @@ impl GuestProfileSetup {
         {
             return Err(Refused("invalid_guest_profile"));
         }
+        let last_laser = Some(LaserModule::from_power_w(
+            self.expected_identity.laser_power,
+        ));
         let profile = PrivateIdentityProfile {
             ip: self.ip,
             port: self.port,
@@ -154,6 +166,7 @@ impl GuestProfileSetup {
             expected_identity: Some(self.expected_identity),
             mode: ProfileMode::Guest,
             detect_module: false,
+            last_laser,
         };
         profile
             .validate()
@@ -203,6 +216,11 @@ impl PrivateIdentityProfile {
         module: Option<HeadModule>,
     ) -> Result<Self, PublicFailure> {
         let mut profile = self.clone();
+        if module.is_none_or(HeadModule::is_laser)
+            && let Some(power) = observed.laser_power.filter(|power| supports_module(*power))
+        {
+            profile.last_laser = Some(LaserModule::from_power_w(power));
+        }
         if let Some(expected) = profile
             .expected_identity
             .as_mut()
@@ -1194,7 +1212,7 @@ struct DevicePublisher {
     tx: tokio::sync::watch::Sender<Arc<DeviceSnapshot>>,
     work: std::sync::Weak<owner_work::OwnerWork>,
     dirty: AtomicBool,
-    laser_module: crate::machine::FittedModule,
+    last_laser: crate::machine::LastLaser,
 }
 
 impl DevicePublisher {
@@ -1224,18 +1242,14 @@ impl DevicePublisher {
             tx: tokio::sync::watch::Sender::new(Arc::new(snapshot)),
             work,
             dirty: AtomicBool::new(false),
-            laser_module: Default::default(),
+            last_laser: Default::default(),
         }
     }
     /// State is locked: publishes a new snapshot if anything in it changed.
     fn publish(&self, state: &State, synthetic_loopback: Option<SyntheticLoopbackCapability>) {
         self.dirty.store(false, Ordering::Release);
-        // Without a laser the recipes stay those of the last one.
-        let power = DeviceService::module_power_in(state);
-        if power != NO_LASER_W {
-            self.laser_module
-                .set(crate::material_context::LaserModule::from_power_w(power));
-        }
+        self.last_laser
+            .set((state.profile.as_ref()).and_then(|profile| profile.last_laser));
         let pending = self.work.upgrade().and_then(|work| work.pending_kind());
         let mut next = DeviceSnapshot {
             sequence: 0,
@@ -1718,9 +1732,9 @@ impl DeviceService {
             .and_then(|profile| profile.expected_identity.as_ref())
             .map_or(M1_ULTRA_20W.laser_power_w, |identity| identity.laser_power)
     }
-    /// The module, kept up to date for readers that can't take the lock.
-    pub fn fitted_module(&self) -> crate::machine::FittedModule {
-        self.publisher.laser_module.clone()
+    /// The last laser, kept up to date for readers that can't take the lock.
+    pub fn last_laser(&self) -> crate::machine::LastLaser {
+        self.publisher.last_laser.clone()
     }
     pub fn simulator_authorized(&self) -> bool {
         Self::simulator_authorized_in(&self.lock_state(), self.synthetic_loopback)
@@ -1784,7 +1798,11 @@ impl DeviceService {
         let stored = crate::application_storage::trusted_devices(&database)?;
         if let Some(profile) = stored.profiles.first() {
             let configured = self
-                .configure_enrolled(profile.setup(), self.connection_snapshot().epoch)
+                .configure_enrolled(
+                    profile.setup(),
+                    profile.last_laser(),
+                    self.connection_snapshot().epoch,
+                )
                 .map_err(anyhow::Error::msg)?;
             self.connect_expected(configured.epoch)
                 .map_err(anyhow::Error::msg)?;
@@ -3828,13 +3846,19 @@ impl DeviceService {
 
     /// Install a discovered or remembered device. Its laser module is read
     /// from the device at connection, so swapping the module needs no new
-    /// enrollment; model, firmware and certificate stay pinned.
+    /// enrollment; model, firmware and certificate stay pinned. `last_laser`
+    /// is the one last read on it, if any.
     pub(crate) fn configure_enrolled(
         &self,
         setup: GuestProfileSetup,
+        last_laser: Option<LaserModule>,
         expected_epoch: u64,
     ) -> Result<ConnectionSnapshot, DeviceError> {
-        self.configure_guest_inner(setup.into_enrolled_profile()?, expected_epoch, None)
+        self.configure_guest_inner(
+            setup.into_enrolled_profile(last_laser)?,
+            expected_epoch,
+            None,
+        )
     }
 
     /// Reconnect a selected endpoint without replacing its configured certificate pin.
@@ -3900,7 +3924,8 @@ impl DeviceService {
                 .map_err(|_| Refused("trusted_device_storage_failed"))?;
             if let Some(profile) = stored.profiles.iter().find(|p| p.address == address) {
                 admit()?;
-                let configured = self.configure_enrolled(profile.setup(), expected_epoch)?;
+                let configured =
+                    self.configure_enrolled(profile.setup(), profile.last_laser(), expected_epoch)?;
                 admit()?;
                 self.connect_expected(configured.epoch).map(Some)
             } else {
@@ -4387,16 +4412,12 @@ impl DeviceService {
                         .as_ref()
                         .filter(|p| p.mode == ProfileMode::Guest)
                         .and_then(|p| {
-                            p.expected_identity.clone().map(|mut expected_identity| {
-                                // The module is read again at every connection;
-                                // a remembered machine keeps a laser's power.
-                                if expected_identity.laser_power == NO_LASER_W {
-                                    expected_identity.laser_power = M1_ULTRA_20W.laser_power_w;
-                                }
+                            p.expected_identity.clone().map(|expected_identity| {
                                 crate::application_storage::TrustedDevice {
                                     address: SocketAddr::new(p.ip, p.port),
                                     leaf_sha256: p.leaf_sha256.clone(),
                                     timezone: p.timezone.clone(),
+                                    laser_seen: expected_identity.laser_power != NO_LASER_W,
                                     expected_identity,
                                 }
                             })

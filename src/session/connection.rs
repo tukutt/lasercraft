@@ -72,10 +72,16 @@ impl SessionHandle {
         self.device.address()
     }
 
-    /// The laser module recipes are chosen for: the fitted one, or the last one
-    /// while another module is on the head.
+    /// The laser recipes are chosen for: the last one read on the machine, 20 W
+    /// until then.
     pub fn laser_module(&self) -> crate::material_context::LaserModule {
-        self.device.fitted_module().get()
+        self.device.last_laser().or_default()
+    }
+
+    /// The laser last read on the machine, also with the machine off; `None`
+    /// when it was never connected with one.
+    pub fn last_laser(&self) -> Option<crate::material_context::LaserModule> {
+        self.device.last_laser().known()
     }
 
     /// The power of the connected laser module; 20 W before a connection and
@@ -240,6 +246,8 @@ impl SessionHandle {
                     )
                 })
                 .map_err(failure)?;
+            // The module is not known before the connection: the power only
+            // fills the setup, and no laser is remembered until one is read.
             let machine = self.device.capabilities();
             let configured = ticket
                 .stage(|| {
@@ -255,6 +263,7 @@ impl SessionHandle {
                                 firmware: Some(candidate.firmware),
                             },
                         },
+                        None,
                         args.expected_connection_epoch,
                     )
                 })

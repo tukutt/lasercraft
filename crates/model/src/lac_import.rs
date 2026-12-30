@@ -337,11 +337,12 @@ fn made_for(printer: &str) -> (&str, Option<f64>) {
 }
 
 /// Open a project, made for another machine. Its power and speed are only used
-/// when that machine's laser is as powerful as `laser`.
+/// when that machine's laser is as powerful as `laser`, the owner's, and left
+/// behind when that one is not known.
 pub fn import_lac(
     bytes: &[u8],
     name: Option<&str>,
-    laser: LaserModule,
+    laser: Option<LaserModule>,
 ) -> Result<LacImport, DesignError> {
     let mut archive = Archive::open(bytes)?;
     let model: Model = archive.json("2D/2dmodel.json", MAX_MODEL_BYTES)?;
@@ -351,7 +352,8 @@ pub fn import_lac(
         .unwrap_or("")
         .trim();
     let (machine_name, power_w) = made_for(printer);
-    let same_power = power_w.is_some() && power_w == laser.code().parse().ok();
+    let same_power =
+        power_w.is_some() && power_w == laser.and_then(|laser| laser.code().parse().ok());
     let mut machine = OtherMachine {
         name: plain(Some(machine_name), 40),
         known: true,
@@ -1333,10 +1335,10 @@ mod tests {
     use serde_json::json;
 
     fn opened(laser: LaserModule) -> LacImport {
-        import_lac(&sample_lac(), Some("Shelf"), laser).unwrap()
+        import_lac(&sample_lac(), Some("Shelf"), Some(laser)).unwrap()
     }
     fn edited(edit: impl Fn(&str, &mut Value)) -> LacImport {
-        import_lac(&sample_lac_with(edit), None, LaserModule::W10).unwrap()
+        import_lac(&sample_lac_with(edit), None, Some(LaserModule::W10)).unwrap()
     }
     fn noted(import: &LacImport, text: &str) -> bool {
         import.notes.iter().any(|note| note.contains(text))
@@ -1455,6 +1457,7 @@ mod tests {
     fn a_laser_of_another_power_gets_none_of_the_files_settings() {
         for import in [
             opened(LaserModule::W20),
+            import_lac(&sample_lac(), None, None).unwrap(),
             edited(|key, json| {
                 if key == "plates" {
                     json["project_settings"] = json!({"machine_settings_name": "Bambu Lab R1"});
@@ -1674,7 +1677,7 @@ mod tests {
 
     #[test]
     fn damaged_and_hostile_files_are_refused() {
-        let refused = |bytes: &[u8]| import_lac(bytes, None, LaserModule::W10).err();
+        let refused = |bytes: &[u8]| import_lac(bytes, None, Some(LaserModule::W10)).err();
         assert_eq!(refused(b"not a zip"), Some(not_lac()));
         let whole = sample_lac();
         assert!(refused(&whole[..whole.len() / 2]).is_some());
@@ -1727,7 +1730,7 @@ mod tests {
         }
         let bytes = zip.finish().unwrap().into_inner();
         assert!(bytes.len() < 1 << 20);
-        let error = import_lac(&bytes, None, LaserModule::W10).err();
+        let error = import_lac(&bytes, None, Some(LaserModule::W10)).err();
         assert_eq!(error, Some(DesignError::ResourceLimit));
     }
 

@@ -33,7 +33,7 @@ A line that does not agree with its path is left out and counted.
 
 - One sheet per plate, named after its number and material. A plate past the edge of the bed is moved as one block when it fits, otherwise left as it is and named. Nothing is ever scaled.
 - Line cutting becomes Cut, line engraving Score, filled engraving Engrave and picture engraving Image. Any other process leaves the object's output off. The layer that cuts runs last.
-- **Power, speed, passes and line spacing are used only when the file's laser has the power of the one fitted**, and the app then lists them as settings to test again. Otherwise every operation starts at Lasercraft's defaults, and tabs are left uncut.
+- **Power, speed, passes and line spacing are used only when the file's laser has the power of the one last read on the machine**, whether it is connected or not, and the app then lists them as settings to test again. Otherwise, and while no laser was ever read on it, every operation starts at Lasercraft's defaults, and tabs are left uncut.
 - Tabs are placed by hand tabs with the author's size and power. The cut then has the tab placement **By hand only**, so that outlines without tabs get none. Size and power belong to a sheet's cuts together: when they differ, the largest size and the lowest power are used, with a note about the size. Tabs on lines that do not close cannot be held and are counted, sheet by sheet.
 - Brightness and contrast are brought as close as Lasercraft's own allow. A negative brightness multiplies the tones there and lowers them all alike here.
 - Points left among the lines, shorter than a job can hold, are dropped. A picture in which nothing burns is skipped and named.

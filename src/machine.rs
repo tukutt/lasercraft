@@ -89,23 +89,22 @@ pub trait Machine {
     ) -> Result<DeviceSettingsSnapshot, DeviceError>;
 }
 
-/// The laser module of the configured machine, readable without its lock. It
-/// is 20 W until a machine says otherwise, as for materials.
+/// The laser last read on the configured machine, readable without its lock.
+/// It only chooses which settings are proposed: every job reads the module
+/// from the machine again.
 #[derive(Clone, Debug, Default)]
-pub struct FittedModule(Arc<std::sync::atomic::AtomicBool>);
+pub struct LastLaser(Arc<parking_lot::RwLock<Option<LaserModule>>>);
 
-impl FittedModule {
-    pub fn get(&self) -> LaserModule {
-        if self.0.load(std::sync::atomic::Ordering::Acquire) {
-            LaserModule::W10
-        } else {
-            LaserModule::W20
-        }
+impl LastLaser {
+    /// `None` until a laser was read on this machine.
+    pub fn known(&self) -> Option<LaserModule> {
+        *self.0.read()
     }
-    pub(crate) fn set(&self, module: LaserModule) {
-        self.0.store(
-            module == LaserModule::W10,
-            std::sync::atomic::Ordering::Release,
-        );
+    /// The laser settings are proposed for: 20 W until one is known.
+    pub fn or_default(&self) -> LaserModule {
+        self.known().unwrap_or_default()
+    }
+    pub(crate) fn set(&self, laser: Option<LaserModule>) {
+        *self.0.write() = laser;
     }
 }
