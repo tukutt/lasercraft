@@ -87,6 +87,17 @@ enum Command {
     },
 }
 
+/// What the inkjet module may do when the head is about to move.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InkjetMay {
+    Nothing,
+    Home {
+        /// A person confirmed it.
+        bed_is_clear: bool,
+    },
+    Test,
+}
+
 impl Command {
     fn motion(stage: &'static str, xy: (f64, f64)) -> Result<Self, RetainedError> {
         if !in_bed(xy) {
@@ -794,8 +805,11 @@ impl RetainedInstructionSession {
         result.map(|_| ())
     }
 
+    /// `bed_is_clear` is a person's word, without which Home is refused with
+    /// the inkjet module: nobody knows how high it carries the print head.
     pub fn run_vendor_home(
         &mut self,
+        bed_is_clear: bool,
         revoked: &AtomicBool,
         mut send: impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
         mut stage: impl FnMut(AutomaticDistancePhase),
@@ -803,8 +817,9 @@ impl RetainedInstructionSession {
         diagnostics: &mut DistanceDiagnostics,
     ) -> Result<DistanceRunOutcome, RetainedError> {
         stage(AutomaticDistancePhase::Inspecting);
+        let inkjet = InkjetMay::Home { bed_is_clear };
         if let Some(refusal) =
-            self.vendor_motion_guards("home", false, revoked, &mut send, diagnostics)?
+            self.vendor_motion_guards("home", inkjet, revoked, &mut send, diagnostics)?
         {
             return Ok(outcome(refusal, None, None, true, false));
         }
@@ -875,11 +890,11 @@ impl RetainedInstructionSession {
 
     /// Idle, safety key, cover, support, head and homing guards that precede
     /// any commanded head motion. A refusal names the first failing guard.
-    /// The inkjet module may only move for its own test, `ink_test`.
+    /// The inkjet module may only move for what `inkjet` says.
     fn vendor_motion_guards(
         &mut self,
         prefix: &str,
-        ink_test: bool,
+        inkjet: InkjetMay,
         revoked: &AtomicBool,
         send: &mut impl FnMut(&mut Self, &str, Vec<u8>, Instant) -> Result<(), RetainedError>,
         diagnostics: &mut DistanceDiagnostics,
@@ -911,13 +926,20 @@ impl RetainedInstructionSession {
         if let Some(refusal) = unusable_head(&head)? {
             return Ok(Some(refusal));
         }
-        if ink_test {
+        let fitted = fitted_module(&head)? == HeadModule::Inkjet;
+        let homing = matches!(inkjet, InkjetMay::Home { .. }) && fitted;
+        if homing && inkjet != (InkjetMay::Home { bed_is_clear: true }) {
+            return Ok(Some("inkjet_since_connection"));
+        }
+        if inkjet == InkjetMay::Test || homing {
             if let Some(refusal) = inkjet_head(&head)? {
                 return Ok(Some(refusal));
             }
-            let cable = read(self, Command::InkjetCable, "cable")?;
-            if let Some(refusal) = inkjet_cable(&cable)? {
-                return Ok(Some(refusal));
+            if inkjet == InkjetMay::Test {
+                let cable = read(self, Command::InkjetCable, "cable")?;
+                if let Some(refusal) = inkjet_cable(&cable)? {
+                    return Ok(Some(refusal));
+                }
             }
         } else if !motion_head(&head)? {
             return Ok(Some("head_incompatible"));
@@ -943,7 +965,7 @@ impl RetainedInstructionSession {
     ) -> Result<DistanceRunOutcome, RetainedError> {
         stage(AutomaticDistancePhase::Inspecting);
         if let Some(refusal) =
-            self.vendor_motion_guards("jog", false, revoked, &mut send, diagnostics)?
+            self.vendor_motion_guards("jog", InkjetMay::Nothing, revoked, &mut send, diagnostics)?
         {
             return Ok(outcome(refusal, None, None, true, false));
         }
@@ -1027,7 +1049,7 @@ impl RetainedInstructionSession {
     ) -> Result<DistanceRunOutcome, RetainedError> {
         stage(AutomaticDistancePhase::Inspecting);
         if let Some(refusal) =
-            self.vendor_motion_guards("ink_test", true, revoked, &mut send, diagnostics)?
+            self.vendor_motion_guards("ink_test", InkjetMay::Test, revoked, &mut send, diagnostics)?
         {
             return Ok(outcome(refusal, None, None, true, false));
         }
@@ -1658,7 +1680,8 @@ impl RetainedInstructionSession {
             if let Some(refusal) = inkjet_head(&head)? {
                 return Ok(outcome(refusal, None, None, true, false));
             }
-            // Home is refused with this module, so there is no way on from here.
+            // With this module a person clears the bed before Home, so it is
+            // never part of a measurement.
             if interrupted {
                 return Ok(outcome("inkjet_needs_home", None, None, true, false));
             }
@@ -1676,8 +1699,14 @@ impl RetainedInstructionSession {
             return Ok(outcome("head_incompatible", None, None, true, false));
         }
         if interrupted {
-            let homed =
-                self.run_vendor_home(revoked, &mut send, &mut stage, |_| Ok(()), diagnostics)?;
+            let homed = self.run_vendor_home(
+                false,
+                revoked,
+                &mut send,
+                &mut stage,
+                |_| Ok(()),
+                diagnostics,
+            )?;
             if homed.error.is_some() {
                 return Ok(homed);
             }
@@ -1707,7 +1736,9 @@ impl RetainedInstructionSession {
         let (over, start_matters) = match measure {
             MeasureAt::Head => (original, true),
             MeasureAt::PictureCentre { x_mm, y_mm } => ((x_mm, y_mm), false),
-            MeasureAt::TestPapers => return Err(failure(StageFailure::InvalidConfiguration)),
+            MeasureAt::TestPapers | MeasureAt::ClearedBed => {
+                return Err(failure(StageFailure::InvalidConfiguration));
+            }
         };
         if start_matters && original.0 > BED_MAX_MM + START_TOLERANCE_MM {
             // Where a print or an ink test leaves the head.
@@ -1759,7 +1790,9 @@ impl RetainedInstructionSession {
         }
         let corrected = |raw| match measure {
             MeasureAt::Head => corrected_distance(raw),
-            MeasureAt::PictureCentre { .. } | MeasureAt::TestPapers => inkjet_distance(raw),
+            MeasureAt::PictureCentre { .. } | MeasureAt::TestPapers | MeasureAt::ClearedBed => {
+                inkjet_distance(raw)
+            }
         };
         // Source 4/7 may launch a non-awaited inverse move. The retained owner
         // cannot prove the touch position after a failure, so no recovery is sent.

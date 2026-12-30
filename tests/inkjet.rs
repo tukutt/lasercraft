@@ -400,21 +400,126 @@ fn the_riser_moves_the_test_papers_and_must_not_change_after_preparing() {
     assert!(program.contains("G0X318.000Y236.000F14400"), "{program}");
 }
 
+impl Bench {
+    /// Home or a jog step, with `more` arguments; its error, `null` at its end.
+    fn motion(&self, action: &str, more: Value) -> Result<Value, (String, String)> {
+        let mut arguments = more;
+        arguments["expected_preparation_revision"] = self.distance()["revision"].clone();
+        arguments["expected_connection_epoch"] = json!(self.h.device_connection_snapshot().epoch);
+        self.act(action, arguments)?;
+        wait(action, || {
+            // The simulator homes on its own clock.
+            operator(self.port, json!({"action":"advance","ms":500}));
+            matches!(
+                self.distance()["attempt"]["phase"].as_str(),
+                Some("complete" | "failed")
+            )
+        });
+        idle(&self.h);
+        Ok(self.distance()["attempt"]["error"].clone())
+    }
+    fn home(&self) -> Value {
+        self.motion("home_device", json!({"bed_is_clear":true}))
+            .unwrap()
+    }
+    fn homing_interrupted(&self) -> Value {
+        self.machine()["startup_homing"]["interrupted"].clone()
+    }
+}
+
 #[test]
-fn home_and_moves_stay_refused_with_the_module() {
+fn home_needs_a_persons_word_and_a_sound_module_and_moves_stay_refused() {
     let bench = Bench::new("inkjet-moves");
-    let revision = bench.distance()["revision"].clone();
-    let epoch = bench.h.device_connection_snapshot().epoch;
-    bench.edit(
-        "home_device",
-        json!({"expected_preparation_revision":revision,"expected_connection_epoch":epoch}),
-    );
+    for unconfirmed in [json!({}), json!({"bed_is_clear":false})] {
+        let (code, text) = bench.motion("home_device", unconfirmed).unwrap_err();
+        assert_eq!(code, "bed_not_confirmed");
+        assert!(
+            text.contains("clear the bed") && text.contains("cap"),
+            "{text}"
+        );
+    }
+    for (lock, error, code) in [(0, 0, "inkjet_not_locked"), (1, 5, "inkjet_fault")] {
+        bench.fit(31, lock, error);
+        assert_eq!(bench.home(), code);
+    }
+    // Taken out, or changed for one nobody knows, since the connection.
+    for (driving, code) in [(0, "no_module"), (99, "unknown_module")] {
+        bench.fit(driving, 1, 0);
+        assert_eq!(bench.home(), code);
+    }
+    bench.fit(31, 1, 0);
+    let support = |lid: bool, plate: bool| {
+        operator(
+            bench.port,
+            json!({"action":"process_accessories","gap_closed":lid,"drawer_closed":plate,"heighten_present":false,"heighten_door_closed":false,"smoking_fan_present":true}),
+        );
+    };
+    support(false, true);
+    assert_eq!(bench.home(), "gap_unavailable");
+    support(true, false);
+    assert_eq!(bench.home(), "support_unavailable");
+    support(true, true);
+    let step = json!({"dx_mm":1.0,"dy_mm":0.0});
+    let jogged = bench.motion("jog_device", step).unwrap();
+    assert_eq!(jogged, "head_incompatible");
+    let stands = || bench.machine()["position_mm"].clone();
+    assert_eq!(stands(), json!({"X":10.0,"Y":20.0}));
+
+    assert_eq!(bench.home(), Value::Null);
+    assert_eq!(stands(), json!({"X":0.0,"Y":0.0}));
+    // The cap was taken off for it.
+    assert_eq!(bench.cap(), "put_back");
+}
+
+#[test]
+fn a_module_put_in_since_the_connection_does_not_home_without_a_word() {
+    let bench = Bench::new("inkjet-swapped");
+    bench.fit(29, 1, 0);
+    bench.reconnect();
+    bench.fit(31, 1, 0);
+    let refused = bench.motion("home_device", json!({})).unwrap();
+    assert_eq!(refused, "inkjet_since_connection");
+    assert_eq!(bench.machine()["position_mm"], json!({"X":10.0,"Y":20.0}));
+}
+
+#[test]
+fn after_an_interrupted_homing_home_opens_the_way_and_starts_nothing() {
+    let bench = Bench::new("inkjet-interrupted");
+    bench.draw(&["inkjet"]);
+    let interrupt = || {
+        operator(
+            bench.port,
+            json!({"action":"startup_homing","interrupted":true,"active":false}),
+        );
+    };
+    interrupt();
+    assert_eq!(bench.ink_test(), "inkjet_needs_home");
+    assert_eq!(bench.measure()["attempt"]["error"], "inkjet_needs_home");
+    // Neither of them homed by itself.
+    assert_eq!(bench.homing_interrupted(), true);
+    assert_eq!(bench.machine()["position_mm"], json!({"X":10.0,"Y":20.0}));
+
+    assert_eq!(bench.home(), Value::Null);
+    assert_eq!(bench.homing_interrupted(), false);
+    assert_eq!(bench.machine()["ink_tests"], 0);
+    assert_eq!(bench.distance()["value_mm"], Value::Null);
+    assert_eq!(bench.ink_test(), Value::Null);
+    assert_eq!(bench.measure()["value_mm"], 12.0);
+
+    // The same for a print that was ready.
+    let ready = bench.prepare().unwrap();
+    bench.edit("confirm_cap_off", json!({}));
+    interrupt();
+    bench.send(&ready).unwrap();
     wait("refused", || {
-        bench.distance()["attempt"]["phase"] == "failed"
+        let upload = bench.edit("upload_status", json!({}));
+        upload.to_string().contains("homing_interrupted")
     });
-    assert_eq!(bench.distance()["attempt"]["error"], "head_incompatible");
-    let state = bench.machine();
-    assert_eq!(state["position_mm"], json!({"X":10.0,"Y":20.0}));
+    idle(&bench.h);
+    assert_eq!(bench.home(), Value::Null);
+    assert_eq!(bench.transfers(), 0);
+    assert_eq!(bench.measure()["value_mm"], 12.0);
+    bench.prepare_and_send();
 }
 
 impl Bench {

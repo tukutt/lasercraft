@@ -24,6 +24,10 @@ pub(super) enum InkTestStep {
     Look,
     /// One is not: how to clean, and again.
     Missing,
+    /// Home needs a clear bed and the cap off.
+    ClearBed,
+    Homing,
+    HomeDone,
     Failed(String),
 }
 
@@ -99,11 +103,7 @@ impl Studio {
     /// The ink test beside the machine, while its inkjet module is connected.
     /// The settings of a print layer can be on screen at the same time.
     pub(super) fn machine_ink_test(&self, cx: &mut Context<Self>) -> Option<Div> {
-        use lasercraft::{device::ConnectionState, identity::HeadModule};
-        let connection = &self.handle.device().connection;
-        (connection.state == ConnectionState::Connected
-            && connection.module == Some(HeadModule::Inkjet))
-        .then(|| {
+        self.inkjet_connected().then(|| {
             div()
                 .px(px(16.))
                 .py(px(8.))
@@ -112,20 +112,57 @@ impl Studio {
         })
     }
 
+    pub(super) fn inkjet_connected(&self) -> bool {
+        use lasercraft::{device::ConnectionState, identity::HeadModule};
+        let connection = &self.handle.device().connection;
+        connection.state == ConnectionState::Connected
+            && connection.module == Some(HeadModule::Inkjet)
+    }
+
     fn open_ink_test(&mut self) {
+        self.open_ink_window(InkTestStep::TakeCapOff);
+    }
+
+    pub(super) fn ask_before_home(&mut self) {
+        self.open_ink_window(InkTestStep::ClearBed);
+    }
+
+    fn open_ink_window(&mut self, step: InkTestStep) {
         match self.automatic_distance_blocker() {
             Some(reason) => self.message = Notice::info(reason),
-            None => self.ink_test = Some(InkTestStep::TakeCapOff),
+            None => self.ink_test = Some(step),
         }
     }
 
-    fn run_ink_test(&mut self, cx: &mut Context<Self>) {
+    /// Home, right where the ink test, Distance or a print was refused because
+    /// the machine's own homing was interrupted.
+    pub(super) fn home_offer(&self, id: &'static str, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        let refused = (self.automatic_distance.current.as_ref()).is_some_and(|current| {
+            current.attempt_phase.as_deref() == Some("failed")
+                && current.attempt_error.as_deref() == Some("inkjet_needs_home")
+        }) || self.upload.message == HOMING_REFUSED_TEXT;
+        (refused && self.inkjet_connected()).then(|| {
+            Self::cap_button(id, "Home the laser head", false).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.ask_before_home();
+                    cx.stop_propagation();
+                    cx.notify();
+                },
+            ))
+        })
+    }
+
+    fn run_ink_action(&mut self, action: HeadAction, cx: &mut Context<Self>) {
         if let Some(reason) = self.automatic_distance_blocker() {
             self.ink_test = Some(InkTestStep::Failed(reason.into()));
             return;
         }
-        self.ink_test = Some(InkTestStep::Running);
-        self.begin_head_action(HeadAction::InkTest, cx);
+        self.ink_test = Some(if action == HeadAction::InkTest {
+            InkTestStep::Running
+        } else {
+            InkTestStep::Homing
+        });
+        self.begin_head_action(action, cx);
         if self.automatic_distance.pending.is_none() {
             self.ink_test = Some(InkTestStep::Failed(self.message.text.clone()));
         }
@@ -137,15 +174,24 @@ impl Studio {
 
     /// Follow the running test to its question.
     pub(super) fn observe_ink_test(&mut self) {
-        if self.ink_test != Some(InkTestStep::Running) || self.automatic_distance.pending.is_some()
+        let homing = self.ink_test == Some(InkTestStep::Homing);
+        if !homing && self.ink_test != Some(InkTestStep::Running)
+            || self.automatic_distance.pending.is_some()
         {
             return;
         }
-        let Some(current) = (self.automatic_distance.current.as_ref()).filter(|v| v.ink_test)
+        let Some(current) = (self.automatic_distance.current.as_ref())
+            .filter(|v| if homing { v.home_only } else { v.ink_test })
         else {
             return;
         };
         self.ink_test = match current.attempt_phase.as_deref() {
+            Some("complete") if homing => {
+                if self.upload.message == HOMING_REFUSED_TEXT {
+                    self.upload.message.clear();
+                }
+                Some(InkTestStep::HomeDone)
+            }
             Some("complete") => Some(InkTestStep::Look),
             Some("failed") => Some(InkTestStep::Failed(
                 (self.automatic_distance.failure_label())
@@ -166,12 +212,19 @@ impl Studio {
                 },
             ))
         };
-        let run = |label| {
-            Self::cap_button("ink-test-run", label, true).on_click(cx.listener(|this, _, _, cx| {
-                this.run_ink_test(cx);
-                cx.notify();
-            }))
+        let run = |label, action| {
+            Self::cap_button("ink-test-run", label, true).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.run_ink_action(action, cx);
+                    cx.notify();
+                },
+            ))
         };
+        let homing = matches!(
+            step,
+            InkTestStep::ClearBed | InkTestStep::Homing | InkTestStep::HomeDone
+        ) || (self.automatic_distance.current.as_ref()).is_some_and(|v| v.home_only)
+            && matches!(step, InkTestStep::Failed(_));
         let (text, more, buttons): (String, _, _) = match step {
             InkTestStep::TakeCapOff => (
                 tr(lasercraft::session::CAP_OFF_TEXT).into(),
@@ -180,7 +233,7 @@ impl Studio {
                 )],
                 vec![
                     close("Not now", false),
-                    run("The cap is off, start the test"),
+                    run("The cap is off, start the test", HeadAction::InkTest),
                 ],
             ),
             InkTestStep::Running => (
@@ -205,9 +258,36 @@ impl Studio {
             InkTestStep::Missing => (
                 tr("Clean the nozzle plate of the cartridge, where the ink comes out:").into(),
                 CLEANING_STEPS.map(tr).to_vec(),
-                vec![close("Stop here", false), run("Test again")],
+                vec![close("Stop here", false), run("Test again", HeadAction::InkTest)],
             ),
-            InkTestStep::Failed(error) => (tr_text(error), vec![], vec![close("Close", true)]),
+            InkTestStep::ClearBed => (
+                tr(lasercraft::session::CLEAR_BED_TEXT).into(),
+                vec![],
+                vec![
+                    close("Not now", false),
+                    run(
+                        "Bed clear and cap off, start Home",
+                        HeadAction::HomeOverClearBed,
+                    ),
+                ],
+            ),
+            InkTestStep::Homing => (
+                tr("The head is going to its zero point. Keep the cover closed.").into(),
+                vec![],
+                vec![],
+            ),
+            InkTestStep::HomeDone => (
+                tr("The machine has found its zero point. Nothing else was started: you can now start again what was refused.").into(),
+                vec![],
+                vec![close("Close", true)],
+            ),
+            InkTestStep::Failed(error) => (
+                tr_text(error),
+                vec![],
+                (self.home_offer("ink-test-home", cx).into_iter())
+                    .chain([close("Close", true)])
+                    .collect(),
+            ),
         };
         Some(
             div()
@@ -234,7 +314,11 @@ impl Studio {
                             div()
                                 .text_size(px(17.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(tr("Ink test")),
+                                .child(tr(if homing {
+                                    "Home the laser head"
+                                } else {
+                                    "Ink test"
+                                })),
                         )
                         .child(SharedString::from(text))
                         .children(more.into_iter().enumerate().map(|(index, text)| {

@@ -407,6 +407,10 @@ impl Studio {
         if self.open_lost_job() {
             return;
         }
+        if action == HeadAction::Home && self.inkjet_connected() {
+            self.ask_before_home();
+            return;
+        }
         if let HeadAction::Jog(dx, dy) = action
             && self.jog_running()
         {
@@ -453,7 +457,13 @@ impl Studio {
         };
         let command = match action {
             HeadAction::Measure => cmd::Command::AutomaticDistanceBegin(device),
-            HeadAction::Home => cmd::Command::HomeDevice(device),
+            HeadAction::Home | HeadAction::HomeOverClearBed => {
+                cmd::Command::HomeDevice(cmd::HomeDeviceArgs {
+                    expected_preparation_revision,
+                    expected_connection_epoch: epoch,
+                    bed_is_clear: action == HeadAction::HomeOverClearBed,
+                })
+            }
             HeadAction::InkTest => cmd::Command::InkTest(cmd::InkTestArgs {
                 expected_preparation_revision,
                 expected_connection_epoch: epoch,
@@ -496,7 +506,7 @@ impl Studio {
                 if studio.automatic_distance.accept_action(generation, &reply) {
                     if reply.ok {
                         match action {
-                            HeadAction::Home => {
+                            HeadAction::Home | HeadAction::HomeOverClearBed => {
                                 studio.automatic_distance.message =
                                     Notice::progress("Checking device before homing…");
                             }
@@ -507,7 +517,9 @@ impl Studio {
                             HeadAction::Measure | HeadAction::InkTest => {}
                         }
                     }
-                    if !reply.ok && action == HeadAction::InkTest {
+                    if !reply.ok
+                        && matches!(action, HeadAction::InkTest | HeadAction::HomeOverClearBed)
+                    {
                         studio.ink_test_refused(reply.error.clone());
                     }
                     if !(reply.ok && matches!(action, HeadAction::Jog(..) | HeadAction::InkTest)) {

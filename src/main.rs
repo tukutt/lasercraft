@@ -353,6 +353,8 @@ impl JogCross {
 enum HeadAction {
     Measure,
     Home,
+    /// Home with the inkjet module, once the bed is confirmed clear.
+    HomeOverClearBed,
     /// Bed millimetres; Y grows towards the front.
     Jog(f64, f64),
     InkTest,
@@ -886,6 +888,10 @@ fn distance_status_requires_candidate_invalidation(
         || after.is_some_and(|state| state.busy())
 }
 
+/// Why a job is refused after an interrupted homing.
+const HOMING_REFUSED_TEXT: &str =
+    "The device has not finished resetting. Complete its reset before trying again.";
+
 fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<&str>) -> String {
     if let Some(error) = error {
         let guidance = match error {
@@ -936,9 +942,7 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
             "PreflightRefused(\"fine_blade_not_fitted\")" => {
                 Some("Fit the fine-point blade, then try again.")
             }
-            "PreflightRefused(\"homing_interrupted\")" => Some(
-                "The device has not finished resetting. Complete its reset before trying again.",
-            ),
+            "PreflightRefused(\"homing_interrupted\")" => Some(HOMING_REFUSED_TEXT),
             "PreflightRefused(\"expired\")"
             | "PreflightRefused(\"source_changed\")"
             | "PreflightRefused(\"cancelled_or_changed_before_read\")" => {
@@ -5018,9 +5022,9 @@ impl Render for Studio {
             .when(self.process_tip_open.is_some(), |root| {
                 root.child(self.process_tip_overlay(cx))
             })
+            .children(self.ink_test_overlay(cx))
             .when(self.scene == Scene::Editor, |root| {
-                root.children(self.ink_test_overlay(cx))
-                    .children(self.my_machine_overlay(cx))
+                root.children(self.my_machine_overlay(cx))
             })
             .when(self.scene == Scene::Editor, |root| {
                 root.children(

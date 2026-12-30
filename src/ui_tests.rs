@@ -1757,6 +1757,109 @@ fn an_ink_test_asks_for_the_cap_and_then_for_the_colours(cx: &mut TestAppContext
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// After an interrupted homing the ink test, Distance and a print offer Home
+/// where they are refused. One confirmation, and nothing starts after it.
+#[gpui::test]
+fn an_interrupted_homing_offers_home_with_the_inkjet_module(cx: &mut TestAppContext) {
+    use crate::ink_ui::InkTestStep;
+    let (machine, port, output) = peer::simulator("ui-ink-home");
+    let head = json!({"driving":31,"drived":41,"drivingLock":1,"drivingError":0});
+    peer::operator(port, json!({"action":"head","value":head}));
+    peer::operator(port, json!({"action":"auto_probe","value":120,"error":0}));
+    let interrupt = || {
+        let homing = json!({"action":"startup_homing","interrupted":true,"active":false});
+        peer::operator(port, homing);
+    };
+    interrupt();
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    peer::connect(&owner.client());
+    peer::idle(&owner.client());
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    cx.simulate_resize(size(px(1600.), px(1100.)));
+    draw_rectangle(cx, &view);
+    click(cx, "tool-6");
+    let free = |cx: &mut VisualTestContext| {
+        settle(cx, &view, "free", |studio| {
+            studio.active_ink().is_some() && studio.automatic_distance_blocker().is_none()
+        });
+        cx.run_until_parked();
+    };
+    let home = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        view.read_with(cx, |studio, _| {
+            assert_eq!(studio.ink_test, Some(InkTestStep::ClearBed));
+        });
+        click(cx, "ink-test-run");
+        settle(cx, &view, "homed", |studio| {
+            peer::operator(port, json!({"action":"advance","ms":500}));
+            studio.ink_test == Some(InkTestStep::HomeDone)
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("ink-test-home").is_none());
+        click(cx, "ink-test-close");
+        cx.run_until_parked();
+        view.read_with(cx, |studio, _| assert_eq!(studio.ink_test, None));
+    };
+    free(cx);
+
+    click(cx, "ink-test");
+    click(cx, "ink-test-run");
+    settle(
+        cx,
+        &view,
+        "refused",
+        |studio| matches!(&studio.ink_test, Some(InkTestStep::Failed(text)) if text.contains("Use Home")),
+    );
+    free(cx);
+    // Asked, put off: nothing moves.
+    click(cx, "ink-test-home");
+    click(cx, "ink-test-close");
+    click(cx, "properties-tab-machine");
+    click(cx, "distance-home");
+    home(cx);
+
+    // Distance is measured now, and refused in its turn with its own way out.
+    free(cx);
+    interrupt();
+    view.update(cx, |studio, cx| studio.begin_automatic_distance(cx));
+    settle(cx, &view, "Distance refused", |studio| {
+        studio.automatic_distance.failure_label().is_some()
+    });
+    free(cx);
+    click(cx, "properties-tab-machine");
+    click(cx, "distance-home");
+    home(cx);
+    free(cx);
+    assert!(cx.debug_bounds("distance-home").is_none());
+    view.update(cx, |studio, cx| studio.begin_automatic_distance(cx));
+    settle(cx, &view, "measured", |studio| {
+        (studio.automatic_distance).ready(studio.upload.setup.distance_mm().ok())
+    });
+
+    click(cx, "process");
+    settle(cx, &view, "print prepared", |studio| {
+        studio.scene == Scene::Process && studio.upload.candidate.is_some() && !studio.upload.busy
+    });
+    interrupt();
+    click(cx, "process-start");
+    cx.run_until_parked();
+    click(cx, "ink-cap-off");
+    settle(cx, &view, "print refused", |studio| {
+        studio.upload.message == crate::HOMING_REFUSED_TEXT
+            && studio.automatic_distance_blocker().is_none()
+    });
+    cx.run_until_parked();
+    click(cx, "process-home");
+    home(cx);
+    assert!(cx.debug_bounds("process-home").is_none());
+    assert!(!output.join("last-transfer.bin").exists());
+    drop(view);
+    drop(bridge);
+    drop(machine);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// The Machine tab lists what is connected with an empty sheet, follows the mat
 /// without reconnecting, and says when the mat and the sheet of a blade
 /// disagree, without touching the switch.

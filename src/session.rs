@@ -206,7 +206,7 @@ mod project_reload;
 mod sheets;
 mod steps;
 mod ui_bridge;
-pub use ink::{CAP_OFF_TEXT, CapStatus};
+pub use ink::{CAP_OFF_TEXT, CLEAR_BED_TEXT, CapStatus};
 pub use sheets::{SheetNavigationSnapshot, SheetOverviewSnapshot};
 pub use steps::{
     ProcessSteps, STEPS_DESIGN_CHANGED_TEXT, StepState, StepStatus, StepStop, StepsPhase,
@@ -3145,7 +3145,10 @@ pub fn module_refusal(code: &str) -> Option<&'static str> {
             "The machine refused a step of the ink test. The print head is up again. Check the machine, then try again."
         }
         "inkjet_needs_home" => {
-            "The machine wants to find its zero point first, and Home is not used with the inkjet module. Restart the machine, then connect again."
+            "The machine was interrupted while it looked for its zero point, so it has to find it first. Use Home, then start again."
+        }
+        "inkjet_since_connection" => {
+            "The inkjet module was put in after the connection. Connect again, then use Home."
         }
         _ => return None,
     })

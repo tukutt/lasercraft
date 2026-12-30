@@ -582,6 +582,7 @@ fn automatic_distance_rejected_capability_and_epoch_leave_no_attempt() {
             },
             None,
             false,
+            false,
         );
         assert!(bad_epoch.is_err());
         let rejected = handle.automatic_distance_begin(
@@ -591,6 +592,7 @@ fn automatic_distance_rejected_capability_and_epoch_leave_no_attempt() {
                 expected_connection_epoch: 1,
             },
             None,
+            false,
             false,
         );
         assert_eq!(rejected.unwrap_err().code, "measurement_identity_required");

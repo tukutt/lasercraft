@@ -1581,7 +1581,8 @@ impl Studio {
                                             .when(self.needs_distance() && !self.step_prints(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label()))))
                                             .children(self.lead_crossing_note())
                                             .when(!status.is_empty(),|panel|panel.child(tr(status.clone())))
-                                            .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default())))),
+                                            .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default()))))
+                                            .children(self.home_offer("process-home", cx)),
                                     )
                                     .children(self.cap_reminder(cx))
                                     .children(steps_after)
@@ -1749,6 +1750,7 @@ impl Studio {
             )
             .children(self.hover_hint_tooltip(window_size))
             .when(self.ink_cap_question, |page| page.child(self.cap_question_overlay(cx)))
+            .children(self.ink_test_overlay(cx))
     }
     pub(super) fn planning_start_ready(&self) -> bool {
         self.upload.mode == PreparationMode::Offline

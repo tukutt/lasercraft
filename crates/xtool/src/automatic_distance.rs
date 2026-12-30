@@ -453,6 +453,8 @@ pub enum MeasureAt {
     PictureCentre { x_mm: f64, y_mm: f64 },
     /// Nowhere: the inkjet module sprays each colour on its test papers.
     TestPapers,
+    /// Nowhere: Home, over a bed that a person cleared for the inkjet module.
+    ClearedBed,
 }
 
 #[cfg(test)]

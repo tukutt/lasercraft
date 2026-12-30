@@ -4220,7 +4220,9 @@ impl SessionHandle {
         args: DistanceDeviceArgs,
         jog: Option<crate::automatic_distance::JogStep>,
         ink_test: bool,
+        bed_is_clear: bool,
     ) -> Result<Value, ActionError> {
+        let home = matches!(request.command, Command::HomeDevice(_));
         let mut state = self.state();
         self.sync_distance_setup(&mut state);
         // Settle a refused Mark area first: one that never started holds no work.
@@ -4256,9 +4258,8 @@ impl SessionHandle {
         // The inkjet module is measured over what it prints.
         let measure = match state.step_place() {
             _ if ink_test => MeasureAt::TestPapers,
-            LaserPlace::Inkjet
-                if jog.is_none() && !matches!(request.command, Command::HomeDevice(_)) =>
-            {
+            _ if bed_is_clear => MeasureAt::ClearedBed,
+            LaserPlace::Inkjet if jog.is_none() && !home => {
                 let [x_mm, y_mm] = state.print_centre()?;
                 MeasureAt::PictureCentre { x_mm, y_mm }
             }
@@ -4279,7 +4280,7 @@ impl SessionHandle {
         };
         let previous = state.job.preparation_distance.clone();
         let attempt = AutomaticDistanceAttempt {
-            home_only: matches!(request.command, Command::HomeDevice(_)),
+            home_only: home,
             jog,
             ink_test,
             id: id.clone(),
@@ -4317,13 +4318,13 @@ impl SessionHandle {
             id.clone(),
             args.expected_connection_epoch,
             source,
-            matches!(request.command, Command::HomeDevice(_)),
+            home,
             jog,
             measure,
         ) {
             Ok(wire) => {
-                if ink_test {
-                    state.ink_test_begun(id.clone());
+                if ink_test || bed_is_clear {
+                    state.cap_taken_off(id.clone());
                 }
                 if let Some(attempt) = state
                     .job
@@ -4450,8 +4451,28 @@ impl SessionHandle {
                 state.clear_estimate();
                 Ok(json!(state.job.preparation_distance))
             }
-            Command::AutomaticDistanceBegin(args) | Command::HomeDevice(args) => {
-                self.automatic_distance_begin(request, args.clone(), None, false)
+            Command::AutomaticDistanceBegin(args) => {
+                self.automatic_distance_begin(request, args.clone(), None, false, false)
+            }
+            Command::HomeDevice(args) => {
+                let module = self.device.connection_snapshot().module;
+                let inkjet = module == Some(crate::identity::HeadModule::Inkjet);
+                if inkjet && !args.bed_is_clear {
+                    return Err(ActionError::new(
+                        "bed_not_confirmed",
+                        super::ink::CLEAR_BED_TEXT,
+                    ));
+                }
+                self.automatic_distance_begin(
+                    request,
+                    DistanceDeviceArgs {
+                        expected_preparation_revision: args.expected_preparation_revision,
+                        expected_connection_epoch: args.expected_connection_epoch,
+                    },
+                    None,
+                    false,
+                    inkjet,
+                )
             }
             Command::JogDevice(args) => {
                 let step = crate::automatic_distance::JogStep::new(args.dx_mm, args.dy_mm)
@@ -4463,6 +4484,7 @@ impl SessionHandle {
                         expected_connection_epoch: args.expected_connection_epoch,
                     },
                     Some(step),
+                    false,
                     false,
                 )
             }
@@ -4478,6 +4500,7 @@ impl SessionHandle {
                     },
                     None,
                     true,
+                    false,
                 )
             }
             _ => Err(ActionError::new(
