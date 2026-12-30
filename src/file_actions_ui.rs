@@ -2,7 +2,7 @@
 use super::*;
 
 impl Studio {
-    /// Import the first of the files dropped on the design.
+    /// Open or import the first of the files dropped on the design.
     pub(super) fn import_dropped(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
         let Some(path) = paths.paths().first().cloned() else {
             return;
@@ -10,11 +10,17 @@ impl Studio {
         self.cancel_clipboard();
         self.cancel_process_intent();
         self.process_tip_open = None;
-        if let Some(reason) = self.file_action_blocker(FileAction::Import) {
+        let project = file_dialog_ui::has_extension(&path, &[file_dialog_ui::PROJECT_EXTENSION])
+            || (path.to_str()).is_some_and(lasercraft::automation::is_foreign_project);
+        let (action, guard) = if project {
+            (FileAction::Open, self.guard())
+        } else {
+            (FileAction::Import, self.import_guard())
+        };
+        if let Some(reason) = self.file_action_blocker(action) {
             self.message = Notice::info(reason);
         } else {
-            let guard = self.import_guard();
-            self.accept_file_choice(FileAction::Import, guard, Some(path), cx);
+            self.accept_file_choice(action, guard, Some(path), cx);
         }
         cx.notify();
     }

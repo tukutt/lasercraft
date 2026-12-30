@@ -298,6 +298,11 @@ impl Geometry {
                                 || engrave.adjust != Default::default())
                         {
                             // Show what will be engraved: the processed grid.
+                            // A picture that is clear in places stays clear
+                            // where it burns nothing, over what lies below.
+                            let clear = asset.asset().is_ok_and(|source| {
+                                (source.rgba_bytes().iter().skip(3).step_by(4)).any(|&a| a < 255)
+                            });
                             lasercraft::raster_preprocess::preprocess_affine(
                                 asset, *transform, *engrave,
                             )
@@ -310,7 +315,9 @@ impl Geometry {
                                 let rgba: Vec<u8> = processed
                                     .pixels()
                                     .iter()
-                                    .flat_map(|&v| [v, v, v, 255])
+                                    .flat_map(|&v| {
+                                        [v, v, v, if clear && v == 255 { 0 } else { 255 }]
+                                    })
                                     .collect();
                                 render_rgba(width, height, &rgba)
                             })
@@ -1190,5 +1197,39 @@ mod retained_line_path_frame_tests {
         );
         assert_eq!(geometry.outlines[0].bounds, (60., 70., 5.5, 6.));
         assert_eq!(geometry.outlines[1].bounds, (60., 70., 5.5, 10.));
+    }
+
+    /// What lies under the clear parts of an adjusted picture stays visible.
+    #[test]
+    fn a_picture_clear_in_places_does_not_hide_what_is_below() {
+        let alphas = |clear: u8| {
+            let rgba = [[0, 0, 0, 255], [0, 0, 0, clear]].concat();
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_raw(2, 1, rgba)
+                .unwrap()
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            let asset = lasercraft::raster::RasterAssetRef::new(
+                lasercraft::raster::decode_png(png.get_ref()).unwrap(),
+            );
+            let engrave = lasercraft::raster::EngraveSettings {
+                mode: lasercraft::raster::BitmapMode::Floyd,
+                ..Default::default()
+            };
+            let mut document = Document::default();
+            document.shapes.push(Shape::Bitmap {
+                id: 1,
+                asset,
+                transform: curves::CurveTransform::from_affine(kurbo::Affine::scale(5.)).unwrap(),
+                engrave,
+            });
+            let geometry = Geometry::document(&document);
+            assert!(geometry.error.is_none(), "{:?}", geometry.error);
+            let image = geometry.outlines[0].image.clone().unwrap();
+            let bytes = image.as_bytes(0).unwrap();
+            (bytes[3], bytes[bytes.len() - 1])
+        };
+        assert_eq!(alphas(0), (255, 0));
+        assert_eq!(alphas(255), (255, 255));
     }
 }

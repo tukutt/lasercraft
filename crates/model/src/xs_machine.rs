@@ -1,4 +1,4 @@
-//! What a person needs to know about a `.xs` project saved for another
+//! What a person needs to know about a project saved for another
 //! machine: which one, what happened to artwork over the edge of this bed,
 //! the settings left behind, and the powers and speeds to test again.
 use crate::{
@@ -36,8 +36,9 @@ const OTHERS: [(&str, &str); 17] = [
 
 /// Settings that M1 Ultra projects and jobs do not have: the air follows the
 /// accessories fitted when a job is prepared, and power has no lower limit.
-const UNUSED: [&str; 4] = [
+const UNUSED: [&str; 5] = [
     "airPump",
+    "air_assistant",
     "powerCutoff",
     "powerCutoffType",
     "powerCutoffValue",
@@ -66,6 +67,10 @@ pub struct OtherMachine {
     pub known: bool,
     /// The laser the settings were chosen for, such as `10 W blue laser`.
     pub laser: Option<String>,
+    /// The project's power and speed were not imported, because they were
+    /// chosen for a laser of another power.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settings_left: bool,
     /// Sheets with artwork that was over the edge of the bed.
     pub sheets: Vec<SheetOverEdge>,
     /// Each power and speed in the project, to test again.
@@ -282,7 +287,7 @@ fn shown(key: &str, value: &Value) -> Option<String> {
         _ => return None,
     };
     let unit = match key {
-        "airPump" | "powerCutoffValue" => "%",
+        "airPump" | "powerCutoffValue" | "min_power" => "%",
         _ => "",
     };
     Some(text + unit)
@@ -293,7 +298,16 @@ fn label(key: &str) -> String {
     let known = match key {
         "airPump" => "Air pump strength",
         "powerCutoff" | "powerCutoffType" => "Power control",
-        "powerCutoffValue" => "Lowest power",
+        "powerCutoffValue" | "min_power" => "Lowest power",
+        "air_assistant" => "Air assist",
+        "clahe_enable" => "Local contrast",
+        "is_cross_scanning" => "Crossed engraving lines",
+        "cut_offset" => "Cut offset",
+        "z_offset" | "focus_offset" => "Focus offset",
+        "lower_focus_enable" => "Lower focus while cutting",
+        "perforation_mode" => "Perforation",
+        "start_pause_time" => "Pause at the start of a cut",
+        "end_pause_time" => "Pause at the end of a cut",
         "frequency" => "Pulse frequency",
         "mopaFrequency" => "MOPA pulse frequency",
         "pulseWidth" => "Pulse width",

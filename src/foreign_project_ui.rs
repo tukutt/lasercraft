@@ -189,6 +189,26 @@ impl Studio {
             }
             body = body.child(section("Place on the bed", None, lines));
         }
+        if machine.settings_left {
+            let about = match &machine.laser {
+                Some(laser) => t!(
+                    "They were chosen for a {laser}, and yours is {power} W: they were not imported.",
+                    laser = laser,
+                    power = self.handle.laser_module().code()
+                ),
+                None => tr("The file does not say which laser they were chosen for: they were not imported.")
+                    .to_owned(),
+            };
+            let lines = [
+                "Every operation starts at 1 % power. Choose your material or your own settings, and test them on scrap first.",
+                "If your machine was not connected yet, connect it and open the file again: Lasercraft then knows which laser is fitted.",
+            ];
+            body = body.child(section(
+                "Power and speed to choose",
+                Some(about),
+                lines.map(|line| tr(line).to_owned()).into(),
+            ));
+        }
         if !machine.to_test.is_empty() {
             let about = match &machine.laser {
                 Some(laser) => t!(

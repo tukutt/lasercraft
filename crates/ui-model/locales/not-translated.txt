@@ -350,3 +350,11 @@ Apparel Printer
 O1 omni printer
 Apparel Printer Plus
 MetalFab CNC Cutter
+# Names in Bambu Suite files.
+Application
+Bambu Lab
+Bambu Suite
+Bambu Lab H2S-10W
+IF_None
+Metadata2D/project_settings.json
+Metadata2D/3mm Test Wood Process.config

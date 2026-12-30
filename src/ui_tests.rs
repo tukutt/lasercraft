@@ -3692,6 +3692,37 @@ fn opens_a_studio_project_and_processes_it_to_the_simulator(cx: &mut TestAppCont
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// A project dropped on the canvas opens, and one made for another laser power
+/// brings a window saying that its power and speed were left behind.
+#[gpui::test]
+fn a_dropped_lac_project_opens_and_says_its_power_was_left(cx: &mut TestAppContext) {
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    // The simulator has a 20 W laser, the file was made for 10 W.
+    let path = output.join("shelf.lac");
+    std::fs::write(&path, lasercraft::lac_import::sample_lac()).unwrap();
+    let position = center(cx, "canvas-area");
+    cx.simulate_event(gpui::FileDropEvent::Entered {
+        position,
+        paths: gpui::ExternalPaths([path].into_iter().collect()),
+    });
+    cx.simulate_event(gpui::FileDropEvent::Submit { position });
+    cx.simulate_event(gpui::FileDropEvent::Ended);
+    settle(cx, &view, "window open", Studio::foreign_project_open);
+    let panel = cx.debug_bounds("foreign-project").unwrap();
+    assert!(panel.top() >= px(0.) && panel.bottom() <= px(740.));
+    click(cx, "foreign-project-close");
+    settle(cx, &view, "closed", |studio| !studio.foreign_project_open());
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.document.name.as_deref(), Some("shelf"));
+        assert_eq!(studio.document.shapes.len(), 6);
+        assert_eq!(studio.geometry.past_edge, 0);
+        assert!(studio.geometry.error.is_none());
+    });
+    drop(view);
+    drop(simulator);
+}
+
 /// A project made for a larger machine opens with a window on what to check,
 /// and the parts it leaves over the edge are named in Preview and before Start.
 #[gpui::test]

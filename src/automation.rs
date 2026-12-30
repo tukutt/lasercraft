@@ -74,9 +74,9 @@ fn has_extension(path: &str, extensions: &[&str]) -> bool {
     (Path::new(path).extension())
         .is_some_and(|e| extensions.iter().any(|known| e.eq_ignore_ascii_case(known)))
 }
-/// A project of another program (`.xs`, `.lbrn2`, `.lbrn`), opened as a new unsaved project.
+/// A project of another program (`.xs`, `.lac`, `.lbrn2`, `.lbrn`), opened as a new unsaved project.
 pub fn is_foreign_project(path: &str) -> bool {
-    has_extension(path, &["xs", "lbrn2", "lbrn"])
+    has_extension(path, &["xs", "lac", "lbrn2", "lbrn"])
 }
 /// Open such a project into `controller`; returns notes on what was skipped.
 pub fn open_foreign_project(controller: &mut Controller, path: &str) -> ActionResult<ImportReport> {
@@ -85,6 +85,9 @@ pub fn open_foreign_project(controller: &mut Controller, path: &str) -> ActionRe
         return project(controller.open_xs_project(&bytes));
     }
     let name = Path::new(path).file_stem().and_then(|name| name.to_str());
+    if has_extension(path, &["lac"]) {
+        return project(controller.open_lac_project(&bytes, name));
+    }
     project(controller.open_lbrn_project(&bytes, name))
 }
 /// The bed photo as replies show it: its stored size and marks.

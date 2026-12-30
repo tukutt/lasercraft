@@ -614,6 +614,7 @@ fn walk(
         let count = match options.tab_placement {
             TabPlacement::Count => f64::from(options.tab_count),
             TabPlacement::Spacing => (perimeter / options.tab_spacing_mm).round().max(1.0),
+            TabPlacement::Placed => 0.0,
         };
         if count > MAX_TABS {
             return Err(PlanarJobError::OutputTooLarge);
@@ -936,6 +937,28 @@ mod tests {
             super::walk(&huge, &options, &[], &[]),
             Err(crate::job::PlanarJobError::OutputTooLarge)
         ));
+    }
+
+    #[test]
+    fn hand_only_tabs_leave_other_outlines_without_any() {
+        let square: Vec<Point> = [(0., 0.), (30., 0.), (30., 30.), (0., 30.), (0., 0.)]
+            .map(|(x, y)| Point { x, y })
+            .to_vec();
+        let options = CutOptions {
+            tabs_enabled: true,
+            tab_placement: TabPlacement::Placed,
+            ..CutOptions::OFF
+        };
+        let tabs = |placed: &[Point]| {
+            let path = super::walk(&square, &options, placed, &[]).unwrap();
+            path.map_or(0, |path| {
+                (path.steps.iter())
+                    .filter(|step| step.stretch == Stretch::Tab)
+                    .count()
+            })
+        };
+        assert_eq!(tabs(&[]), 0);
+        assert!(tabs(&[Point { x: 30., y: 12. }]) > 0);
     }
 
     fn job(shape: Shape, cut_options: CutOptions) -> String {

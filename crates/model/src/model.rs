@@ -92,6 +92,8 @@ pub enum TabPlacement {
     Count,
     /// About one tab every `tab_spacing_mm`, at least one.
     Spacing,
+    /// Only the tabs placed by hand.
+    Placed,
 }
 
 /// Outline options, as in xTool Studio's Cut tab. Disabled options keep their
