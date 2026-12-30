@@ -602,6 +602,7 @@ impl DeviceService {
                 mode: profile.mode,
                 detect_module: profile.detect_module,
                 last_laser: profile.last_laser,
+                pending_address: profile.pending_address,
             };
             let firmware = state
                 .firmware

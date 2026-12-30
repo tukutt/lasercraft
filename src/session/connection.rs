@@ -72,6 +72,32 @@ impl SessionHandle {
         self.device.address()
     }
 
+    /// The remembered machine's address and the one waiting to replace it, for
+    /// the app window only.
+    pub fn remembered_address(&self) -> Option<(std::net::IpAddr, Option<std::net::IpAddr>)> {
+        self.device.remembered_address()
+    }
+
+    /// Change the remembered machine's address, for the app window only. Waits
+    /// for an answer there: never call it on the UI thread.
+    pub fn change_machine_address(
+        &self,
+        ip: std::net::Ipv4Addr,
+    ) -> Result<crate::device::AddressChange, ActionError> {
+        self.device.change_address(ip).map_err(|error| {
+            super::admission_error(
+                error,
+                match error.code() {
+                    "device_busy" => {
+                        "Disconnect the machine first; its address can't change during a connection or a job"
+                    }
+                    "trusted_device_storage_failed" => "The address could not be saved",
+                    _ => "The address was not changed",
+                },
+            )
+        })
+    }
+
     /// The laser recipes are chosen for: the known one, 20 W until then.
     pub fn laser_module(&self) -> crate::material_context::LaserModule {
         self.device.laser_choice().or_default()
@@ -268,6 +294,7 @@ impl SessionHandle {
                             },
                         },
                         None,
+                        None,
                         args.expected_connection_epoch,
                     )
                 })
@@ -315,6 +342,13 @@ impl SessionHandle {
                 .map_err(failure)?;
             if self.device.connection_snapshot().epoch != args.expected_connection_epoch {
                 return Err(failure(Refused("connection_changed")));
+            }
+            // A machine already trusted, at an address the network gave it since.
+            if let Some(connected) = ticket
+                .stage(|| (self.device).connect_moved(address, pin, args.expected_connection_epoch))
+                .map_err(failure)?
+            {
+                return Ok(json!(connected));
             }
             let review = ticket
                 .stage(|| {

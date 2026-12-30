@@ -98,6 +98,23 @@ pub struct PrivateIdentityProfile {
     /// the head. It chooses the settings proposed and admits nothing.
     #[serde(skip)]
     last_laser: Option<LaserModule>,
+    /// Where the owner says the machine is now: tried first, see
+    /// [`DeviceService::change_address`].
+    #[serde(skip)]
+    pending_address: Option<SocketAddr>,
+}
+
+/// What came of a new address typed for the remembered machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddressChange {
+    /// It is the address already known; an earlier change is forgotten.
+    Unchanged,
+    /// The machine answered there with its certificate; connecting moves it.
+    SameMachine,
+    /// Another machine is there. Nothing was sent to it and nothing changed.
+    OtherMachine,
+    /// Nothing answers there yet; the address waits for the next connection.
+    NoAnswer,
 }
 
 /// Explicit local setup input; Debug omits endpoint, pin and identity values.
@@ -123,7 +140,7 @@ impl std::fmt::Debug for GuestProfileSetup {
 impl GuestProfileSetup {
     /// Whether this is a valid remembered device, with any supported module.
     pub(crate) fn validate_enrolled(self) -> Result<(), DeviceError> {
-        self.into_enrolled_profile(None).map(|_| ())
+        self.into_enrolled_profile(None, None).map(|_| ())
     }
     /// An explicit guest: the fully supported 20 W module only.
     fn into_profile(self) -> Result<PrivateIdentityProfile, DeviceError> {
@@ -133,10 +150,12 @@ impl GuestProfileSetup {
     fn into_enrolled_profile(
         self,
         last_laser: Option<LaserModule>,
+        pending_address: Option<SocketAddr>,
     ) -> Result<PrivateIdentityProfile, DeviceError> {
         let mut profile = self.into_profile_with(&SUPPORTED_MODULES_W)?;
         profile.detect_module = true;
         profile.last_laser = last_laser;
+        profile.pending_address = pending_address;
         Ok(profile)
     }
     fn into_profile_with(self, modules_w: &[f64]) -> Result<PrivateIdentityProfile, DeviceError> {
@@ -167,6 +186,7 @@ impl GuestProfileSetup {
             mode: ProfileMode::Guest,
             detect_module: false,
             last_laser,
+            pending_address: None,
         };
         profile
             .validate()
@@ -1804,6 +1824,7 @@ impl DeviceService {
                 .configure_enrolled(
                     profile.setup(),
                     profile.last_laser(),
+                    profile.pending_address,
                     self.connection_snapshot().epoch,
                 )
                 .map_err(anyhow::Error::msg)?;
@@ -3850,15 +3871,17 @@ impl DeviceService {
     /// Install a discovered or remembered device. Its laser module is read
     /// from the device at connection, so swapping the module needs no new
     /// enrollment; model, firmware and certificate stay pinned. `last_laser`
-    /// is the one last read on it, if any.
+    /// is the one last read on it, if any, and `pending_address` where the
+    /// owner says it is now.
     pub(crate) fn configure_enrolled(
         &self,
         setup: GuestProfileSetup,
         last_laser: Option<LaserModule>,
+        pending_address: Option<SocketAddr>,
         expected_epoch: u64,
     ) -> Result<ConnectionSnapshot, DeviceError> {
         self.configure_guest_inner(
-            setup.into_enrolled_profile(last_laser)?,
+            setup.into_enrolled_profile(last_laser, pending_address)?,
             expected_epoch,
             None,
         )
@@ -3881,6 +3904,107 @@ impl DeviceService {
         address: std::net::SocketAddr,
     ) -> Result<[u8; 32], crate::transport::TransportError> {
         self.connector.observe_certificate(address)
+    }
+
+    /// The remembered machine's address, and the one waiting to replace it.
+    /// `None` for a simulator or a setup given by hand.
+    pub fn remembered_address(&self) -> Option<(IpAddr, Option<IpAddr>)> {
+        let state = self.lock_state();
+        let profile = state.profile.as_ref().filter(|p| p.detect_module)?;
+        Some((profile.ip, profile.pending_address.map(|at| at.ip())))
+    }
+
+    /// The remembered machine, free for its address to change: not connected,
+    /// and no job of which the end is unknown.
+    fn movable_machine(&self) -> Result<Arc<PrivateIdentityProfile>, DeviceError> {
+        let state = self.lock_state();
+        if state.closing || self.retained_work_closed() {
+            return Err(Refused("device_shutting_down"));
+        }
+        let profile = (state.profile.as_ref())
+            .filter(|profile| profile.detect_module)
+            .ok_or(DeviceError::NotConfigured)?;
+        state.require_no_lost_job()?;
+        if state.owner.is_some()
+            || state.retiring_owner.is_some()
+            || state.in_flight.is_some()
+            || state.firmware_blocks()
+            || self.pending_worker_kind().is_some()
+        {
+            return Err(DeviceError::Busy);
+        }
+        Ok(profile.clone())
+    }
+
+    /// Take the address the owner gives for the remembered machine. The old
+    /// one stays until the machine has answered at the new one, with the same
+    /// certificate; its record, laser and trust go with it. Blocks for the
+    /// look at the new address, so never call it on the UI thread.
+    pub fn change_address(&self, ip: std::net::Ipv4Addr) -> Result<AddressChange, DeviceError> {
+        if ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast() {
+            return Err(Refused("invalid_address"));
+        }
+        let machine = self.movable_machine()?;
+        let address = SocketAddr::new(ip.into(), machine.port);
+        let outcome = if ip == machine.ip {
+            AddressChange::Unchanged
+        } else {
+            match self.observe_certificate(address) {
+                Ok(pin) if Some(pin) == machine.pin() => AddressChange::SameMachine,
+                Ok(_) => return Ok(AddressChange::OtherMachine),
+                Err(_) => AddressChange::NoAnswer,
+            }
+        };
+        let pending_address = (outcome != AddressChange::Unchanged).then_some(address);
+        // Looking took a while: the same machine must still be free.
+        if !Arc::ptr_eq(&self.movable_machine()?, &machine) {
+            return Err(Refused("connection_changed"));
+        }
+        let database = self.lock_state().remembered_database.clone();
+        if let Some(database) = database {
+            crate::application_storage::save_pending_address(
+                &database,
+                &machine.leaf_sha256,
+                pending_address,
+            )
+            .map_err(|_| Refused("trusted_device_storage_failed"))?;
+        }
+        let mut state = self.lock_state();
+        // A connection begun meanwhile reads the record again next time.
+        if (state.profile.as_ref()).is_some_and(|profile| Arc::ptr_eq(profile, &machine)) {
+            state.profile = Some(Arc::new(PrivateIdentityProfile {
+                pending_address,
+                ..(*machine).clone()
+            }));
+        }
+        Ok(outcome)
+    }
+
+    /// Connect a remembered machine found at another address: `pin` is the
+    /// certificate seen there. `None` when no remembered machine has it.
+    pub(crate) fn connect_moved(
+        &self,
+        address: SocketAddr,
+        pin: [u8; 32],
+        expected_epoch: u64,
+    ) -> Result<Option<ConnectionSnapshot>, DeviceError> {
+        let Some(database) = self.lock_state().remembered_database.clone() else {
+            return Ok(None);
+        };
+        let stored = crate::application_storage::trusted_devices(&database)
+            .map_err(|_| Refused("trusted_device_storage_failed"))?;
+        let pin: String = pin.iter().map(|byte| format!("{byte:02x}")).collect();
+        let Some(machine) = (stored.profiles.iter()).find(|p| p.leaf_sha256 == pin) else {
+            return Ok(None);
+        };
+        let setup = GuestProfileSetup {
+            ip: address.ip(),
+            port: address.port(),
+            ..machine.setup()
+        };
+        let configured =
+            self.configure_enrolled(setup, machine.last_laser(), None, expected_epoch)?;
+        self.connect_expected(configured.epoch).map(Some)
     }
 
     /// Each external effect is admitted separately, after releasing Device State.
@@ -3927,8 +4051,12 @@ impl DeviceService {
                 .map_err(|_| Refused("trusted_device_storage_failed"))?;
             if let Some(profile) = stored.profiles.iter().find(|p| p.address == address) {
                 admit()?;
-                let configured =
-                    self.configure_enrolled(profile.setup(), profile.last_laser(), expected_epoch)?;
+                let configured = self.configure_enrolled(
+                    profile.setup(),
+                    profile.last_laser(),
+                    profile.pending_address,
+                    expected_epoch,
+                )?;
                 admit()?;
                 self.connect_expected(configured.epoch).map(Some)
             } else {
@@ -4247,6 +4375,32 @@ impl DeviceService {
         Ok((Some(interrupt), state.connection.clone()))
     }
 
+    /// The profile at the address typed for this machine when it answers there
+    /// with its own certificate, else as it was. Only the certificate is
+    /// compared: nothing is asked of whatever answers.
+    fn at_pending_address(
+        &self,
+        profile: Arc<PrivateIdentityProfile>,
+        address: SocketAddr,
+        flight: InFlight,
+    ) -> Arc<PrivateIdentityProfile> {
+        if self.observe_certificate(address).ok() != profile.pin() {
+            return profile;
+        }
+        let moved = Arc::new(PrivateIdentityProfile {
+            ip: address.ip(),
+            port: address.port(),
+            pending_address: None,
+            ..(*profile).clone()
+        });
+        let mut state = self.lock_state();
+        if state.in_flight != Some(flight) {
+            return profile;
+        }
+        state.profile = Some(moved.clone());
+        moved
+    }
+
     fn run_connection_owner(
         &self,
         profile: Arc<PrivateIdentityProfile>,
@@ -4256,6 +4410,14 @@ impl DeviceService {
         receiver: mpsc::Receiver<OwnerCommand>,
     ) {
         let token = flight.owner_token.expect("retained owner token");
+        let (profile, accepted_at) = match profile.pending_address {
+            // Looking there takes its own time, not the connection's.
+            Some(address) => (
+                self.at_pending_address(profile, address, flight),
+                self.time.now(),
+            ),
+            None => (profile, accepted_at),
+        };
         let admitted = prepare_read(&profile).and_then(|(endpoint, call, _)| {
             connect_retained_expected_with_runtime(
                 &endpoint,
@@ -4421,6 +4583,7 @@ impl DeviceService {
                                     leaf_sha256: p.leaf_sha256.clone(),
                                     timezone: p.timezone.clone(),
                                     laser_seen: expected_identity.laser_power != NO_LASER_W,
+                                    pending_address: p.pending_address,
                                     expected_identity,
                                 }
                             })

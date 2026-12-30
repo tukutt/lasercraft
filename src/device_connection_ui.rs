@@ -1355,6 +1355,20 @@ impl Studio {
         cx.notify();
     }
 
+    /// The IP connection with `address` typed, ready for Connect.
+    pub(super) fn open_ip_connection_to(
+        &mut self,
+        address: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_ip_connection(window, cx);
+        self.device_connection.state.ip_draft = address.to_string();
+        if let Some(input) = &self.device_connection.ip_input {
+            input.update(cx, |input, cx| input.set_value(address, window, cx));
+        }
+    }
+
     fn open_ip_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.device_connection.state.generation =
             self.device_connection.state.generation.wrapping_add(1);

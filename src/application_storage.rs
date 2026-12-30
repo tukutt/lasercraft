@@ -254,6 +254,10 @@ pub(crate) struct TrustedDevice {
     /// every connection made without a laser.
     #[serde(default)]
     pub laser_seen: bool,
+    /// Where the owner says this machine is now. It takes the place of
+    /// `address` once the machine has answered there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_address: Option<std::net::SocketAddr>,
 }
 impl TrustedDevice {
     /// The laser last read on this machine. A power other than the default was
@@ -322,28 +326,61 @@ pub(crate) fn save_trusted_device(
     let mut connection = open(path)?;
     let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let mut stored = read_trusted_devices(&tx)?;
-    let old = (stored.profiles.iter()).find(|old| old.address == profile.address);
-    if old.is_some_and(|old| old.leaf_sha256 != profile.leaf_sha256) {
+    if (stored.profiles.iter())
+        .any(|old| old.address == profile.address && old.leaf_sha256 != profile.leaf_sha256)
+    {
         return Err("Remembered device certificate changed".into());
     }
+    // The certificate is the machine, whatever address it was given.
+    let same = |old: &&TrustedDevice| old.leaf_sha256 == profile.leaf_sha256;
+    let old = (stored.profiles.iter().filter(same))
+        .find(|old| old.last_laser().is_some())
+        .or_else(|| stored.profiles.iter().find(same));
     if profile.expected_identity.laser_power == crate::identity::NO_LASER_W {
         (profile.expected_identity.laser_power, profile.laser_seen) = old
             .map_or((crate::device::M1_ULTRA_20W.laser_power_w, false), |old| {
                 (old.expected_identity.laser_power, old.laser_seen)
             });
     }
-    stored.profiles.retain(|old| old.address != profile.address);
+    stored
+        .profiles
+        .retain(|old| old.leaf_sha256 != profile.leaf_sha256);
     if stored.profiles.len() >= 16 {
         return Err("Trusted device limit reached".into());
     }
     stored.profiles.insert(0, profile);
-    stored.validate()?;
-    let bytes = serde_json::to_vec(&stored)?;
-    tx.execute("INSERT INTO settings(key,value) VALUES('trusted_devices_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [bytes])?;
+    write_trusted_devices(&tx, &stored)?;
     tx.execute(
         "INSERT OR REPLACE INTO settings(key,value) VALUES('last_device_kind','guest')",
         [],
     )?;
+    Ok(tx.commit()?)
+}
+
+fn write_trusted_devices(
+    connection: &Connection,
+    devices: &TrustedDevices,
+) -> Result<(), StorageError> {
+    devices.validate()?;
+    let bytes = serde_json::to_vec(devices)?;
+    connection.execute("INSERT INTO settings(key,value) VALUES('trusted_devices_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [bytes])?;
+    Ok(())
+}
+/// Keep the address the owner typed for the machine with this certificate.
+pub(crate) fn save_pending_address(
+    path: &Path,
+    leaf_sha256: &str,
+    address: Option<std::net::SocketAddr>,
+) -> Result<(), StorageError> {
+    let mut connection = open(path)?;
+    let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut stored = read_trusted_devices(&tx)?;
+    let mut machine = (stored.profiles.iter_mut()).filter(|old| old.leaf_sha256 == leaf_sha256);
+    machine
+        .next()
+        .ok_or("The machine is not remembered")?
+        .pending_address = address;
+    write_trusted_devices(&tx, &stored)?;
     Ok(tx.commit()?)
 }
 
@@ -1311,7 +1348,46 @@ mod trusted_device_tests {
                 firmware: Some("1.0".into()),
             },
             laser_seen: true,
+            pending_address: None,
         }
+    }
+
+    /// The same certificate at another address is the same machine: one
+    /// record, its laser kept. Another certificate never takes an address.
+    #[test]
+    fn a_machine_keeps_its_record_at_a_new_address() {
+        let directory =
+            PathBuf::from("target").join(format!("trusted-moved-{}", rand::random::<u64>()));
+        let path = directory.join("library.sqlite3");
+        let mut first = profile();
+        first.expected_identity.laser_power = 10.;
+        save_trusted_device(&path, first).unwrap();
+        let next = "127.0.0.9:28900".parse().unwrap();
+        save_pending_address(&path, &profile().leaf_sha256, Some(next)).unwrap();
+        let waiting = trusted_devices(&path).unwrap().profiles;
+        assert_eq!(waiting[0].address, profile().address, "until it answered");
+        assert_eq!(waiting[0].pending_address, Some(next));
+
+        // It answers there, without a laser on the head.
+        let mut moved = profile();
+        moved.address = next;
+        moved.expected_identity.laser_power = crate::identity::NO_LASER_W;
+        save_trusted_device(&path, moved).unwrap();
+        let after = trusted_devices(&path).unwrap().profiles;
+        assert_eq!(after.len(), 1, "nothing left under the old address");
+        assert_eq!((after[0].address, after[0].pending_address), (next, None));
+        assert_eq!(
+            after[0].last_laser(),
+            Some(crate::material_context::LaserModule::W10)
+        );
+
+        let mut other = profile();
+        other.address = next;
+        other.leaf_sha256 = "cd".repeat(32);
+        assert!(save_trusted_device(&path, other.clone()).is_err());
+        assert!(save_pending_address(&path, &other.leaf_sha256, Some(next)).is_err());
+        assert_eq!(trusted_devices(&path).unwrap().profiles.len(), 1);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     /// A connection without a laser keeps the last one, one with a laser

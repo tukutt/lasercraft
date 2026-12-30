@@ -1,7 +1,10 @@
 //! My machine: the page where the owner ticks what he has, and what the window
 //! says when the machine or the design uses something else.
 use super::*;
-use lasercraft::{device::ConnectionState, my_machine::OwnedItem};
+use lasercraft::{
+    device::{AddressChange, ConnectionState},
+    my_machine::OwnedItem,
+};
 use std::collections::BTreeSet;
 
 /// The ticks being changed; nothing counts before Save.
@@ -9,6 +12,23 @@ use std::collections::BTreeSet;
 pub(super) struct MyMachineDraft {
     items: BTreeSet<OwnedItem>,
     focus: Option<FocusHandle>,
+    /// Only for a remembered machine.
+    address: Option<AddressField>,
+}
+
+/// The machine's address. It changes by its own button, apart from the ticks.
+struct AddressField {
+    input: Entity<InputState>,
+    /// What `said` is about: Enter reports a change of an unchanged text.
+    text: SharedString,
+    _changes: Subscription,
+    /// Looking for the machine at the address typed.
+    busy: bool,
+    said: Option<AddressSaid>,
+}
+enum AddressSaid {
+    Error(String),
+    Change(AddressChange),
 }
 
 impl Studio {
@@ -115,19 +135,208 @@ impl Studio {
                     .tab_stop(true)
                     .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                     .child(tr("My machine…"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_my_machine();
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_my_machine(window, cx);
                         cx.notify();
                     })),
             )
     }
 
-    pub(super) fn open_my_machine(&mut self) {
+    pub(super) fn open_my_machine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editor_menu = None;
+        let address = self.handle.remembered_address().map(|(now, next)| {
+            let input = cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(next.unwrap_or(now).to_string())
+                    .validate(|text, _| text.len() <= 64)
+            });
+            let changes = cx.subscribe(&input, |this, input, event, cx| match event {
+                InputEvent::Change => {
+                    let text = input.read(cx).value();
+                    if let Some(field) = this.address_field().filter(|field| field.text != text) {
+                        field.text = text;
+                        field.said = None;
+                    }
+                    cx.notify();
+                }
+                InputEvent::PressEnter {
+                    secondary: false,
+                    shift: false,
+                } => this.change_address(cx),
+                _ => {}
+            });
+            AddressField {
+                text: input.read(cx).value(),
+                input,
+                _changes: changes,
+                busy: false,
+                said: None,
+            }
+        });
         self.my_machine = Some(MyMachineDraft {
             items: self.owned().unwrap_or_default(),
             focus: None,
+            address,
         });
+    }
+
+    fn address_field(&mut self) -> Option<&mut AddressField> {
+        self.my_machine.as_mut()?.address.as_mut()
+    }
+
+    /// The field of the address, so that typing in it stays in it.
+    pub(super) fn address_input(&self) -> Option<&Entity<InputState>> {
+        Some(&self.my_machine.as_ref()?.address.as_ref()?.input)
+    }
+
+    fn change_address(&mut self, cx: &mut Context<Self>) {
+        let Some(field) = self.address_field().filter(|field| !field.busy) else {
+            return;
+        };
+        let input = field.input.clone();
+        let typed =
+            lasercraft_ui_model::device_connection::device_ip_address(&input.read(cx).value());
+        let field = self.address_field().expect("the field was there");
+        let ip = match typed {
+            Ok(ip) => ip,
+            Err(error) => {
+                field.said = Some(AddressSaid::Error(error.into()));
+                cx.notify();
+                return;
+            }
+        };
+        field.busy = true;
+        field.said = None;
+        let handle = self.handle.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { handle.change_machine_address(ip) });
+        cx.spawn(async move |view, cx| {
+            let outcome = task.await;
+            let _ = view.update(cx, |studio, cx| {
+                // The machine is on: take it to its new address at once, also
+                // when the page was closed meanwhile.
+                if matches!(outcome, Ok(AddressChange::SameMachine)) {
+                    studio.connection_action(true, cx);
+                }
+                if let Some(field) = studio.address_field().filter(|field| field.input == input) {
+                    field.busy = false;
+                    field.said = Some(match outcome {
+                        Ok(change) => AddressSaid::Change(change),
+                        Err(error) => AddressSaid::Error(error.message),
+                    });
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// What to say under the address: an outcome, else a change still waiting.
+    fn address_note(&self, field: &AddressField) -> Option<(String, bool)> {
+        let (now, next) = self.handle.remembered_address()?;
+        if field.busy {
+            return Some((
+                tr("Looking for your machine at this address…").into(),
+                false,
+            ));
+        }
+        match &field.said {
+            Some(AddressSaid::Error(error)) => return Some((tr_text(error), true)),
+            Some(AddressSaid::Change(AddressChange::OtherMachine)) => {
+                return Some((
+                    tr("Another machine is at this address, so nothing was changed.").into(),
+                    true,
+                ));
+            }
+            Some(AddressSaid::Change(AddressChange::SameMachine)) => {
+                return Some((
+                    tr("Your machine answered at this address. Its laser, its trust and your ticks are kept.").into(),
+                    false,
+                ));
+            }
+            _ => {}
+        }
+        next.map(|next| {
+            (
+                t!(
+                    "Waiting for your machine at {next}: Lasercraft looks there first each time it connects. {now} is kept until your machine has answered there.",
+                    next = next,
+                    now = now
+                ),
+                false,
+            )
+        })
+    }
+
+    fn address_section(&self, field: &AddressField, cx: &mut Context<Self>) -> Div {
+        let other = matches!(
+            field.said,
+            Some(AddressSaid::Change(AddressChange::OtherMachine))
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(tr("IP address"))
+                    .child(
+                        div()
+                            .debug_selector(|| "my-machine-address".into())
+                            .w(px(170.))
+                            .h(px(32.))
+                            .px(px(8.))
+                            .flex()
+                            .items_center()
+                            .border_1()
+                            .border_color(rgb(palette().border))
+                            .rounded(px(5.))
+                            .child(div().flex_1().min_w_0().child(Input::new(&field.input))),
+                    )
+                    .child(
+                        Self::cap_button("my-machine-address-change", "Change the address", false)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_address(cx))),
+                    ),
+            )
+            .children(self.address_note(field).map(|(note, wrong)| {
+                div()
+                    .debug_selector(|| "my-machine-address-note".into())
+                    .text_color(rgb(if wrong {
+                        palette().danger
+                    } else {
+                        palette().text_muted
+                    }))
+                    .child(note)
+            }))
+            .when(other, |section| {
+                section.child(
+                    div().flex().child(
+                        Self::cap_button(
+                            "my-machine-address-other",
+                            "Connect that other machine…",
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.connect_other_machine(window, cx);
+                        })),
+                    ),
+                )
+            })
+    }
+
+    /// The usual way to a new machine, with its confirmation.
+    fn connect_other_machine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(address) = self.address_input().map(|input| input.read(cx).value()) else {
+            return;
+        };
+        self.my_machine = None;
+        self.open_devices(window, cx);
+        self.open_ip_connection_to(address, window, cx);
     }
 
     fn save_my_machine(&mut self, cx: &mut Context<Self>) {
@@ -232,7 +441,8 @@ impl Studio {
                     .text_size(px(12.))
                     .font_weight(FontWeight::NORMAL)
                     .child("xTool M1 Ultra"),
-            ));
+            ))
+            .children((draft.address.as_ref()).map(|field| self.address_section(field, cx)));
         for (name, items) in [
             ("Laser", OwnedItem::LASERS),
             ("Modules", OwnedItem::MODULES),
