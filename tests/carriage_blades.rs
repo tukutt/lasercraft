@@ -405,3 +405,131 @@ fn a_blade_that_is_not_read_is_not_an_empty_module_and_can_be_read_again() {
     // Not while a job waits for its button.
     assert!(h.read_blade_again(epoch).is_err());
 }
+
+/// The first job that ran on a real machine with a blade, on 1 January 2027,
+/// from the connection to its end: the blade is named at the real pace, the
+/// paper comes from the library and lies on the electrostatic mat.
+#[test]
+fn the_first_real_blade_job_runs_from_the_connection_to_its_end() {
+    use lasercraft::{identity::HeadModule, output::OutputScope};
+    const CARD: u64 = 900_003;
+    let (_peer, port, out) = simulator("first-blade-job");
+    for (offset, point) in [
+        ("1", json!({"X":0.5,"Y":-0.2,"Z":0.0})),
+        ("3", json!({"X":0.0,"Y":0.0,"Z":23.8})),
+    ] {
+        operator(
+            port,
+            json!({"action":"calibration_point","type":"drivingCut","offset":offset,"point":point}),
+        );
+    }
+    operator(port, json!({"action":"adsorption_mat","present":true}));
+    head(port, 23);
+    let _bridge = unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = lasercraft::session::SessionOwner::new().unwrap();
+    let h = owner.client();
+    let trace = || std::fs::read_to_string(out.join("trace.jsonl")).unwrap();
+    let asked = || trace().matches("\"blade_asked\"").count();
+
+    // The simulator takes its time, like the machine: 3.7 s to name the blade.
+    let started = std::time::Instant::now();
+    connect(&h);
+    idle(&h);
+    assert!(started.elapsed() >= std::time::Duration::from_millis(3_700));
+    assert_eq!(
+        h.device_connection_snapshot().module,
+        Some(HeadModule::CuttingBlade)
+    );
+    assert_eq!(asked(), 1);
+
+    edit(
+        &h,
+        "add_rectangle",
+        json!({"x":100.0,"y":100.0,"width":51.0,"height":25.0}),
+    );
+    let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/model/assets/materials/starter-m1-ultra-20w.json");
+    edit(&h, "load_material_catalogue", json!({"path":library}));
+    let recipes = edit(
+        &h,
+        "material_recipes",
+        json!({"material_id":CARD,"offset":0,"limit":20}),
+    );
+    let scope = OutputScope::PRIMARY;
+    let state = edit(&h, "canvas_material_state", json!({"scope":scope}));
+    edit(
+        &h,
+        "apply_canvas_material",
+        json!({"scope":scope,"material_choice":{"kind":"catalogue","material_id":CARD},
+            "explicit_variants":[],
+            "expected_catalogue_sha256":recipes["snapshot_sha256"],
+            "expected_selection_epoch":state["selection_epoch"],
+            "expected_context_fingerprint":state["context_fingerprint"]}),
+    );
+    let document = h.document();
+    let material = document.material_contexts[0].material.as_ref();
+    assert_eq!(material.unwrap().category, "Paper");
+    edit(
+        &h,
+        "set_tool",
+        json!({"tool":"cutting_blade","electrostatic_mat":true}),
+    );
+    let target = json!({"kind":"shape","id":h.document().shapes[0].id()});
+    edit(&h, "select_target", json!({"target":target}));
+    let state = edit(&h, "canvas_material_state", json!({"scope":scope}));
+    edit(
+        &h,
+        "patch_targets_blade_settings",
+        json!({"targets":[target],"patch":{"pressure_g":45,"speed_mm_s":10.0,"passes":1},
+            "expected_selection_epoch":state["selection_epoch"]}),
+    );
+
+    // The frame moves, and does not make the machine look for its blade again.
+    assert_eq!(frame(&h), None);
+    assert_eq!(asked(), 1);
+
+    let ready = prepare(&h).unwrap();
+    let meta = h.metadata();
+    let epoch = h.device_connection_snapshot().epoch;
+    h.begin_ordinary_process(
+        &ready.candidate.candidate_id,
+        &meta.document_id,
+        meta.revision,
+        epoch,
+    )
+    .unwrap();
+    let processing = || edit(&h, "processing_status", json!({}))["state"].clone();
+    wait("sent", || processing() == "prepared");
+    // Once more before the job is sent, in case the blade was changed.
+    assert_eq!(asked(), 2);
+    let raw = std::fs::read(out.join("last-transfer.bin")).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+    let mut gcode = String::new();
+    archive
+        .by_name("1-active_cut_gcode.txt")
+        .unwrap()
+        .read_to_string(&mut gcode)
+        .unwrap();
+    // Up 4 mm over the mat, down for 45 g on it, at 10 mm/s. One pass: the four
+    // sides, then the overlap that closes the corner.
+    for line in [
+        "M4010 S5",
+        "G1 S0 F600",
+        "G0 X73.600 Y100.200 ",
+        "G0 V4.000",
+    ] {
+        assert!(gcode.lines().any(|l| l == line), "{line}: {gcode}");
+    }
+    assert_eq!(gcode.matches("G0 V11.310\n").count(), 5, "{gcode}");
+
+    operator(port, json!({"action":"start"}));
+    wait("working", || processing() == "working");
+    operator(port, json!({"action":"advance","ms":3_600_000}));
+    wait("finished", || processing() == "finished");
+    idle(&h);
+    // Still connected, with the same blade, and ready for the next pressure.
+    let connection = h.device_connection_snapshot();
+    assert_eq!(connection.state, ConnectionState::Connected);
+    assert_eq!(connection.module, Some(HeadModule::CuttingBlade));
+    assert!(prepare(&h).is_ok());
+}
