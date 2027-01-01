@@ -43,7 +43,8 @@ log. It displays confirmed model state; refused moves do not move the marker.
 Module (10 W or 20 W laser, or the multi-function carriage with a cutting or rotary
 blade) and Accessory (none, drawing pen, fine-point blade or hot foil pen) choose
 what the machine reports as fitted; they cannot change during a job, and a connected
-app reads the module again only when it reconnects. The `workhead_ID` read gives code
+app reads the module again only when it reconnects, and the blade also with **Read
+the blade again**. The `workhead_ID` read gives code
 29 for the carriage whatever it holds; `knife_head` with `get_sync` gives the blade's
 own code. As on a real machine, that request is not a plain read: the mode becomes
 `P_MEASURE`, an axis homing is reported, the answer comes 3.7 s later and the machine

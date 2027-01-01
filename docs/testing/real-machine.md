@@ -107,7 +107,7 @@ After part C. Stay with the machine, use scraps, start at the lowest pressure an
 | E8 | Cut fabric or felt with the rotary blade, **without the electrostatic mat**: 45 g first, then 200, 500 and 1000 g. Do not start with the library's settings, 1500 to 1900 g. | ⬜ To try |  |
 | E9 | Fine-point blade, paper on a cutting mat, low pressure: a 20 mm square with a hole. The hole is cut first, the corners are clean, the piece comes free. | ⬜ To try |  |
 | E10 | The same on the electrostatic mat, with its switch on: the paper is cut and the mat is not. | ⬜ To try |  |
-| E11 | Paper, leather or fabric chosen in **Material**: the job is prepared and **Start** is available. Paper was refused before processing. | ⚠️ Problem | 1 January 2027, [#207](https://github.com/tukutt/lasercraft/issues/207) |
+| E11 | Paper, leather or fabric chosen in **Material**: the job is prepared and **Start** is available. Paper was refused before processing. A correction is in and has not been tried on the machine. | ⚠️ Problem | 1 January 2027, [#207](https://github.com/tukutt/lasercraft/issues/207) |
 | E12 | Laser work with the multi-function module fitted is refused, and the machine does not move. | ⬜ To try |  |
 | E13 | Drawing pen: outlines and filled shapes. | ⬜ To try |  |
 

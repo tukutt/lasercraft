@@ -107,7 +107,7 @@ Après la partie C. Rester près de la machine, utiliser des chutes, partir de l
 | E8 | Couper du tissu ou du feutre avec la lame rotative, **sans le tapis électrostatique** : 45 g d'abord, puis 200, 500 et 1000 g. Ne pas commencer par les réglages de la bibliothèque, de 1500 à 1900 g. | ⬜ À essayer |  |
 | E9 | Lame à pointe fine, papier sur un tapis de coupe, pression faible : un carré de 20 mm avec un trou. Le trou est coupé d'abord, les coins sont nets, la pièce se détache. | ⬜ À essayer |  |
 | E10 | Le même essai sur le tapis électrostatique, option activée : le papier est coupé, pas le tapis. | ⬜ À essayer |  |
-| E11 | Papier, cuir ou tissu choisi dans **Matériau** : le travail se prépare et **Démarrer** est disponible. Le papier a été refusé avant le traitement. | ⚠️ Problème | 1er janvier 2027, [#207](https://github.com/tukutt/lasercraft/issues/207) |
+| E11 | Papier, cuir ou tissu choisi dans **Matériau** : le travail se prépare et **Démarrer** est disponible. Le papier a été refusé avant le traitement. Une correction est en place, pas encore essayée sur la machine. | ⚠️ Problème | 1er janvier 2027, [#207](https://github.com/tukutt/lasercraft/issues/207) |
 | E12 | Un travail au laser avec le module multifonction monté est refusé, et la machine ne bouge pas. | ⬜ À essayer |  |
 | E13 | Stylo de dessin : contours et formes remplies. | ⬜ À essayer |  |
 

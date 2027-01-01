@@ -2,7 +2,9 @@
 
 The simulator models the inkjet module (head code 31) as far as print jobs and
 the ink test need it. Everything here is modelled from observed requests and
-files; the real machine's timing and ink are not.
+files; the real machine's timing and ink are not. It counts a spray whenever one is
+asked for: on the real machine an ink test has run to its end and left no ink
+([what was seen](../../design/inkjet.md#on-the-machine)).
 
 - The operator action `{ "action": "inkjet_cable", "connected": false }` takes
   out the module's own cable. GET `/v1/peripheral/param` with

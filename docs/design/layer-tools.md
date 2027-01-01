@@ -110,3 +110,20 @@ machine. A row that can't be read leaves every step unknown.
   this where every client's job is sent.
 - The laser's height comes from Distance, measured on the material whatever is
   under it. A blade's height comes from its own reference in the machine.
+
+## On the machine
+
+Seen on a real M1 Ultra on 1 January 2027, with the cutting blade:
+
+- It is named after connecting.
+- Its frame is in the right place, with the blade up.
+- A 51 by 25 mm rectangle at 45 g, 10 mm/s and one pass, with the Electrostatic mat
+  switch on, left a visible line on paper without cutting through. The project said
+  3 mm basswood, because paper was still refused then.
+
+The rotary blade was not recognised in two connections, although the machine gave
+its code (24) to another program a minute later. Reading the blade again and paper
+as the material came after that day, and have not been tried on the machine.
+
+Known from the simulator only: cutting through, corners, several passes, every cut
+with the rotary blade, and a change of tool between steps.

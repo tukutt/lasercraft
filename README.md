@@ -52,7 +52,8 @@ what this fork adds (also [in French](https://tukutt.github.io/lasercraft/fr/)).
   real openings, the parts that come free and what is engraved. An
   illustration: it can't tell whether a cut goes through.
 - **Process.** Connect over the network, check the job, then send it. The laser
-  starts only when you press its physical button.
+  starts only when you press its physical button. For a blade, follow
+  [a first cut with the cutting blade](docs/guides/first-blade-cut.md).
 - **Your workspace.** Menus, a command palette, shortcuts you can rebind, and
   panels and toolbars you can dock, tab or float.
 - **Simulator.** A separate simulator behaves like an M1 Ultra on the network,
