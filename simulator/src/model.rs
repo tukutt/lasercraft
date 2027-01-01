@@ -208,7 +208,11 @@ pub struct Machine {
     firmware_next_token: u64,
     mark_next_token: u64,
     vendor_retired: HashSet<Owner>,
+    /// Until when the blade read keeps the machine in its measuring mode.
+    measuring_until: Option<tokio::time::Instant>,
 }
+/// From the answer of a blade read until the machine is idle again.
+pub const BLADE_READ_TAIL: std::time::Duration = std::time::Duration::from_millis(40);
 impl Machine {
     pub fn new(advertise_address: &str) -> Self {
         let mut m = Self {
@@ -223,6 +227,7 @@ impl Machine {
             firmware_next_token: 0,
             mark_next_token: 0,
             vendor_retired: HashSet::new(),
+            measuring_until: None,
         };
         m.reset();
         m
@@ -243,6 +248,8 @@ impl Machine {
             "auto_attitude":0,"auto_probe":{"value":298.3,"error":0},"auto_fault":null,"auto_probe_hold":false,"auto_probe_released":false
         });
         self.state["accessories"] = json!({"purifier":null,"firmware":{}});
+        self.state["blade_read"] = json!({"answer":"tool","delay_ms":3700});
+        self.measuring_until = None;
         self.vendor_retired.clear();
         self.auto_probe_hold = false;
         self.install_preview(Err("No job uploaded".into()));
@@ -382,7 +389,18 @@ impl Machine {
             && self.state["automatic_distance"].is_null()
             && self.state["home"].is_null()
             && self.state["ink_test"].is_null()
+            && !self.measuring()
             && !self.firmware_busy()
+    }
+    fn measuring(&self) -> bool {
+        (self.measuring_until).is_some_and(|until| tokio::time::Instant::now() < until)
+    }
+    /// The machine measures and homes an axis before it names its blade.
+    pub fn begin_blade_read(&mut self) -> std::time::Duration {
+        let delay = uint(&self.state["blade_read"]["delay_ms"]).unwrap_or(0);
+        let delay = std::time::Duration::from_millis(delay);
+        self.measuring_until = Some(tokio::time::Instant::now() + delay + BLADE_READ_TAIL);
+        delay
     }
     /// Idle, not homing, key, cover, support and head: required before Home
     /// or a commanded move.
@@ -489,7 +507,7 @@ impl Machine {
     pub fn runtime_info(&self) -> Value {
         let s = &self.state;
         let st = s["status"].as_str().unwrap_or("");
-        json!({"curMode":{"mode":if st=="P_UPGRADE"{"P_UPGRADE"}else if st=="WORK_FINISHED"{"P_WORK_DONE"}else if ["IDLE","WORK_STOPED"].contains(&st){"P_IDLE"}else{"Work"},"subMode":match st{"WORK_PREPARED"=>"workReady","WORK_STARTED"=>"working","WORK_PAUSED"=>"workPause",_=>""},"taskId":if s["transfer"]["phase"]=="configured"{s["transfer"]["task_id"].clone()}else{json!("")},"desc":"simulator model"},"alarmInfo":{"desc":"simulator model"},"curAlarmInfo":{"desc":"simulator model"},"cpuTemp":36.0,"devTime":s["clock"].to_string()})
+        json!({"curMode":{"mode":if st=="P_UPGRADE"{"P_UPGRADE"}else if self.measuring(){"P_MEASURE"}else if st=="WORK_FINISHED"{"P_WORK_DONE"}else if ["IDLE","WORK_STOPED"].contains(&st){"P_IDLE"}else{"Work"},"subMode":match st{"WORK_PREPARED"=>"workReady","WORK_STARTED"=>"working","WORK_PAUSED"=>"workPause",_=>""},"taskId":if s["transfer"]["phase"]=="configured"{s["transfer"]["task_id"].clone()}else{json!("")},"desc":"simulator model"},"alarmInfo":{"desc":"simulator model"},"curAlarmInfo":{"desc":"simulator model"},"cpuTemp":36.0,"devTime":s["clock"].to_string()})
     }
     pub fn operator(&mut self, o: &Value) -> Result<Value, String> {
         let action = o["action"].as_str().unwrap_or("");
@@ -703,6 +721,22 @@ impl Machine {
                     return Err(err("laser power model range"));
                 }
                 self.state["laser_power"] = o["value"].clone();
+            }
+            // How the carriage's blade is named, after which delay: its own code
+            // ("tool"), another code, an answer without one ("nothing"), a
+            // malformed one ("malformed"), a refusal ("refuse") or none at all
+            // ("silent"). The delay is the one seen on a real machine.
+            "blade_read" => {
+                let answer = &o["answer"];
+                let known = ["tool", "nothing", "malformed", "refuse", "silent"];
+                if !keys(o, &["action", "answer", "delay_ms"])
+                    || !(answer.as_str().is_some_and(|name| known.contains(&name))
+                        || integer_range(answer, 0, 255))
+                    || !integer_range(&o["delay_ms"], 0, 15_000)
+                {
+                    return Err(err("blade read model values"));
+                }
+                self.state["blade_read"] = json!({"answer":answer,"delay_ms":o["delay_ms"]});
             }
             // The inkjet module's own cable, apart from its place in the head.
             "inkjet_cable" => {
@@ -1751,7 +1785,22 @@ impl Machine {
                     if !is_carriage(&self.state["head"]) {
                         return Err(err("no multi-function carriage"));
                     }
-                    return Ok(json!({"driving":self.state["head"]["driving"]}));
+                    if !self.idle_for_preparation(owner) {
+                        return Err(err("blade read requires an idle machine"));
+                    }
+                    let head = &self.state["head"];
+                    let mut blade = json!({"drived":head["drived"],"driving":head["driving"],
+                        "drivingLock":head["drivingLock"]});
+                    match &self.state["blade_read"]["answer"] {
+                        answer if answer == "refuse" => return Err(err("blade read refused")),
+                        answer if answer == "nothing" => {
+                            blade.as_object_mut().unwrap().remove("driving");
+                        }
+                        answer if answer == "malformed" => blade = json!([]),
+                        code if code.is_number() => blade["driving"] = code.clone(),
+                        _ => {}
+                    }
+                    return Ok(blade);
                 }
                 if *p == json!({"type":"airassist"}) && *d == json!({}) {
                     return Ok(json!({"state":self.state["air_assist"]["state"]}));
@@ -2613,7 +2662,7 @@ mod tests {
             assert_eq!(fitted["driving"], CARRIAGE_HEAD);
             assert_eq!(
                 read(&mut machine, "knife_head", "get_sync"),
-                Ok(json!({"driving":tool}))
+                Ok(json!({"driving":tool,"drived":41,"drivingLock":1}))
             );
         }
         let go_to = |params, wait: u64, x: f64| {

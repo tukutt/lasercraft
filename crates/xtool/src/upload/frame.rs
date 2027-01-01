@@ -39,8 +39,10 @@ pub enum FrameOutcome {
     UnknownModule,
     /// Another laser, or none, since the connection, which ends here.
     ModuleChanged,
-    /// The blade the frame is for is not in the carriage.
-    BladeNotFitted,
+    /// The module the frame is for is not on the head.
+    ModuleNotFitted,
+    /// That module is there, but not locked or with a fault.
+    ModuleNotReady,
     PositionChanged,
     PeerRejected,
     FailedBeforeConfiguration,

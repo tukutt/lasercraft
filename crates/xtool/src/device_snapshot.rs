@@ -1,5 +1,5 @@
 //! What the device owner publishes about its connection, for every front end.
-use crate::identity::{HeadModule, PublicIdentity};
+use crate::identity::{BladeUnread, HeadModule, PublicIdentity};
 use crate::runtime::PublicRuntime;
 use serde::Serialize;
 
@@ -78,6 +78,8 @@ pub enum PendingOperation {
     DeviceDetails,
     /// What is connected to the machine, repeated while the list shows.
     Accessories,
+    /// Which blade is in the multi-function module; the machine moves for it.
+    Blade,
     Connect,
     Disconnect,
     Marking,
@@ -131,9 +133,12 @@ pub struct ConnectionSnapshot {
     pub epoch: u64,
     pub attempt_id: Option<u64>,
     pub connected_at_ms: Option<u64>,
-    /// The module on the head when this connection was made; `None` while
-    /// there is no connection, or when the machine did not say.
+    /// The module on the head when this connection was made, with the blade
+    /// read last in the multi-function carriage; `None` while there is no
+    /// connection, or when the machine did not say.
     pub module: Option<HeadModule>,
+    /// Why the blade is not known, while `module` is the bare carriage.
+    pub blade_unread: Option<BladeUnread>,
     pub last_error: Option<PublicFailure>,
     pub pending_operation: Option<PendingOperation>,
 }

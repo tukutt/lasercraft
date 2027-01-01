@@ -177,8 +177,11 @@ impl FrameUi {
                             false,
                         );
                     }
-                    Some(FrameOutcome::BladeNotFitted) => {
-                        "The blade of this sheet is not in the machine. No frame was sent. Fit it in the multi-function module, connect again, then prepare again."
+                    Some(FrameOutcome::ModuleNotFitted) => {
+                        "The module of this sheet is not in the machine. No frame was sent. Fit it, connect again, then prepare again."
+                    }
+                    Some(FrameOutcome::ModuleNotReady) => {
+                        "The module is not locked in place, or the machine reports a fault with it. No frame was sent. Take it out, push it in until it clicks, then prepare again."
                     }
                     Some(FrameOutcome::LaserModuleRequired) => {
                         "The laser module is not in the machine. No frame was sent. Fit it, connect again, then prepare again."
@@ -477,7 +480,8 @@ impl FrameUi {
                                         | FrameOutcome::NoModule
                                         | FrameOutcome::UnknownModule
                                         | FrameOutcome::ModuleChanged
-                                        | FrameOutcome::BladeNotFitted
+                                        | FrameOutcome::ModuleNotFitted
+                                        | FrameOutcome::ModuleNotReady
                                         | FrameOutcome::PositionChanged
                                         | FrameOutcome::PreflightRefused
                                         | FrameOutcome::CancelledBeforeSend
@@ -1015,7 +1019,8 @@ impl FrameUi {
             Some(FrameOutcome::NoModule) => "No module detected; no frame sent",
             Some(FrameOutcome::ModuleChanged) => "Module changed; no frame sent",
             Some(FrameOutcome::UnknownModule) => "Unknown module; no frame sent",
-            Some(FrameOutcome::BladeNotFitted) => "Another tool is fitted; no frame sent",
+            Some(FrameOutcome::ModuleNotFitted) => "Another module is fitted; no frame sent",
+            Some(FrameOutcome::ModuleNotReady) => "Module not locked or at fault; no frame sent",
             Some(FrameOutcome::PositionChanged) => "Head position changed; no frame sent",
             Some(FrameOutcome::PreflightRefused) => "Frame needs preparation; no frame sent",
             Some(FrameOutcome::StopAcknowledgedIdleObserved) if self.device_finished() => {

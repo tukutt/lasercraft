@@ -3120,6 +3120,18 @@ pub fn module_refusal(code: &str) -> Option<&'static str> {
         e::UNKNOWN_MODULE => {
             "Lasercraft does not know the module on the head, so nothing can run or move. Fit another module, then connect again."
         }
+        e::CARRIAGE_NOT_FITTED => {
+            "This needs the multi-function module. Put it in the place of the laser, then connect again."
+        }
+        e::CARRIAGE_NOT_LOCKED => {
+            "The multi-function module is not locked. Push it in until it clicks, then try again."
+        }
+        e::CARRIAGE_FAULT => {
+            "The machine reports a fault with the multi-function module. Take it out, put it back, then try again."
+        }
+        e::BLADE_NOT_READ => {
+            "The machine did not say which blade is in the multi-function module, so nothing was cut. Push the blade in, then choose Read the blade again in the Machine tab."
+        }
         e::INKJET_NOT_FITTED => {
             "This needs the inkjet module. Put it in the place of the laser, then connect again."
         }

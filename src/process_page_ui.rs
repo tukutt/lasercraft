@@ -1615,7 +1615,7 @@ impl Studio {
                                                 .child(tr(if self.step_prints() {
                                                     "Lasercraft checks that the inkjet module is in, locked, without a fault and with its cable connected."
                                                 } else if !self.needs_distance() {
-                                                    "Lasercraft checks that this blade is in the multi-function module."
+                                                    "Just before sending, Lasercraft checks that this blade is in the multi-function module. The machine moves for a few seconds to read it: keep your hands out of it."
                                                 } else {
                                                     "Lasercraft can't detect this. Check that the right laser module is fitted."
                                                 }))),

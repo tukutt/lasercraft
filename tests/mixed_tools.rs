@@ -260,6 +260,13 @@ fn fine_blade_then_pen_stops_for_the_pen_and_makes_each_step_once() {
 #[test]
 fn laser_then_cutting_blade_needs_the_module_locked_and_a_new_connection() {
     let bench = Bench::new("steps-carriage", 3, 41);
+    let blade_read = |answer| {
+        operator(
+            bench.port,
+            json!({"action":"blade_read","answer":answer,"delay_ms":200}),
+        );
+    };
+    blade_read("tool");
     bench.measure();
     draw(&bench.h, &["laser", "cutting_blade", "laser"]);
     edit(&bench.h, "confirm_laser_over_mat", json!({}));
@@ -288,6 +295,11 @@ fn laser_then_cutting_blade_needs_the_module_locked_and_a_new_connection() {
     assert_eq!(bench.confirm(2), Err("tool_not_locked".into()));
     fit(23, 1, 7);
     assert_eq!(bench.confirm(2), Err("tool_error".into()));
+    // A blade the machine does not name is not taken for the right one.
+    fit(23, 1, 0);
+    blade_read("refuse");
+    assert_eq!(bench.confirm(2), Err("blade_not_read".into()));
+    blade_read("tool");
     // The state is read again at each confirmation, never remembered.
     fit(23, 1, 0);
     assert_eq!(bench.confirm(2), Err("reconnect_needed".into()));

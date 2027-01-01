@@ -398,6 +398,7 @@ impl Studio {
             )
             .children(self.mat_disagreement())
             .children(self.connected_accessories())
+            .children(self.machine_blade(cx))
             .children(self.machine_ink_test(cx))
             .child(self.my_machine_row(cx))
             .when(self.shows_mat_row(), |panel| panel.child(self.mat_row(cx)));

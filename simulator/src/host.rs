@@ -1510,6 +1510,9 @@ async fn instruction(
     if r["url"] == "/v1/laser-head/parameter" && r["data"]["action"] == "go_home" {
         return vendor_home_reply(shared, owner, c, &r).await;
     }
+    if r["params"] == json!({"type":"knife_head"}) {
+        return blade_reply(shared, owner, c, &r).await;
+    }
     if r["url"] == "/v1/peripheral/param" && r["params"] == json!({"type":"calibrate_area"}) {
         return vendor_mark_reply(shared, owner, c, &r).await;
     }
@@ -1843,6 +1846,68 @@ async fn wait_probe(
         }
         tokio::select! {_=notified.as_mut()=>{},_=sleep(Duration::from_millis(25))=>{}}
     }
+}
+/// As seen on a real machine: its measuring mode, an axis homing, seconds
+/// later the answer, and only after that idle again. Nobody waits for the end.
+async fn blade_reply(
+    shared: &Shared,
+    owner: &Owner,
+    c: &Connection,
+    r: &Value,
+) -> Result<(), String> {
+    let report = |kind: &str, info: Value| {
+        json!({"type":"request","method":"REPORT","url":"/work/mode","params":{},
+            "data":{"level":"notice","module":"STATUS_CONTROLLER","type":kind,"info":info},
+            "timestamp":1_700_000_000_000_u64,"transactionId":1})
+    };
+    let mode = |mode: &str| {
+        report(
+            "MODE_CHANGE",
+            json!({"mode":mode,"subMode":"","taskId":"","timeUse":0}),
+        )
+    };
+    let (result, silent, delay) = {
+        let mut state = shared.state.lock().unwrap();
+        let admitted = state.sessions.get(&owner.0).is_some_and(|v| v.admitted);
+        let result = state.machine.instruction(r, admitted, owner, false);
+        let silent = state.machine.state["blade_read"]["answer"] == "silent";
+        let delay = result
+            .as_ref()
+            .ok()
+            .map(|_| state.machine.begin_blade_read());
+        (result, silent, delay)
+    };
+    let id = &r["transactionId"];
+    shared.event(
+        "blade_asked",
+        json!({"transaction_id":id,"moved":delay.is_some(),"semantics":"modelled"}),
+    );
+    if let Some(delay) = delay {
+        send(c, &mode("P_MEASURE")).await?;
+        send(c, &report("AXIS_HOME_STARTED", json!(""))).await?;
+        send(c, &report("AXIS_HOME_FINISHED", json!(""))).await?;
+        sleep(delay).await;
+        if c.closed.load(Ordering::SeqCst) || c.retiring.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+    }
+    if !silent {
+        let code = if result.is_ok() { 0 } else { -1 };
+        let data = result.unwrap_or_else(|_| json!({}));
+        send(
+            c,
+            &json!({"type":"response","transactionId":id,"code":code,"message":"","data":data}),
+        )
+        .await?;
+    }
+    if delay.is_some() {
+        let (c, idle) = (c.clone(), mode("P_IDLE"));
+        tokio::spawn(async move {
+            sleep(crate::model::BLADE_READ_TAIL).await;
+            let _ = send(&c, &idle).await;
+        });
+    }
+    Ok(())
 }
 async fn vendor_home_reply(
     shared: &Shared,

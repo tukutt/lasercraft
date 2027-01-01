@@ -11,6 +11,7 @@ pub use lost_job::LostJob;
 use crate::ErrorCode;
 use crate::automatic_distance::{AutomaticDistancePhase, MeasureAt};
 use crate::device_error::{
+    BLADE_NOT_READ, CARRIAGE_NOT_FITTED,
     DeviceError::{self, Refused},
     LASER_MODULE_REQUIRED, MODULE_CHANGED, NO_MODULE, UNKNOWN_MODULE, not_fitted, unusable_module,
 };
@@ -19,7 +20,7 @@ use crate::frame_position::{
     FramePositionContext, FramePositionRecord, FramePositionSnapshot, FramePositionState,
 };
 use crate::identity::{
-    ExpectedIdentity, HeadModule, NO_LASER_W, PublicIdentity, project_public_identity,
+    BladeUnread, ExpectedIdentity, HeadModule, NO_LASER_W, PublicIdentity, project_public_identity,
 };
 use crate::job_archive::LaserPlace;
 use crate::machine::{Capabilities, Machine};
@@ -647,6 +648,14 @@ pub struct DeviceDetailsRead {
     pub result: Option<Result<Arc<lasercraft_xtool::device_details::DeviceDetails>, &'static str>>,
 }
 
+/// One reading of the blade in the multi-function carriage and, once
+/// finished, what the machine said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BladeRead {
+    pub attempt_id: u64,
+    pub result: Option<Result<Result<HeadModule, BladeUnread>, &'static str>>,
+}
+
 struct State {
     /// A test planted an owner, flight or connection with no worker behind
     /// it; shutdown clears that instead of waiting out its limit.
@@ -688,6 +697,7 @@ struct State {
     hardware_position_refused: Option<(u64, u64)>,
     hot_pen_calibration: Option<HotPenCalibrationRead>,
     device_details: Option<DeviceDetailsRead>,
+    blade: Option<BladeRead>,
     accessories: Option<Arc<ConnectedAccessories>>,
     frame_position: FramePositionSnapshot,
     frame_position_record: Option<FramePositionRecord>,
@@ -720,7 +730,23 @@ impl State {
         match self.connection.module {
             Some(module) if module.is_for(place) => Ok(()),
             None if place == LaserPlace::Laser => Ok(()),
+            Some(HeadModule::Carriage) if matches!(place, LaserPlace::Blade(_)) => {
+                Err(Refused(BLADE_NOT_READ))
+            }
             _ => Err(Refused(not_fitted(place))),
+        }
+    }
+    /// The same for a frame. A blade stays raised while its holder goes round,
+    /// so the multi-function carriage is enough, whatever it holds.
+    fn require_frame_module(&self, place: LaserPlace) -> Result<(), DeviceError> {
+        if !matches!(place, LaserPlace::Blade(_)) {
+            return self.require_module(place);
+        }
+        self.require_usable_module()?;
+        if self.connection.module.is_some_and(HeadModule::in_carriage) {
+            Ok(())
+        } else {
+            Err(Refused(CARRIAGE_NOT_FITTED))
         }
     }
 }
@@ -2358,7 +2384,7 @@ impl DeviceService {
             return Err(Refused("device_shutting_down"));
         }
         state.require_no_lost_job()?;
-        state.require_module(candidate.job().place())?;
+        state.require_frame_module(candidate.job().place())?;
         if state.connection.state != ConnectionState::Connected
             || state.connection.epoch != expected_epoch
         {
@@ -2525,7 +2551,7 @@ impl DeviceService {
                 return Err(Refused("device_shutting_down"));
             }
             state.require_no_lost_job()?;
-            state.require_module(candidate.job().place())?;
+            state.require_frame_module(candidate.job().place())?;
             if state.connection.state != ConnectionState::Connected
                 || state.connection.epoch != expected_connection_epoch
                 || summary.connection_epoch != expected_connection_epoch
@@ -3646,7 +3672,8 @@ impl DeviceService {
                                     | crate::upload::FrameOutcome::LaserModuleRequired
                                     | crate::upload::FrameOutcome::NoModule
                                     | crate::upload::FrameOutcome::UnknownModule
-                                    | crate::upload::FrameOutcome::BladeNotFitted
+                                    | crate::upload::FrameOutcome::ModuleNotFitted
+                                    | crate::upload::FrameOutcome::ModuleNotReady
                                     | crate::upload::FrameOutcome::PositionChanged
                                     | crate::upload::FrameOutcome::PreflightRefused
                                     | crate::upload::FrameOutcome::CancelledBeforeSend))
@@ -3676,7 +3703,8 @@ impl DeviceService {
                                         | crate::upload::FrameOutcome::LaserModuleRequired
                                         | crate::upload::FrameOutcome::NoModule
                                         | crate::upload::FrameOutcome::UnknownModule
-                                        | crate::upload::FrameOutcome::BladeNotFitted
+                                        | crate::upload::FrameOutcome::ModuleNotFitted
+                                        | crate::upload::FrameOutcome::ModuleNotReady
                                         | crate::upload::FrameOutcome::PositionChanged
                                         | crate::upload::FrameOutcome::PreflightRefused
                                         | crate::upload::FrameOutcome::CancelledBeforeSend
@@ -4177,6 +4205,7 @@ impl DeviceService {
             attempt_id: None,
             connected_at_ms: None,
             module: None,
+            blade_unread: None,
             last_error: None,
             pending_operation: None,
         };
@@ -4449,12 +4478,12 @@ impl DeviceService {
                 let identity = project_public_identity(&reply)
                     .ok_or_else(|| PublicFailure::internal("invalid_response"))
                     .and_then(|value| {
-                        let module = if profile.detect_module {
+                        let (module, blade) = if profile.detect_module {
                             session
-                                .read_head_module(&AtomicBool::new(false))
+                                .read_carriage(&AtomicBool::new(false))
                                 .map_err(|error| failure("identity", error.failure))?
                         } else {
-                            None
+                            (None, Err(BladeUnread::CarriageGone))
                         };
                         let profile = (profile.with_detected_module(&value, module)).map_err(
                             |mut error| {
@@ -4464,14 +4493,20 @@ impl DeviceService {
                                 error
                             },
                         )?;
-                        Ok((profile, value, module))
+                        let blade = (module == Some(HeadModule::Carriage)).then_some(blade);
+                        Ok((profile, value, module, blade))
                     });
                 match identity.and_then(|value| now_ms().map(|time| (value, time))) {
-                    Ok(((profile, value, module), time)) => {
+                    Ok(((profile, value, module, blade), time)) => {
+                        let module = match blade {
+                            Some(Ok(blade)) => Some(blade),
+                            _ => module,
+                        };
+                        let unread = blade.and_then(Result::err);
                         if let Some(expected) = &profile.expected_identity {
                             session.pin_identity(expected.clone());
                         }
-                        if self.connected_admitted(flight, value, module, time) {
+                        if self.connected_admitted(flight, value, module, unread, time) {
                             let capture = self.run_connected_reads(
                                 token, session, &profile, receiver, &interrupt,
                             );
@@ -4494,6 +4529,7 @@ impl DeviceService {
         flight: InFlight,
         identity: PublicIdentity,
         module: Option<HeadModule>,
+        blade_unread: Option<BladeUnread>,
         observed_at_ms: u64,
     ) -> bool {
         let mut state = self.lock_state();
@@ -4544,6 +4580,7 @@ impl DeviceService {
         state.connection.connected_at_ms = Some(observed_at_ms);
         // The power the identity gives decides between two lasers, as for the
         // recipes and the job checks.
+        state.connection.blade_unread = blade_unread;
         state.connection.module = module.filter(|module| !module.is_laser()).or_else(|| {
             identity.laser_power.and_then(|power| {
                 if power == M1_ULTRA_20W.laser_power_w {
@@ -6224,6 +6261,18 @@ impl DeviceService {
                         }
                         continue;
                     }
+                    if command.kind == PendingOperation::Blade {
+                        let result = session
+                            .as_mut()
+                            .expect("retained owner")
+                            .read_carriage(&AtomicBool::new(false))
+                            .map(|(_, blade)| blade)
+                            .map_err(|error| failure("blade", error.failure));
+                        if !self.blade_complete(command.flight, result) {
+                            break;
+                        }
+                        continue;
+                    }
                     if command.kind == PendingOperation::Accessories {
                         let result = session
                             .as_mut()
@@ -6397,6 +6446,7 @@ impl DeviceService {
                         | PendingOperation::HotPenCalibration
                         | PendingOperation::DeviceDetails
                         | PendingOperation::Accessories
+                        | PendingOperation::Blade
                         | PendingOperation::FramePosition
                         | PendingOperation::Connect
                         | PendingOperation::Firmware
@@ -6613,6 +6663,7 @@ impl DeviceService {
                 | PendingOperation::HotPenCalibration
                 | PendingOperation::DeviceDetails
                 | PendingOperation::Accessories
+                | PendingOperation::Blade
                 | PendingOperation::FramePosition
                 | PendingOperation::Connect
                 | PendingOperation::Firmware
@@ -6794,6 +6845,7 @@ impl DeviceService {
                 | PendingOperation::HotPenCalibration
                 | PendingOperation::DeviceDetails
                 | PendingOperation::Accessories
+                | PendingOperation::Blade
                 | PendingOperation::FramePosition
                 | PendingOperation::Connect
                 | PendingOperation::Firmware
@@ -7069,6 +7121,11 @@ impl DeviceService {
         Ok(flight.attempt_id)
     }
 
+    /// Refuses a frame for a module that is not on the head.
+    pub fn require_frame_module(&self, place: LaserPlace) -> Result<(), DeviceError> {
+        self.lock_state().require_frame_module(place)
+    }
+
     /// Refuses work for a module that is not on the head.
     pub fn require_module(&self, place: LaserPlace) -> Result<(), DeviceError> {
         self.lock_state().require_module(place)
@@ -7132,6 +7189,42 @@ impl DeviceService {
             .map(|_| ())
     }
 
+    /// Ask the machine which blade is in the multi-function carriage. It moves
+    /// for that, so this needs a person's action, and is refused while a job,
+    /// a frame, a measurement or a test runs, or when the end of a job is not
+    /// known. Read the result with `blade_status`.
+    pub fn begin_blade_read(&self, expected_epoch: u64) -> Result<u64, DeviceError> {
+        if !self.project_switch_ready() {
+            return Err(DeviceError::Busy);
+        }
+        self.begin_details_read(PendingOperation::Blade, expected_epoch)
+    }
+
+    /// The latest blade read, pending or finished.
+    pub fn blade_status(&self) -> Option<BladeRead> {
+        self.lock_state().blade
+    }
+
+    fn blade_complete(
+        &self,
+        flight: InFlight,
+        result: Result<Result<HeadModule, BladeUnread>, PublicFailure>,
+    ) -> bool {
+        self.details_read_complete(flight, result, |state, result| {
+            // A connection made with another module keeps what it was made with.
+            if let Ok(blade) = result
+                && state.connection.module.is_some_and(HeadModule::in_carriage)
+            {
+                state.connection.module = Some(blade.unwrap_or(HeadModule::Carriage));
+                state.connection.blade_unread = blade.err();
+            }
+            state.blade = Some(BladeRead {
+                attempt_id: flight.attempt_id,
+                result: Some(result.map_err(|error| error.kind)),
+            });
+        })
+    }
+
     fn begin_details_read(
         &self,
         kind: PendingOperation,
@@ -7150,7 +7243,7 @@ impl DeviceService {
                 return Err(Refused("connection_changed"));
             }
             let accessories = kind == PendingOperation::Accessories;
-            if accessories {
+            if accessories || kind == PendingOperation::Blade {
                 state.require_no_lost_job()?;
             }
             if state.in_flight.is_some()
@@ -7177,12 +7270,21 @@ impl DeviceService {
             };
             state.in_flight = Some(flight);
             state.connection.pending_operation = Some(kind);
-            if !accessories {
-                state.device_details = Some(DeviceDetailsRead {
-                    attempt_id: attempt,
-                    connection_epoch: flight.epoch,
-                    result: None,
-                });
+            match kind {
+                PendingOperation::DeviceDetails => {
+                    state.device_details = Some(DeviceDetailsRead {
+                        attempt_id: attempt,
+                        connection_epoch: flight.epoch,
+                        result: None,
+                    });
+                }
+                PendingOperation::Blade => {
+                    state.blade = Some(BladeRead {
+                        attempt_id: attempt,
+                        result: None,
+                    });
+                }
+                _ => {}
             }
             (
                 sender,
@@ -7204,11 +7306,11 @@ impl DeviceService {
         let flight = command.flight;
         if sender.try_send(command).is_err() {
             let error = PublicFailure::internal("worker_unavailable");
-            if kind == PendingOperation::Accessories {
-                self.accessories_complete(flight, Err(error));
-            } else {
-                self.device_details_complete(flight, Err(error));
-            }
+            match kind {
+                PendingOperation::Accessories => self.accessories_complete(flight, Err(error)),
+                PendingOperation::Blade => self.blade_complete(flight, Err(error)),
+                _ => self.device_details_complete(flight, Err(error)),
+            };
             return Err(Refused("worker_unavailable"));
         }
         Ok(flight.attempt_id)
@@ -7581,6 +7683,7 @@ impl DeviceService {
                 | PendingOperation::HotPenCalibration
                 | PendingOperation::DeviceDetails
                 | PendingOperation::Accessories
+                | PendingOperation::Blade
                 | PendingOperation::FramePosition
                 | PendingOperation::Connect
                 | PendingOperation::Firmware
@@ -7980,6 +8083,13 @@ impl State {
                 }
             }
             PendingOperation::Accessories => self.accessories = None,
+            PendingOperation::Blade => {
+                if let Some(read) = self.blade.as_mut()
+                    && read.result.is_none()
+                {
+                    read.result = Some(Err(error.kind));
+                }
+            }
             PendingOperation::DeviceDetails => {
                 if let Some(read) = self.device_details.as_mut()
                     && read.result.is_none()
@@ -8274,6 +8384,7 @@ fn read_operation(
         | PendingOperation::HotPenCalibration
         | PendingOperation::DeviceDetails
         | PendingOperation::Accessories
+        | PendingOperation::Blade
         | PendingOperation::FramePosition
         | PendingOperation::Connect
         | PendingOperation::Firmware

@@ -33,7 +33,7 @@ fn step_title(step: &StepStatus) -> String {
 fn refusal(message: &str) -> String {
     let mut text = tr_text(message);
     let names = [
-        "Empty multi-function module",
+        "Multi-function module",
         "Foil transfer tip",
         "Fine-point blade",
         "Inkjet module",
@@ -527,6 +527,14 @@ impl Studio {
         } else {
             t!("Fitted: go on with step {number}", number = number)
         };
+        if step.tools.iter().any(|tool| tool.in_carriage()) {
+            card = card.child(
+                div()
+                    .debug_selector(|| "process-step-blade-moves".into())
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr(accessories_ui::BLADE_MOVES_TEXT)),
+            );
+        }
         Some(
             card.child(
                 button(

@@ -303,6 +303,7 @@ mod tests {
             attempt_id: Some(1),
             connected_at_ms: Some(10_000),
             module: None,
+            blade_unread: None,
             last_error: None,
             pending_operation: None,
         }

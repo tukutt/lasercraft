@@ -1837,6 +1837,8 @@ struct Studio {
     hardware_position_poll: Instant,
     /// The connection and time of the last accessories read.
     accessories_read: Option<(u64, Instant)>,
+    blade_pending: bool,
+    blade_message: String,
     /// The clock loop is running; see `start_clock`.
     clock_running: bool,
     automatic_distance: AutomaticDistanceUi,
@@ -2370,6 +2372,8 @@ impl Studio {
             upload_admission_readiness: lasercraft::device::UploadAdmissionReadiness::Disconnected,
             hardware_position_poll: Instant::now(),
             accessories_read: None,
+            blade_pending: false,
+            blade_message: String::new(),
             clock_running: false,
             automatic_distance,
             drawing: DrawingUi::default(),

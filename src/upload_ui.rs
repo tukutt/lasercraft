@@ -1033,6 +1033,7 @@ mod tests {
             attempt_id: None,
             connected_at_ms: None,
             module: None,
+            blade_unread: None,
             last_error: None,
             pending_operation: None,
         }

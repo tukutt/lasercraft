@@ -1,6 +1,8 @@
 //! Device connection service: discovery, guest configuration and the device
 //! snapshots the Session republishes from `DeviceService`.
+use super::job::short_read_deadline;
 use super::*;
+use lasercraft_xtool::identity::{BladeUnread, HeadModule};
 
 /// Device-side state the Session keeps next to the `DeviceService`.
 pub(super) struct DeviceState {
@@ -132,6 +134,39 @@ impl SessionHandle {
     /// Read what is connected to the machine; it arrives in the device snapshot.
     pub fn refresh_accessories(&self, expected_epoch: u64) -> Result<(), DeviceError> {
         self.device.begin_accessories_read(expected_epoch)
+    }
+
+    /// Ask the machine again which blade it holds, and wait for its answer. The
+    /// machine moves for a few seconds, so only a person's click comes here.
+    /// What it says is kept with the connection.
+    pub fn read_blade_again(
+        &self,
+        expected_epoch: u64,
+    ) -> Result<Result<HeadModule, BladeUnread>, ActionError> {
+        let attempt = self.after_short_reads(short_read_deadline(), &|| Ok(()), || {
+            self.device.begin_blade_read(expected_epoch)
+        })?;
+        // The read itself gives up well before this.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            match (self.device.blade_status())
+                .filter(|read| read.attempt_id == attempt)
+                .and_then(|read| read.result)
+            {
+                Some(Ok(blade)) => return Ok(blade),
+                None if Instant::now() < deadline
+                    && self.device.connection_snapshot().epoch == expected_epoch =>
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => {
+                    return Err(ActionError::new(
+                        "connection_lost",
+                        "The connection was lost while the machine read its blade. Connect again.",
+                    ));
+                }
+            }
+        }
     }
 
     /// The latest details read. Identifies this machine: never automation output.
