@@ -29,7 +29,7 @@ const NOT_SHOWN: [&str; 17] = [
 ];
 
 /// Engine files whose labels and refusals the window shows.
-const ENGINE: [&str; 53] = [
+const ENGINE: [&str; 54] = [
     "crates/model/src/alignment.rs",
     "crates/model/src/arc.rs",
     "crates/model/src/arrays.rs",
@@ -83,6 +83,7 @@ const ENGINE: [&str; 53] = [
     "src/controller/shape_warp.rs",
     "src/controller/sheets.rs",
     "src/geometry.rs",
+    "src/process_preparation.rs",
 ];
 
 /// `{a} of {b:.1}` as `{} of {}`.

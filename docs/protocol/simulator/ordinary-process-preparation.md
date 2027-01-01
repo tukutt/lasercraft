@@ -19,6 +19,10 @@ Introduce a shared preparation resolver above the unchanged explicit compiler:
 - Input also carries explicit setup profile and manual Distance.
 - Result carries resolved PlanarJobContext plus material and placement provenance.
 
+A library material that is neither wood nor plastic takes the same values as an
+unknown one, with its own OtherMaterialPlasticBranch provenance. The category only
+chooses the purifier filter wear in `M9043`, never power, speed, fans or air.
+
 UnknownWithoutDetail resolves Plastic with AbsentMaterialDetailPlasticBranch
 provenance. Explicit Wood/Plastic preserve their existing category and distinct
 provenance. The named offline preset resolves X29/Y0 only for its characterized

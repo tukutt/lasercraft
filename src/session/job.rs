@@ -1234,14 +1234,7 @@ impl SessionHandle {
         }
         // Resolve recommendations against the same guarded authored snapshot.
         // Distance here is only a validation placeholder, never stored.
-        selection
-            .resolve(state.document.controller.document(), 0.0)
-            .map_err(|error| {
-                ActionError::new(
-                    error.code(),
-                    format!("Invalid ordinary Process context: {error:?}"),
-                )
-            })?;
+        selection.resolve(state.document.controller.document(), 0.0)?;
         if state.job.ordinary_selection != Some(selection) {
             state.job.ordinary_selection_revision = state
                 .job
@@ -2037,18 +2030,9 @@ impl SessionHandle {
                 "Jobs for this tool use the document coordinates of the connected laser. Choose document coordinates and try again.",
             ));
         }
-        let mut resolved = selection
-            .resolve(&source, distance_binding.value_mm)
-            .map_err(|error| {
-                ActionError::new(
-                    error.code(),
-                    format!("Invalid ordinary Process context: {error:?}"),
-                )
-            })?;
+        let mut resolved = selection.resolve(&source, distance_binding.value_mm)?;
         if let Some(air) = observed_head_air.as_ref() {
-            air.apply(&mut resolved).map_err(|error| {
-                ActionError::new(error.code(), "Invalid observed air configuration")
-            })?;
+            air.apply(&mut resolved)?;
         }
         // Every step has to be possible before the first one is made.
         if step_runs.is_some() {

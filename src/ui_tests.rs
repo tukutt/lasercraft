@@ -3014,6 +3014,70 @@ fn object_tree_menu_and_keys_reorganise_the_design(cx: &mut TestAppContext) {
     });
 }
 
+/// A flammable paper goes up to Start, with its warnings beside the button and
+/// a time; a refusal there is in words, in both languages.
+#[gpui::test]
+fn paper_reaches_start_with_its_warnings_in_view(cx: &mut TestAppContext) {
+    use lasercraft::process_preparation::ProcessPreparationError;
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    let handle = owner.client();
+    let mut document = lasercraft::model::Document::from_json(include_bytes!(
+        "../tests/fixtures/documents/birch-transfer.json"
+    ))
+    .unwrap();
+    let material = document.material_contexts[0].material.as_mut().unwrap();
+    material.category = "Paper".into();
+    handle
+        .load_json(&document.to_json().unwrap(), true)
+        .unwrap();
+    let revision = handle.job().preparation_distance.revision;
+    action(
+        &handle,
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":revision}),
+    );
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    settle(cx, &view, "Distance accepted", |studio| {
+        studio
+            .automatic_distance
+            .ready(studio.upload.setup.distance_mm().ok())
+    });
+    click(cx, "process");
+    if view.read_with(cx, |studio, _| studio.process_tip_open.is_some()) {
+        click(cx, "process-tip-continue");
+    }
+    settle(cx, &view, "Process review open", |studio| {
+        studio.scene == Scene::Process
+            && studio.upload.candidate.is_some()
+            && !studio.upload.busy
+            && matches!(
+                studio.handle.job().estimate,
+                lasercraft::ordinary_process_estimate::OrdinaryProcessEstimateStatus::Ready { .. }
+            )
+    });
+    let window = cx.update(|window, _| window.viewport_size());
+    let warning = bounds(cx, "process-material-warning");
+    assert!(warning.size.height > px(0.) && warning.bottom() <= window.height);
+    assert!(warning.bottom() <= bounds(cx, "process-start").top());
+    click(cx, "process-start");
+    settle(cx, &view, "job ready on the simulator", |studio| {
+        studio
+            .processing_status
+            .as_ref()
+            .is_some_and(|status| status.state == "prepared")
+    });
+
+    let error = ProcessPreparationError::InvalidDistance;
+    let shown = format!("{}: {}", error.code(), error.message());
+    assert_eq!(super::plain_summary(&shown), error.message());
+    lasercraft_ui_model::i18n::set_locale(lasercraft_ui_model::i18n::Locale::French);
+    assert!(super::tr(super::plain_summary(&shown).to_owned()).starts_with("La distance"));
+    lasercraft_ui_model::i18n::set_locale(lasercraft_ui_model::i18n::Locale::English);
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// Process details: preparation choices change the job context, Prepare job
 /// makes an offline candidate, and the other sections show it.
 #[gpui::test]

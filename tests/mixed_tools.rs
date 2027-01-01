@@ -556,6 +556,66 @@ fn laser_then_fine_blade_is_one_job_after_the_warning_and_with_both_tools_fitted
     drop(peer);
 }
 
+/// Every category the library has today.
+const CATEGORIES: [&str; 17] = [
+    "Wood",
+    "Metal",
+    "Plastic",
+    "Vinyl",
+    "Paper",
+    "Silicone",
+    "Rubber",
+    "Leather",
+    "Stone",
+    "Glass",
+    "Fabric",
+    "Other",
+    "Screen Printing",
+    "DTF Film",
+    "UV Crystal Label",
+    "Clothes",
+    "Fuse Beads",
+];
+
+/// Put a library material of `category` on the design of `h`.
+fn set_material(h: &SessionHandle, category: &str) {
+    let birch = lasercraft::model::Document::from_json(include_bytes!(
+        "fixtures/documents/birch-transfer.json"
+    ))
+    .unwrap();
+    let mut document = h.document();
+    document.material_contexts = birch.material_contexts;
+    let material = document.material_contexts[0].material.as_mut().unwrap();
+    material.category = category.into();
+    h.load_json(&document.to_json().unwrap(), true).unwrap();
+}
+
+#[test]
+fn a_material_of_any_category_runs_with_the_laser_and_with_a_blade() {
+    let bench = Bench::new("any-material", 3, 43);
+    draw(&bench.h, &["laser", "fine_blade"]);
+    for category in CATEGORIES {
+        set_material(&bench.h, category);
+        bench.measure();
+        edit(&bench.h, "confirm_laser_over_mat", json!({}));
+        let sent = bench.transfers();
+        bench.prepare_and_send();
+        assert_eq!(bench.transfers(), sent + 1, "{category}");
+        assert_eq!(bench.sent_tools(), ["Laser", "Knife_Drived"], "{category}");
+        bench.press_start_and_finish();
+    }
+}
+
+#[test]
+fn paper_is_cut_with_the_cutting_blade() {
+    let bench = Bench::new("paper-blade", 23, 41);
+    draw(&bench.h, &["cutting_blade"]);
+    set_material(&bench.h, "Paper");
+    bench.prepare_and_send();
+    assert_eq!(bench.sent_tools(), ["Knife_Driving"]);
+    bench.press_start_and_finish();
+}
+
 const APP: &str = "LASERCRAFT_STEPS_APP";
 
 /// One start of the real app in a process of its own, on its own data folder.

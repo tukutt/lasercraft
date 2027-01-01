@@ -515,9 +515,13 @@ fn rectangle_diagnostic_cannot_override_active_fill_or_disabled_output() {
 }
 
 #[test]
-fn known_unhandled_material_category_is_not_absent_detail() {
-    use lasercraft::{job::PlanarSetupProfile, process_preparation::*};
+fn other_material_categories_are_prepared_like_an_unknown_material_and_say_so() {
+    use lasercraft::{
+        job::{PlanarSetupProfile, prepare_ordinary_planar_job},
+        process_preparation::*,
+    };
     let (mut c, path, digest) = loaded();
+    c.add_rectangle(145., 145., 10., 10.).unwrap();
     c.apply_canvas_material(&request(&c, &digest)).unwrap();
     let input = ProcessPreparationInput {
         profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
@@ -531,15 +535,47 @@ fn known_unhandled_material_category_is_not_absent_detail() {
         MaterialResolutionProvenance::ExplicitWood
     );
     assert_eq!(resolved.context.manual_distance_mm, Some(10.));
-    let mut future = c.document().clone();
-    future.material_contexts[0]
-        .material
-        .as_mut()
-        .unwrap()
-        .category = "FutureCategory".into();
-    future.validate().unwrap();
-    let error = resolve_document_preparation(&future, input).unwrap_err();
-    assert_eq!(error.code(), "unsupported_material_category");
+    let gcode = |document: &Document, context| {
+        prepare_ordinary_planar_job(document, context)
+            .unwrap()
+            .gcode
+    };
+    let wood = gcode(c.document(), resolved.context);
+    let mut others = Vec::new();
+    for category in [
+        "Metal",
+        "Paper",
+        "Leather",
+        "Fabric",
+        "DTF Film",
+        "FutureCategory",
+    ] {
+        let mut document = c.document().clone();
+        document.material_contexts[0]
+            .material
+            .as_mut()
+            .unwrap()
+            .category = category.into();
+        document.validate().unwrap();
+        let other = resolve_document_preparation(&document, input).unwrap();
+        assert_eq!(
+            other.material_provenance,
+            MaterialResolutionProvenance::OtherMaterialPlasticBranch
+        );
+        let job = gcode(&document, other.context);
+        // Beside wood, only the wear counted for the purifier's filter differs.
+        let changed: Vec<_> = wood
+            .lines()
+            .zip(job.lines())
+            .filter(|(a, b)| a != b)
+            .collect();
+        assert_eq!(wood.lines().count(), job.lines().count());
+        assert!(
+            !changed.is_empty() && changed.iter().all(|(_, b)| b.contains("M9043")),
+            "{changed:?}"
+        );
+        others.push(other.context);
+    }
     let mut unknown = request(&c, &digest);
     unknown.material_choice = MaterialChoice::Unknown;
     unknown.explicit_variants.clear();
@@ -550,6 +586,7 @@ fn known_unhandled_material_category_is_not_absent_detail() {
         resolved.material_provenance,
         MaterialResolutionProvenance::AbsentMaterialDetailPlasticBranch
     );
+    assert!(others.iter().all(|context| *context == resolved.context));
     assert_eq!(resolved.context.manual_distance_mm, Some(10.));
     std::fs::remove_file(path).unwrap();
 }
