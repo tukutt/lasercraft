@@ -1054,11 +1054,9 @@ impl Studio {
                 "▷",
             ),
             "paused" => ("Paused", "", "Ⅱ"),
-            "finished" if self.steps_waiting().is_some() => (
-                "Step done",
-                "Other steps are waiting for a change of tool.",
-                "✓",
-            ),
+            "finished" if self.steps_waiting().is_some() => {
+                ("Step done", "Other steps are waiting.", "✓")
+            }
             "finished" => ("Complete", "", "✓"),
             "stopped" => ("Cancelled", "Processing has stopped.", "□"),
             _ => (
