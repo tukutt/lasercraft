@@ -133,8 +133,8 @@ impl Studio {
             "details" => self.marking.show_error_details = !self.marking.show_error_details,
             "home" if self.marking.offers_home() => {
                 self.close_marking(cx);
-                // The Move head panel shows Home's progress and any refusal.
-                self.jog_open = true;
+                // The Move head section shows Home's progress and any refusal.
+                self.show_head_section(cx);
                 self.begin_head_action(HeadAction::Home, cx);
             }
             "cancel" => self.close_marking(cx),

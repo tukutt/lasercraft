@@ -436,7 +436,7 @@ impl Studio {
             return;
         };
         // A jog is silent: the head and the red cross are the feedback, and a
-        // failure shows in the Move head panel.
+        // failure shows in the Move head section.
         if let HeadAction::Jog(dx, dy) = action {
             self.automatic_distance.message = Notice::progress(automatic_distance_ui::JOG_MOVING);
             let now = Instant::now();

@@ -312,7 +312,7 @@ const PROCESSED: u32 = 0xc4321c;
 const UI_FONT: &str = "Noto Sans";
 const UPLOAD_PENDING: &str = "Upload requested; waiting for configuration and machine state";
 const MARKING_SELECTION_REQUIRED: &str = "Select a marked area on the canvas first";
-/// Jog steps in the Move head panel: millimetres, element id and label.
+/// Jog steps in the Move head section: millimetres, element id and label.
 const JOG_STEPS: [(f64, &str, &str); 3] = [
     (1.0, "jog-step-1", "1 mm"),
     (10.0, "jog-step-10", "10 mm"),
@@ -1752,9 +1752,9 @@ struct Studio {
     distance_hovered: bool,
     /// Jog step in millimetres, one of `JOG_STEPS`.
     jog_step_mm: f64,
-    /// Jog arrows, Home and step sizes are rarely used, so they stay folded
-    /// behind "Move head" until asked for.
-    jog_open: bool,
+    head_section_focus: Option<FocusHandle>,
+    /// The Move head section was asked for; the next render focuses it.
+    head_section_wanted: bool,
     /// Jog clicks made while a jog runs, summed (mm). They are sent as one
     /// step when it ends, so rapid clicks resolve to the final position.
     jog_queue: (f64, f64),
@@ -1763,10 +1763,6 @@ struct Studio {
     jog_queue_for: Option<(String, u64, u64)>,
     /// The red cross's travel during the running jog.
     jog_cross: Option<JogCross>,
-    /// How far the Move head panel was dragged from its corner.
-    jog_offset: (f32, f32),
-    /// The pointer at the last move of a panel drag.
-    jog_drag_from: Option<Point<Pixels>>,
     marking_focus: Option<[FocusHandle; 15]>,
     framing_focus: Option<[FocusHandle; 8]>,
     upload_focus: Option<[FocusHandle; 5]>,
@@ -2276,12 +2272,11 @@ impl Studio {
             process_button_hovered: None,
             distance_hovered: false,
             jog_step_mm: JOG_STEPS[1].0,
-            jog_open: false,
+            head_section_focus: None,
+            head_section_wanted: false,
             jog_queue: (0.0, 0.0),
             jog_queue_for: None,
             jog_cross: None,
-            jog_offset: (0., 0.),
-            jog_drag_from: None,
             marking_focus: None,
             framing_focus: None,
             upload_focus: None,
@@ -4278,6 +4273,7 @@ impl Render for Studio {
         self.restore_sheet_focus(window, cx);
         self.restore_object_tree_focus(window, cx);
         self.focus_size_field(window, cx);
+        self.focus_head_section(window, cx);
         self.install_sheet_input_guard(window, cx);
         self.install_clipboard_window_guard(window, cx);
         self.reconcile_clipboard();
@@ -4940,7 +4936,6 @@ impl Render for Studio {
                                             .child(self.canvas(viewport, cx))
                                             .children(self.floating_selection_toolbar(cx))
                                             .children(self.floating_tools(cx))
-                                            .children(self.jog_panel(cx))
                                             .children(self.canvas_area_overlays(cx)),
                                     )
                                     .children(self.dock_view(Dock::Bottom, bottom, cx)),

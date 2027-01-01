@@ -286,22 +286,24 @@ impl Studio {
     }
 
     /// Device, tool, material and distance.
-    fn machine_tab(&self, cx: &mut Context<Self>) -> Div {
+    fn machine_tab(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if self.panels.is_visible(lasercraft::panels::Panel::Run) {
-            return div()
+            let note = div()
                 .debug_selector(|| "machine-in-run".into())
                 .p(px(16.))
                 .text_size(px(11.))
                 .text_color(rgb(palette().text_muted))
                 .child(tr("The machine is in the Run panel."));
+            return vec![note.into_any_element()];
         }
         self.machine_settings(cx)
     }
 
     /// Device, tool, material and distance: in the Run panel, or in
-    /// Properties while that is closed.
-    pub(super) fn machine_settings(&self, cx: &mut Context<Self>) -> Div {
-        let mut p = div()
+    /// Properties while that is closed. Move head is a child of its own, at
+    /// `HEAD_SECTION`, so the panel can scroll to it.
+    pub(super) fn machine_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let device = div()
             .w_full()
             .flex()
             .flex_col()
@@ -319,7 +321,20 @@ impl Studio {
                             .child(tr(note)),
                     )
                 },
-            )
+            );
+        vec![
+            device.into_any_element(),
+            self.head_section(cx).into_any_element(),
+            self.job_settings(cx).into_any_element(),
+        ]
+    }
+
+    /// What is on the machine, the material and the distance.
+    fn job_settings(&self, cx: &mut Context<Self>) -> Div {
+        let mut p = div()
+            .w_full()
+            .flex()
+            .flex_col()
             .children(self.connected_accessories())
             .children(self.machine_blade(cx))
             .children(self.machine_ink_test(cx))
@@ -424,7 +439,7 @@ impl Studio {
                 .py(px(5.))
                 .text_size(px(11.))
                 .child(self.setup_input(0, "Distance", true, cx))
-                .when_some(self.automatic_distance.failure_label(), |el, failure| {
+                .when_some(self.automatic_distance.measure_failure(), |el, failure| {
                     el.child(
                         div()
                             .mt(px(4.))
@@ -1168,8 +1183,8 @@ impl Studio {
 
     pub(super) fn inspector(&self, cx: &mut Context<Self>) -> Div {
         let tab = match self.properties_tabs.shown() {
-            PropertiesTab::Object => self.object_tab(cx),
-            PropertiesTab::Layer => self.layer_tab(cx),
+            PropertiesTab::Object => vec![self.object_tab(cx).into_any_element()],
+            PropertiesTab::Layer => vec![self.layer_tab(cx).into_any_element()],
             PropertiesTab::Machine => self.machine_tab(cx),
         };
         div()
@@ -1192,7 +1207,7 @@ impl Studio {
                             .size_full()
                             .overflow_y_scroll()
                             .track_scroll(&self.inspector_scroll)
-                            .child(tab),
+                            .children(tab),
                     )
                     .child(Scrollbar::vertical(&self.inspector_scroll).mode(ScrollbarMode::Always)),
             )

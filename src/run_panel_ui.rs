@@ -175,7 +175,7 @@ impl Studio {
                             .size_full()
                             .overflow_y_scroll()
                             .track_scroll(&self.run_scroll)
-                            .child(self.machine_settings(cx))
+                            .children(self.machine_settings(cx))
                             .child(self.run_progress()),
                     )
                     .child(Scrollbar::vertical(&self.run_scroll).mode(ScrollbarMode::Always)),
