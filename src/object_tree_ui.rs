@@ -731,8 +731,15 @@ impl Studio {
         count: usize,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        for work in works {
-            line = line.child(self.work_badge(name, *work, cx));
+        for (index, work) in works.iter().enumerate() {
+            // A layer can run the same operation twice; each has its own name.
+            let again = works[..index].contains(work);
+            let name = if again {
+                format!("{name}-{index}")
+            } else {
+                name.into()
+            };
+            line = line.child(self.work_badge(&name, *work, cx));
         }
         let title = title.map_or_else(
             || {

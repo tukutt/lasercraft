@@ -3651,7 +3651,7 @@
   "{name}: off": "{name} : non",
   "{name}: on": "{name} : oui",
   "{nodes} in {paths} paths · {state}": "{nodes} dans {paths} tracés · {state}",
-  "{n} hidden": "Masqués : {n}",
+  "{n} hidden": "Masqués : {n}",
   "{n} objects are over the edge of the bed. They will be processed only up to the edge, so the parts will be incomplete.": "{n} objets dépassent du plateau. Ils ne seront traités que jusqu'au bord : les pièces seront incomplètes.",
   "{n} parts are still held by tabs or perforation": "{n} pièces restent tenues par des attaches ou la perforation",
   "{n} parts come free": "{n} pièces se détachent",
