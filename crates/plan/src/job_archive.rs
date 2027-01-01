@@ -179,7 +179,7 @@ pub struct PreparedTaskArchive {
     pub description: LaserTaskDescription,
     /// The tools it needs, in the order they work.
     pub tools: Vec<TaskTool>,
-    /// Whether a blade's heights were made for the electrostatic mat.
+    /// Whether it was made for material on the electrostatic mat.
     pub electrostatic_mat: bool,
     /// The support a print was made for.
     pub print_support: Option<crate::inkjet::PrintSupport>,

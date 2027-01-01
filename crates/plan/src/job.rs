@@ -267,16 +267,11 @@ pub enum PlanarJobError {
         "The lines are too detailed for Shared edges once (object #{object_id}). Turn it off or simplify the artwork."
     )]
     SharedEdgesTooDetailed { object_id: u64 },
-    /// The machine can't change tools inside a job.
+    /// Neither the tool nor the electrostatic mat can change inside a job.
     #[error(
-        "The tools of this design need {steps} jobs, one after the other. Turn Output off for the layers of the other tools, run the job, then do the next ones without moving the material."
+        "The tools and the electrostatic mat of this design need {steps} jobs, one after the other. Turn Output off for the layers of the other jobs, run the job, then do the next ones with the material in the same place."
     )]
     ToolChange { steps: usize },
-    /// The laser would burn the mat that a blade's material lies on.
-    #[error(
-        "The laser can't be used on the electrostatic mat. Turn the mat off and use a cutting mat, or give the laser layers another tool."
-    )]
-    LaserOnElectrostaticMat,
     /// The other tools follow lines; images are laser work.
     #[error(
         "Images need the laser (object #{object_id}). Turn off its output, or choose the Laser tool."
@@ -301,10 +296,6 @@ pub enum PlanarJobError {
     },
     #[error("The blade can't cut object #{object_id}. Check that it has an outline.")]
     Blade { object_id: u64 },
-    #[error(
-        "The rotary blade would cut into the electrostatic mat. Take the material off the mat and turn the mat off, or use another blade."
-    )]
-    RotaryBladeOnMat,
     #[error(
         "The blade calibration read from the machine makes no sense, so nothing was prepared. Calibrate the multi-function module, then connect again."
     )]
@@ -584,9 +575,6 @@ fn prepare_planar_job_with_context(
     ordinary: bool,
     automatic: Option<crate::prepared_processing::PreparedDocument>,
 ) -> Result<PreparedPlanarJob, PlanarJobError> {
-    if document.electrostatic_mat && document.laser_over_mat() {
-        return Err(PlanarJobError::LaserOnElectrostaticMat);
-    }
     let steps = document.tool_steps();
     if steps.len() > 1 {
         return Err(PlanarJobError::ToolChange { steps: steps.len() });
@@ -1054,7 +1042,6 @@ impl ErrorCode for PlanarJobError {
             Self::SharedEdgesTooDetailed { .. } => "job_shared_edges_too_detailed",
             Self::FocusOutOfRange { .. } => "job_focus_out_of_range",
             Self::ToolChange { .. } => "job_needs_tool_change",
-            Self::LaserOnElectrostaticMat => "job_laser_on_electrostatic_mat",
             Self::ImageNeedsLaser { .. } => "job_image_needs_laser",
             Self::MixedFoilTips => "job_foil_mixed_tips",
             Self::Foil { .. } => "job_foil_invalid",

@@ -120,8 +120,10 @@ impl Controller {
         let mut settings = next.layer(layer).map(|entry| entry.settings.clone());
         let mut runs_list = false;
         if settings.is_none() {
-            let default = self.layer_default(layer).map(|default| default.entry());
-            let (list, tool, output) = next.list_for_new_colour(&ids, default.is_some())?;
+            let default = self.layer_default(layer);
+            let default_mat = default.as_ref().and_then(|d| d.electrostatic_mat);
+            let default = default.map(|default| default.entry());
+            let (list, tool, on_mat, output) = next.list_for_new_colour(&ids, default.is_some())?;
             runs_list = list.is_some();
             let entry = default.or_else(|| list.map(|list| list.on_colour(layer)));
             settings = entry.as_ref().map(|entry| entry.settings.clone());
@@ -134,6 +136,7 @@ impl Controller {
                 next.layers.push(Layer {
                     output,
                     tool,
+                    electrostatic_mat: default_mat.unwrap_or(on_mat),
                     name: None,
                     ..entry
                 });

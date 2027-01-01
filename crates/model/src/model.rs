@@ -1763,8 +1763,9 @@ pub struct Document {
     /// project gives it to every layer and leaves Laser here.
     #[serde(default, skip_serializing_if = "crate::tool::Tool::is_laser")]
     pub tool: crate::tool::Tool,
-    /// The material lies on the electrostatic mat, which raises it. Only the
-    /// blade uses this.
+    /// The setting of a whole sheet, saved before each layer had its own.
+    /// Opening the project gives it to the layers that can take it and leaves
+    /// it off here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub electrostatic_mat: bool,
     pub processing_ordering: ProcessingDocumentOrdering,

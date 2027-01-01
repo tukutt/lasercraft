@@ -79,6 +79,12 @@ impl Tool {
     pub fn beside_carriage(self) -> bool {
         matches!(self, Self::Pen | Self::HotFoilPen | Self::FineBlade)
     }
+    /// Whether its material may lie on the electrostatic mat. The laser would
+    /// burn it, the rotary blade would cut into it and the pens would press
+    /// too hard on it.
+    pub fn works_on_mat(self) -> bool {
+        matches!(self, Self::FineBlade | Self::CuttingBlade | Self::Inkjet)
+    }
     /// Whether it prints: images on its layers go out with them, and every
     /// object in its print colours.
     pub fn prints(self) -> bool {
@@ -109,10 +115,14 @@ impl Tool {
     }
 }
 
-/// Layers next to each other in the cut list that one tool makes.
+/// Layers next to each other in the cut list that one tool makes, all on the
+/// electrostatic mat or all without it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ToolRun {
     pub tool: Tool,
+    /// The material lies on the electrostatic mat.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub electrostatic_mat: bool,
     /// Whether the sheet's images are part of it; they come first.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub images: bool,
@@ -132,6 +142,11 @@ pub struct ToolStep {
 impl ToolStep {
     pub fn uses(&self, tool: Tool) -> bool {
         self.runs.iter().any(|run| run.tool == tool)
+    }
+    /// Whether the material lies on the electrostatic mat, the same for every
+    /// run of a step.
+    pub fn on_mat(&self) -> bool {
+        self.runs.iter().any(|run| run.electrostatic_mat)
     }
     /// The blade this step needs in the multi-function carriage.
     pub fn carriage_tool(&self) -> Option<Tool> {
@@ -153,6 +168,18 @@ impl Document {
             .filter(|tool| !tool.is_laser())
             .unwrap_or(self.tool)
     }
+    /// Whether the material lies on the electrostatic mat for a layer. Always
+    /// off for a tool that can't work there.
+    pub fn layer_on_mat(&self, layer: u8) -> bool {
+        self.layer_tool(layer).works_on_mat()
+            && (self.electrostatic_mat
+                || (self.layer(layer)).is_some_and(|entry| entry.electrostatic_mat))
+    }
+    /// Whether any of the output is made on the electrostatic mat; for the
+    /// document of one step, whether all of it is.
+    pub fn output_on_mat(&self) -> bool {
+        self.tool_runs().iter().any(|run| run.electrostatic_mat)
+    }
     /// The tool an object is made with.
     pub fn binding_tool(&self, binding: &VectorAssignment) -> Tool {
         self.layer_tool(binding.layer)
@@ -171,12 +198,22 @@ impl Document {
         tools.all(|tool| tool == first).then_some(first)
     }
     /// A project saved when a sheet had one tool: every layer takes it. Such a
-    /// sheet never burned its pictures, so they leave the job.
+    /// sheet never burned its pictures, so they leave the job. One saved when
+    /// the whole sheet was on the electrostatic mat or not gives that to every
+    /// layer whose tool works there.
     pub fn adopt_sheet_tool(&mut self) {
         let tool = std::mem::take(&mut self.tool);
-        if tool.is_laser() {
-            return;
+        if !tool.is_laser() {
+            self.adopt_tool(tool);
         }
+        if std::mem::take(&mut self.electrostatic_mat) {
+            self.list_layers();
+            for entry in &mut self.layers {
+                entry.electrostatic_mat |= entry.tool.works_on_mat();
+            }
+        }
+    }
+    fn adopt_tool(&mut self, tool: Tool) {
         let images: Vec<u64> = (self.shapes.iter())
             .filter(|shape| matches!(shape, Shape::Bitmap { .. }))
             .map(Shape::id)
@@ -186,6 +223,30 @@ impl Document {
         for entry in self.layers.iter_mut().filter(|e| e.tool.is_laser()) {
             entry.tool = tool;
         }
+    }
+    /// Say whether the material lies on the electrostatic mat for `layer`, or
+    /// for every layer whose tool works there.
+    pub fn set_layer_mat(&mut self, layer: Option<u8>, on: bool) -> Result<(), DocumentError> {
+        self.adopt_sheet_tool();
+        self.list_layers();
+        let mut found = false;
+        let mut set = false;
+        for entry in &mut self.layers {
+            if layer.is_none_or(|layer| layer == entry.layer) {
+                found = true;
+                if entry.tool.works_on_mat() {
+                    entry.electrostatic_mat = on;
+                    set = true;
+                }
+            }
+        }
+        if !found {
+            return Err("No objects are on that layer".into());
+        }
+        if on && !set {
+            return Err("Only the fine-point blade, the cutting blade and the inkjet module work on the electrostatic mat".into());
+        }
+        Ok(())
     }
     /// Choose the tool of `layer`, or of every layer in use. Every tool's
     /// settings stay; open paths can't be filled by a pen, so they get Line.
@@ -277,7 +338,7 @@ impl Document {
     }
 
     /// The layers that go out, in the order of the cut list, split wherever
-    /// the tool changes. Images come before every layer.
+    /// the tool or the electrostatic mat changes. Images come before every layer.
     pub fn tool_runs(&self) -> Vec<ToolRun> {
         // A mask's own shape is not output, whichever layer it is on.
         let masked = self.masked().unwrap_or(Cow::Borrowed(self));
@@ -287,17 +348,20 @@ impl Document {
         if output.iter().any(|shape| !layers.contains_key(&shape.id())) {
             runs.push(ToolRun {
                 tool: Tool::Laser,
+                electrostatic_mat: false,
                 images: true,
                 layers: Vec::new(),
             });
         }
         for layer in (output.iter()).filter_map(|shape| layers.get(&shape.id())) {
             let tool = self.layer_tool(*layer);
+            let electrostatic_mat = self.layer_on_mat(*layer);
             match runs.last_mut() {
                 Some(run) if run.layers.contains(layer) => {}
                 // Layers printed together are one picture, so with one setting.
                 Some(run)
                     if run.tool == tool
+                        && run.electrostatic_mat == electrostatic_mat
                         && (!tool.prints()
                             || run
                                 .layers
@@ -308,6 +372,7 @@ impl Document {
                 }
                 _ => runs.push(ToolRun {
                     tool,
+                    electrostatic_mat,
                     images: false,
                     layers: vec![*layer],
                 }),
@@ -316,8 +381,8 @@ impl Document {
         runs
     }
     /// The job as the machine can do it, without changing the layers' order.
-    /// A step holds at most one run on each side of the head, and a print is a
-    /// step of its own.
+    /// A step holds at most one run on each side of the head, a print is a step
+    /// of its own, and the electrostatic mat is never moved within a step.
     pub fn tool_steps(&self) -> Vec<ToolStep> {
         let mut steps: Vec<ToolStep> = Vec::new();
         for run in self.tool_runs() {
@@ -325,6 +390,7 @@ impl Document {
                 step.runs.len() == 1
                     && !run.tool.prints()
                     && !step.uses(Tool::Inkjet)
+                    && step.on_mat() == run.electrostatic_mat
                     && step.runs[0].tool.beside_carriage() != run.tool.beside_carriage()
             });
             if joins {
@@ -492,6 +558,90 @@ mod tests {
         document.layers[0].output = false;
         assert!(!document.laser_over_mat());
         assert!(!sheet(&[Tool::Laser, Tool::Pen]).laser_over_mat());
+    }
+
+    #[test]
+    fn another_mat_setting_is_another_step_and_the_order_stays() {
+        use Tool::*;
+        let mut document = sheet(&[FineBlade, FineBlade, FineBlade, CuttingBlade, Laser]);
+        for layer in [1, 3, 4] {
+            document.set_layer_mat(Some(layer), true).unwrap();
+        }
+        let steps = document.tool_steps();
+        let made: Vec<_> = (steps.iter())
+            .map(|step| {
+                let layers: Vec<u8> = step.runs.iter().flat_map(|r| r.layers.clone()).collect();
+                (layers, step.on_mat(), step.fit.clone())
+            })
+            .collect();
+        assert_eq!(
+            made,
+            [
+                (vec![1], true, vec![FineBlade]),
+                (vec![2], false, vec![]),
+                // Both tools work on the mat, so they share a step there.
+                (vec![3, 4], true, vec![CuttingBlade]),
+                (vec![5], false, vec![Laser]),
+            ]
+        );
+        // Each step's document knows its own setting.
+        for step in &steps {
+            let only = document.for_runs(&step.runs);
+            assert_eq!(only.tool_runs(), step.runs);
+            assert_eq!(only.output_on_mat(), step.on_mat());
+        }
+        // The same setting everywhere takes no step more than the tools do.
+        document.set_layer_mat(None, false).unwrap();
+        assert_eq!(document.tool_steps().len(), 1 + 1);
+    }
+
+    #[test]
+    fn the_mat_is_off_for_every_tool_that_cannot_work_there() {
+        use Tool::*;
+        let mut document = sheet(&[CuttingBlade]);
+        document.set_layer_mat(Some(1), true).unwrap();
+        for tool in Tool::ALL {
+            document.set_layer_tool(Some(1), tool).unwrap();
+            let expected = matches!(tool, FineBlade | CuttingBlade | Inkjet);
+            assert_eq!(document.layer_on_mat(1), expected, "{tool:?}");
+            let mut other = sheet(&[tool]);
+            assert_eq!(other.set_layer_mat(Some(1), true).is_ok(), expected);
+            assert_eq!(other.set_layer_mat(None, true).is_ok(), expected);
+            other.set_layer_mat(Some(1), false).unwrap();
+        }
+        // Back on the blade, the layer has the setting it was given.
+        document.set_layer_tool(Some(1), CuttingBlade).unwrap();
+        assert!(document.layer_on_mat(1));
+        assert!(document.set_layer_mat(Some(9), true).is_err());
+    }
+
+    #[test]
+    fn an_older_sheet_gives_its_mat_to_the_layers_that_can_take_it() {
+        use Tool::*;
+        let mut old = sheet(&[Laser, FineBlade, Pen, CuttingBlade, RotaryBlade]);
+        let without = serde_json::to_vec(&old).unwrap();
+        old.electrostatic_mat = true;
+        let opened = Document::from_json(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert!(!opened.electrostatic_mat);
+        let on: Vec<u8> = (opened.layers.iter())
+            .filter(|entry| entry.electrostatic_mat)
+            .map(|entry| entry.layer)
+            .collect();
+        assert_eq!(on, [2, 4]);
+        // Saved and opened again it stays; a layer without it says nothing.
+        let json = serde_json::to_value(&opened).unwrap();
+        assert_eq!(json["layers"][1]["electrostatic_mat"], true);
+        assert!(json["layers"][0].get("electrostatic_mat").is_none());
+        assert!(json.get("electrostatic_mat").is_none());
+        let again = Document::from_json(&serde_json::to_vec(&opened).unwrap()).unwrap();
+        assert_eq!(again, opened);
+        let off = Document::from_json(&without).unwrap();
+        assert!(!off.layers.iter().any(|entry| entry.electrostatic_mat));
+        // Saved with one tool and one mat for the whole sheet.
+        let mut older = sheet(&[Laser, Laser]);
+        (older.tool, older.electrostatic_mat) = (FineBlade, true);
+        let opened = Document::from_json(&serde_json::to_vec(&older).unwrap()).unwrap();
+        assert!(opened.layers.iter().all(|entry| entry.on_mat()));
     }
 
     #[test]

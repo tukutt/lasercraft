@@ -441,9 +441,6 @@ pub(crate) fn prepare_carriage_blade_job(
     blade: CarriageBlade,
 ) -> Result<PreparedPlanarJob, PlanarJobError> {
     let tool = blade.tool();
-    if blade == CarriageBlade::Rotary && document.electrostatic_mat {
-        return Err(PlanarJobError::RotaryBladeOnMat);
-    }
     let accessories = context.profile.resolved_accessories()?;
     let calibration = accessories
         .carriage_blade
@@ -456,7 +453,8 @@ pub(crate) fn prepare_carriage_blade_job(
     context.profile = context
         .profile
         .with_carriage_blade(CarriageBladeSetup { blade, calibration })?;
-    let mat = if document.electrostatic_mat {
+    let on_mat = document.output_on_mat();
+    let mat = if on_mat {
         mat_height_mm(accessories.hot_pen.unwrap_or(HotPenCalibration::default()))
     } else {
         0.
@@ -491,7 +489,7 @@ pub(crate) fn prepare_carriage_blade_job(
         zero_deg: calibration.zero_angle_deg(),
         offset: calibration.offset_mm(),
         lead: 0.,
-        up_v: if document.electrostatic_mat { 4. } else { 20. },
+        up_v: if on_mat { 4. } else { 20. },
         stroke: None,
     };
     out.push(crate::job::GENERAL_HEAD);
@@ -866,16 +864,17 @@ mod tests {
     }
 
     #[test]
-    fn the_mat_raises_the_cutting_blade_and_refuses_the_rotary_one() {
+    fn the_mat_raises_the_cutting_blade_and_never_the_rotary_one() {
         let mut document = sheet(Tool::CuttingBlade, SQUARE);
         document.electrostatic_mat = true;
         let on_mat = moves(&document);
         assert!(on_mat.contains(&"G0 V11.910".into()) && on_mat.contains(&"G0 V4.000".into()));
+        // It is refused on the mat, so its heights never allow for one.
         document.tool = Tool::RotaryBlade;
-        assert_eq!(
-            prepare(&document, None).err(),
-            Some(PlanarJobError::RotaryBladeOnMat)
-        );
+        let rotary = moves(&document);
+        document.electrostatic_mat = false;
+        assert_eq!(rotary, moves(&document));
+        assert!(rotary.contains(&"G0 V20.000".into()));
     }
 
     #[test]

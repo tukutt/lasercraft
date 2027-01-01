@@ -24,18 +24,25 @@ pub struct LayerDefault {
     /// The operations run after the first, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<LayerOperation>,
+    /// Whether the material lies on the electrostatic mat, when the layer's
+    /// tool could work there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub electrostatic_mat: Option<bool>,
 }
 fn yes() -> bool {
     true
 }
 impl LayerDefault {
     pub(super) fn entry(&self) -> Layer {
-        Layer::with_operations(
-            self.layer,
-            &self.settings,
-            self.first_output,
-            self.more.clone(),
-        )
+        Layer {
+            electrostatic_mat: self.electrostatic_mat.unwrap_or(false),
+            ..Layer::with_operations(
+                self.layer,
+                &self.settings,
+                self.first_output,
+                self.more.clone(),
+            )
+        }
     }
 }
 
@@ -201,6 +208,7 @@ impl Controller {
                 settings,
                 first_output: row.first_output,
                 more: row.more,
+                electrostatic_mat: (row.tool.works_on_mat()).then_some(row.electrostatic_mat),
             });
             entries.sort_by_key(|entry| (entry.module.code(), entry.layer));
         })
@@ -222,7 +230,9 @@ impl Controller {
         validate_layer_number(layer)?;
         let mut next = self.document().clone();
         next.list_layers();
-        let default = self.layer_default(layer).map(|default| default.entry());
+        let default = self.layer_default(layer);
+        let on_mat = default.as_ref().and_then(|d| d.electrostatic_mat);
+        let default = default.map(|default| default.entry());
         let settings = default.as_ref().map_or_else(
             || VectorAssignment::defaults(0),
             |entry| entry.settings.clone(),
@@ -232,6 +242,7 @@ impl Controller {
             .ok_or(DocumentError::from("No objects are on that layer"))?;
         entry.settings.take_settings(&settings);
         entry.material = None;
+        entry.electrostatic_mat = on_mat.unwrap_or(entry.electrostatic_mat);
         (entry.first_output, entry.more) =
             default.map_or((true, Vec::new()), |entry| (entry.first_output, entry.more));
         for binding in &mut next.processing_settings {
@@ -280,7 +291,7 @@ impl Controller {
             let row = used.iter().find(|row| row.layer == layer);
             let default = fresh.entry(layer).or_insert_with(|| {
                 let default = self.layer_default(layer).filter(|_| row.is_none())?;
-                if !default.more.is_empty() {
+                if !default.more.is_empty() || default.electrostatic_mat == Some(true) {
                     next.layers.push(default.entry());
                 }
                 Some(default.settings)

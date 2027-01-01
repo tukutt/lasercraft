@@ -159,7 +159,7 @@ fn objects_of_several_layers_are_refused_only_where_something_would_be_lost() {
     assert_eq!(list(&c, 8).len(), 1);
     assert!(c.undo());
 
-    let refusal = "These objects come from layers with different tools, operations or Output. \
+    let refusal = "These objects come from layers with different tools, mat settings, operations or Output. \
                    Move them to the new colour one layer at a time.";
     engrave_and_cut(&mut c, 1);
     assert_eq!(recolour(&mut c, &ids[..2], 8).unwrap_err(), refusal);

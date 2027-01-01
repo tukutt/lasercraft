@@ -6507,8 +6507,9 @@ impl Controller {
             .map_err(|e| CompositionError::validation(e.to_string()))?;
         self.commit_setup_edit(next)
     }
-    /// Choose the tool of one layer, or of every layer in use. Objects keep
-    /// their laser operation and every tool's settings.
+    /// Choose the tool of one layer, or of every layer in use, and whether its
+    /// material lies on the electrostatic mat. Objects keep their laser
+    /// operation and every tool's settings.
     pub fn set_tool(
         &mut self,
         layer: Option<u8>,
@@ -6517,9 +6518,11 @@ impl Controller {
     ) -> Result<bool, CompositionError> {
         self.composition_edit()?;
         let mut next = self.document().clone();
-        next.electrostatic_mat = electrostatic_mat.unwrap_or(next.electrostatic_mat);
         if let Some(tool) = tool {
             next.set_layer_tool(layer, tool)?;
+        }
+        if let Some(on) = electrostatic_mat {
+            next.set_layer_mat(layer, on)?;
         }
         self.commit_setup_edit(next)
     }

@@ -1005,8 +1005,9 @@ commands! {
     /// or rotary_blade (the last two in the multi-function module, in place of the laser). Without
     /// layer, every layer in use gets it. Objects keep their laser operation and every tool's
     /// settings. A job is refused when a tool it needs is not fitted. electrostatic_mat says
-    /// whether the material lies on that mat, which
-    /// changes a blade's height; the rotary blade is refused on it. Omitted, it keeps its value.
+    /// whether the material lies on that mat for the layer, which changes a blade's height; only
+    /// fine_blade, cutting_blade and inkjet take it. Without layer it goes to every layer that can
+    /// take it; omitted, it keeps its value. Layers that differ in it are made in separate steps.
     /// One undoable edit.
     SetTool(SetToolArgs) = SET.guarded(),
     /// Find artwork intersecting a document-space marquee; returns logical targets without changing
@@ -3094,10 +3095,11 @@ pub struct ChooseProcessStepArgs {
 pub struct SetToolArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<crate::tool::Tool>,
-    /// Omitted, every layer in use gets the tool.
+    /// Omitted, every layer in use gets the tool and every one that can the mat setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 16))]
     pub layer: Option<u8>,
+    /// Whether the material lies on the electrostatic mat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub electrostatic_mat: Option<bool>,
 }
