@@ -163,8 +163,10 @@ impl SessionState {
         }
     }
 
-    /// The module was taken out and put back: measure again.
+    /// The module was taken out and put back, or the material lifted for the
+    /// electrostatic mat: measure again, whatever was kept for other sheets.
     pub(super) fn forget_measured_distance(&mut self) {
+        self.job.sheet_distances.values.clear();
         self.job.sheet_distances.laser = None;
         self.job.sheet_distances.inkjet = None;
         if !self.job.preparation_distance.not_needed() {

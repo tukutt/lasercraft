@@ -151,7 +151,12 @@ impl Studio {
         let connection = self.handle.device().connection.clone();
         let shown = self.panels.is_visible(Panel::Run)
             || (self.panels.is_visible(Panel::Properties)
-                && self.properties_tabs.shown() == PropertiesTab::Machine);
+                && match self.properties_tabs.shown() {
+                    PropertiesTab::Machine => true,
+                    // It says whether the electrostatic mat is in.
+                    PropertiesTab::Layer => self.selection_layer().is_some(),
+                    PropertiesTab::Object => false,
+                });
         let due = (self.accessories_read)
             .is_none_or(|(epoch, at)| epoch != connection.epoch || at.elapsed() >= READ_EVERY);
         // A refused question stays due, so it is asked again at the next tick.
@@ -248,25 +253,18 @@ impl Studio {
         )
     }
 
-    /// Says when the machine and the mat switch of a sheet with a blade
-    /// disagree. The switch stays as it is.
-    pub(super) fn mat_disagreement(&self) -> Option<Div> {
+    /// Whether the electrostatic mat is in, as last read; `None` when that is
+    /// not known.
+    pub(super) fn mat_plugged_in(&self) -> Option<bool> {
         let device = self.handle.device();
-        let plugged_in = (device.accessories.as_ref())
+        (device.accessories.as_ref())
             .filter(|_| device.connection.state == ConnectionState::Connected)?
-            .electrostatic_mat?;
-        (self.uses_blade() && plugged_in != self.document.electrostatic_mat).then(|| {
-            div()
-                .debug_selector(|| "mat-disagreement".into())
-                .px(px(16.))
-                .pt(px(8.))
-                .text_size(px(11.))
-                .text_color(rgb(palette().warning_text))
-                .child(tr(if plugged_in {
-                    "The electrostatic mat is plugged in, but this sheet is set to work without it."
-                } else {
-                    "This sheet is set to work on the electrostatic mat, but the mat is not plugged in."
-                }))
-        })
+            .electrostatic_mat
+    }
+
+    /// The machine was asked and could not say.
+    pub(super) fn mat_not_reported(&self) -> bool {
+        (self.handle.device().accessories.as_ref())
+            .is_some_and(|list| list.electrostatic_mat.is_none())
     }
 }

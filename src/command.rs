@@ -1005,8 +1005,9 @@ commands! {
     /// or rotary_blade (the last two in the multi-function module, in place of the laser). Without
     /// layer, every layer in use gets it. Objects keep their laser operation and every tool's
     /// settings. A job is refused when a tool it needs is not fitted. electrostatic_mat says
-    /// whether the material lies on that mat, which
-    /// changes a blade's height; the rotary blade is refused on it. Omitted, it keeps its value.
+    /// whether the material lies on that mat for the layer, which changes a blade's height; only
+    /// fine_blade, cutting_blade and inkjet take it. Without layer it goes to every layer that can
+    /// take it; omitted, it keeps its value. Layers that differ in it are made in separate steps.
     /// One undoable edit.
     SetTool(SetToolArgs) = SET.guarded(),
     /// Find artwork intersecting a document-space marquee; returns logical targets without changing
@@ -1673,13 +1674,16 @@ commands! {
     /// supported connected physical device, reads current head calibration and compiles a bound
     /// calibrated candidate; otherwise prepares offline. Does not upload or start the device.
     PrepareOrdinaryProcess(PrepareOrdinaryProcessArgs) = DEVICE.guarded().attached(),
-    /// The steps of a design whose layers need a change of tool, each one ordinary job: the current
+    /// The steps of a design whose layers need a change of tool, or the electrostatic mat put in or
+    /// taken out, each one ordinary job: the current
     /// step, its phase, the tools to fit, its layers, and what is done. null when one job does it
     /// all. A finished job moves on to the next step; nothing starts by itself. The finished steps
     /// are remembered when the app is closed: recalled then says that they were begun before.
     ProcessSteps(NoArgs) = READ.attached(),
-    /// Say that a person has fitted the tools of the current step without moving the material. The
-    /// machine is read again: another tool, one that is not locked or a fault is refused. Then
+    /// Say that a person has fitted the tools of the current step without moving the material, and
+    /// moved the electrostatic mat when steps.mat asks for it (put_in, take_out, must_be_in or
+    /// must_be_out), with the material back in exactly the same place. The machine is read again:
+    /// another tool, one that is not locked, a fault or the wrong mat is refused. Then
     /// prepare_ordinary_process makes that step. Never confirm it for them.
     ConfirmProcessStep(ConfirmProcessStepArgs) = DEVICE.guarded().attached(),
     /// Go to a step by hand. A step already done or begun needs repeat true. Step 1 of a changed
@@ -3068,8 +3072,8 @@ pub struct ConfirmProcessStepArgs {
     /// The current step, 1 first.
     #[schemars(range(min = 1))]
     pub step: usize,
-    /// A person has checked that the material has not moved since the last step. Needed when
-    /// process_steps says recalled; never say it for them.
+    /// A person has checked that the material is in exactly the same place as for the last step.
+    /// Needed when process_steps says recalled; never say it for them.
     #[serde(default)]
     pub material_unmoved: bool,
 }
@@ -3094,10 +3098,11 @@ pub struct ChooseProcessStepArgs {
 pub struct SetToolArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<crate::tool::Tool>,
-    /// Omitted, every layer in use gets the tool.
+    /// Omitted, every layer in use gets the tool and every one that can the mat setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 16))]
     pub layer: Option<u8>,
+    /// Whether the material lies on the electrostatic mat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub electrostatic_mat: Option<bool>,
 }

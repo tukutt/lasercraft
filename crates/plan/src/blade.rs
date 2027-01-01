@@ -199,6 +199,7 @@ pub(crate) fn prepare_blade_job(
         .hot_pen
         .unwrap_or_default();
     let offset = calibration.offset_mm();
+    let on_mat = document.output_on_mat();
     let mut shapes: Vec<&Shape> = document
         .output_shapes(crate::output::OutputScope::PRIMARY)
         .collect();
@@ -245,7 +246,7 @@ pub(crate) fn prepare_blade_job(
             })
             .collect();
         let first = |stroke: &(usize, u8, &Vec<Point>)| heading(stroke.2[0], stroke.2[1]);
-        let v = Heights::new(calibration, settings.pressure_g, document.electrostatic_mat);
+        let v = Heights::new(calibration, settings.pressure_g, on_mat);
         let turned = first(&strokes[0]);
         let align_to = Point {
             x: ALIGN_FROM.x + ALIGN_MM * turned.cos(),

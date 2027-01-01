@@ -1,7 +1,7 @@
 //! The steps of a design that needs a change of tool, on the Process pages:
 //! what is done, what to fit now, and the confirmation that reads the machine.
 use super::*;
-use lasercraft::session::{ProcessSteps, StepState, StepStatus, StepsPhase};
+use lasercraft::session::{MatMove, ProcessSteps, StepState, StepStatus, StepsPhase};
 
 /// What a second click must confirm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,13 +20,23 @@ fn tools(names: &[SheetTool]) -> String {
         .join(" + ")
 }
 
+/// The tools of a step, and the electrostatic mat when it is made on it.
+fn step_tools(step: &StepStatus) -> String {
+    let tools = tools(&step.tools);
+    if step.electrostatic_mat {
+        t!("{tools}, on the electrostatic mat", tools = tools)
+    } else {
+        tools
+    }
+}
+
 fn step_title(step: &StepStatus) -> String {
     let mut layers: Vec<String> = Vec::new();
     if step.images {
         layers.push(tr("Images").to_string());
     }
     layers.extend(step.layers.iter().map(|name| tr_name(name).to_string()));
-    format!("{} · {}", tools(&step.tools), layers.join(", "))
+    format!("{} · {}", step_tools(step), layers.join(", "))
 }
 
 /// A refused confirmation as shown: the sentence and the tools it names.
@@ -130,13 +140,22 @@ impl Studio {
         })
     }
 
-    /// One line for Preview: how many steps and changes of tool.
+    /// One line for Preview: how many steps, changes of tool and of the mat.
     pub(super) fn steps_line(&self) -> Option<String> {
         let steps = self.process_steps.as_ref()?;
         let list = (steps.steps.iter())
-            .map(|step| format!("{}. {}", step.number, tools(&step.tools)))
+            .map(|step| format!("{}. {}", step.number, step_tools(step)))
             .collect::<Vec<_>>()
             .join("   ");
+        if steps.mat_changes > 0 {
+            return Some(t!(
+                "{a} steps, tool changes: {b}, electrostatic mat put in or taken out: {m} — {c}",
+                a = steps.steps.len(),
+                b = steps.changes,
+                m = steps.mat_changes,
+                c = list
+            ));
+        }
         Some(t!(
             "{a} steps, tool changes: {b} — {c}",
             a = steps.steps.len(),
@@ -448,7 +467,30 @@ impl Studio {
                         a = tools(fit)
                     )
                 })
-                .child(tr("Do not move the material."))
+                .children(steps.mat.map(|mat| {
+                    div().debug_selector(|| "process-step-mat".into()).child(tr(match mat {
+                        MatMove::PutIn => "Put the electrostatic mat in.",
+                        MatMove::TakeOut => "Take the electrostatic mat out.",
+                        MatMove::MustBeIn => {
+                            "The electrostatic mat must be in the machine for this step."
+                        }
+                        MatMove::MustBeOut => {
+                            "The electrostatic mat must not be in the machine for this step."
+                        }
+                    }))
+                }))
+                .child(tr(if steps.mat.is_some() && number == 1 {
+                    "The material has to be lifted to move the mat. Check where it lies before you go on."
+                } else if steps.mat.is_some() {
+                    "The material has to be lifted to move the mat. Put it back in exactly the same place, or this step will not line up with the ones before."
+                } else {
+                    "Do not move the material."
+                }))
+                .when(steps.mat.is_some() && self.mat_not_reported(), |panel| {
+                    panel.child(tr(
+                        "The machine can't say whether the electrostatic mat is in. Look before you confirm.",
+                    ))
+                })
                 .when(
                     step.tools.iter().any(|tool| tool.beside_carriage()),
                     |panel| {
@@ -469,7 +511,7 @@ impl Studio {
                     .cursor_pointer()
                     .child(if unmoved { "☑" } else { "☐" })
                     .child(div().flex_1().min_w_0().child(tr(
-                        "I have checked: the material has not moved since the last step.",
+                        "I have checked: the material is in exactly the same place as for the last step.",
                     )))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.step_unmoved =
@@ -522,6 +564,10 @@ impl Studio {
         }
         let label = if self.step_pending {
             tr("Reading the machine…").to_string()
+        } else if steps.mat.is_some() && step.state != StepState::ToDo {
+            t!("Ready: do step {number} again", number = number)
+        } else if steps.mat.is_some() {
+            t!("Ready: go on with step {number}", number = number)
         } else if step.state != StepState::ToDo {
             t!("Fitted: do step {number} again", number = number)
         } else {

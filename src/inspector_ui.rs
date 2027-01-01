@@ -396,12 +396,10 @@ impl Studio {
                     )
                 },
             )
-            .children(self.mat_disagreement())
             .children(self.connected_accessories())
             .children(self.machine_blade(cx))
             .children(self.machine_ink_test(cx))
-            .child(self.my_machine_row(cx))
-            .when(self.shows_mat_row(), |panel| panel.child(self.mat_row(cx)));
+            .child(self.my_machine_row(cx));
         p = p.child(
             div()
                 .h(px(34.))
@@ -863,6 +861,7 @@ impl Studio {
             .children(self.image_print_row(cx))
             .children(self.layer_name_row(cx))
             .children(self.tool_row(cx))
+            .children(self.mat_to_take_out())
             .children(self.layer_material_row(cx))
             .children(self.layer_default_row(cx))
             .children(self.layer_operations_section(cx));
@@ -897,7 +896,9 @@ impl Studio {
                 .child(self.vector_operation_controls(cx))
                 .child(self.pen_controls(pen, cx));
         } else if let Some((_, ink)) = self.active_ink() {
-            p = p.child(self.ink_controls(ink, cx));
+            p = p
+                .child(self.ink_controls(ink, cx))
+                .children((self.mat_section(cx)).map(|mat| mat.px(px(18.)).mt(px(10.))));
         } else if let Some(blade) = self.active_blade() {
             p = p
                 .child(self.vector_operation_controls(cx))

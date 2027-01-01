@@ -609,8 +609,8 @@ pub(super) enum MatCheck {
     Unknown,
 }
 
-/// A laser would burn the electrostatic mat, a pen's height does not allow for
-/// it, and a blade cuts at a height that must match it. `None` is a machine
+/// A laser would burn the electrostatic mat, the rotary blade would cut into
+/// it, a pen's height does not allow for it, and another blade cuts at a height that must match it. `None` is a machine
 /// that did not say.
 fn check_mat(needs: TaskNeeds<'_>, mat: Option<bool>) -> Result<MatCheck, ProcessPreflightError> {
     let refuse = |code| Err(ProcessPreflightError::Refused(code));
@@ -619,10 +619,14 @@ fn check_mat(needs: TaskNeeds<'_>, mat: Option<bool>) -> Result<MatCheck, Proces
     };
     // A print's height is measured, so it may lie on the mat like a cut, but
     // the design has to say so.
-    let on_mat = |tool: &TaskTool| tool.is_blade() || *tool == TaskTool::Printer;
+    let on_mat = |tool: &TaskTool| {
+        *tool == TaskTool::Printer || (tool.is_blade() && *tool != TaskTool::RotaryBlade)
+    };
     if fitted && !needs.tools.iter().all(on_mat) {
         return refuse(if needs.tools.contains(&TaskTool::Laser) {
             "electrostatic_mat_under_laser"
+        } else if needs.tools.contains(&TaskTool::RotaryBlade) {
+            "electrostatic_mat_under_rotary_blade"
         } else {
             "electrostatic_mat_under_pen"
         });
@@ -2038,10 +2042,17 @@ mod tests {
                     "electrostatic_mat_under_pen"
                 );
             }
-            for blade in [FineBlade, CuttingBlade, RotaryBlade] {
+            for blade in [FineBlade, CuttingBlade] {
                 assert_eq!(check(&[blade], chosen, Some(chosen)), "ok");
                 assert_eq!(check(&[blade], chosen, None), "unknown");
             }
+            // Whatever the design says, it would cut into the mat.
+            assert_eq!(
+                check(&[RotaryBlade], chosen, Some(true)),
+                "electrostatic_mat_under_rotary_blade"
+            );
+            assert_eq!(check(&[RotaryBlade], chosen, Some(false)), "ok");
+            assert_eq!(check(&[RotaryBlade], chosen, None), "unknown");
         }
         assert_eq!(
             check(&[FineBlade], false, Some(true)),

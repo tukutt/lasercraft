@@ -452,9 +452,131 @@ fn the_machine_says_whether_the_electrostatic_mat_suits_each_step() {
     refused("electrostatic_mat_under_pen");
     assert_eq!(bench.at(), ("stopped".into(), 2));
     assert_eq!(bench.steps()["stopped"]["begun"], false);
+    // No step is on the mat, yet it has to come out before this one.
+    assert_eq!(bench.steps()["mat"], "take_out");
+    assert_eq!(bench.confirm(2), Err("electrostatic_mat_in_place".into()));
     mat(json!(false));
     bench.confirm(2).unwrap();
     bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.at(), ("finished".into(), 2));
+}
+
+/// The same blade without the mat and on it, then the laser: the layers' order
+/// stays, each change of mat is a stop, and Distance is measured again for the
+/// laser, whose material was lifted.
+#[test]
+fn a_change_of_mat_is_a_stop_even_with_the_same_tool() {
+    let bench = Bench::new("mat-steps", 3, 43);
+    let mat = |present: Value| {
+        operator(
+            bench.port,
+            json!({"action":"adsorption_mat","present":present}),
+        );
+    };
+    let gcode = || {
+        let raw = std::fs::read(bench.out.join("last-transfer.bin")).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
+        let mut text = String::new();
+        (archive.by_name("1-passive_knife_gcode.txt").unwrap())
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    bench.measure();
+    draw(&bench.h, &["fine_blade", "fine_blade", "laser"]);
+    let on_mat = json!({"layer":2,"electrostatic_mat":true});
+    edit(&bench.h, "set_tool", on_mat);
+    edit(&bench.h, "confirm_laser_over_mat", json!({}));
+    let steps = bench.steps();
+    assert_eq!(steps["mat_changes"], 2);
+    let layers: Vec<_> = (steps["steps"].as_array().unwrap().iter())
+        .map(|step| (step["layers"].clone(), step["electrostatic_mat"].clone()))
+        .collect();
+    assert_eq!(
+        layers,
+        [
+            (json!(["Layer 1"]), Value::Null),
+            (json!(["Layer 2"]), json!(true)),
+            (json!(["Layer 3"]), Value::Null),
+        ]
+    );
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert!(gcode().contains("G0 V20.000") && !gcode().contains("G0 V4.000"));
+
+    // The blade stays, but the mat is not in yet.
+    assert_eq!(bench.at(), ("change_tool".into(), 2));
+    assert_eq!(bench.steps()["mat"], "put_in");
+    let error = prepare(&bench.h).err().unwrap();
+    assert_eq!(error.code, "tool_change_needed");
+    assert!(error.message.contains("exactly the same place"));
+    assert_eq!(bench.confirm(2), Err("electrostatic_mat_not_fitted".into()));
+    mat(json!(true));
+    bench.confirm(2).unwrap();
+    // A blade's height does not come from Distance.
+    assert_eq!(distance(&bench.h)["value_mm"], 12.0);
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert!(gcode().contains("G0 V4.000") && !gcode().contains("G0 V20.000"));
+
+    assert_eq!(bench.at(), ("change_tool".into(), 3));
+    assert_eq!(bench.steps()["mat"], "take_out");
+    assert_eq!(bench.confirm(3), Err("electrostatic_mat_in_place".into()));
+    mat(json!(false));
+    bench.confirm(3).unwrap();
+    assert_eq!(distance(&bench.h)["value_mm"], Value::Null);
+    assert!(prepare(&bench.h).is_err());
+    bench.measure();
+
+    // Put back in after the confirmation: the last check still refuses it, and
+    // the material was lifted once more.
+    mat(json!(true));
+    let ready = prepare(&bench.h).unwrap().candidate.candidate_id;
+    let before = bench.transfers();
+    send(&bench.h, &ready).unwrap();
+    idle(&bench.h);
+    let status = format!("{:?}", bench.h.upload_status().unwrap());
+    assert!(status.contains("electrostatic_mat_under_laser"), "{status}");
+    assert_eq!(bench.transfers(), before);
+    assert_eq!(bench.at(), ("stopped".into(), 3));
+    mat(json!(false));
+    bench.confirm(3).unwrap();
+    assert_eq!(distance(&bench.h)["value_mm"], Value::Null);
+    bench.measure();
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.sent_tools(), ["Laser"]);
+    assert_eq!(bench.at(), ("finished".into(), 3));
+
+    // New material for the first step: nobody knows how it lies.
+    let over = json!({"step":1,"start_over":true});
+    assert!(bench.h.action("choose_process_step", over, false).ok);
+    assert_eq!(distance(&bench.h)["value_mm"], Value::Null);
+}
+
+/// Firmware that can't say whether the mat is in: the person looks, and the
+/// machine's button comes with the same warning as for any job.
+#[test]
+fn a_machine_that_cannot_see_the_mat_leaves_it_to_the_person() {
+    let bench = Bench::new("mat-unknown", 3, 43);
+    bench.measure();
+    operator(
+        bench.port,
+        json!({"action":"adsorption_mat","present":null}),
+    );
+    draw(&bench.h, &["fine_blade", "fine_blade"]);
+    edit(
+        &bench.h,
+        "set_tool",
+        json!({"layer":2,"electrostatic_mat":true}),
+    );
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    bench.confirm(2).unwrap();
+    bench.prepare_and_send();
+    let status = edit(&bench.h, "processing_status", json!({}));
+    assert_eq!(status["mat_unchecked"], true);
     bench.press_start_and_finish();
     assert_eq!(bench.at(), ("finished".into(), 2));
 }
@@ -464,7 +586,14 @@ fn a_step_that_cannot_be_made_stops_the_first_one() {
     let bench = Bench::new("steps-checked", 3, 43);
     bench.measure();
     draw(&bench.h, &["fine_blade", "pen", "rotary_blade"]);
-    edit(&bench.h, "set_tool", json!({"electrostatic_mat":true}));
+    // Partly off the bed, where the blade of step 2 can't go.
+    let shape = json!({"x":-5.0,"y":100.0,"width":20.0,"height":20.0});
+    let id = edit(&bench.h, "add_rectangle", shape)["id"].clone();
+    edit(
+        &bench.h,
+        "set_targets_layer",
+        json!({"targets":[{"kind":"shape","id":id}],"layer":3}),
+    );
     let error = prepare(&bench.h).err().unwrap();
     assert!(error.message.starts_with("Step 2 "), "{}", error.message);
     assert_eq!(bench.transfers(), 0);

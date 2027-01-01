@@ -36,6 +36,7 @@ Pair
 Deadline
 Noto Sans
 PreflightRefused("electrostatic_mat_under_pen")
+PreflightRefused("electrostatic_mat_under_rotary_blade")
 PreflightRefused("electrostatic_mat_under_laser")
 PreflightRefused("electrostatic_mat_not_fitted")
 PreflightRefused("electrostatic_mat_not_chosen")

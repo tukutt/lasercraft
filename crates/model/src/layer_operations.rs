@@ -96,7 +96,7 @@ impl Layer {
     }
     /// Whether both run the same operations, switched on and off alike.
     fn same_operations(&self, other: &Self) -> bool {
-        self.tool == other.tool
+        (self.tool, self.on_mat()) == (other.tool, other.on_mat())
             && self.first_output == other.first_output
             && self.settings.same_settings(&other.settings)
             && (self.more.iter().map(|o| o.output)).eq(other.more.iter().map(|o| o.output))
@@ -237,8 +237,8 @@ impl Document {
     }
 
     /// What the vector objects of `ids` bring to a colour that is not in use
-    /// yet: the list their layer runs, if it has several operations, its tool
-    /// and whether they go out. Objects with their own settings run no list.
+    /// yet: the list their layer runs, if it has several operations, its tool,
+    /// whether it is on the electrostatic mat and whether they go out. Objects with their own settings run no list.
     /// Refused when the objects come from layers that differ in either, since
     /// one colour can't keep both; `replaced` says that the colour's saved
     /// default takes the place of the operations. Layers are listed already.
@@ -246,7 +246,7 @@ impl Document {
         &self,
         ids: &[u64],
         replaced: bool,
-    ) -> Result<(Option<Layer>, Tool, bool), DocumentError> {
+    ) -> Result<(Option<Layer>, Tool, bool, bool), DocumentError> {
         // What the followers run: a list or one operation, and whether that is
         // Info, which never burns.
         let mut found: Option<(Option<&Layer>, bool)> = None;
@@ -261,7 +261,8 @@ impl Document {
             if objects().next().is_none() {
                 continue;
             }
-            same &= *tool.get_or_insert(entry.tool) == entry.tool;
+            let made = (entry.tool, entry.on_mat());
+            same &= *tool.get_or_insert(made) == made;
             let mut on = self.layer_output(entry.layer);
             if objects().any(|a| a.follow_layer) {
                 let runs = (!replaced && !entry.more.is_empty()).then_some(entry);
@@ -279,17 +280,14 @@ impl Document {
         }
         if !same {
             return Err(
-                "These objects come from layers with different tools, operations or Output. \
+                "These objects come from layers with different tools, mat settings, operations or Output. \
                         Move them to the new colour one layer at a time."
                     .into(),
             );
         }
         let list = found.and_then(|(list, _)| list);
-        Ok((
-            list.cloned(),
-            tool.unwrap_or_default(),
-            output.unwrap_or(true),
-        ))
+        let (tool, on_mat) = tool.unwrap_or_default();
+        Ok((list.cloned(), tool, on_mat, output.unwrap_or(true)))
     }
 
     /// Objects that come with an operation of their own, such as a test's
@@ -307,7 +305,7 @@ impl Document {
     /// Make `source`, artwork about to be pasted here, be made as it was where
     /// it was copied. Where a colour's lists differ, artwork with a list moves
     /// to a free colour with it, and artwork with one operation keeps just that
-    /// one. Where its tools differ, the artwork always moves.
+    /// one. Where its tools or mat settings differ, the artwork always moves.
     pub fn fit_pasted_operations(&mut self, source: &mut Document) -> Result<(), DocumentError> {
         let lists = |d: &Document| {
             (d.layers.iter()).any(|entry| !entry.more.is_empty() || !entry.tool.is_laser())
@@ -323,7 +321,7 @@ impl Document {
                 continue;
             };
             let same = entry.same_operations(here);
-            let same_tool = entry.tool == here.tool;
+            let same_tool = entry.tool == here.tool && entry.on_mat() == here.on_mat();
             if same || (same_tool && entry.more.is_empty() && here.more.is_empty()) {
                 continue;
             }

@@ -914,16 +914,19 @@ fn upload_request_feedback(outcome: Option<UploadAttemptOutcome>, error: Option<
                 Some(lasercraft::session::ROTARY_BLADE_REQUIRED_TEXT)
             }
             "PreflightRefused(\"electrostatic_mat_under_laser\")" => Some(
-                "The electrostatic mat is in the machine and the laser would burn it. Take the mat out, then prepare the job again.",
+                "The electrostatic mat is in the machine and the laser would burn it. Take the mat out, measure Distance again, then prepare the job again.",
             ),
             "PreflightRefused(\"electrostatic_mat_under_pen\")" => Some(
                 "The electrostatic mat is in the machine and the pen would press too hard on it. Take the mat out, then prepare the job again.",
             ),
+            "PreflightRefused(\"electrostatic_mat_under_rotary_blade\")" => Some(
+                "The electrostatic mat is in the machine and the rotary blade would cut into it. Take the mat out and use a cutting mat, then prepare the job again.",
+            ),
             "PreflightRefused(\"electrostatic_mat_not_chosen\")" => Some(
-                "The electrostatic mat is in the machine, but Electrostatic mat is off, so the blade would cut at the wrong height. Turn it on in the Machine tab, or take the mat out.",
+                "The electrostatic mat is in the machine, but this layer is set to work without it, so the height would be wrong. Take the mat out, or turn Electrostatic mat on in the Layer tab if the material lies on it.",
             ),
             "PreflightRefused(\"electrostatic_mat_not_fitted\")" => Some(
-                "Electrostatic mat is on, but the machine reports no mat, so the blade would cut at the wrong height. Turn it off in the Machine tab, or put the mat in.",
+                "This layer is set to work on the electrostatic mat, but the machine reports no mat, so the height would be wrong. Put the mat in, or turn Electrostatic mat off in the Layer tab if the material lies without it.",
             ),
             "PreflightRefused(\"baseplate_required\")" => Some(
                 "The blades need the baseplate under the material. Take the riser out and put the baseplate in, then prepare the job again.",

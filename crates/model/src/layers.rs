@@ -122,6 +122,10 @@ pub struct Layer {
     /// What the layer is made with.
     #[serde(default, skip_serializing_if = "Tool::is_laser")]
     pub tool: Tool,
+    /// The material lies on the electrostatic mat. Kept when the layer takes a
+    /// tool that can't work there; [`Document::layer_on_mat`] says what counts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub electrostatic_mat: bool,
     /// How the inkjet module prints it, when that was chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ink: Option<InkSettings>,
@@ -152,6 +156,10 @@ impl Layer {
             ..Self::new(layer, settings)
         }
     }
+    /// Whether its material lies on the electrostatic mat.
+    pub fn on_mat(&self) -> bool {
+        self.electrostatic_mat && self.tool.works_on_mat()
+    }
     pub(crate) fn new(layer: u8, settings: &VectorAssignment) -> Self {
         let mut settings = settings.clone();
         settings.shape_id = 0;
@@ -165,6 +173,7 @@ impl Layer {
             name: None,
             output: true,
             tool: Tool::Laser,
+            electrostatic_mat: false,
             settings,
             first_output: true,
             more: Vec::new(),
@@ -184,6 +193,9 @@ pub struct CutListRow {
     pub output: bool,
     #[serde(skip_serializing_if = "Tool::is_laser")]
     pub tool: Tool,
+    /// The material lies on the electrostatic mat.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub electrostatic_mat: bool,
     pub settings: VectorAssignment,
     /// The material the settings came from and what changed since.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -475,6 +487,7 @@ impl Document {
             colour: format!("#{:06X}", colour(layer)),
             output: entry.output,
             tool: self.layer_tool(layer),
+            electrostatic_mat: self.layer_on_mat(layer),
             material: entry.linked_material(),
             name: entry.name,
             settings: entry.settings,
@@ -588,11 +601,12 @@ impl Document {
                 Some(j) if self.layers[j].settings.same_settings(a) => {}
                 // A new follower joins the layer that has its settings.
                 Some(j) if !followed.contains(&(a.shape_id, a.layer)) => {
-                    // Not one with further operations or another tool, which
-                    // nobody asked for.
-                    let tool = self.layers[j].tool;
+                    // Not one with further operations, another tool or another
+                    // mat setting, which nobody asked for.
+                    let made = |e: &Layer| (e.tool, e.on_mat());
+                    let own = made(&self.layers[j]);
                     let mut single =
-                        (self.layers.iter()).filter(|e| e.more.is_empty() && e.tool == tool);
+                        (self.layers.iter()).filter(|e| e.more.is_empty() && made(e) == own);
                     match single.find(|e| e.settings.same_settings(a)) {
                         Some(entry) => a.layer = entry.layer,
                         None => a.follow_layer = false,
