@@ -234,7 +234,9 @@ impl Document {
         for entry in &mut self.layers {
             if layer.is_none_or(|layer| layer == entry.layer) {
                 found = true;
-                if entry.tool.works_on_mat() {
+                // Off holds whatever the tool, so that it does not come back
+                // on with the next blade.
+                if !on || entry.tool.works_on_mat() {
                     entry.electrostatic_mat = on;
                     set = true;
                 }
@@ -612,6 +614,11 @@ mod tests {
         // Back on the blade, the layer has the setting it was given.
         document.set_layer_tool(Some(1), CuttingBlade).unwrap();
         assert!(document.layer_on_mat(1));
+        // Turned off while it had another tool, it stays off.
+        document.set_layer_tool(Some(1), Pen).unwrap();
+        document.set_layer_mat(None, false).unwrap();
+        document.set_layer_tool(Some(1), CuttingBlade).unwrap();
+        assert!(!document.layer_on_mat(1));
         assert!(document.set_layer_mat(Some(9), true).is_err());
     }
 

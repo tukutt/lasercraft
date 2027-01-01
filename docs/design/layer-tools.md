@@ -19,15 +19,28 @@ job it makes is the same. Older versions refuse a project with a tool on a
 layer, because they refuse unknown fields of a layer: they never burn a blade's
 layer.
 
+`Layer::electrostatic_mat` says that the material lies on the electrostatic mat
+while that layer is made. It sets a blade's height; it does not switch the mat's
+hold, and the app sends no command for that. It counts only for the fine-point
+blade, the cutting blade and the inkjet module (`Document::layer_on_mat`): the
+laser would burn the mat, the rotary blade would cut into it, and the pens'
+height does not allow for it. A layer that takes one of those tools keeps the
+setting for when it goes back. The setting is left out of the file when off, and
+older versions refuse a file that has it, like the tool.
+
+`Document::electrostatic_mat` belongs to projects saved when a whole sheet had
+one setting. Opening one gives it to every layer whose tool works on the mat.
+A sheet that made one job before makes the same one.
+
 ## Runs and steps
 
-`Document::tool_runs` splits the layers that go out wherever the tool changes in
-the cut list. `Document::tool_steps` groups the runs that can go in one job. The
-head holds one tool in the carriage (the laser, the multi-function module or the
+`Document::tool_runs` splits the layers that go out wherever the tool or the mat
+setting changes in the cut list. `Document::tool_steps` groups the runs that can
+go in one job. The head holds one tool in the carriage (the laser, the multi-function module or the
 inkjet module) and
 one beside it (a pen or the fine-point blade), so a step has at most one run for
-each side. The order of the layers is the owner's and is never changed to save a
-change of tool.
+each side, and all of it is on the mat or none of it. The order of the layers is
+the owner's and is never changed to save a change of tool or mat.
 
 A step with two runs is one task with two complete programs, in the order of the
 runs, each with its own head, tail, offset and height. `for_runs` gives each
@@ -54,6 +67,16 @@ them, so a limit or a setting can't stop a later step on worked material.
 A module that the connection was not made with needs a new connection, which
 reads its power and calibration. A laser that was taken out needs its Distance
 again. A confirmation belongs to one connection.
+
+A change of mat is a stop too, even with the same tool. The window asks to put
+the mat in or take it out, and warns that the material has to go back to exactly
+the same place, since it is lifted for that. `process_steps` gives the move as
+`mat`: `put_in`, `take_out`, or `must_be_in` and `must_be_out` when nobody knows
+where the mat is, after the project was reopened for example. On confirmation
+the machine is asked first: a mat that disagrees is refused, and a machine that
+can't answer leaves it to the person, who is told to look. Once the material was
+lifted, the next step with the laser or the inkjet module needs its Distance
+measured again. A blade's height does not come from Distance.
 
 A changed design never continues a sequence. Undoing the change does, because
 the designs are compared, not their revisions. A refusal, a cancel or a lost
@@ -83,7 +106,7 @@ step reads the calibration again and so differs by it. Another design is refused
 like one edited while open, and so is another machine.
 
 After reopening, the window says what is done, and Process shows the steps.
-Going on needs a person's word that the material has not moved, then every check
+Going on needs a person's word that the material is in the same place, then every check
 of a change of tool. A step with an unknown end is made again, or a person says
 that the piece shows it (`seen_done`), which is never shown as reported by the
 machine. A row that can't be read leaves every step unknown.
@@ -93,18 +116,18 @@ machine. A row that can't be read leaves every step unknown.
 - Every tool of a task is read from the machine before anything is sent.
 - The frame covers every layer that goes out. It is traced with the laser
   pointer when the step uses the laser, otherwise with the tool's own offset.
-- The laser is refused on the electrostatic mat. That covers a design with a
-  blade layer that is kept out of the job, since its material is still on the
-  mat.
+- A design with a laser layer and a blade layer on the mat is not refused when it
+  is prepared: the mat is asked for, or asked out, at the stop between them.
 - Before every job and step the machine is asked whether the electrostatic mat is
-  in. A laser or a pen on it is refused, and so is a blade whose Electrostatic
-  mat switch says otherwise, because its height would be wrong. Firmware that
+  in. A laser, a pen or a rotary blade on it is refused, and so is another tool
+  whose layer says otherwise, because its height would be wrong. Firmware that
   can't answer leaves the job allowed; the window then says that the mat was not
   checked, before the machine's button is pressed.
-- The Machine tab lists what is connected, the mat included, and says when the mat
-  and the switch of a sheet with a blade disagree. It is a report: it changes no
-  switch, and the check before a job reads the mat again. The list is read every
-  5 seconds while it is on screen and nothing runs.
+- The Machine tab lists what is connected, the mat included. The Layer tab has the
+  switch of the selected layer with what the machine reports, and says when they
+  disagree. It is a report: it changes no switch, and the check before a job reads
+  the mat again. It is read every 5 seconds while either is on screen and nothing
+  runs.
 - A sticky cutting mat can't be detected. A design with laser and blade layers asks once, while it is open, that a
   person has read about burning a cutting mat and its fumes. The session checks
   this where every client's job is sent.

@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 59 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 62 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **73** |
+| **Total** | | **76** |
 
 ## A. Without the machine
 
@@ -39,6 +39,7 @@ Work on copies of your projects: an older version may refuse a project saved by 
 | A17 | Open a project made when a sheet had one tool: each layer keeps its tool and settings. | ⬜ To try |  |
 | A18 | Open a project made for another xTool machine: a window names that machine and lists what to check. | ⬜ To try |  |
 | A19 | Run the app in a browser from its container, with Docker. Never open it to the Internet. | ⬜ To try |  |
+| A20 | Open a copy of a project saved with the electrostatic mat on for the whole sheet: every layer with the fine-point or cutting blade has **Electrostatic mat** on, and **Preview** is the same. | ⬜ To try | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 
 ## B. Connection and moves
 
@@ -110,6 +111,7 @@ After part C. Stay with the machine, use scraps, start at the lowest pressure an
 | E11 | Paper, leather or fabric chosen in **Material**: the job is prepared and **Start** is available. Paper was refused before processing. A correction is in and has not been tried on the machine. | ⚠️ Problem | 1 January 2027, [#207](https://github.com/tukutt/lasercraft/issues/207) |
 | E12 | Laser work with the multi-function module fitted is refused, and the machine does not move. | ⬜ To try |  |
 | E13 | Drawing pen: outlines and filled shapes. | ⬜ To try |  |
+| E14 | **Electrostatic mat** in the **Layer** tab, on for one blade layer and off for another: each layer keeps its own setting, and the tab says whether the mat is detected as it is plugged in and out. | ⬜ To try | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 
 ## F. Several tools in one job
 
@@ -119,6 +121,7 @@ The laser can burn a cutting mat, and some mats give off harmful fumes. Use one 
 | --- | --- | --- | --- |
 | F1 | Laser and fine-point blade in one design: frame first, then a very faint laser line and a light cut. Measure the gap; above 0.3 mm, stop and report it. | ⬜ To try |  |
 | F2 | Change of tool: the machine stops, the app asks for the next tool, and refuses a wrong tool or a module that is not locked. | ⬜ To try |  |
+| F3 | Change of mat between two layers: the machine stops, the app asks to put the mat in or take it out, and does not go on while the mat disagrees. Put the material back in exactly the same place, then measure the gap between the two layers. A laser layer that follows asks for **Distance** again. | ⬜ To try | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 
 ## G. Colour printing
 

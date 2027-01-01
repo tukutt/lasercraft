@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 59 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 62 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **73** |
+| **Total** | | **76** |
 
 ## A. Sans la machine
 
@@ -39,6 +39,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A17 | Ouvrir un projet du temps où une feuille avait un seul outil : chaque calque garde son outil et ses réglages. | ⬜ À essayer |  |
 | A18 | Ouvrir un projet fait pour une autre machine xTool : une fenêtre nomme cette machine et liste les points à vérifier. | ⬜ À essayer |  |
 | A19 | Utiliser l'application dans un navigateur depuis son conteneur, avec Docker. Ne jamais l'ouvrir sur Internet. | ⬜ À essayer |  |
+| A20 | Ouvrir une copie d'un projet enregistré avec le tapis électrostatique activé pour toute la feuille : chaque calque avec la lame à pointe fine ou la lame de coupe a **Tapis électrostatique** activé, et l'**Aperçu** est le même. | ⬜ À essayer | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 
 ## B. Connexion et déplacements
 
@@ -110,6 +111,7 @@ Après la partie C. Rester près de la machine, utiliser des chutes, partir de l
 | E11 | Papier, cuir ou tissu choisi dans **Matériau** : le travail se prépare et **Démarrer** est disponible. Le papier a été refusé avant le traitement. Une correction est en place, pas encore essayée sur la machine. | ⚠️ Problème | 1er janvier 2027, [#207](https://github.com/tukutt/lasercraft/issues/207) |
 | E12 | Un travail au laser avec le module multifonction monté est refusé, et la machine ne bouge pas. | ⬜ À essayer |  |
 | E13 | Stylo de dessin : contours et formes remplies. | ⬜ À essayer |  |
+| E14 | **Tapis électrostatique** dans l'onglet **Calque**, activé pour un calque avec une lame et pas pour un autre : chaque calque garde son réglage, et l'onglet dit si le tapis est détecté quand on le branche et le débranche. | ⬜ À essayer | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 
 ## F. Plusieurs outils dans un travail
 
@@ -119,6 +121,7 @@ Le laser peut brûler un tapis de coupe, et certains tapis dégagent des fumées
 | --- | --- | --- | --- |
 | F1 | Laser et lame à pointe fine dans un même dessin : encadrer d'abord, puis un trait laser très faible et une coupe légère. Mesurer l'écart ; au-delà de 0,3 mm, s'arrêter et le signaler. | ⬜ À essayer |  |
 | F2 | Changement d'outil : la machine s'arrête, l'application demande l'outil suivant et refuse un mauvais outil ou un module mal verrouillé. | ⬜ À essayer |  |
+| F3 | Changement de tapis entre deux calques : la machine s'arrête, l'application demande de mettre ou de retirer le tapis, et ne continue pas tant que le tapis ne correspond pas. Remettre le matériau exactement à la même place, puis mesurer l'écart entre les deux calques. Un calque au laser qui suit redemande la **Distance**. | ⬜ À essayer | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 
 ## G. Impression en couleur
 

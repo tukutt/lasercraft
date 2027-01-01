@@ -583,8 +583,8 @@ fn a_step_that_cannot_be_made_stops_the_first_one() {
     let bench = Bench::new("steps-checked", 3, 43);
     bench.measure();
     draw(&bench.h, &["fine_blade", "pen", "rotary_blade"]);
-    // Too near the edge for the blade that step 2 needs.
-    let shape = json!({"x":0.5,"y":100.0,"width":20.0,"height":20.0});
+    // Partly off the bed, where the blade of step 2 can't go.
+    let shape = json!({"x":-5.0,"y":100.0,"width":20.0,"height":20.0});
     let id = edit(&bench.h, "add_rectangle", shape)["id"].clone();
     edit(
         &bench.h,
