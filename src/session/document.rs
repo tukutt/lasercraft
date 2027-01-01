@@ -539,6 +539,8 @@ impl SessionHandle {
                 | Command::SetTargetsLayer(_)
                 | Command::SetLayer(_)
                 | Command::MoveLayer(_)
+                | Command::SetRunOrder(_)
+                | Command::MoveRunOrderLine(_)
                 | Command::AddLayerOperation(_)
                 | Command::RemoveLayerOperation(_)
                 | Command::MoveLayerOperation(_)

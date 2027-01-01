@@ -59,6 +59,7 @@ pub mod project;
 pub mod raster;
 pub mod raster_preprocess;
 pub mod recipe_library;
+pub mod run_order;
 pub mod score;
 pub mod session_reply;
 pub mod shape_nesting;

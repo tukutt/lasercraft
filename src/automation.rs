@@ -814,6 +814,25 @@ pub(crate) fn run_action_with_processing_clipboard_and_project_persistence(
     }
 }
 
+/// The order of the work with the names a person sees.
+fn run_order(document: &crate::model::Document) -> Value {
+    let plan = document.work_plan();
+    let mut reply = json!(plan);
+    for (line, shown) in plan
+        .lines
+        .iter()
+        .zip(reply["lines"].as_array_mut().expect("lines"))
+    {
+        shown["name"] = if line.key.is_images() {
+            json!("Images")
+        } else {
+            json!(document.layer_title(line.key.layer))
+        };
+        shown["work"] = json!(line.tool.operation_label(line.key.operation));
+    }
+    reply
+}
+
 /// Parse and run one action on a standalone controller without the
 /// application processing clipboard.
 pub fn run_action(
@@ -1794,6 +1813,20 @@ fn run_labelled_command(
             let changed = controller.move_layer(args.layer, args.position)?;
             Ok(
                 json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
+        Command::RunOrder(_) => Ok(run_order(controller.document())),
+        Command::SetRunOrder(args) => {
+            let automatic = args.mode == crate::command::RunOrderChoice::Automatic;
+            let changed = controller.set_run_order(automatic)?;
+            Ok(
+                json!({"changed":changed,"run_order":run_order(controller.document()),"document":controller.document()}),
+            )
+        }
+        Command::MoveRunOrderLine(args) => {
+            let changed = controller.move_run_order_line(args.line, args.to)?;
+            Ok(
+                json!({"changed":changed,"run_order":run_order(controller.document()),"document":controller.document()}),
             )
         }
         Command::SetTool(args) => {

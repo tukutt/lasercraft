@@ -218,6 +218,10 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
                 .max();
             (cuts(entry.layer), std::cmp::Reverse(order))
         });
+        // Its own order is kept by hand when it has one, otherwise the cuts
+        // wait for all other work.
+        document.list_layers();
+        document.set_run_order(!by_layer);
         let only = layers
             .is_empty()
             .then(|| colours.first().copied())

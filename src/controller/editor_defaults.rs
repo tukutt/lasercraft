@@ -50,7 +50,7 @@ impl Controller {
         result
     }
     pub(super) fn fresh_document(&self) -> Document {
-        let mut doc = Document::default();
+        let mut doc = Document::started();
         if let Some(defaults) = &self.editor_defaults {
             doc.material_contexts = vec![defaults.material.clone()];
         }

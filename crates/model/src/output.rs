@@ -67,13 +67,21 @@ impl Document {
             .iter()
             .any(|binding| binding.shape_id == shape_id && !binding.active_operation.is_output())
     }
-    /// The shapes that go out with the job, in cut list order: layer by layer,
-    /// document order within a layer. Layers with Output off are left out.
+    /// The shapes that go out with the job, in the order of the work, document
+    /// order within a line of it. Layers with Output off are left out.
     ///
     /// Info objects are never in this list, whatever their Output switch says.
     /// Planning, job assembly, framing, estimates and the pre-Process check all
     /// start here, so this is the one place that keeps notes off the laser.
     pub fn output_shapes(&self, scope: OutputScope) -> impl Iterator<Item = &Shape> {
+        let goes_out = self.goes_out(scope);
+        let mut shapes: Vec<_> = self.shapes.iter().filter(|shape| goes_out(shape)).collect();
+        let rank = self.output_rank();
+        shapes.sort_by_cached_key(|shape| rank(shape.id()));
+        shapes.into_iter()
+    }
+    /// Whether a shape goes out with the job, in any of its operations.
+    pub(crate) fn goes_out(&self, scope: OutputScope) -> impl Fn(&Shape) -> bool + '_ {
         let layers = self.shape_layers();
         let info: HashSet<u64> = self
             .processing_settings
@@ -81,21 +89,14 @@ impl Document {
             .filter(|binding| !binding.active_operation.is_output())
             .map(|binding| binding.shape_id)
             .collect();
-        let mut shapes: Vec<_> = self
-            .shapes
-            .iter()
-            .filter(|shape| {
-                !info.contains(&shape.id())
-                    && self.output_enabled(scope, shape.id())
-                    && !self.is_hidden(shape.id())
-                    && layers
-                        .get(&shape.id())
-                        .is_none_or(|layer| self.layer_output(*layer))
-            })
-            .collect();
-        let rank = self.output_rank();
-        shapes.sort_by_cached_key(|shape| rank(shape.id()));
-        shapes.into_iter()
+        move |shape| {
+            !info.contains(&shape.id())
+                && self.output_enabled(scope, shape.id())
+                && !self.is_hidden(shape.id())
+                && layers
+                    .get(&shape.id())
+                    .is_none_or(|layer| self.layer_output(*layer))
+        }
     }
     /// Whether a shape's outline, `margin` further out, passes the bed's edge.
     pub fn past_edge(&self, shape: &Shape, margin: f64) -> bool {

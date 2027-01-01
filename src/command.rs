@@ -927,7 +927,7 @@ commands! {
     /// Read this application's processing clipboard availability, operation and generation; no raw
     /// payload.
     ProcessingClipboardStatus(NoArgs) = NONE,
-    /// The cut list: the layers (colours 1-16) in use, in the order the job runs them, each with
+    /// The cut list: the layers (colours 1-16) in use, in the order of the layer list, each with
     /// its colour, Output switch, settings, object count and how many objects have their own
     /// settings (per-object overrides).
     ListLayers(NoArgs) = READ,
@@ -940,12 +940,27 @@ commands! {
     /// cut or fill settings patches. Objects following the layer take the new settings; objects
     /// with their own settings keep them. One undoable edit.
     SetLayer(crate::layers::LayerEdit) = SET.guarded(),
-    /// Move a layer to a position in the cut list (0 runs first). One undoable edit.
+    /// Move a layer to a position in the cut list (0 is first). In the automatic run order this
+    /// only decides where neither cuts nor stops do; in a manual one it changes nothing of the
+    /// job. One undoable edit.
     MoveLayer(MoveLayerArgs) = SET.guarded(),
+    /// The order the job does the work in: one line for each operation of each layer, with its
+    /// tool, whether it lies on the electrostatic mat, its step, why the automatic order has it
+    /// there (reason) and, for a cut that runs before other work, the first such line
+    /// (cuts_before). A person starts every step; steps say what to fit before them. mode is
+    /// automatic, manual, or earlier for a project that keeps the order of an older version.
+    RunOrder(NoArgs) = READ,
+    /// Choose how the order of the work is made: automatic puts cuts last, then takes the fewest
+    /// stops, then follows the layer list; manual keeps the present order until lines are moved.
+    /// One undoable edit.
+    SetRunOrder(SetRunOrderArgs) = SET.guarded(),
+    /// Move a line of run_order to another place. The order is manual from then on, and the app
+    /// never changes it by itself. One undoable edit.
+    MoveRunOrderLine(MoveRunOrderLineArgs) = EDIT.guarded(),
     /// Run another laser operation (score, fill or cut) on a layer's objects, after the ones the
     /// layer has: engrave a shape, then cut its outline. It starts with the settings the layer
-    /// keeps for that operation; change them with set_layer and `number`. The job then follows
-    /// the cut list strictly, operation by operation. Objects with their own settings run those
+    /// keeps for that operation; change them with set_layer and `number`. run_order says when
+    /// each operation runs. Objects with their own settings run those
     /// only. Up to 8 operations. One undoable edit.
     AddLayerOperation(AddLayerOperationArgs) = EDIT.guarded(),
     /// Remove one operation of a layer that runs several. One undoable edit.
@@ -2952,6 +2967,27 @@ pub struct MoveLayerArgs {
     pub layer: u8,
     /// New place in the cut list, 0 first.
     pub position: usize,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOrderChoice {
+    Automatic,
+    Manual,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetRunOrderArgs {
+    pub mode: RunOrderChoice,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MoveRunOrderLineArgs {
+    /// The line to move, as run_order counts them, 1 first.
+    #[schemars(range(min = 1))]
+    pub line: usize,
+    /// Its new place, 1 first.
+    #[schemars(range(min = 1))]
+    pub to: usize,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

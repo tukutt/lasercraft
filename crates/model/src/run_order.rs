@@ -1,0 +1,1050 @@
+//! The order the work is done in: one line for each operation of each layer.
+//! A project is in automatic order, in the order a person gave it, or, when it
+//! was saved before there was a choice, in the order jobs had then.
+//!
+//! [`Document::tool_runs`], the planners and the Run order window all read the
+//! lines made here, so what is shown is what the job does.
+use crate::ink::InkSettings;
+use crate::layer_operations::{MAX_OPERATIONS, operation_index};
+use crate::layers::LAYER_COUNT;
+use crate::material_context::{VectorAssignment, VectorOperation};
+use crate::model::{Document, DocumentError, ProcessingDocumentOrdering, Shape};
+use crate::output::OutputScope;
+use crate::tool::{Tool, ToolRun, ToolStep, share_step};
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+
+/// Lines a saved order can have: every operation of every layer, objects with
+/// their own settings beside them.
+const MAX_LINES: usize = 3 * MAX_OPERATIONS * LAYER_COUNT as usize + 1;
+
+fn one() -> u8 {
+    1
+}
+fn is_one(number: &u8) -> bool {
+    *number == 1
+}
+
+/// One operation of one layer. Objects with their own settings count with the
+/// first operation of their layer when theirs is the same, otherwise they make
+/// a line of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkKey {
+    /// Colour number 1-16, or 0 for the images, which are on no layer.
+    pub layer: u8,
+    /// The operation's place in its layer, 1 first.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub number: u8,
+    pub operation: VectorOperation,
+}
+
+impl WorkKey {
+    const IMAGES: Self = Self {
+        layer: 0,
+        number: 1,
+        operation: VectorOperation::Fill,
+    };
+    /// A layer of another tool than the laser is one line.
+    fn whole(layer: u8) -> Self {
+        Self {
+            layer,
+            number: 1,
+            operation: VectorOperation::Score,
+        }
+    }
+    pub fn is_images(&self) -> bool {
+        self.layer == 0
+    }
+}
+
+/// How a project chooses the order of its work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", content = "lines", rename_all = "snake_case")]
+pub enum RunOrder {
+    /// Cuts last, then the fewest stops, then the order of the layer list.
+    Automatic,
+    /// As a person put it. Lines that don't go out now keep their place.
+    Manual(Vec<WorkKey>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOrderMode {
+    Automatic,
+    Manual,
+    /// As in versions that had no choice: the layer list, engravings first
+    /// unless a layer has several operations.
+    Earlier,
+}
+
+/// Why the automatic order has a line where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceReason {
+    CutsLast,
+    BeforeCuts,
+    SavesStop,
+    LayerOrder,
+}
+
+/// One line of the order, as the job does it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct WorkLine {
+    #[serde(flatten)]
+    pub key: WorkKey,
+    pub tool: Tool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub electrostatic_mat: bool,
+    pub objects: usize,
+    /// Those with their own settings.
+    pub own_settings: usize,
+    /// The step it is made in, 1 first.
+    pub step: usize,
+    /// Set in the automatic order only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<PlaceReason>,
+    /// A cut that runs before this line, 1 first, which cuts nothing: the
+    /// piece could move before that work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cuts_before: Option<usize>,
+}
+
+impl WorkLine {
+    pub fn cuts(&self) -> bool {
+        cuts(self.tool, self.key.operation)
+    }
+}
+
+/// The whole order, with the stops it needs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct WorkPlan {
+    pub mode: RunOrderMode,
+    pub lines: Vec<WorkLine>,
+    /// One for each press of the machine's button.
+    pub steps: Vec<ToolStep>,
+}
+
+fn cuts(tool: Tool, operation: VectorOperation) -> bool {
+    tool.is_blade() || tool.is_laser() && operation == VectorOperation::Cut
+}
+
+/// What goes out of one line, before the lines are put in order.
+struct Work {
+    key: WorkKey,
+    objects: usize,
+    own_settings: usize,
+}
+
+/// What a line is made with. Lines that agree can follow each other in one run.
+#[derive(Clone, Copy, PartialEq)]
+struct Made {
+    tool: Tool,
+    electrostatic_mat: bool,
+    ink: Option<InkSettings>,
+}
+
+impl Made {
+    fn joins(&self, other: &Self) -> bool {
+        share_step(
+            (self.tool, self.electrostatic_mat),
+            (other.tool, other.electrostatic_mat),
+        )
+    }
+}
+
+/// The step being filled: the last run's kind, and whether another can join.
+type Open = (Option<usize>, bool);
+
+/// Puts lines in the automatic order: those that don't cut, then the cuts;
+/// within each, as few steps as possible, and among those orders the one
+/// closest to the given one.
+struct Planner {
+    kinds: Vec<Made>,
+    /// Whether the group cuts, its kind, and its lines still to place.
+    groups: Vec<(bool, usize, std::collections::VecDeque<usize>)>,
+    known: HashMap<(u64, Open), usize>,
+}
+
+impl Planner {
+    fn order(lines: &[(Made, bool)]) -> Vec<usize> {
+        let mut planner = Self {
+            kinds: Vec::new(),
+            groups: Vec::new(),
+            known: HashMap::new(),
+        };
+        for (index, (made, cuts)) in lines.iter().enumerate() {
+            let kinds = &mut planner.kinds;
+            let kind = (kinds.iter().position(|kind| kind == made)).unwrap_or_else(|| {
+                kinds.push(*made);
+                kinds.len() - 1
+            });
+            match (planner.groups.iter_mut()).find(|group| (group.0, group.1) == (*cuts, kind)) {
+                Some(group) => group.2.push_back(index),
+                None => planner.groups.push((*cuts, kind, [index].into())),
+            }
+        }
+        // At most 16 layers and the images, each in at most two groups.
+        let mut left = (1u64 << planner.groups.len()) - 1;
+        let mut open = (None, false);
+        let mut order = Vec::with_capacity(lines.len());
+        while left != 0 {
+            let fewest = planner.stops(left, open);
+            let mut next = planner.candidates(left);
+            next.sort_by_key(|group| planner.groups[*group].2[0]);
+            for group in next {
+                let (stop, then) = planner.add(open, planner.groups[group].1);
+                let rest = match planner.groups[group].2.len() {
+                    1 => left & !(1 << group),
+                    _ => left,
+                };
+                if stop + planner.stops(rest, then) == fewest {
+                    order.extend(planner.groups[group].2.pop_front());
+                    (left, open) = (rest, then);
+                    break;
+                }
+            }
+        }
+        order
+    }
+
+    /// The groups that may come next: no cut while other work is left.
+    fn candidates(&self, left: u64) -> Vec<usize> {
+        let of = |cuts: bool| -> Vec<usize> {
+            (0..self.groups.len())
+                .filter(|group| left & (1 << group) != 0 && self.groups[*group].0 == cuts)
+                .collect()
+        };
+        let other = of(false);
+        if other.is_empty() { of(true) } else { other }
+    }
+
+    /// Whether `kind` needs a new step, and the step that is open after it.
+    fn add(&self, (last, free): Open, kind: usize) -> (usize, Open) {
+        match last {
+            Some(last) if last == kind => (0, (Some(last), free)),
+            Some(last) if free && self.kinds[last].joins(&self.kinds[kind]) => {
+                (0, (Some(kind), false))
+            }
+            _ => (1, (Some(kind), !self.kinds[kind].tool.prints())),
+        }
+    }
+
+    /// The fewest steps the groups `left` add. A group is best made in one go:
+    /// taking a run away from a sequence never adds a step to it.
+    fn stops(&mut self, left: u64, open: Open) -> usize {
+        if left == 0 {
+            return 0;
+        }
+        if let Some(known) = self.known.get(&(left, open)) {
+            return *known;
+        }
+        let mut next = self.candidates(left);
+        if let Some(same) = (next.iter()).find(|group| Some(self.groups[**group].1) == open.0) {
+            next = vec![*same];
+        }
+        // A print is always a step of its own, so which one comes first
+        // makes no difference.
+        let mut print = false;
+        next.retain(|group| {
+            let prints = self.kinds[self.groups[*group].1].tool.prints();
+            !prints || !std::mem::replace(&mut print, true)
+        });
+        let fewest = (next.into_iter())
+            .map(|group| {
+                let (stop, then) = self.add(open, self.groups[group].1);
+                stop + self.stops(left & !(1 << group), then)
+            })
+            .min()
+            .unwrap_or(0);
+        self.known.insert((left, open), fewest);
+        fewest
+    }
+}
+
+/// The saved lines brought in line with `present`, which are in the order of
+/// the layer list: a line whose operation or place changed stays where it was,
+/// a new one goes behind its layer's others, or at the end.
+fn resolve(saved: &[WorkKey], mut present: Vec<WorkKey>) -> Vec<WorkKey> {
+    let mut found: Vec<Option<WorkKey>> = vec![None; saved.len()];
+    let same: [fn(&WorkKey, &WorkKey) -> bool; 3] = [
+        |a, b| a == b,
+        |a, b| (a.layer, a.operation) == (b.layer, b.operation),
+        |a, b| (a.layer, a.number) == (b.layer, b.number),
+    ];
+    for same in same {
+        for (slot, line) in found.iter_mut().zip(saved) {
+            if slot.is_none()
+                && let Some(at) = present.iter().position(|key| same(key, line))
+            {
+                *slot = Some(present.remove(at));
+            }
+        }
+    }
+    let mut lines: Vec<WorkKey> = found.into_iter().flatten().collect();
+    for key in present {
+        let behind = lines.iter().rposition(|line| line.layer == key.layer);
+        lines.insert(behind.map_or(lines.len(), |at| at + 1), key);
+    }
+    lines
+}
+
+impl Document {
+    /// A new, empty sheet: its work is ordered automatically.
+    pub fn started() -> Self {
+        Self {
+            run_order: Some(RunOrder::Automatic),
+            ..Self::default()
+        }
+    }
+    pub fn run_order_mode(&self) -> RunOrderMode {
+        match &self.run_order {
+            _ if !self.follows_run_order() => RunOrderMode::Earlier,
+            Some(RunOrder::Manual(_)) => RunOrderMode::Manual,
+            _ => RunOrderMode::Automatic,
+        }
+    }
+    /// Whether the job goes line by line. An ordering of single objects, set
+    /// by automation, works as it did before.
+    pub fn follows_run_order(&self) -> bool {
+        self.run_order.is_some()
+            && self.processing_ordering == ProcessingDocumentOrdering::DocumentOrder
+    }
+
+    fn made(&self, key: &WorkKey) -> Made {
+        if key.is_images() {
+            return Made {
+                tool: Tool::Laser,
+                electrostatic_mat: false,
+                ink: None,
+            };
+        }
+        let tool = self.layer_tool(key.layer);
+        Made {
+            tool,
+            electrostatic_mat: self.layer_on_mat(key.layer),
+            ink: tool.prints().then(|| self.layer_ink(key.layer)),
+        }
+    }
+
+    /// The line an object is made in; the first of its lines while the
+    /// operations of its layer are not spread out.
+    fn binding_key(&self, binding: &VectorAssignment) -> WorkKey {
+        if self.layer_tool(binding.layer).is_laser() {
+            WorkKey {
+                layer: binding.layer,
+                number: operation_index(binding.shape_id) as u8 + 1,
+                operation: binding.active_operation,
+            }
+        } else {
+            WorkKey::whole(binding.layer)
+        }
+    }
+    fn object_keys(&self) -> HashMap<u64, WorkKey> {
+        let images: HashMap<u64, u8> = self.image_layers().collect();
+        let image = |shape: &Shape| {
+            let printed = (images.get(&shape.id())).filter(|l| self.layer_tool(**l).prints());
+            let key = printed.map_or(WorkKey::IMAGES, |layer| WorkKey::whole(*layer));
+            matches!(shape, Shape::Bitmap { .. }).then_some((shape.id(), key))
+        };
+        (self.shapes.iter().filter_map(image))
+            .chain((self.processing_settings.iter()).map(|a| (a.shape_id, self.binding_key(a))))
+            .collect()
+    }
+
+    /// The lines in the order of the layer list: what goes out, or everything
+    /// that could.
+    fn work(&self, all: bool) -> Vec<Work> {
+        let keys = self.object_keys();
+        let bindings: HashMap<u64, &VectorAssignment> = (self.processing_settings.iter())
+            .map(|binding| (binding.shape_id, binding))
+            .collect();
+        let goes_out = self.goes_out(OutputScope::PRIMARY);
+        let mut work: Vec<Work> = Vec::new();
+        let mut places: HashMap<WorkKey, usize> = HashMap::new();
+        let mut add = |key: WorkKey, own: bool| {
+            let at = *places.entry(key).or_insert_with(|| {
+                work.push(Work {
+                    key,
+                    objects: 0,
+                    own_settings: 0,
+                });
+                work.len() - 1
+            });
+            work[at].objects += 1;
+            work[at].own_settings += usize::from(own);
+        };
+        for shape in &self.shapes {
+            let Some(key) = keys.get(&shape.id()) else {
+                continue;
+            };
+            let binding = bindings.get(&shape.id());
+            let info = binding.is_some_and(|b| !b.active_operation.is_output());
+            if info || !all && !goes_out(shape) {
+                continue;
+            }
+            // A layer's further operations run on the objects that follow it.
+            let listed = (binding.filter(|binding| binding.follow_layer))
+                .and_then(|binding| self.layer(binding.layer))
+                .filter(|entry| !entry.more.is_empty() && self.layer_tool(entry.layer).is_laser());
+            let Some(entry) = listed else {
+                add(*key, binding.is_some_and(|binding| !binding.follow_layer));
+                continue;
+            };
+            if all || entry.first_output {
+                add(*key, false);
+            }
+            for (index, operation) in entry.more.iter().enumerate() {
+                if all || operation.output {
+                    let key = WorkKey {
+                        layer: entry.layer,
+                        number: index as u8 + 2,
+                        operation: operation.settings.active_operation,
+                    };
+                    add(key, false);
+                }
+            }
+        }
+        work.sort_by_key(|work| {
+            let key = work.key;
+            let rank = (!key.is_images()).then(|| self.layer_rank(key.layer));
+            let operation = match key.operation {
+                VectorOperation::Fill => 0,
+                VectorOperation::Score => 1,
+                _ => 2,
+            };
+            (rank, key.number, operation)
+        });
+        work
+    }
+
+    /// The lines that go out, as the job does them, and why each is there in
+    /// the automatic order. `None` when the project has the earlier order.
+    fn ordered_work(&self) -> Option<Vec<(Work, Option<PlaceReason>)>> {
+        if !self.follows_run_order() {
+            return None;
+        }
+        let mut work = self.work(false);
+        if let Some(RunOrder::Manual(saved)) = &self.run_order {
+            let all = self.work(true).into_iter().map(|work| work.key).collect();
+            let places: HashMap<WorkKey, usize> = (resolve(saved, all).into_iter().enumerate())
+                .map(|(at, key)| (key, at))
+                .collect();
+            work.sort_by_key(|work| places.get(&work.key).copied().unwrap_or(usize::MAX));
+            return Some(work.into_iter().map(|work| (work, None)).collect());
+        }
+        let lines: Vec<(Made, bool)> = (work.iter())
+            .map(|work| {
+                let made = self.made(&work.key);
+                (made, cuts(made.tool, work.key.operation))
+            })
+            .collect();
+        let order = Planner::order(&lines);
+        let others = lines.iter().any(|(_, cuts)| !cuts);
+        let mut work: Vec<Option<Work>> = work.into_iter().map(Some).collect();
+        let ordered = (order.iter().enumerate()).map(|(place, &line)| {
+            let cut = lines[line].1;
+            // Whether it passed a line that the layer list has first.
+            let passed = |cuts: bool| {
+                (order[place..].iter()).any(|later| *later < line && lines[*later].1 == cuts)
+            };
+            let reason = match cut {
+                true if others => PlaceReason::CutsLast,
+                _ if passed(cut) => PlaceReason::SavesStop,
+                false if passed(true) => PlaceReason::BeforeCuts,
+                _ => PlaceReason::LayerOrder,
+            };
+            (work[line].take().expect("each line once"), Some(reason))
+        });
+        Some(ordered.collect())
+    }
+
+    /// The place of each object in the job when it goes line by line.
+    pub(crate) fn line_places(&self) -> Option<HashMap<u64, usize>> {
+        let lines: HashMap<WorkKey, usize> = (self.ordered_work()?.into_iter().enumerate())
+            .map(|(at, (work, _))| (work.key, at))
+            .collect();
+        Some(
+            (self.object_keys().into_iter())
+                .filter_map(|(id, key)| Some((id, *lines.get(&key)?)))
+                .collect(),
+        )
+    }
+
+    /// [`Document::tool_runs`] of a project that goes line by line.
+    pub(crate) fn line_runs(&self) -> Option<Vec<ToolRun>> {
+        let mut runs: Vec<ToolRun> = Vec::new();
+        let mut last = None;
+        for (Work { key, .. }, _) in self.ordered_work()? {
+            let made = self.made(&key);
+            // Layers printed together are one picture, so with one setting.
+            if last.replace(made) != Some(made) {
+                runs.push(ToolRun {
+                    tool: made.tool,
+                    electrostatic_mat: made.electrostatic_mat,
+                    images: false,
+                    layers: Vec::new(),
+                    work: Vec::new(),
+                });
+            }
+            let run = runs.last_mut().expect("just pushed");
+            run.work.push(key);
+            if key.is_images() {
+                run.images = true;
+            } else if !run.layers.contains(&key.layer) {
+                run.layers.push(key.layer);
+            }
+        }
+        Some(runs)
+    }
+
+    /// Leave out every line but `lines`, which keep this order.
+    pub(crate) fn keep_lines(&mut self, lines: Vec<WorkKey>) {
+        let kept = |layer: u8, number: usize, operation: VectorOperation| {
+            lines.contains(&WorkKey {
+                layer,
+                number: number as u8,
+                operation,
+            })
+        };
+        let mut off = Vec::new();
+        for index in 0..self.layers.len() {
+            let layer = self.layers[index].layer;
+            let laser = self.layer_tool(layer).is_laser();
+            let entry = &mut self.layers[index];
+            if !lines.iter().any(|key| key.layer == layer) {
+                entry.output = false;
+                continue;
+            }
+            if !laser {
+                continue;
+            }
+            let listed = !entry.more.is_empty();
+            if listed {
+                entry.first_output &= kept(layer, 1, entry.settings.active_operation);
+                for (index, operation) in entry.more.iter_mut().enumerate() {
+                    operation.output &= kept(layer, index + 2, operation.settings.active_operation);
+                }
+            }
+            // With only objects of their own settings left, the list goes: a
+            // layer with every operation off is off as a whole.
+            let none = listed && !entry.any_operation_on();
+            if none {
+                entry.more.clear();
+                entry.first_output = true;
+            }
+            let others = (self.processing_settings.iter())
+                .filter(|a| a.layer == layer)
+                .filter(|a| match a.follow_layer && listed {
+                    true => none,
+                    false => !kept(layer, 1, a.active_operation),
+                })
+                .map(|a| a.shape_id);
+            off.extend(others);
+        }
+        self.set_output_ids(OutputScope::PRIMARY, &off, false);
+        self.run_order = Some(RunOrder::Manual(lines));
+    }
+
+    /// The lines of one run of a project in the earlier order: engravings of
+    /// the whole run first, then the lines layer by layer, scores before cuts,
+    /// unless a layer has several operations; then layer by layer throughout.
+    /// Images and engravings of the first layer alternate as the objects do.
+    fn earlier_lines(&self, run: &ToolRun) -> Vec<Work> {
+        let only = self.for_runs(std::slice::from_ref(run));
+        let output = only.for_output().unwrap_or(Cow::Borrowed(&only));
+        let keys = output.object_keys();
+        let own: HashSet<u64> = (output.processing_settings.iter())
+            .filter(|binding| !binding.follow_layer)
+            .map(|binding| binding.shape_id)
+            .collect();
+        let rank = output.output_rank();
+        let planned = |id: u64| {
+            (output.processing_ordering == ProcessingDocumentOrdering::StableLayerPriority)
+                .then(|| {
+                    output
+                        .planning_assignments
+                        .iter()
+                        .find(|a| a.shape_id == id)
+                })
+                .flatten()
+                .map(|a| (a.layer_id, a.priority_id))
+        };
+        let mut items: Vec<_> = (output.output_shapes(OutputScope::PRIMARY))
+            .filter_map(|shape| {
+                let id = shape.id();
+                let key = *keys.get(&id)?;
+                let line = key.operation != VectorOperation::Fill;
+                let (rank, cut) = (rank(id), key.operation == VectorOperation::Cut);
+                let place = match output.several_operations {
+                    true => (rank, usize::from(line)),
+                    false => (usize::from(line), rank),
+                };
+                Some(((place, planned(id), line && cut), key, own.contains(&id)))
+            })
+            .collect();
+        items.sort_by_key(|(place, ..)| *place);
+        let mut lines: Vec<Work> = Vec::new();
+        for (_, key, own) in items {
+            if lines.last().is_none_or(|line| line.key != key) {
+                lines.push(Work {
+                    key,
+                    objects: 0,
+                    own_settings: 0,
+                });
+            }
+            let line = lines.last_mut().expect("just pushed");
+            line.objects += 1;
+            line.own_settings += usize::from(own);
+        }
+        lines
+    }
+
+    /// The order the job does the work in, with its steps.
+    pub fn work_plan(&self) -> WorkPlan {
+        let masked = self.masked().unwrap_or(Cow::Borrowed(self));
+        let steps = masked.tool_steps();
+        let mut ordered = masked.ordered_work().map(Vec::into_iter);
+        let mut lines = Vec::new();
+        for (index, step) in steps.iter().enumerate() {
+            for run in &step.runs {
+                let work: Vec<_> = match &mut ordered {
+                    Some(ordered) => ordered.take(run.work.len()).collect(),
+                    None => (masked.earlier_lines(run).into_iter())
+                        .map(|work| (work, None))
+                        .collect(),
+                };
+                lines.extend(work.into_iter().map(|(work, reason)| WorkLine {
+                    key: work.key,
+                    tool: run.tool,
+                    electrostatic_mat: run.electrostatic_mat,
+                    objects: work.objects,
+                    own_settings: work.own_settings,
+                    step: index + 1,
+                    reason,
+                    cuts_before: None,
+                }));
+            }
+        }
+        for index in 0..lines.len() {
+            if lines[index].cuts() {
+                lines[index].cuts_before = (index + 1..lines.len())
+                    .find(|later| !lines[*later].cuts())
+                    .map(|later| later + 1);
+            }
+        }
+        WorkPlan {
+            mode: self.run_order_mode(),
+            lines,
+            steps,
+        }
+    }
+
+    /// The lines as they are now, for a person to change, with those that
+    /// don't go out.
+    fn lines_by_hand(&self) -> Vec<WorkKey> {
+        let all: Vec<_> = self.work(true).into_iter().map(|work| work.key).collect();
+        if let (RunOrderMode::Manual, Some(RunOrder::Manual(saved))) =
+            (self.run_order_mode(), &self.run_order)
+        {
+            return resolve(saved, all);
+        }
+        let mut shown: Vec<WorkKey> = Vec::new();
+        for line in self.work_plan().lines {
+            if !shown.contains(&line.key) {
+                shown.push(line.key);
+            }
+        }
+        resolve(&shown, all)
+    }
+
+    /// Go over to the automatic order, or keep the present one by hand.
+    pub fn set_run_order(&mut self, automatic: bool) {
+        self.run_order = Some(if automatic {
+            RunOrder::Automatic
+        } else {
+            RunOrder::Manual(self.lines_by_hand())
+        });
+        self.processing_ordering = ProcessingDocumentOrdering::DocumentOrder;
+    }
+
+    /// Move line `from` to place `to` among the lines that go out, 1 first.
+    /// The order is a person's from then on.
+    pub fn move_work_line(&mut self, from: usize, to: usize) -> Result<(), DocumentError> {
+        let shown = self.work_plan().lines;
+        let key = |number: usize| {
+            (number.checked_sub(1))
+                .and_then(|index| shown.get(index))
+                .map(|line| line.key)
+                .ok_or("The run order has no line with that number")
+        };
+        let (moved, target) = (key(from)?, key(to)?);
+        let mut lines = self.lines_by_hand();
+        if moved != target {
+            lines.retain(|line| *line != moved);
+            let at = (lines.iter().position(|line| *line == target))
+                .ok_or("The run order has no line with that number")?;
+            lines.insert(at + usize::from(to > from), moved);
+        }
+        self.run_order = Some(RunOrder::Manual(lines));
+        self.processing_ordering = ProcessingDocumentOrdering::DocumentOrder;
+        Ok(())
+    }
+
+    /// Bring an order made by hand in line with the layers after an edit.
+    pub fn sync_run_order(&mut self) {
+        if let Some(RunOrder::Manual(saved)) = &self.run_order {
+            let all = self.work(true).into_iter().map(|work| work.key).collect();
+            self.run_order = Some(RunOrder::Manual(resolve(saved, all)));
+        }
+    }
+
+    pub(crate) fn validate_run_order(&self) -> Result<(), DocumentError> {
+        let Some(RunOrder::Manual(lines)) = &self.run_order else {
+            return Ok(());
+        };
+        let mut seen = HashSet::new();
+        let good = lines.len() <= MAX_LINES
+            && lines.iter().all(|line| {
+                line.layer <= LAYER_COUNT
+                    && (1..=MAX_OPERATIONS as u8).contains(&line.number)
+                    && line.operation.is_output()
+                    && seen.insert(*line)
+            });
+        if good {
+            Ok(())
+        } else {
+            Err("The run order lists an unknown line or one line twice".into())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layers::Layer;
+    use VectorOperation::{Cut, Fill, Score};
+
+    /// A square for each `(layer, tool, operation, on the mat)`.
+    fn sheet(objects: &[(u8, Tool, VectorOperation, bool)]) -> Document {
+        let mut document = Document::started();
+        for (index, (layer, tool, operation, mat)) in objects.iter().enumerate() {
+            let id = index as u64 + 1;
+            let shape = serde_json::json!({
+                "kind":"rectangle","id":id,"x":10. * id as f64,"y":10.,"width":8.,"height":8.
+            });
+            document.shapes.push(serde_json::from_value(shape).unwrap());
+            let mut binding = VectorAssignment::defaults(id);
+            binding.layer = *layer;
+            binding.active_operation = *operation;
+            if !document.layers.iter().any(|entry| entry.layer == *layer) {
+                document.layers.push(Layer::new(*layer, &binding));
+            }
+            document.processing_settings.push(binding);
+            document.list_layers();
+            document.set_layer_tool(Some(*layer), *tool).unwrap();
+            document.set_layer_mat(Some(*layer), *mat).ok();
+        }
+        document.validate().unwrap();
+        document
+    }
+    fn lines(document: &Document) -> Vec<(u8, VectorOperation)> {
+        (document.work_plan().lines.iter())
+            .map(|line| (line.key.layer, line.key.operation))
+            .collect()
+    }
+    fn layers(document: &Document) -> Vec<u8> {
+        lines(document).into_iter().map(|line| line.0).collect()
+    }
+
+    #[test]
+    fn automatic_cuts_last_whatever_the_layer_or_the_tool() {
+        use Tool::*;
+        let mut d = sheet(&[
+            (1, Laser, Score, false),
+            (2, Laser, Score, false),
+            (3, FineBlade, Score, false),
+            (4, Pen, Score, false),
+            (5, Laser, Fill, false),
+        ]);
+        d.add_layer_operation(1, Cut).unwrap();
+        d.add_layer_operation(2, Cut).unwrap();
+        // The laser and the pen share the first step. Going back to the laser
+        // needs no stop: it shares the second step with the blade.
+        let plan = d.work_plan();
+        assert_eq!(
+            lines(&d),
+            [
+                (1, Score),
+                (2, Score),
+                (4, Score),
+                (5, Fill),
+                (1, Cut),
+                (2, Cut),
+                (3, Score)
+            ]
+        );
+        assert_eq!(plan.steps.len(), 2);
+        assert!(plan.lines.iter().all(|line| line.cuts_before.is_none()));
+        let reasons: Vec<_> = plan.lines.iter().filter_map(|line| line.reason).collect();
+        use PlaceReason::*;
+        assert_eq!(
+            reasons,
+            [
+                LayerOrder, BeforeCuts, BeforeCuts, BeforeCuts, CutsLast, CutsLast, CutsLast
+            ]
+        );
+    }
+
+    #[test]
+    fn automatic_then_takes_the_fewest_stops_and_then_the_layer_list() {
+        use Tool::*;
+        // The mat goes in once, and both blades that can share it do.
+        let d = sheet(&[
+            (1, FineBlade, Score, true),
+            (2, FineBlade, Score, false),
+            (3, CuttingBlade, Score, true),
+            (4, Laser, Score, false),
+            (5, FineBlade, Score, true),
+        ]);
+        let plan = d.work_plan();
+        assert_eq!(layers(&d), [4, 2, 1, 5, 3]);
+        let mats: Vec<_> = plan.steps.iter().map(ToolStep::on_mat).collect();
+        assert_eq!(mats, [false, true]);
+        // Where it costs no stop, a layer keeps its place in the list.
+        let d = sheet(&[
+            (1, Laser, Score, false),
+            (2, Pen, Score, false),
+            (3, Laser, Score, false),
+            (4, HotFoilPen, Score, false),
+        ]);
+        assert_eq!(layers(&d), [1, 2, 3, 4]);
+        assert_eq!(d.work_plan().steps.len(), 2);
+        assert!((d.work_plan().lines.iter()).all(|l| l.reason == Some(PlaceReason::LayerOrder)));
+        // A third run of the laser would cost one.
+        let d = sheet(&[
+            (1, Laser, Score, false),
+            (2, Pen, Score, false),
+            (3, Laser, Score, false),
+        ]);
+        assert_eq!(layers(&d), [1, 3, 2]);
+    }
+
+    /// No other order that keeps the cuts last has fewer steps, and no order
+    /// with as few is nearer to the list.
+    #[test]
+    fn automatic_is_the_best_of_all_orders() {
+        use Tool::*;
+        let kinds = [
+            (Laser, Score, false),
+            (Laser, Cut, false),
+            (Pen, Score, false),
+            (FineBlade, Score, false),
+            (FineBlade, Score, true),
+            (CuttingBlade, Score, true),
+            (Inkjet, Score, false),
+            (Inkjet, Score, true),
+        ];
+        let mut seed = 7u32;
+        for _ in 0..100 {
+            let objects: Vec<_> = (1..=5u8)
+                .map(|layer| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let (tool, operation, mat) = kinds[(seed >> 16) as usize % kinds.len()];
+                    (layer, tool, operation, mat)
+                })
+                .collect();
+            let d = sheet(&objects);
+            let found = layers(&d);
+            let steps = d.work_plan().steps.len();
+            let cut = |layer: u8| {
+                let (_, tool, operation, _) = objects[usize::from(layer) - 1];
+                cuts(tool, operation)
+            };
+            let mut best: Option<(usize, Vec<u8>)> = None;
+            let mut orders = vec![Vec::new()];
+            for _ in 0..5 {
+                orders = (orders.into_iter())
+                    .flat_map(|order: Vec<u8>| {
+                        (1..=5u8).filter_map(move |next| {
+                            let bad = order.contains(&next)
+                                || (order.last()).is_some_and(|last| cut(*last) && !cut(next));
+                            (!bad).then(|| [&order[..], &[next]].concat())
+                        })
+                    })
+                    .collect();
+            }
+            for order in orders {
+                let mut other = d.clone();
+                let key = |layer: &u8| {
+                    let (_, tool, operation, _) = objects[usize::from(*layer) - 1];
+                    WorkKey {
+                        layer: *layer,
+                        number: 1,
+                        operation: tool.operation(operation),
+                    }
+                };
+                other.run_order = Some(RunOrder::Manual(order.iter().map(key).collect()));
+                let candidate = (other.tool_steps().len(), order);
+                if best.as_ref().is_none_or(|best| candidate < *best) {
+                    best = Some(candidate);
+                }
+            }
+            assert_eq!(Some((steps, found)), best, "{objects:?}");
+        }
+    }
+
+    #[test]
+    fn sixteen_printed_layers_with_their_own_ink_are_ordered_at_once() {
+        let objects: Vec<_> = (1..=16)
+            .map(|layer| (layer, Tool::Inkjet, Score, false))
+            .collect();
+        let mut d = sheet(&objects);
+        for (index, entry) in d.layers.iter_mut().enumerate() {
+            entry.ink = Some(InkSettings {
+                passes: index as u8 % 10 + 1,
+                intensity_percent: index as u8 / 10 * 10 + 50,
+            });
+        }
+        assert_eq!(layers(&d), (1..=16).collect::<Vec<u8>>());
+        assert_eq!(d.work_plan().steps.len(), 16);
+    }
+
+    #[test]
+    fn moving_a_line_makes_the_order_a_persons_and_warns_about_early_cuts() {
+        use Tool::Laser;
+        let mut d = sheet(&[(1, Laser, Score, false), (2, Laser, Score, false)]);
+        d.add_layer_operation(1, Cut).unwrap();
+        d.add_layer_operation(2, Cut).unwrap();
+        assert_eq!(lines(&d), [(1, Score), (2, Score), (1, Cut), (2, Cut)]);
+        d.move_work_line(3, 1).unwrap();
+        assert_eq!(d.run_order_mode(), RunOrderMode::Manual);
+        assert_eq!(lines(&d), [(1, Cut), (1, Score), (2, Score), (2, Cut)]);
+        let plan = d.work_plan();
+        let warned: Vec<_> = plan.lines.iter().map(|line| line.cuts_before).collect();
+        assert_eq!(warned, [Some(2), None, None, None]);
+        assert!(plan.lines.iter().all(|line| line.reason.is_none()));
+        for (from, to) in [(0, 1), (1, 5)] {
+            assert!(d.clone().move_work_line(from, to).is_err());
+        }
+        // The layer list no longer decides, and a line out of the job keeps
+        // its place for when it is back.
+        d.layers.reverse();
+        d.layers[1].more[0].output = false;
+        d.sync_run_order();
+        assert_eq!(lines(&d), [(1, Score), (2, Score), (2, Cut)]);
+        d.layers[1].more[0].output = true;
+        assert_eq!(lines(&d)[0], (1, Cut));
+        // Another operation stays where the line was; new work goes behind
+        // the rest of its layer, a new layer to the end.
+        d.layers[1].more[0].settings.active_operation = Fill;
+        d.sync_run_order();
+        d.add_layer_operation(1, Cut).unwrap();
+        d.sync_run_order();
+        assert_eq!(
+            lines(&d),
+            [(1, Fill), (1, Score), (1, Cut), (2, Score), (2, Cut)]
+        );
+        d.validate().unwrap();
+        let json = serde_json::to_vec(&d).unwrap();
+        assert_eq!(Document::from_json(&json).unwrap(), d);
+        d.set_run_order(true);
+        assert_eq!(d.run_order_mode(), RunOrderMode::Automatic);
+        assert_eq!(lines(&d)[..3], [(2, Score), (1, Score), (1, Fill)]);
+    }
+
+    #[test]
+    fn objects_with_their_own_settings_are_a_line_of_their_own() {
+        use Tool::*;
+        let mut d = sheet(&[
+            (1, Laser, Score, false),
+            (1, Laser, Score, false),
+            (2, Pen, Score, false),
+        ]);
+        d.add_layer_operation(1, Fill).unwrap();
+        d.processing_settings[1].follow_layer = false;
+        d.processing_settings[1].active_operation = Cut;
+        let plan = d.work_plan();
+        let found: Vec<_> = (plan.lines.iter())
+            .map(|l| (l.key.layer, l.key.number, l.key.operation, l.own_settings))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (2, 1, Score, 0),
+                (1, 1, Score, 0),
+                (1, 2, Fill, 0),
+                (1, 1, Cut, 1)
+            ]
+        );
+        // Made by hand around the pen: a run holds just its own lines.
+        d.move_work_line(1, 3).unwrap();
+        let steps = d.tool_steps();
+        assert_eq!(steps.len(), 2);
+        let ids = |runs: &[ToolRun]| -> Vec<(u64, VectorOperation)> {
+            let only = d.for_runs(runs);
+            only.validate().unwrap();
+            assert_eq!(only.tool_runs(), runs);
+            let output = only.for_output().unwrap();
+            assert_eq!(output.tool_runs(), runs);
+            (output.output_shapes(OutputScope::PRIMARY))
+                .map(|shape| {
+                    let binding = output.vector_assignment(shape.id()).unwrap();
+                    let id = crate::layer_operations::source_id(shape.id());
+                    (id, binding.active_operation)
+                })
+                .collect()
+        };
+        assert_eq!(ids(&steps[0].runs[..1]), [(1, Score), (1, Fill)]);
+        assert_eq!(ids(&steps[0].runs[1..]), [(3, Score)]);
+        assert_eq!(ids(&steps[1].runs), [(2, Cut)]);
+        assert_eq!(ids(&d.tool_runs()).len(), 4);
+    }
+
+    #[test]
+    fn the_earlier_order_is_shown_as_it_was_and_saves_as_before() {
+        use Tool::Laser;
+        let mut d = sheet(&[
+            (1, Laser, Cut, false),
+            (2, Laser, Fill, false),
+            (1, Laser, Score, false),
+        ]);
+        d.run_order = None;
+        assert!(serde_json::to_value(&d).unwrap().get("run_order").is_none());
+        let run = serde_json::to_value(&d.tool_runs()[0]).unwrap();
+        assert!(run.get("work").is_none());
+        assert_eq!(lines(&d), [(2, Fill), (1, Score), (1, Cut)]);
+        assert_eq!(d.work_plan().mode, RunOrderMode::Earlier);
+        d.add_layer_operation(2, Score).unwrap();
+        assert_eq!(lines(&d), [(1, Score), (1, Cut), (2, Fill), (2, Score)]);
+        assert_eq!(d.work_plan().lines[1].cuts_before, Some(3));
+        // Kept by hand, it is the same order.
+        let before = lines(&d);
+        d.set_run_order(false);
+        assert_eq!(
+            (d.run_order_mode(), lines(&d)),
+            (RunOrderMode::Manual, before)
+        );
+    }
+
+    #[test]
+    fn unusable_orders_in_a_file_are_refused() {
+        let good = sheet(&[(1, Tool::Laser, Score, false)]);
+        let key = WorkKey::whole(1);
+        for bad in [
+            vec![key, key],
+            vec![WorkKey { layer: 17, ..key }],
+            vec![WorkKey { number: 9, ..key }],
+            vec![WorkKey { number: 0, ..key }],
+            vec![WorkKey {
+                operation: VectorOperation::Info,
+                ..key
+            }],
+        ] {
+            let mut d = good.clone();
+            d.run_order = Some(RunOrder::Manual(bad));
+            assert!(d.validate().is_err());
+        }
+    }
+}

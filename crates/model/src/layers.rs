@@ -463,10 +463,15 @@ impl Document {
             .chain((self.image_layers()).filter(|(_, layer)| self.layer_tool(*layer).prints()))
             .collect()
     }
-    /// The output rank of each vector shape; images share the first layer's.
+    /// The output rank of each shape: its line in the order of the work. In the
+    /// earlier order its layer's place, which images share with the first one.
     pub fn output_rank(&self) -> impl Fn(u64) -> usize + '_ {
+        let places = self.line_places();
         let layers = self.shape_layers();
         move |id| {
+            if let Some(places) = &places {
+                return places.get(&id).copied().unwrap_or(usize::MAX);
+            }
             let Some(layer) = layers.get(&id) else {
                 return 0;
             };

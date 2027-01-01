@@ -282,6 +282,8 @@ mod reliability_project_storage;
 mod rotation;
 #[path = "rounded_rectangles.rs"]
 mod rounded_rectangles;
+#[path = "run_order.rs"]
+mod run_order;
 #[path = "runtime.rs"]
 mod runtime;
 #[path = "score.rs"]

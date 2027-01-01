@@ -625,8 +625,8 @@ pub(crate) enum JobStep<'a> {
 }
 
 /// The job's objects and outlines, in the order it does them. Like Studio, a
-/// planned job writes Fills and images first, by layer, then the planned
-/// vector runs.
+/// planned job in the earlier order writes Fills and images first, by layer,
+/// then the planned vector runs.
 pub(crate) fn job_steps<'a>(
     document: &Document,
     processing: &'a crate::prepared_processing::PreparedDocument,
@@ -643,9 +643,9 @@ pub(crate) fn job_steps<'a>(
             let mut steps: Vec<_> = (others.into_iter().map(JobStep::Item))
                 .chain(plan.runs.iter().map(JobStep::Run))
                 .collect();
-            // A layer with several operations runs them as listed, so the
-            // whole job keeps the cut list's order.
-            if document.several_operations {
+            // Line by line in the run order. The earlier order did this only
+            // when a layer has several operations.
+            if document.several_operations || document.follows_run_order() {
                 steps.sort_by_key(|step| match step {
                     JobStep::Item(item) => (rank(item.id()), false),
                     JobStep::Run(run) => (rank(plan.records[run.record_index].source_id), true),
