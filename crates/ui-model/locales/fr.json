@@ -3236,6 +3236,7 @@
   "This needs the multi-function module. Put it in the place of the laser, then connect again.": "Il faut le module multifonction. Mettez-le à la place du laser, puis reconnectez-vous.",
   "This preparation has no supported time estimate. Process remains available.": "Pas d'estimation pour cette préparation. Traiter reste disponible.",
   "This processing attempt has finished": "Ce traitement est terminé",
+  "This project is too detailed to open: its shapes and letters add up to more than 4 million lines and curves. Remove repeated or very detailed objects and save it again.": "Ce projet est trop détaillé pour être ouvert : ses formes et ses lettres totalisent plus de 4 millions de lignes et de courbes. Enlevez des objets répétés ou très détaillés, puis enregistrez-le à nouveau.",
   "This project was made by a newer Lasercraft; update Lasercraft to open it": "Ce projet vient d'un Lasercraft plus récent ; mettez Lasercraft à jour pour l'ouvrir",
   "This project was made by an older Lasercraft; this version cannot open it": "Ce projet vient d'un ancien Lasercraft ; cette version ne peut pas l'ouvrir",
   "This project was made for another machine: check it before processing": "Ce projet a été fait pour une autre machine : vérifiez-le avant de traiter",

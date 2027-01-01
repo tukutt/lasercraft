@@ -1,6 +1,16 @@
 //! Opening xTool Studio `.xs` projects through the command layer.
-use lasercraft::{Controller, automation::run_action, session::SessionOwner, xs_import};
-use serde_json::json;
+use lasercraft::{
+    Controller,
+    automation::run_action,
+    job::{MaterialCategory, PlanarJobContext, PlanarSetupProfile, prepare_ordinary_planar_job},
+    material_context::VectorOperation,
+    model::Document,
+    score::PlanarTranslation,
+    session::SessionOwner,
+    text::FontRegistry,
+    xs_import,
+};
+use serde_json::{Value, json};
 use std::path::PathBuf;
 
 fn sample_path(name: &str) -> PathBuf {
@@ -83,4 +93,135 @@ fn the_reply_names_the_other_machine_a_project_was_made_for() {
     let mut controller = Controller::new();
     let result = run_action(&mut controller, "open_file", json!({"path": path})).unwrap();
     assert!(result.get("other_machine").is_none());
+}
+
+/// The sample's first canvas with only rectangles, each on a layer, scored or
+/// cut: `(layer colour, cut)`, in document order. The first colour is at the
+/// top of the layer list.
+fn rectangles(objects: &[(&str, bool)], planning: Value) -> Document {
+    let mut order: Vec<&str> = Vec::new();
+    for (colour, _) in objects {
+        if !order.contains(colour) {
+            order.push(colour);
+        }
+    }
+    let ids = |cut: bool| -> Vec<String> {
+        (objects.iter().enumerate())
+            .filter(|(_, object)| object.1 == cut)
+            .map(|(index, _)| format!("r{index}"))
+            .collect()
+    };
+    let bytes = xs_import::edited_sample(|name, bytes| {
+        let mut file: Value = match name {
+            "devices/device-ZH009-1.json" | "canvases/c1.json" | "canvases/c1/displays-0.json" => {
+                serde_json::from_slice(&bytes).unwrap()
+            }
+            _ => return Some(bytes),
+        };
+        if name.starts_with("devices/") {
+            let mode = &mut file["processing"]["c1"]["modes"]["LASER_PLANE"];
+            mode["data"] = planning.clone();
+            mode["bindings"] = json!([
+                {"baseProfileId": "profile:VECTOR_CUTTING", "displayIds": ids(true), "patchIds": []},
+                {"baseProfileId": "profile:VECTOR_ENGRAVING", "displayIds": ids(false), "patchIds": []},
+            ]);
+        } else if name == "canvases/c1.json" {
+            for (index, colour) in order.iter().enumerate() {
+                file["layerData"][*colour] = json!({"order": order.len() - index});
+            }
+        } else {
+            let rectangle = |(index, (colour, _)): (usize, &(&str, bool))| {
+                json!({"id": format!("r{index}"), "type": "RECT", "zOrder": index,
+                    "visible": true, "groupTags": [], "layerTag": colour,
+                    "transform": [1, 0, 0, 1, 10 + 30 * index, 10], "width": 20, "height": 20})
+            };
+            file["displays"] = objects.iter().enumerate().map(rectangle).collect();
+        }
+        Some(serde_json::to_vec(&file).unwrap())
+    });
+    let import = xs_import::import_xs(&bytes, &FontRegistry::bundled()).unwrap();
+    import.design.sheets[0].document.clone()
+}
+
+/// The object and operation of each planned run, in the job's order.
+fn planned_runs(document: &Document) -> Vec<(u64, VectorOperation)> {
+    let context = PlanarJobContext {
+        profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
+        material_category: MaterialCategory::Plastic,
+        translation: PlanarTranslation::explicit_offline(0., 0.),
+        manual_distance_mm: Some(10.),
+    };
+    let job = prepare_ordinary_planar_job(document, context).unwrap();
+    let plan = job.processing.vector_execution_plan.unwrap();
+    (plan.runs.iter())
+        .map(|run| {
+            let id =
+                lasercraft::layer_operations::source_id(plan.records[run.record_index].source_id);
+            (id, document.vector_assignment(id).unwrap().active_operation)
+        })
+        .collect()
+}
+
+const RED: &str = "#fe0002";
+const GREEN: &str = "#00c715";
+
+#[test]
+fn a_score_beside_cuts_runs_before_every_cut() {
+    use VectorOperation::{Cut, Score};
+    let objects = [(RED, true), (GREEN, false), (GREEN, true)];
+    let auto = json!({"pathPlanning": "auto"});
+    assert_eq!(
+        planned_runs(&rectangles(&objects, auto)),
+        [(2, Score), (3, Cut), (1, Cut)]
+    );
+    // Asked to go layer by layer, the project's own list is kept.
+    for by_layer in [
+        json!({"pathPlanning": "custom", "isProcessByLayer": true}),
+        json!({"processPath": "layer"}),
+    ] {
+        assert_eq!(
+            planned_runs(&rectangles(&objects, by_layer)),
+            [(1, Cut), (2, Score), (3, Cut)]
+        );
+    }
+}
+
+/// Objects or letters that share one path of 30 000 lines: each use counts.
+#[test]
+fn a_shared_path_used_too_often_is_refused_before_it_is_copied() {
+    let line = format!("M10 10{}", "h1h-1".repeat(15_000));
+    let hash = lasercraft::raster::sha256(line.as_bytes());
+    let open = |count: usize, letters: bool| {
+        let bytes = xs_import::edited_sample(|name, bytes| {
+            let mut file: Value = match name {
+                "vectors/svg/data-0.json" | "canvases/c1/displays-0.json" => {
+                    serde_json::from_slice(&bytes).unwrap()
+                }
+                _ => return Some(bytes),
+            };
+            if name.starts_with("vectors/") {
+                file["entries"][&hash] = json!(line);
+            } else {
+                let shared = json!({"type": "PATH", "transform": [1, 0, 0, 1, 0, 0],
+                    "vectorRef": {"vectorHash": hash, "originalField": "dPath"}});
+                let displays = file["displays"].as_array_mut().unwrap();
+                if letters {
+                    let text = displays.iter_mut().find(|d| d["type"] == "TEXT").unwrap();
+                    text["charJSONs"] = vec![shared; count].into();
+                } else {
+                    displays.extend(vec![shared; count]);
+                }
+            }
+            Some(serde_json::to_vec(&file).unwrap())
+        });
+        let path = sample_path(&format!("shared-{count}-{letters}.xs"));
+        std::fs::write(&path, bytes).unwrap();
+        let mut controller = Controller::new();
+        run_action(&mut controller, "open_file", json!({"path": path}))
+    };
+    open(3, false).unwrap();
+    for letters in [false, true] {
+        let error = open(50_000, letters).unwrap_err();
+        assert!(error.message.contains("too detailed to open"), "{error:?}");
+    }
 }
