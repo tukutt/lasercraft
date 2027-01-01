@@ -1,0 +1,152 @@
+# What has been tested on a real machine
+
+[Version française](real-machine.fr.md)
+
+Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its owner has seen on the machine counts as working.** Automatic tests and the simulator do not count. Updated on 1 January 2027.
+
+## Count
+
+| State | Meaning | Tests |
+| --- | --- | ---: |
+| ✅ Works | Seen working on the real machine | 7 |
+| ⚠️ Problem | Tried on the real machine, with a problem | 3 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 59 |
+| ⛔ Not yet | Cannot be tried yet | 4 |
+| **Total** | | **73** |
+
+## A. Without the machine
+
+Work on copies of your projects: an older version may refuse a project saved by a newer one.
+
+| # | What to do, and what to expect | State | Seen, issue |
+| --- | --- | --- | --- |
+| A1 | Language: switch to French. Every window is in French, and the words sound right. | ⬜ To try |  |
+| A2 | **Object** tab: change the position, width, angle and skew of a rectangle. Undo brings each one back. | ⬜ To try |  |
+| A3 | Text and pictures: their options are in the **Object** tab. Try **Threshold**, **Halftone** and **Pass-through** on a photo. | ⬜ To try |  |
+| A4 | Name a layer, save a default for its colour and find it again in a new project. | ⬜ To try |  |
+| A5 | Engrave then cut on one layer: **Preview** follows that order. | ⬜ To try |  |
+| A6 | Apply a material, change the power, then **Update from material**: the material's value comes back. | ⬜ To try |  |
+| A7 | Hand-placed tabs, perforation, shared edges and lead-ins all show in **Preview**. | ⬜ To try |  |
+| A8 | Laser speed: 0.5 mm/s is refused, 1 mm/s is accepted. | ⬜ To try |  |
+| A9 | Round a corner, draw an arc, mirror, warp and mask a shape, add construction lines and sizes. | ⬜ To try |  |
+| A10 | Make a grid, then change the original: the copies follow. Copy along a path. | ⬜ To try |  |
+| A11 | Living hinge, stencil bridges, slots fitted to a thickness, nesting inside a shape, Data Matrix. | ⬜ To try |  |
+| A12 | Open a LightBurn project. Export a PDF, print it at 100 % and measure it: the sizes are right. | ⬜ To try |  |
+| A13 | 3D preview: go from the untouched sheet to the finished piece, move the parts apart, hide the scrap. | ⬜ To try |  |
+| A14 | Switch between the **Design** and **Run** workspaces. | ⬜ To try |  |
+| A15 | Add a model from **Templates**: engraving first, holes next, outline cut last. | ⬜ To try |  |
+| A16 | **My machine…**: tick what you own. With the machine off, **Material** offers the settings of that laser. | ⬜ To try |  |
+| A17 | Open a project made when a sheet had one tool: each layer keeps its tool and settings. | ⬜ To try |  |
+| A18 | Open a project made for another xTool machine: a window names that machine and lists what to check. | ⬜ To try |  |
+| A19 | Run the app in a browser from its container, with Docker. Never open it to the Internet. | ⬜ To try |  |
+
+## B. Connection and moves
+
+Close any other program connected to the machine. Stay beside it and keep hands out while it moves.
+
+| # | What to do, and what to expect | State | Seen, issue |
+| --- | --- | --- | --- |
+| B1 | Connect with the 10 W laser. | ✅ Works | by 1 January 2027 |
+| B2 | Home with the 10 W laser. | ✅ Works | by 1 January 2027 |
+| B3 | **Framing** with the 10 W laser. | ✅ Works | by 1 January 2027 |
+| B4 | Stop a frame from the app: the head stops. | ⬜ To try |  |
+| B5 | Read the machine's settings, move the head with the arrows and measure **Distance**. | ⬜ To try |  |
+| B6 | Choose **Process** right after measuring Distance: no refusal because the machine is busy. Do not start the job. | ⬜ To try |  |
+| B7 | **Mark area** with the pointer: the sheet in the 3D preview takes that size. | ⬜ To try |  |
+| B8 | **On the machine** lists the module, the air pump and the electrostatic mat, and follows when one is unplugged. | ⬜ To try |  |
+| B9 | With no module fitted: the app connects, says **No module detected** and refuses every move. | ⬜ To try |  |
+
+## C. Safety
+
+Do these before any other laser work, on a scrap you know, with low settings and a job of a few minutes. Know where the machine's stop is. **If pausing or cancelling fails, go no further.**
+
+| # | What to do, and what to expect | State | Seen, issue |
+| --- | --- | --- | --- |
+| C1 | Score a small square: it starts only with the machine's button, and ends. | ⬜ To try |  |
+| C2 | Start a second job right after the first one ends. | ⬜ To try |  |
+| C3 | Pause, continue, then cancel from the app: the machine really stops. | ⬜ To try |  |
+| C4 | Cut the computer's network during a job: the app says that the laser may still be running. Stop it, or let it end, with the machine's buttons. | ⬜ To try |  |
+| C5 | **Reconnect** after that: a new job is accepted once the machine says it is idle. | ⬜ To try |  |
+| C6 | Send a laser job with the electrostatic mat in the machine: it is refused before anything is sent. Do not press the machine's button. | ⬜ To try |  |
+
+## D. Laser
+
+After part C, on scraps. Stay with the machine and keep the extraction on.
+
+| # | What to do, and what to expect | State | Seen, issue |
+| --- | --- | --- | --- |
+| D1 | Engrave then cut on one layer: right order, well aligned. | ⬜ To try |  |
+| D2 | **Power scale**: three squares at 50, 100 and 150 % look different. | ⬜ To try |  |
+| D3 | Material test grid with **Lines per cm**, then save the best square as a material. | ⬜ To try |  |
+| D4 | Fine detail and image mode tests. Not on paper: their labels use 50 % at 150 mm/s. | ⬜ To try |  |
+| D5 | A photo in **Halftone** and a logo in **Threshold**. | ⬜ To try |  |
+| D6 | Hand-placed tabs hold the piece. | ⬜ To try |  |
+| D7 | Perforate card, then fold it along the line. | ⬜ To try |  |
+| D8 | Lead-ins: the starting mark is in the scrap. Framing does not count them, so leave a margin. | ⬜ To try |  |
+| D9 | Small squares side by side with shared edges: each one comes free. Not together with the kerf offset. | ⬜ To try |  |
+| D10 | **Kerf test**, then a 20 mm square measured with calipers. | ⬜ To try |  |
+| D11 | A small box fitted to the real thickness goes together. | ⬜ To try |  |
+| D12 | A living hinge, on its own layer before the outline, bends. | ⬜ To try |  |
+| D13 | Fill a real scrap with nesting. Turn off **Output** for the scrap's outline, or it is burnt. | ⬜ To try |  |
+| D14 | Print on paper, then cut on two marks: measure the gap in X and Y. | ⬜ To try |  |
+| D15 | Open a .lac project with the machine connected, and run its smallest sheet on a scrap first. | ⬜ To try |  |
+
+## E. Blades and pen
+
+After part C. Stay with the machine, use scraps, start at the lowest pressure and stop at the first surprise. If a frame is about 3 cm off, cut nothing and report it.
+
+| # | What to do, and what to expect | State | Seen, issue |
+| --- | --- | --- | --- |
+| E1 | Cutting blade in the multi-function module: it is named after connecting. | ✅ Works | 1 January 2027 |
+| E2 | **Framing** with the cutting blade, on an empty bed: the frame is in the right place and the blade stays up. | ✅ Works | 1 January 2027 |
+| E3 | First line with the cutting blade, on paper: a 51 × 25 mm rectangle at 45 g, 10 mm/s, one pass. It leaves a visible line and does not cut through, as expected at the lowest pressure. | ✅ Works | 1 January 2027 |
+| E4 | Cut through with the cutting blade: go up by steps (80, 120, 160 g), note the pressure that cuts, and look at the corners. | ⬜ To try |  |
+| E5 | Rotary blade: named after connecting. It was not recognised in two connections. A correction is in and has not been tried on the machine. | ⚠️ Problem | 1 January 2027, [#206](https://github.com/tukutt/lasercraft/issues/206) |
+| E6 | **Read the blade again** names the blade without connecting again. The machine moves for about 4 seconds: keep hands out. | ⬜ To try |  |
+| E7 | Rotary blade: **Framing** on an empty bed, the blade stays up. | ⬜ To try |  |
+| E8 | Cut fabric or felt with the rotary blade, **without the electrostatic mat**: 45 g first, then 200, 500 and 1000 g. Do not start with the library's settings, 1500 to 1900 g. | ⬜ To try |  |
+| E9 | Fine-point blade, paper on a cutting mat, low pressure: a 20 mm square with a hole. The hole is cut first, the corners are clean, the piece comes free. | ⬜ To try |  |
+| E10 | The same on the electrostatic mat, with its switch on: the paper is cut and the mat is not. | ⬜ To try |  |
+| E11 | Paper, leather or fabric chosen in **Material**: the job is prepared and **Start** is available. Paper was refused before processing. | ⚠️ Problem | 1 January 2027, [#207](https://github.com/tukutt/lasercraft/issues/207) |
+| E12 | Laser work with the multi-function module fitted is refused, and the machine does not move. | ⬜ To try |  |
+| E13 | Drawing pen: outlines and filled shapes. | ⬜ To try |  |
+
+## F. Several tools in one job
+
+The laser can burn a cutting mat, and some mats give off harmful fumes. Use one its maker allows under a laser, keep the extraction on and stay with the machine.
+
+| # | What to do, and what to expect | State | Seen, issue |
+| --- | --- | --- | --- |
+| F1 | Laser and fine-point blade in one design: frame first, then a very faint laser line and a light cut. Measure the gap; above 0.3 mm, stop and report it. | ⬜ To try |  |
+| F2 | Change of tool: the machine stops, the app asks for the next tool, and refuses a wrong tool or a module that is not locked. | ⬜ To try |  |
+
+## G. Colour printing
+
+Take the print head's magnetic cap off before a test or a print, and put it back afterwards. Stay beside the machine.
+
+| # | What to do, and what to expect | State | Seen, issue |
+| --- | --- | --- | --- |
+| G1 | Connect with the inkjet module. | ✅ Works | 29 December 2026 |
+| G2 | **Ink test**: three colours on the test paper. It runs to its end but no ink comes out, which points to the cartridge. | ⚠️ Problem | 1 January 2027, [#162](https://github.com/tukutt/lasercraft/issues/162) |
+| G3 | Home with the inkjet module. Clear the bed first and be ready to cut the power. | ⬜ To try |  |
+| G4 | Print a small colour chart: compare the colours and the size. | ⬜ To try |  |
+| G5 | Print, then cut around the picture: measure the gap. | ⬜ To try |  |
+
+## H. Cannot be tried yet
+
+| # | What to do, and what to expect | State | Seen, issue |
+| --- | --- | --- | --- |
+| H1 | Foil transfer tip: not made yet. | ⛔ Not yet |  |
+| H2 | Rotary attachment for round objects: not made yet. | ⛔ Not yet | [#44](https://github.com/tukutt/lasercraft/issues/44) |
+| H3 | Placing a printed sheet from a photo: not made yet. | ⛔ Not yet | [#46](https://github.com/tukutt/lasercraft/issues/46) |
+| H4 | Hot foil pen: made, but the owner of the test machine does not have one. Results from other owners are welcome. | ⛔ Not yet |  |
+
+## Report a result
+
+Own an M1 Ultra? [Open an issue](https://github.com/tukutt/lasercraft/issues/new) with the number of the test and:
+
+- the machine and the module fitted (10 W, 20 W, multi-function with its blade, inkjet);
+- the version of Lasercraft, or the commit it was built from;
+- what you expected and what happened, with the exact message if there was one.
+
+Leave out serial numbers, network addresses and designs that are not yours. Start on a scrap, stay beside the machine, and stop at the first surprise.

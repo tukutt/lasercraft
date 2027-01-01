@@ -136,6 +136,10 @@ description. Lower a limit when the measured value stays well under it.
 - User-visible text is plain language. Protocol details go in optional details.
 - The linked issue is closed by the PR. Work status lives in GitHub Issues and
   the project board, not in docs.
+- A change that needs the real machine adds its line to both
+  `docs/testing/real-machine.md` and `docs/testing/real-machine.fr.md`, under the
+  same number at the end of its part, as "To try", and updates both counts. Only
+  what the owner has seen on the machine is marked as working.
 
 ## Commits and PRs
 

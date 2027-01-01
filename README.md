@@ -19,13 +19,14 @@ what this fork adds (also [in French](https://tukutt.github.io/lasercraft/fr/)).
 > **Status:** early and unfinished. Design, save and process all work against the
 > built-in simulator. Real-laser support is being qualified one feature at a time,
 > and every physical job waits for someone at the machine to press its Start
-> button.
+> button. See [what has been tested on a real machine](docs/testing/real-machine.md)
+> (also [in French](docs/testing/real-machine.fr.md)).
 
 ## Supported machines and platforms
 
 | | Status |
 | --- | --- |
-| xTool M1 Ultra | Supported and tested on a real machine |
+| xTool M1 Ultra | Supported; [partly tested on a real machine](docs/testing/real-machine.md) |
 | Other xTool lasers | Not supported yet |
 | Linux (Ubuntu 24.04 or 26.04, Debian 13; X11 or Wayland) | Supported |
 | Windows 10 (1803 or later) and 11 | Not tested at the moment, and has no download; never checked against a real laser |
