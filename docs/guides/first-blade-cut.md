@@ -10,9 +10,10 @@ place. Start on a scrap, stay at the machine and keep a hand near its button.
    choose **Cutting blade**. In the **Machine** tab, **On the machine** must name
    the cutting blade. If it does not, choose **Read the blade again**, hands out:
    the machine moves. Do not cut while the blade is not named.
-3. **Say what is under the material.** Set **Electrostatic mat** to On when the mat
-   is in the machine, and to Off when the material is stuck to a cutting mat. This
-   sets the height of the blade, so never change it only to get past a refusal.
+3. **Say what is under the material.** In the **Layer** tab, under **Passes**, set
+   **Electrostatic mat** to On when the mat is in the machine, and to Off when the
+   material is stuck to a cutting mat. Each layer has its own. This sets the height
+   of the blade, so never change it only to get past a refusal.
 4. **Frame with the bed empty.** Open **Framing**. The head must follow the
    rectangle in the right place, with the blade up. If it is off, or the blade
    touches anything, stop there.
