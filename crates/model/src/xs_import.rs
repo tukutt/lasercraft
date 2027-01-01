@@ -10,11 +10,11 @@ use crate::{
     layers::{DEFAULT_LAYER, layers_for_colours, normalize_layer_name},
     material_context::{ProfileOrigin, VectorAssignment, VectorOperation},
     model::{
-        Document, GroupMember, MAX_SHAPES, Point, Shape, ShapeGroup, TabPlacement,
+        Document, DocumentError, GroupMember, MAX_SHAPES, Point, Shape, ShapeGroup, TabPlacement,
         normalize_project_name,
     },
     output::{OutputScope, OutputScopeState},
-    project::MAX_PROJECT_BYTES,
+    project::{MAX_PROJECT_BYTES, ProjectError},
     raster::{self, BitmapMode, EngraveSettings, RasterAssetRef},
     svg_import::ImportWarnings,
     text::{FontRef, FontRegistry, SavedOutline, TextSpec},
@@ -22,6 +22,7 @@ use crate::{
 };
 use kurbo::{Affine, BezPath};
 use serde_json::{Map, Value};
+use std::cell::{Cell, OnceCell};
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
 
@@ -115,6 +116,7 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
         files: &files,
         vectors: shared_paths(&files),
         fonts,
+        segments_left: Cell::new(Some(MAX_SEGMENTS)),
     };
     let mut machine = device.as_ref().and_then(OtherMachine::read);
     let mut notes = ImportWarnings::default();
@@ -188,13 +190,21 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
         let mut document = canvas_document(&displays, &context, machine.as_mut(), &mut notes)?;
         // Studio lists the highest order first and, when it processes by layer,
         // runs the list from the top. Otherwise it cuts after everything else.
+        // A layer burns its scores before its cuts, so one that only cuts
+        // comes after those that do both.
         let by_layer = mode.is_some_and(processes_by_layer);
-        let cutting: HashSet<u8> = document
-            .processing_settings
-            .iter()
-            .filter(|binding| !by_layer && binding.active_operation == VectorOperation::Cut)
-            .map(|binding| binding.layer)
-            .collect();
+        let on_layers = |cut: bool| -> HashSet<u8> {
+            (document.processing_settings.iter())
+                .filter(|binding| (binding.active_operation == VectorOperation::Cut) == cut)
+                .map(|binding| binding.layer)
+                .collect()
+        };
+        let (cutting, other) = (on_layers(true), on_layers(false));
+        let cuts = |layer: u8| match cutting.contains(&layer) && !by_layer {
+            false => 0,
+            true if other.contains(&layer) => 1,
+            true => 2,
+        };
         document.layers.sort_by_key(|entry| {
             let order = canvas["layerData"]
                 .as_object()
@@ -205,7 +215,7 @@ pub fn import_xs(bytes: &[u8], fonts: &FontRegistry) -> Result<XsImport, DesignE
                 })
                 .filter_map(|(_, data)| data["order"].as_u64())
                 .max();
-            (cutting.contains(&entry.layer), std::cmp::Reverse(order))
+            (cuts(entry.layer), std::cmp::Reverse(order))
         });
         let only = layers
             .is_empty()
@@ -320,14 +330,30 @@ fn layer_colour(tag: &str) -> Option<u32> {
     u32::from_str_radix(hex, 16).ok()
 }
 
+/// Lines and curves read from path data in one project, each time it is used:
+/// many objects can name the same shared path.
+const MAX_SEGMENTS: usize = 1 << 22;
+/// Path data of one object or letter. An outline that can be drawn takes less.
+const MAX_PATH_BYTES: usize = 8 * 1024 * 1024;
+/// Far off any bed, in millimetres. The larger an arc, the more curves it takes.
+const MAX_COORDINATE: f64 = 1e9;
+
 /// Path data that newer Studio files keep outside the displays, by its SHA-256.
-type SharedPaths = HashMap<String, String>;
+type SharedPaths = HashMap<String, SharedPath>;
+
+struct SharedPath {
+    data: String,
+    /// Counted at its first use; `None` when it can't be read.
+    segments: OnceCell<Option<usize>>,
+}
 
 /// What displays refer to outside themselves.
 struct Resources<'a> {
     files: &'a HashMap<String, Vec<u8>>,
     vectors: SharedPaths,
     fonts: &'a FontRegistry,
+    /// What is left of [`MAX_SEGMENTS`]; `None` once more was asked for.
+    segments_left: Cell<Option<usize>>,
 }
 
 fn shared_paths(files: &HashMap<String, Vec<u8>>) -> SharedPaths {
@@ -347,25 +373,58 @@ fn shared_paths(files: &HashMap<String, Vec<u8>>) -> SharedPaths {
             if let Value::String(path) = path
                 && raster::sha256(path.as_bytes()) == hash
             {
-                paths.insert(hash, path);
+                let segments = OnceCell::new();
+                paths.insert(
+                    hash,
+                    SharedPath {
+                        data: path,
+                        segments,
+                    },
+                );
             }
         }
     }
     paths
 }
 
-/// A PATH display's outline in canvas millimetres. Its path data is in the
-/// display, or shared and named by hash.
-fn world_path(display: &Value, vectors: &SharedPaths) -> Option<BezPath> {
-    let data = display["dPath"].as_str().or_else(|| {
-        let shared = &display["vectorRef"];
-        (shared["originalField"] == "dPath")
-            .then(|| vectors.get(shared["vectorHash"].as_str()?))?
-            .map(String::as_str)
-    })?;
-    let mut path = BezPath::from_svg(data).ok()?;
-    path.apply_affine(affine(display));
-    Some(path)
+fn parse_path(data: &str) -> Option<BezPath> {
+    let number = |c: char| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-');
+    let huge = |text: &str| {
+        text.parse::<f64>()
+            .is_ok_and(|value| value.abs() > MAX_COORDINATE)
+    };
+    if data.len() > MAX_PATH_BYTES || data.split(|c| !number(c)).any(huge) {
+        return None;
+    }
+    BezPath::from_svg(data).ok()
+}
+
+impl Resources<'_> {
+    /// Count `segments` towards the project's limit, before they are copied.
+    fn take(&self, segments: usize) -> Option<()> {
+        let left = self.segments_left.get()?.checked_sub(segments);
+        self.segments_left.set(left);
+        left.map(|_| ())
+    }
+    /// A PATH display's outline in canvas millimetres. Its path data is in the
+    /// display, or shared and named by hash.
+    fn world_path(&self, display: &Value) -> Option<BezPath> {
+        self.segments_left.get()?;
+        let mut path = if let Some(data) = display["dPath"].as_str() {
+            let path = parse_path(data)?;
+            self.take(path.elements().len())?;
+            path
+        } else {
+            let shared = &display["vectorRef"];
+            let shared = (shared["originalField"] == "dPath")
+                .then(|| self.vectors.get(shared["vectorHash"].as_str()?))??;
+            let count = || parse_path(&shared.data).map(|path| path.elements().len());
+            self.take((*shared.segments.get_or_init(count))?)?;
+            parse_path(&shared.data)?
+        };
+        path.apply_affine(affine(display));
+        Some(path)
+    }
 }
 
 fn outline(path: &BezPath, even_odd: bool) -> Option<CompoundOutline> {
@@ -381,6 +440,8 @@ fn outline(path: &BezPath, even_odd: bool) -> Option<CompoundOutline> {
 }
 
 const UNKNOWN_SETTINGS: &str = "Objects whose Studio settings are missing or damaged were imported with Output off and default settings: check them before turning Output on";
+
+const TOO_DETAILED: &str = "This project is too detailed to open: its shapes and letters add up to more than 4 million lines and curves. Remove repeated or very detailed objects and save it again.";
 
 /// What a canvas is read with besides its objects.
 struct Context<'a> {
@@ -420,6 +481,11 @@ fn canvas_document(
         .take(MAX_SHAPES + 1)
         .map(|display| shape(display, 1, resources, notes))
         .collect();
+    if resources.segments_left.get().is_none() {
+        return Err(DesignError::Project(ProjectError::Document(
+            DocumentError::Invalid(TOO_DETAILED.into()),
+        )));
+    }
     let placed = machine.as_mut().is_some_and(|machine| {
         let before = machine.sheets.len();
         machine.place(name, shapes.iter_mut().flatten().collect());
@@ -540,7 +606,7 @@ fn canvas_document(
     }
     document
         .validate()
-        .map_err(|e| DesignError::Project(crate::project::ProjectError::Document(e)))?;
+        .map_err(|e| DesignError::Project(ProjectError::Document(e)))?;
     Ok(document)
 }
 
@@ -616,7 +682,7 @@ fn shape(
         },
         "PATH" => Shape::Outline {
             id,
-            outline: world_path(d, &resources.vectors)
+            outline: (resources.world_path(d))
                 .and_then(|path| outline(&path, d["fillRule"] == "evenodd"))
                 .ok_or_else(geometry)?,
             transform: CurveTransform::default(),
@@ -690,7 +756,7 @@ fn text(d: &Value, id: u64, resources: &Resources) -> Option<Shape> {
     let transform = CurveTransform::from_affine(affine(d)).ok()?;
     let mut glyphs = BezPath::new();
     for glyph in d["charJSONs"].as_array()? {
-        glyphs.extend(world_path(glyph, &resources.vectors)?);
+        glyphs.extend(resources.world_path(glyph)?);
     }
     glyphs.apply_affine(affine(d).inverse());
     let outline = outline(&glyphs, false)?;
@@ -1033,7 +1099,7 @@ pub fn sample_xs_for_m2() -> Vec<u8> {
 
 /// The sample's bytes with each file passed through `edit`; `None` leaves it out.
 #[cfg(any(test, feature = "test-support"))]
-fn edited_sample(edit: impl Fn(&str, Vec<u8>) -> Option<Vec<u8>>) -> Vec<u8> {
+pub fn edited_sample(edit: impl Fn(&str, Vec<u8>) -> Option<Vec<u8>>) -> Vec<u8> {
     use std::io::Write;
     let mut sample = zip::ZipArchive::new(Cursor::new(sample_xs())).unwrap();
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -1160,6 +1226,19 @@ mod tests {
             "{:?}",
             damaged.notes
         );
+    }
+
+    #[test]
+    fn path_data_that_would_grow_without_limit_is_unreadable() {
+        assert_eq!(
+            parse_path("M0 0 L10 0 A5 5 0 01 0 10 Z")
+                .unwrap()
+                .elements()
+                .len(),
+            5
+        );
+        assert!(parse_path("M0 0 A1e60 1e60 0 1 1 1 1").is_none());
+        assert!(parse_path(&format!("M0 0{}", "h1".repeat(MAX_PATH_BYTES / 2))).is_none());
     }
 
     #[test]
