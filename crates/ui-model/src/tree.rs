@@ -294,17 +294,16 @@ impl ObjectsPanel {
             });
             let key = Key::Section(section);
             let folded = self.folded.contains(&key);
+            let leaves: Vec<u64> = (actions.iter())
+                .flat_map(|(_, branch)| branch.leaves.iter().copied())
+                .collect();
             rows.push(Row {
                 key,
                 depth: 0,
-                leaves: (actions.iter())
-                    .flat_map(|(_, branch)| branch.leaves.iter().copied())
-                    .collect(),
+                leaves: leaves.clone(),
                 folded,
             });
-            if folded {
-                continue;
-            }
+            // What a layer is made with stays in sight when it is folded.
             if let (Section::Layer(layer), Some(row)) = (section, layer) {
                 let count = if row.tool.is_laser() {
                     row.more.len()
@@ -314,9 +313,17 @@ impl ObjectsPanel {
                 rows.extend((0..=count).map(|operation| Row {
                     key: Key::Settings(layer, operation),
                     depth: 1,
-                    leaves: Vec::new(),
+                    // The first line also says how many are hidden.
+                    leaves: if operation == 0 {
+                        leaves.clone()
+                    } else {
+                        Vec::new()
+                    },
                     folded: false,
                 }));
+            }
+            if folded {
+                continue;
             }
             let several = actions.len() > 1;
             for (place, mut branch) in actions {

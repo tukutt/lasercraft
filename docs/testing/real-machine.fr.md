@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 62 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 63 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **76** |
+| **Total** | | **77** |
 
 ## A. Sans la machine
 
@@ -40,6 +40,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A18 | Ouvrir un projet fait pour une autre machine xTool : une fenêtre nomme cette machine et liste les points à vérifier. | ⬜ À essayer |  |
 | A19 | Utiliser l'application dans un navigateur depuis son conteneur, avec Docker. Ne jamais l'ouvrir sur Internet. | ⬜ À essayer |  |
 | A20 | Ouvrir une copie d'un projet enregistré avec le tapis électrostatique activé pour toute la feuille : chaque calque avec la lame à pointe fine ou la lame de coupe a **Tapis électrostatique** activé, et l'**Aperçu** est le même. | ⬜ À essayer | [#209](https://github.com/tukutt/lasercraft/issues/209) |
+| A21 | Panneau **Objets** : chaque calque a ses objets sous lui. La flèche ne fait que replier la liste. L'œil masque le calque sur le plan de travail, sa ligne le dit, et l'**Aperçu** ne le contient pas. | ⬜ À essayer |  |
 
 ## B. Connexion et déplacements
 

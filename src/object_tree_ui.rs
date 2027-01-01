@@ -570,7 +570,7 @@ impl Studio {
             .id(SharedString::from(format!("object-row-{key:?}")))
             .h(px(27.))
             .w_full()
-            .min_w(px(190. + row.depth as f32 * 12.))
+            .min_w(px(160. + row.depth as f32 * 12.))
             .flex_shrink_0()
             .flex()
             .items_center()
@@ -578,7 +578,7 @@ impl Studio {
             .pr(px(3.))
             .pl(indent);
         if let Kind::Settings { then, text, output } = view.kind {
-            return Some(self.layer_settings_line(line, key, then, text, output));
+            return Some(self.layer_settings_line(line, key, then, text, output, view.hidden));
         }
         let focus = self.tree_focus_handle(key, cx);
         let header = !matches!(view.kind, Kind::Object { .. });
@@ -636,14 +636,16 @@ impl Studio {
         };
         let targets = tree.switch_targets(&self.document, index);
         let line = line.child(self.visible_switch(&name, view.hidden, header, targets.clone(), cx));
+        // The eye and the Output switch stay in one column down the tree.
+        let blank = || div().w(px(20.)).flex_shrink_0();
         Some(match view.kind {
-            Kind::Layer(layer) => {
-                line.child(self.layer_output_switch(layer.layer, layer.output, cx))
-            }
+            Kind::Layer(layer) => line
+                .child(self.layer_output_switch(layer.layer, layer.output, cx))
+                .child(blank()),
             Kind::Object { .. } => line
                 .child(self.object_output_switch(&name, view.output, targets.clone(), cx))
                 .child(self.object_lock(&name, view.locked, targets, cx)),
-            _ => line,
+            _ => line.child(blank()).child(blank()),
         })
     }
 
@@ -836,7 +838,7 @@ impl Studio {
             line.child(note(
                 format!("object-elsewhere-{name}"),
                 "The group's other objects are under their own layer or action",
-                t!("+{n} elsewhere", n = elsewhere),
+                format!("+{elsewhere}"),
                 cx,
             ))
         })

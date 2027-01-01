@@ -212,15 +212,10 @@ impl Studio {
         hidden: Hidden,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let (layer, tool) = (row.layer, row.tool);
+        let layer = row.layer;
         let work = objects_ui::Work {
-            tool,
+            tool: row.tool,
             operation: row.operation,
-        };
-        let gone = match hidden {
-            Hidden::None => None,
-            Hidden::Some(n) => Some(t!("{n} hidden", n = n)),
-            Hidden::All => Some(tr_in("layer", "Hidden").to_owned()),
         };
         let muted = !row.output || hidden == Hidden::All;
         let title = self.layer_row_input(layer, cx).unwrap_or_else(|| {
@@ -259,33 +254,9 @@ impl Studio {
                 }
                 cx.notify();
             }));
-        let note = |id: String, text: String, colour: u32| {
-            div()
-                .debug_selector(move || id)
-                .min_w_0()
-                .truncate()
-                .text_size(px(10.))
-                .text_color(rgb(colour))
-                .child(text)
-        };
         line.child(swatch(layer))
             .child(self.work_badge(&format!("layer-{layer}"), work, cx))
             .child(name)
-            // A hidden layer says so; otherwise the tool, which is the laser
-            // unless another is named.
-            .map(|line| match gone {
-                Some(text) => line.child(note(
-                    format!("layer-hidden-{layer}"),
-                    text,
-                    palette().danger,
-                )),
-                None if !tool.is_laser() => line.child(note(
-                    format!("layer-tool-name-{layer}"),
-                    tr(tool.short_label()).to_owned(),
-                    palette().text,
-                )),
-                None => line,
-            })
             // Run order arrows appear on the selected layer only.
             .when(row.selected, |line| {
                 line.child(self.run_order_arrow("up", layer, "▲", row.up, cx))
@@ -342,7 +313,8 @@ impl Studio {
             }))
     }
 
-    /// The settings of one of a layer's operations, under its row.
+    /// The settings of one of a layer's operations, under its row, and whether
+    /// the layer is hidden.
     pub(super) fn layer_settings_line(
         &self,
         line: Stateful<Div>,
@@ -350,14 +322,18 @@ impl Studio {
         then: Option<objects_ui::Work>,
         text: String,
         output: bool,
+        hidden: Hidden,
     ) -> Stateful<Div> {
-        let id = match key {
-            Key::Settings(layer, operation) => {
-                format!("layer-row-{layer}-operation-{}", operation + 1)
-            }
-            _ => String::new(),
+        let Key::Settings(layer, operation) = key else {
+            return line;
         };
-        line.debug_selector(move || id)
+        let tool = self.document.layer_tool(layer);
+        let gone = match hidden {
+            Hidden::None => None,
+            Hidden::Some(n) => Some(t!("{n} hidden", n = n)),
+            Hidden::All => Some(tr("Hidden, not processed").to_owned()),
+        };
+        line.debug_selector(move || format!("layer-row-{layer}-operation-{}", operation + 1))
             .pl(px(34.))
             .text_size(px(10.))
             .text_color(rgb(palette().text_muted))
@@ -366,6 +342,27 @@ impl Studio {
                 line.child(tr("then"))
                     .child(object_tree_ui::operation_badge(work.tool, work.operation))
             })
-            .child(div().min_w_0().truncate().child(tr(text)))
+            // The laser is what a layer has unless another is named.
+            .when(!tool.is_laser(), |line| {
+                line.child(
+                    div()
+                        .debug_selector(move || format!("layer-tool-name-{layer}"))
+                        .flex_shrink_0()
+                        .text_color(rgb(palette().text))
+                        .child(tr(tool.short_label())),
+                )
+            })
+            .when(hidden != Hidden::All, |line| {
+                line.child(div().min_w_0().truncate().child(tr(text)))
+            })
+            .when_some(gone, |line, text| {
+                line.child(
+                    div()
+                        .debug_selector(move || format!("layer-hidden-{layer}"))
+                        .flex_shrink_0()
+                        .text_color(rgb(palette().danger))
+                        .child(text),
+                )
+            })
     }
 }
