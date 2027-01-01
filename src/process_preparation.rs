@@ -183,6 +183,8 @@ impl TryFrom<SelectionWire> for OrdinaryProcessSelection {
 #[serde(rename_all = "snake_case")]
 pub enum MaterialResolutionProvenance {
     AbsentMaterialDetailPlasticBranch,
+    /// A material that is neither wood nor plastic, prepared like an unknown one.
+    OtherMaterialPlasticBranch,
     ExplicitWood,
     ExplicitPlastic,
 }
@@ -306,18 +308,49 @@ pub enum ProcessPreparationError {
     InvalidProfile,
     IncompatiblePinnedPreset,
     InvalidTranslation,
-    UnsupportedMaterialCategory,
 }
 
 impl ProcessPreparationError {
     pub fn code(self) -> &'static str {
         match self {
-            Self::UnsupportedMaterialCategory => "unsupported_material_category",
             Self::RoutingStartRequired => "automatic_routing_start_required",
             Self::InvalidRoutingStart => "invalid_routing_start",
             Self::ObservedRoutingStartUnsupported => "observed_routing_start_unsupported",
             _ => "invalid_process_context",
         }
+    }
+
+    /// What is wrong and what to do about it.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::RoutingStartRequired => {
+                "The automatic order needs a start point. Enter Planning start X and Y in Process details, or choose another processing order."
+            }
+            Self::InvalidRoutingStart => {
+                "The start point of the automatic order is too far away. Correct Planning start X and Y in Process details."
+            }
+            Self::ObservedRoutingStartUnsupported => {
+                "The automatic order cannot start from the position of the head. Enter Planning start X and Y in Process details."
+            }
+            Self::InvalidDistance => {
+                "Distance must be between 0 and 33 mm. Correct it, then prepare the job again."
+            }
+            Self::InvalidProfile => {
+                "The fan, purifier or air settings of this job are not possible on this machine. Choose Neutral accessories in Process details, then prepare the job again."
+            }
+            Self::IncompatiblePinnedPreset => {
+                "The older placement does not work with these accessory settings. Choose document coordinates in Process details, then prepare the job again."
+            }
+            Self::InvalidTranslation => {
+                "The custom offsets are not valid numbers. Correct them in Process details, or choose document coordinates."
+            }
+        }
+    }
+}
+
+impl From<ProcessPreparationError> for crate::automation::ActionError {
+    fn from(error: ProcessPreparationError) -> Self {
+        Self::new(error.code(), error.message())
     }
 }
 
@@ -394,23 +427,33 @@ pub fn resolve_process_preparation(
 
 /// Retained canvas Material is authoritative when present; legacy transient
 /// material selection remains applicable only before a canvas context exists.
+///
+/// The category only chooses how much filter wear the purifier counts
+/// ([`MaterialCategory`]), never power, speed, fans or air. Only wood and
+/// plastic have known values; every other category takes those of an unknown
+/// material and says so in its provenance.
 pub fn resolve_document_preparation(
     document: &crate::model::Document,
     mut input: ProcessPreparationInput,
 ) -> Result<ResolvedProcessPreparation, ProcessPreparationError> {
-    if let Some(context) = document.material_contexts.first() {
-        input.material = match context.material.as_ref().map(|m| m.category.as_str()) {
+    let category = (document.material_contexts.first())
+        .map(|context| context.material.as_ref().map(|m| m.category.as_str()));
+    if let Some(category) = category {
+        input.material = match category {
             Some("Wood") => ProcessMaterialSelection::ExplicitCategory {
                 category: MaterialCategory::Wood,
             },
             Some("Plastic") => ProcessMaterialSelection::ExplicitCategory {
                 category: MaterialCategory::Plastic,
             },
-            None => ProcessMaterialSelection::UnknownWithoutDetail {},
-            Some(_) => return Err(ProcessPreparationError::UnsupportedMaterialCategory),
+            _ => ProcessMaterialSelection::UnknownWithoutDetail {},
         };
     }
-    resolve_process_preparation(input)
+    let mut resolved = resolve_process_preparation(input)?;
+    if !matches!(category.flatten(), None | Some("Wood" | "Plastic")) {
+        resolved.material_provenance = MaterialResolutionProvenance::OtherMaterialPlasticBranch;
+    }
+    Ok(resolved)
 }
 
 #[cfg(test)]

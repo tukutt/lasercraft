@@ -11,6 +11,36 @@ pub(super) enum ProcessButton {
 }
 
 impl Studio {
+    /// What the library says to watch with the material of this design.
+    fn material_precautions(&self) -> Vec<(&'static str, &'static str)> {
+        (self.document.material_contexts.first())
+            .and_then(|context| context.precaution_codes.as_ref())
+            .map(|codes| codes.iter().copied().map(material_ui::precaution_label))
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// The same in short beside Start, where it shows without scrolling.
+    fn material_warning(&self) -> Option<Div> {
+        let titles: Vec<_> = (self.material_precautions().into_iter())
+            .map(|(title, _)| tr(title))
+            .collect();
+        (!titles.is_empty()).then(|| {
+            div()
+                .debug_selector(|| "process-material-warning".into())
+                .p(px(8.))
+                .rounded(px(4.))
+                .bg(rgb(palette().warning_soft))
+                .text_color(rgb(palette().warning_text))
+                .text_size(px(12.))
+                .child(t!(
+                    "Before you start: {warnings}",
+                    warnings = titles.join(" · ")
+                ))
+        })
+    }
+
     pub(super) fn overlay(&self, window_size: Size<Pixels>, cx: &mut Context<Self>) -> Div {
         if self.scene == Scene::Upload {
             return self.upload_overlay(window_size, cx);
@@ -1630,7 +1660,10 @@ impl Studio {
                                             .child(div().p(px(8.)).rounded(px(4.)).bg(rgb(palette().accent_soft))
                                                 .flex().flex_col().gap(px(7.))
                                                 .child(tr("▾  ⓘ  Safety"))
-                                                .child(tr("Stay with the machine while it runs and keep the area clear."))),
+                                                .child(tr("Stay with the machine while it runs and keep the area clear."))
+                                                .children(self.material_precautions().into_iter().map(|(title, description)| {
+                                                    div().child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title))).child(tr(description))
+                                                }))),
                                     ),
                             )
                             .child(
@@ -1681,6 +1714,7 @@ impl Studio {
                                                 .child(t!("Some settings are a {a} W recipe, but the {b} W laser is connected. Choose the material again before processing.", a = recipe.code(), b = module.code())),
                                         ),
                                     )
+                                    .children(self.material_warning())
                                     .children(self.past_edge_note())
                                     .child(
                                         div()
