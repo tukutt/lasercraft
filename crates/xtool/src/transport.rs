@@ -944,6 +944,8 @@ pub struct RetainedInstructionSession {
     refused_identity: Option<identity::PublicIdentity>,
     /// The accessory reads this machine left without an answer.
     unanswered: Vec<crate::device_details::DetailRead>,
+    /// A blade question given up on, whose answer may still come.
+    late_answer: Option<u64>,
 }
 
 /// One task on this socket, installed by an explicit lifecycle upload policy.
@@ -1092,6 +1094,14 @@ impl SimulatedCompletion {
             _ => (),
         }
     }
+}
+
+/// Whether `frame` is the response to request `id`.
+fn answers(frame: &[u8], id: u64) -> bool {
+    crate::upload_protocol::body(frame, 4)
+        .ok()
+        .and_then(|body| serde_json::from_slice::<serde_json::Value>(body).ok())
+        .is_some_and(|value| value["type"] == "response" && value["transactionId"] == id)
 }
 
 impl Drop for RetainedInstructionSession {
@@ -1361,6 +1371,7 @@ pub fn connect_retained_expected_with_runtime(
         head_code: None,
         refused_identity: None,
         unanswered: Vec::new(),
+        late_answer: None,
     };
     Ok((session, responses.identity))
 }
@@ -1644,6 +1655,12 @@ impl RetainedInstructionSession {
         }
         service_main_heartbeat(&mut self.ws, &mut self.heartbeat, deadline, capture)
             .map_err(|f| RetainedError::new(phase, f))?;
+        if let Message::Binary(bytes) = &message
+            && self.late_answer.is_some_and(|id| answers(bytes, id))
+        {
+            self.late_answer = None;
+            return Ok(None);
+        }
         match message {
             Message::Binary(bytes) if bytes.len() <= MAX_BINARY_PAYLOAD => {
                 if let Some(completion) = &mut self.simulated_completion {
@@ -2597,9 +2614,6 @@ impl RetainedInstructionSession {
         let mut unsolicited = 0;
         let mut details = DeviceDetails::default();
         for (index, read) in DETAIL_READS.into_iter().enumerate() {
-            if !details.wants(read) {
-                continue;
-            }
             let index = index as u64;
             let (bytes, mut pending) = timestamp
                 .checked_add(index)

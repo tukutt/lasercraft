@@ -45,7 +45,11 @@ blade) and Accessory (none, drawing pen, fine-point blade or hot foil pen) choos
 what the machine reports as fitted; they cannot change during a job, and a connected
 app reads the module again only when it reconnects. The `workhead_ID` read gives code
 29 for the carriage whatever it holds; `knife_head` with `get_sync` gives the blade's
-own code. With the carriage, Home and movement work and automatic Distance is
+own code. As on a real machine, that request is not a plain read: the mode becomes
+`P_MEASURE`, an axis homing is reported, the answer comes 3.7 s later and the machine
+is idle again 40 ms after it. The operator action
+`{"action":"blade_read","answer":"tool","delay_ms":3700}` changes the delay and the
+answer: `tool`, a code of its own, `nothing` (no code), `malformed`, `refuse` or `silent`. With the carriage, Home and movement work and automatic Distance is
 refused. The zero laser power in its identity is a model, not an observation.
 Movement is refused while automatic Distance owns the carriage. Start requires
 an appropriately prepared job. Controls do not simulate physical laser output.

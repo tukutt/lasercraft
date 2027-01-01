@@ -16,14 +16,18 @@ impl Studio {
         (self.document.tool_runs().iter()).any(|run| run.tool.is_blade())
     }
 
+    /// The tool of the job, or of its current step, that the multi-function
+    /// module holds.
+    pub(super) fn step_carriage_tool(&self) -> Option<SheetTool> {
+        match self.process_steps.as_ref() {
+            Some(steps) => (steps.step().tools.iter().copied()).find(|tool| tool.in_carriage()),
+            None => self.document.tool_steps().first()?.carriage_tool(),
+        }
+    }
+
     /// Whether the job, or its current step, needs the measured Distance.
     pub(super) fn needs_distance(&self) -> bool {
-        let step = match self.process_steps.as_ref() {
-            Some(steps) => Some(steps.step().tools.clone()),
-            None => (self.document.tool_steps().first())
-                .map(|step| step.runs.iter().map(|run| run.tool).collect()),
-        };
-        step.is_none_or(|tools| !tools.iter().any(|tool| tool.in_carriage()))
+        self.step_carriage_tool().is_none()
     }
 
     pub(super) fn set_electrostatic_mat(&mut self, on: bool) {

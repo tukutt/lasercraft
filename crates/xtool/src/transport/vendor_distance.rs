@@ -9,10 +9,11 @@ use crate::automatic_distance::{
     inkjet_distance, to_fixed_number,
 };
 use crate::device_error::{
-    DeviceError, INKJET_CABLE, INKJET_FAULT, INKJET_NOT_FITTED, INKJET_NOT_LOCKED,
-    LASER_MODULE_REQUIRED, MODULE_CHANGED, not_fitted, unusable_module,
+    BLADE_NOT_READ, CARRIAGE_FAULT, CARRIAGE_NOT_FITTED, CARRIAGE_NOT_LOCKED, DeviceError,
+    INKJET_CABLE, INKJET_FAULT, INKJET_NOT_FITTED, INKJET_NOT_LOCKED, LASER_MODULE_REQUIRED,
+    MODULE_CHANGED, not_fitted, unusable_module,
 };
-use crate::identity::HeadModule;
+use crate::identity::{BladeUnread, HeadModule};
 use crate::job_archive::{LaserPlace, TaskTool};
 use crate::upload_protocol;
 use lasercraft_plan::inkjet::PrintSupport;
@@ -40,6 +41,12 @@ const TEST_PAPERS_CLEAR_MM: u16 = 50;
 // How far outside the bed a position reading may be and still be trusted as
 // the head's start for a jog. A homed head reads about -0.06, -0.02.
 const START_TOLERANCE_MM: f64 = 1.0;
+/// How long the blade in the carriage is waited for. The real machine moved
+/// and answered after 3.7 s. Shorter than the request's own deadline, which
+/// ends the connection.
+const BLADE_ANSWER_LIMIT: Duration = Duration::from_secs(10);
+/// How long the machine may take to be idle again afterwards; 40 ms were seen.
+const BLADE_IDLE_LIMIT: Duration = Duration::from_secs(5);
 const MAX_DIAGNOSTIC_EXCHANGES: usize = 64;
 const MAX_DIAGNOSTIC_RESPONSE_BYTES: usize = 2_048;
 
@@ -54,6 +61,7 @@ enum Command {
     InstalledHead,
     /// The electrostatic mat, which announces itself.
     AdsorptionMat,
+    /// Not a plain read: the machine measures, homes an axis and then answers.
     CarriageTool,
     /// Whether the inkjet module's own cable is in.
     InkjetCable,
@@ -509,18 +517,32 @@ fn ready_laser_power_w(data: &Value) -> Result<Option<f64>, RetainedError> {
 
 /// Refuses unless the inkjet module is fitted, locked and without a fault.
 fn inkjet_head(data: &Value) -> Result<Option<&'static str>, RetainedError> {
+    let fitted = fitted_module(data)? == HeadModule::Inkjet;
+    let refusals = [INKJET_NOT_FITTED, INKJET_NOT_LOCKED, INKJET_FAULT];
+    module_refusal(data, fitted, refusals)
+}
+
+/// The same for the multi-function carriage, whatever it holds.
+fn carriage_head(data: &Value) -> Result<Option<&'static str>, RetainedError> {
+    let refusals = [CARRIAGE_NOT_FITTED, CARRIAGE_NOT_LOCKED, CARRIAGE_FAULT];
+    module_refusal(data, carriage(data)?, refusals)
+}
+
+fn module_refusal(
+    data: &Value,
+    fitted: bool,
+    [absent, unlocked, fault]: [&'static str; 3],
+) -> Result<Option<&'static str>, RetainedError> {
     let read = |key: &str| (data[key].as_i64()).ok_or_else(|| failure(StageFailure::InvalidFrame));
-    Ok(
-        if HeadModule::from_code(read("driving")?) != HeadModule::Inkjet {
-            Some(INKJET_NOT_FITTED)
-        } else if read("drivingLock")? != 1 {
-            Some(INKJET_NOT_LOCKED)
-        } else if read("drivingError")? != 0 {
-            Some(INKJET_FAULT)
-        } else {
-            None
-        },
-    )
+    Ok(if !fitted {
+        Some(absent)
+    } else if read("drivingLock")? != 1 {
+        Some(unlocked)
+    } else if read("drivingError")? != 0 {
+        Some(fault)
+    } else {
+        None
+    })
 }
 
 fn inkjet_cable(data: &Value) -> Result<Option<&'static str>, RetainedError> {
@@ -538,8 +560,7 @@ fn measuring_head(data: &Value) -> Result<bool, RetainedError> {
 
 /// Home and jog also run with the multi-function carriage in place.
 fn motion_head(data: &Value) -> Result<bool, RetainedError> {
-    Ok(measuring_head(data)?
-        || (carriage(data)? && data["drivingLock"] == 1 && data["drivingError"] == 0))
+    Ok(measuring_head(data)? || carriage_head(data)?.is_none())
 }
 
 /// Whether the multi-function carriage is in place of the laser module.
@@ -697,47 +718,122 @@ pub(super) enum ProcessPreflightError {
     Refused(&'static str),
     Read(RetainedError),
 }
+impl ProcessPreflightError {
+    /// For a read that nothing else can refuse than its cancellation.
+    fn into_read(self) -> RetainedError {
+        match self {
+            Self::Read(error) => error,
+            Self::Refused(_) => failure(StageFailure::Cancelled),
+        }
+    }
+}
 impl From<RetainedError> for ProcessPreflightError {
     fn from(error: RetainedError) -> Self {
         Self::Read(error)
     }
 }
 
+/// The line on standard error. It holds no serial, address or network name.
+fn blade_unread_line(mode: &Value, unread: BladeUnread) -> String {
+    format!(
+        "Lasercraft blade not read: {unread:?} machine_mode={:?}",
+        mode.as_str().unwrap_or("unknown")
+    )
+}
+
 impl RetainedInstructionSession {
-    /// The module on the head, and for the carriage the tool it holds. `None`
+    /// The module on the head; the carriage is only named as such. `None`
     /// when the machine refuses to say or gives no code, which is not the same
     /// as a head it reports empty.
     pub fn read_head_module(
         &mut self,
         revoked: &AtomicBool,
     ) -> Result<Option<HeadModule>, RetainedError> {
-        let mut read = |command, stage| match self.vendor_preflight_read(
-            command,
-            stage,
-            revoked,
-            &|| Ok(()),
-        ) {
-            Ok(data) => Ok(data["driving"].as_i64()),
+        let read =
+            self.vendor_preflight_read(Command::InstalledHead, "head_module", revoked, &|| Ok(()));
+        let code = match read {
+            Ok(data) => data["driving"].as_i64(),
             Err(ProcessPreflightError::Read(error))
                 if matches!(error.failure, StageFailure::DeviceCode(_)) =>
             {
-                Ok(None)
+                None
             }
-            Err(ProcessPreflightError::Read(error)) => Err(error),
-            Err(ProcessPreflightError::Refused(_)) => Err(failure(StageFailure::Cancelled)),
-        };
-        let code = read(Command::InstalledHead, "head_module")?;
-        let module = code.map(HeadModule::from_code);
-        let tool = if module == Some(HeadModule::Carriage) {
-            read(Command::CarriageTool, "carriage_tool")?
-        } else {
-            None
+            Err(error) => return Err(error.into_read()),
         };
         self.head_code = code;
-        // A tool this app does not know leaves the bare carriage.
-        Ok((tool.map(HeadModule::from_code))
-            .filter(|tool| tool.in_carriage())
-            .or(module))
+        Ok(code.map(HeadModule::from_code))
+    }
+
+    /// The module on the head, then for the carriage the blade it holds. The
+    /// machine moves for the blade, so this is only for what a person asked
+    /// for, never for a repeated read.
+    pub fn read_carriage(
+        &mut self,
+        revoked: &AtomicBool,
+    ) -> Result<(Option<HeadModule>, Result<HeadModule, BladeUnread>), RetainedError> {
+        let module = self.read_head_module(revoked)?;
+        if module != Some(HeadModule::Carriage) {
+            return Ok((module, Err(BladeUnread::CarriageGone)));
+        }
+        let blade =
+            (self.read_blade(revoked, &|| Ok(()))).map_err(ProcessPreflightError::into_read)?;
+        Ok((module, blade))
+    }
+
+    /// Asks which blade the carriage holds, and waits for the machine to be
+    /// idle again. Only an idle machine is asked. An answer that names no blade
+    /// is never taken for an empty carriage, and leaves the connection as it
+    /// is; only a lost connection is an error here.
+    fn read_blade(
+        &mut self,
+        revoked: &AtomicBool,
+        authorize: &dyn Fn() -> Result<(), DeviceError>,
+    ) -> Result<Result<HeadModule, BladeUnread>, ProcessPreflightError> {
+        let runtime =
+            self.vendor_preflight_read(Command::Runtime, "blade_runtime", revoked, authorize)?;
+        let blade = if measurement_ready(&runtime)? {
+            self.late_answer = None;
+            let answer =
+                self.vendor_preflight_read(Command::CarriageTool, "blade", revoked, authorize);
+            let blade = match answer {
+                Ok(data) => match data["driving"].as_i64() {
+                    None => Err(BladeUnread::UnusableAnswer),
+                    Some(code) => match HeadModule::from_code(code) {
+                        tool if tool.in_carriage() && tool != HeadModule::Carriage => Ok(tool),
+                        _ => Err(BladeUnread::UnknownTool { code }),
+                    },
+                },
+                Err(ProcessPreflightError::Read(error)) => match error.failure {
+                    StageFailure::DeviceCode(device_code) => {
+                        Err(BladeUnread::Refused { device_code })
+                    }
+                    StageFailure::InvalidFrame => Err(BladeUnread::UnusableAnswer),
+                    // Given up here, with the connection still good.
+                    StageFailure::Timeout if self.late_answer.is_some() => {
+                        Err(BladeUnread::NoAnswer)
+                    }
+                    _ => return Err(error.into()),
+                },
+                Err(refused) => return Err(refused),
+            };
+            let limit = self.ws.time.now() + BLADE_IDLE_LIMIT;
+            while !measurement_ready(&self.vendor_preflight_read(
+                Command::Runtime,
+                "blade_idle",
+                revoked,
+                authorize,
+            )?)? && self.ws.time.now() < limit
+            {
+                self.ws.time.sleep(RETURN_POLL_INTERVAL);
+            }
+            blade
+        } else {
+            Err(BladeUnread::MachineBusy)
+        };
+        if let Err(unread) = blade {
+            eprintln!("{}", blade_unread_line(&runtime["curMode"]["mode"], unread));
+        }
+        Ok(blade)
     }
 
     /// Home has no attempt token on the wire. A command ACK alone is never
@@ -1287,6 +1383,7 @@ impl RetainedInstructionSession {
         let deadline = request_deadline(command, now)?;
         let id = self.reserve_ids(1, RuntimePhase::Identity)?;
         let started = self.ws.time.now();
+        let give_up = (command == Command::CarriageTool).then(|| started + BLADE_ANSWER_LIMIT);
         let mut failure_stage = "request";
         let result = (|| {
             let bytes = request(command, id, timestamp()?)?;
@@ -1300,6 +1397,10 @@ impl RetainedInstructionSession {
                     return Err(failure(StageFailure::Cancelled));
                 }
                 if self.ws.time.now() >= deadline {
+                    return Err(failure(StageFailure::Timeout));
+                }
+                if give_up.is_some_and(|limit| self.ws.time.now() >= limit) {
+                    self.late_answer = Some(id);
                     return Err(failure(StageFailure::Timeout));
                 }
                 let Some(frame) =
@@ -1393,13 +1494,23 @@ impl RetainedInstructionSession {
             return Err(ProcessPreflightError::Refused("homing_interrupted"));
         }
         // The light that traces the outline is on the laser module; a blade's
-        // frame moves its raised holder instead.
+        // frame moves its raised holder instead. It is the same program for
+        // every blade, without a move of the blade's height (V) or angle (W)
+        // before its tail, so which one is in does not matter.
         let head =
             self.vendor_preflight_read(Command::InstalledHead, "frame_head", revoked, authorize)?;
+        if matches!(place, LaserPlace::Blade(_)) {
+            let refusal = match unusable_head(&head)? {
+                None => carriage_head(&head)?,
+                unusable => unusable,
+            };
+            return refusal.map_or(Ok(()), |code| Err(ProcessPreflightError::Refused(code)));
+        }
         self.require_module(&head, place, revoked, authorize)
     }
 
-    /// Refuses unless the module on the head is the one a job needs.
+    /// Refuses unless the module on the head is the one a job needs. For a
+    /// blade the machine moves to read it.
     fn require_module(
         &mut self,
         head: &Value,
@@ -1432,22 +1543,14 @@ impl RetainedInstructionSession {
             }
             LaserPlace::Blade(_) => {}
         }
-        let fitted = carriage(head)? && motion_head(head)? && {
-            let tool = self.vendor_preflight_read(
-                Command::CarriageTool,
-                "carriage_tool",
-                revoked,
-                authorize,
-            )?;
-            tool["driving"]
-                .as_i64()
-                .map(HeadModule::from_code)
-                .is_some_and(|module| module.is_for(place))
-        };
-        if fitted {
-            Ok(())
-        } else {
-            Err(ProcessPreflightError::Refused(not_fitted(place)))
+        if let Some(refusal) = carriage_head(head)? {
+            return Err(ProcessPreflightError::Refused(refusal));
+        }
+        match self.read_blade(revoked, authorize)? {
+            Ok(blade) if blade.is_for(place) => Ok(()),
+            Ok(_) => Err(ProcessPreflightError::Refused(not_fitted(place))),
+            Err(BladeUnread::MachineBusy) => Err(ProcessPreflightError::Refused("device_not_idle")),
+            Err(_) => Err(ProcessPreflightError::Refused(BLADE_NOT_READ)),
         }
     }
 
@@ -1482,6 +1585,24 @@ impl RetainedInstructionSession {
             .expected_identity
             .as_ref()
             .map_or(20.0, |identity| identity.laser_power);
+        let place = LaserPlace::for_tools(tools);
+        let blade = matches!(place, LaserPlace::Blade(_));
+        if blade {
+            // The machine moves for seconds to read the blade, so everything
+            // else is read after it, and the machine has to be idle again.
+            let mut get =
+                |command, stage| self.vendor_preflight_read(command, stage, revoked, authorize);
+            let head = get(Command::InstalledHead, "carriage_head")?;
+            self.require_module(&head, place, revoked, authorize)?;
+            let mut get =
+                |command, stage| self.vendor_preflight_read(command, stage, revoked, authorize);
+            if !idle(&get(Command::Runtime, "runtime_after_blade")?)? {
+                return Err(ProcessPreflightError::Refused("device_not_idle"));
+            }
+            if !reset_clear(&get(Command::ResetInterrupt, "reset_after_blade")?)? {
+                return Err(ProcessPreflightError::Refused("homing_interrupted"));
+            }
+        }
         let mut get =
             |command, stage| self.vendor_preflight_read(command, stage, revoked, authorize);
         let key = get(Command::MachineLock, "machine_lock")?;
@@ -1493,11 +1614,14 @@ impl RetainedInstructionSession {
         let extraction = get(Command::SmokingFan, "smoking_fan")?;
         let key_on = on(&key, "state")?;
         let gap_on = on(&gap, "state")?;
-        let place = LaserPlace::for_tools(tools);
-        self.require_module(&head, place, revoked, authorize)?;
+        if !blade {
+            self.require_module(&head, place, revoked, authorize)?;
+        } else if let Some(refusal) = carriage_head(&head)? {
+            return Err(ProcessPreflightError::Refused(refusal));
+        }
         // The blades need the baseplate under the material; on the riser it
         // would lie out of their reach.
-        if matches!(place, LaserPlace::Blade(_)) && !on(&drawer, "state")? {
+        if blade && !on(&drawer, "state")? {
             return Err(ProcessPreflightError::Refused("baseplate_required"));
         }
         let supported = support(&drawer, &riser)?;
@@ -1868,6 +1992,19 @@ impl RetainedInstructionSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_line_about_an_unread_blade_gives_the_code_and_the_mode() {
+        let line = |mode, unread| blade_unread_line(&json!(mode), unread);
+        assert_eq!(
+            line("P_SLEEP", BladeUnread::Refused { device_code: 12 }),
+            "Lasercraft blade not read: Refused { device_code: 12 } machine_mode=\"P_SLEEP\""
+        );
+        assert_eq!(
+            line("P_IDLE", BladeUnread::UnknownTool { code: 41 }),
+            "Lasercraft blade not read: UnknownTool { code: 41 } machine_mode=\"P_IDLE\""
+        );
+    }
 
     #[test]
     fn the_electrostatic_mat_has_to_suit_every_tool() {

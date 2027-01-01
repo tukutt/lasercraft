@@ -3855,6 +3855,7 @@ fn device_header_projects_configuration_and_connection_without_inventing_head_id
         attempt_id: None,
         connected_at_ms: None,
         module: None,
+        blade_unread: None,
         last_error: None,
         pending_operation: None,
     };

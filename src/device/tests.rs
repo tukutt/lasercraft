@@ -905,7 +905,7 @@ fn admit_network_simulator_for_test(
         state.in_flight = Some(flight);
         flight
     };
-    assert!(controller.connected_admitted(flight, identity, None, 123));
+    assert!(controller.connected_admitted(flight, identity, None, None, 123));
     receiver
 }
 
@@ -3715,7 +3715,7 @@ fn cancelled_admission_cannot_publish_late_identity() {
         state.plant_owner(1, sender);
     }
     controller.disconnect().unwrap();
-    assert!(!controller.connected_admitted(flight, public_identity(), None, 789));
+    assert!(!controller.connected_admitted(flight, public_identity(), None, None, 789));
     controller.connect_failed(flight, PublicFailure::internal("late_error"));
     controller.owner_stopped(1);
     assert_eq!(

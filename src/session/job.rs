@@ -2737,7 +2737,7 @@ impl SessionHandle {
             )
         };
         self.device
-            .require_module(place)
+            .require_frame_module(place)
             .map_err(|error| admission_error(error, "This frame can't be prepared"))?;
         if !other {
             return Ok(FrameTool::default());

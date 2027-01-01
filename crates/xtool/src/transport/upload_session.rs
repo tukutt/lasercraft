@@ -885,11 +885,14 @@ fn frame_admitted_guest_inner(
                     }
                     crate::device_error::NO_MODULE => upload::FrameOutcome::NoModule,
                     crate::device_error::UNKNOWN_MODULE => upload::FrameOutcome::UnknownModule,
-                    crate::device_error::CUTTING_BLADE_NOT_FITTED
-                    | crate::device_error::ROTARY_BLADE_NOT_FITTED
+                    crate::device_error::CARRIAGE_NOT_FITTED
                     | crate::device_error::INKJET_NOT_FITTED => {
-                        upload::FrameOutcome::BladeNotFitted
+                        upload::FrameOutcome::ModuleNotFitted
                     }
+                    crate::device_error::CARRIAGE_NOT_LOCKED
+                    | crate::device_error::CARRIAGE_FAULT
+                    | crate::device_error::INKJET_NOT_LOCKED
+                    | crate::device_error::INKJET_FAULT => upload::FrameOutcome::ModuleNotReady,
                     _ if control.cancelled() => upload::FrameOutcome::CancelledBeforeSend,
                     _ => upload::FrameOutcome::PreflightRefused,
                 };

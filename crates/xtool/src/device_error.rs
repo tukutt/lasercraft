@@ -57,6 +57,12 @@ pub fn unusable_module(module: crate::identity::HeadModule) -> Option<DeviceErro
     }
 }
 
+/// The refusals of a blade's frame and job, one for each thing to put right.
+pub const CARRIAGE_NOT_FITTED: &str = "carriage_not_fitted";
+pub const CARRIAGE_NOT_LOCKED: &str = "carriage_not_locked";
+pub const CARRIAGE_FAULT: &str = "carriage_fault";
+/// The refusal of a cut while the machine has not named the blade.
+pub const BLADE_NOT_READ: &str = "blade_not_read";
 /// The refusal of a job while its blade is not in the carriage.
 pub const CUTTING_BLADE_NOT_FITTED: &str = "cutting_blade_not_fitted";
 pub const ROTARY_BLADE_NOT_FITTED: &str = "rotary_blade_not_fitted";

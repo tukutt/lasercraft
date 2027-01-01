@@ -64,15 +64,22 @@ keeps its record and needs no new review. An address typed there waits beside
 the old one. Each connection first observes the certificate at the waiting
 address, sends nothing if it is not the machine's, and then uses the old one;
 the record moves once the machine is connected at the new one. The head is read right after the identity: with the
-multi-function carriage (code 29) a second read names its tool, and the
-connection is pinned to no laser. Laser jobs, laser frames, marking and automatic
+multi-function carriage (code 29) a second request names its tool, and the
+connection is pinned to no laser. The machine measures, homes an axis and takes
+seconds to answer that request, so it is only sent to an idle machine, when a
+person connects, chooses **Read the blade again**, confirms a tool or sends a cut,
+and never by a repeated read. An answer without a known tool leaves the connection
+up with the reason in `blade_unread`, and one line on standard error. Laser jobs, laser frames, marking and automatic
 Distance are then refused with `laser_module_required`; Home and movement stay
 available. A sheet made with the cutting or the rotary blade is framed and cut
-with the carriage: its position, height and angle are read
+with the carriage. A frame needs only the carriage, locked and without a fault:
+its program never moves the blade's height. For a cut, its position, height and angle are read
 (`crossred_Offset`, `drivingCut`, points 1, 3 and 4) when the job is prepared,
 and the head, the carriage's tool and the baseplate are read again before
-anything is sent. Another tool is refused with `cutting_blade_not_fitted` or
-`rotary_blade_not_fitted`. Frames and marking also read the head again before
+anything is sent. The blade comes first, since the machine moves for it; the
+other checks follow once it is idle again. Another tool is refused with
+`cutting_blade_not_fitted` or `rotary_blade_not_fitted`, an unnamed one with
+`blade_not_read`. Frames and marking also read the head again before
 they start. UDP
 names, serials and firmware remain unverified metadata. Selecting a new physical
 endpoint performs a bounded TLS certificate observation (3-second connect/I/O,

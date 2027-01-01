@@ -242,6 +242,7 @@ impl DeviceOwner {
                 attempt_id: None,
                 connected_at_ms: None,
                 module: None,
+                blade_unread: None,
                 last_error: None,
                 pending_operation: None,
             },
@@ -271,6 +272,7 @@ impl DeviceOwner {
             hardware_position_refused: None,
             hot_pen_calibration: None,
             device_details: None,
+            blade: None,
             accessories: None,
             frame_position: FramePositionSnapshot {
                 state: FramePositionState::Absent,

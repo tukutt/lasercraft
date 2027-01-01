@@ -7,7 +7,7 @@ use crate::job_archive::LaserPlace;
 use crate::tool::{Tool, ToolRun, ToolStep};
 use crate::upload_attempt::UploadAttemptOutcome;
 use lasercraft_xtool::device_details::DeviceDetails;
-use lasercraft_xtool::identity::HeadModule;
+use lasercraft_xtool::identity::{BladeUnread, HeadModule};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
@@ -332,21 +332,28 @@ impl StepSequence {
 /// Refuses the head as it was just read unless it holds the step's tools. The
 /// machine reports a lock only for what is in the carriage's place; whether a
 /// pen or the fine-point blade is pushed home is not known.
-fn check_head(step: &ToolStep, head: &DeviceDetails) -> Result<(), ActionError> {
+/// `blade` is what the machine named in the multi-function module; it is only
+/// asked when that is locked and without a fault.
+fn check_head(
+    step: &ToolStep,
+    head: &DeviceDetails,
+    blade: Option<Result<HeadModule, BladeUnread>>,
+) -> Result<(), ActionError> {
     let refuse = |code: &'static str, text: String| Err(ActionError::new(code, text));
     let wanted = step.main_tool();
     let name = wanted.label().to_lowercase();
     let code = head.head_module.map(HeadModule::from_code);
     let found = match code {
-        Some(HeadModule::Carriage) => (head.carriage_tool.map(HeadModule::from_code))
-            .filter(|tool| tool.in_carriage())
-            .or(Some(HeadModule::Carriage)),
+        Some(HeadModule::Carriage) => {
+            Some(blade.and_then(Result::ok).unwrap_or(HeadModule::Carriage))
+        }
         found => found.filter(|module| crate::device_error::unusable_module(*module).is_none()),
     };
     let right = match (found, wanted) {
         (Some(HeadModule::CuttingBlade), Tool::CuttingBlade)
         | (Some(HeadModule::RotaryBlade), Tool::RotaryBlade)
         | (Some(HeadModule::Inkjet), Tool::Inkjet) => true,
+        (Some(HeadModule::Carriage), wanted) if wanted.in_carriage() => true,
         (Some(found), Tool::Laser) => found.is_laser(),
         _ => false,
     };
@@ -392,6 +399,14 @@ fn check_head(step: &ToolStep, head: &DeviceDetails) -> Result<(), ActionError> 
             );
         }
     }
+    if found == Some(HeadModule::Carriage) {
+        return refuse(
+            crate::device_error::BLADE_NOT_READ,
+            format!(
+                "The machine did not say which blade is in the multi-function module. Check that the {name} is pushed in, then confirm again."
+            ),
+        );
+    }
     let Some(beside) = (step.runs.iter())
         .map(|run| run.tool)
         .find(|tool| tool.beside_carriage())
@@ -427,7 +442,7 @@ fn module_name(module: HeadModule) -> &'static str {
         HeadModule::FoilTransferTip => "foil transfer tip",
         HeadModule::CuttingBlade => "cutting blade",
         HeadModule::RotaryBlade => "rotary blade",
-        HeadModule::Carriage => "empty multi-function module",
+        HeadModule::Carriage => "multi-function module",
         HeadModule::Inkjet => "inkjet module",
         HeadModule::NoModule | HeadModule::Unknown(_) => "unknown module",
     }
@@ -914,7 +929,11 @@ impl SessionHandle {
             ));
         }
         let head = self.read_fitted_tools(connection.epoch)?;
-        check_head(&step, &head)?;
+        let ask_blade = step.main_tool().in_carriage()
+            && head.head_module.map(HeadModule::from_code) == Some(HeadModule::Carriage)
+            && (head.head_locked, head.head_error) == (Some(true), Some(0));
+        let blade = (ask_blade.then(|| self.read_blade_again(connection.epoch))).transpose()?;
+        check_head(&step, &head, blade)?;
         // The connection knows the module it was made with: its power, its
         // calibration and its limits. Another one needs a new connection.
         self.device

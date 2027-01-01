@@ -90,8 +90,6 @@ pub enum FixedGet {
     /// The inkjet module's two points.
     InkjetPointOne,
     InkjetPointTwo,
-    /// The blade in the multi-function carriage; only it answers.
-    CarriageTool,
     ElectrostaticMat,
     Purifier,
     ExhaustFan,
@@ -202,11 +200,6 @@ pub fn start_fixed_get(
             "/v1/peripheral/param",
             r#"{"type":"crossred_Offset"}"#,
             r#"{"action":"get","offset":"4","type":"Zcontrol"}"#,
-        ),
-        FixedGet::CarriageTool => (
-            "/v1/peripheral/param",
-            r#"{"type":"knife_head"}"#,
-            r#"{"action":"get_sync"}"#,
         ),
         FixedGet::CarriagePosition => (
             "/v1/peripheral/param",
@@ -367,7 +360,7 @@ pub fn laser_module_power_w(driving: i64) -> Option<f64> {
 }
 
 /// The multi-function carriage as the head read names it, whatever it holds;
-/// a second read (`knife_head`) names the tool.
+/// a second request (`knife_head`) names the tool, and moves the machine.
 pub const CARRIAGE_HEAD: i64 = 29;
 /// What the machine reports with nothing on the head (read on a real M1 Ultra).
 pub const NO_HEAD: i64 = 0;
@@ -384,7 +377,7 @@ pub enum HeadModule {
     FoilTransferTip,
     CuttingBlade,
     RotaryBlade,
-    /// The multi-function carriage, empty or with a tool it does not name.
+    /// The multi-function carriage, with a tool the machine did not name.
     Carriage,
     /// Prints; it has no laser and no carriage.
     Inkjet,
@@ -436,6 +429,27 @@ impl HeadModule {
             Self::FoilTransferTip | Self::CuttingBlade | Self::RotaryBlade | Self::Carriage
         )
     }
+}
+
+/// Why the tool in the multi-function carriage is not known. None of these is
+/// an empty carriage: what the machine answers for one has not been seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "cause", rename_all = "snake_case")]
+pub enum BladeUnread {
+    /// The machine was doing something else, so it was not asked.
+    MachineBusy,
+    Refused {
+        device_code: i64,
+    },
+    NoAnswer,
+    /// An answer without a tool code, or that can't be read.
+    UnusableAnswer,
+    /// A code that is not one of the carriage's tools.
+    UnknownTool {
+        code: i64,
+    },
+    /// The carriage is no longer on the head.
+    CarriageGone,
 }
 
 /// The laser power pinned for a machine without a laser module. What its

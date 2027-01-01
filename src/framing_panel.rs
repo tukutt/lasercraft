@@ -150,7 +150,8 @@ impl Studio {
                                     | lasercraft::upload::FrameOutcome::NoModule
                                     | lasercraft::upload::FrameOutcome::UnknownModule
                                     | lasercraft::upload::FrameOutcome::ModuleChanged
-                                    | lasercraft::upload::FrameOutcome::BladeNotFitted
+                                    | lasercraft::upload::FrameOutcome::ModuleNotFitted
+                                    | lasercraft::upload::FrameOutcome::ModuleNotReady
                                     | lasercraft::upload::FrameOutcome::PositionChanged
                                     | lasercraft::upload::FrameOutcome::PreflightRefused
                                     | lasercraft::upload::FrameOutcome::CancelledBeforeSend
@@ -696,7 +697,13 @@ impl Studio {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(tr(view.guidance));
+            .child(tr(view.guidance))
+            .children(self.frame_blade_note().map(|note| {
+                div()
+                    .debug_selector(|| "frame-blade-note".into())
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr(note))
+            }));
         if view.button_guidance && !preview_regions.is_empty() {
             status = status.child(
                 div()

@@ -25,6 +25,14 @@ fn head(port: u64, driving: u64) {
     );
 }
 
+/// How the machine names its blade; the real one takes 3.7 s.
+fn blade_read(port: u64, answer: Value, delay_ms: u64) {
+    operator(
+        port,
+        json!({"action":"blade_read","answer":answer,"delay_ms":delay_ms}),
+    );
+}
+
 fn reconnect(h: &SessionHandle, port: u64, driving: u64) {
     assert!(h.action("disconnect_device", json!({}), false).ok);
     wait("disconnect", || {
@@ -96,6 +104,9 @@ fn frame(h: &SessionHandle) -> Option<FrameOutcome> {
         gcode.contains(r#""powerFactor":0,"offset":{"x":29.5,"y":-0.2}"#),
         "{gcode}"
     );
+    // The blade stays up: nothing moves its height, which is the V axis.
+    let height = |line: &str| line.starts_with('G') && line.contains('V');
+    assert!(!gcode.lines().any(height), "{gcode}");
     let attempt = h
         .begin_ordinary_frame(
             &candidate.candidate_id,
@@ -123,6 +134,7 @@ fn frame(h: &SessionHandle) -> Option<FrameOutcome> {
 #[test]
 fn both_blades_frame_and_cut_and_the_wrong_one_is_refused() {
     let (peer, port, out) = simulator("carriage-blades");
+    blade_read(port, json!("tool"), 200);
     for (offset, point) in [
         ("1", json!({"X":0.5,"Y":-0.2,"Z":0.0})),
         ("3", json!({"X":0.0,"Y":0.0,"Z":23.8})),
@@ -200,8 +212,23 @@ fn both_blades_frame_and_cut_and_the_wrong_one_is_refused() {
             "{:?}",
             h.upload_status()
         );
-        assert_eq!(frame(&h), Some(FrameOutcome::BladeNotFitted));
         assert!(!trace()[sent..].contains("/v1/filetransfer/"));
+        // A frame keeps any blade up, so the module is enough, once it is
+        // locked and without a fault. The machine is not made to name it.
+        let asked = trace().matches("\"blade_asked\"").count();
+        assert_eq!(frame(&h), None);
+        for (code, lock, error, outcome) in [
+            (other, 0, 0, FrameOutcome::ModuleNotReady),
+            (other, 1, 7, FrameOutcome::ModuleNotReady),
+            (31, 1, 0, FrameOutcome::ModuleNotFitted),
+        ] {
+            operator(
+                port,
+                json!({"action":"head","value":{"driving":code,"drived":41,"drivingLock":lock,"drivingError":error}}),
+            );
+            assert_eq!(frame(&h), Some(outcome));
+        }
+        assert_eq!(trace().matches("\"blade_asked\"").count(), asked);
         head(port, module);
         // Without the baseplate the material would lie out of reach.
         let support = |drawer: bool| {
@@ -279,4 +306,102 @@ fn both_blades_frame_and_cut_and_the_wrong_one_is_refused() {
     assert!(prepare(&h).is_ok());
     assert!(bridge.stats().tls_connections >= 6);
     drop(peer);
+}
+
+/// Whatever keeps the blade from being named, the connection holds, says why,
+/// frames, and cuts nothing until the machine names the right blade.
+#[test]
+fn a_blade_that_is_not_read_is_not_an_empty_module_and_can_be_read_again() {
+    use lasercraft::{
+        device::PendingOperation,
+        identity::{BladeUnread, HeadModule},
+    };
+    let (_peer, port, out) = simulator("blade-unread");
+    operator(
+        port,
+        json!({"action":"calibration_point","type":"drivingCut","offset":"1","point":{"X":0.5,"Y":-0.2,"Z":0.0}}),
+    );
+    operator(
+        port,
+        json!({"action":"calibration_point","type":"drivingCut","offset":"3","point":{"X":0.0,"Y":0.0,"Z":23.8}}),
+    );
+    head(port, 24);
+    blade_read(port, json!("refuse"), 100);
+    let _bridge = unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = lasercraft::session::SessionOwner::new().unwrap();
+    let h = owner.client();
+    connect(&h);
+    idle(&h);
+    let known = || {
+        let connection = h.device_connection_snapshot();
+        assert_eq!(connection.state, ConnectionState::Connected);
+        (connection.module.unwrap(), connection.blade_unread)
+    };
+    let refused = BladeUnread::Refused { device_code: -1 };
+    assert_eq!(known(), (HeadModule::Carriage, Some(refused)));
+    edit(
+        &h,
+        "add_rectangle",
+        json!({"x":100.0,"y":100.0,"width":20.0,"height":20.0}),
+    );
+    edit(&h, "set_tool", json!({"tool":"rotary_blade"}));
+    assert_eq!(frame(&h), None);
+    assert_eq!(prepare(&h).err().unwrap().code, "blade_not_read");
+
+    let epoch = h.device_connection_snapshot().epoch;
+    for (answer, delay, unread) in [
+        (json!("nothing"), 100, BladeUnread::UnusableAnswer),
+        (json!("malformed"), 100, BladeUnread::UnusableAnswer),
+        (json!(0), 100, BladeUnread::UnknownTool { code: 0 }),
+        (json!(29), 100, BladeUnread::UnknownTool { code: 29 }),
+        // Later than it is waited for: what comes then belongs to nothing.
+        (json!("tool"), 10_500, BladeUnread::NoAnswer),
+        (json!("silent"), 100, BladeUnread::NoAnswer),
+    ] {
+        blade_read(port, answer.clone(), delay);
+        assert_eq!(h.read_blade_again(epoch).unwrap(), Err(unread), "{answer}");
+        assert_eq!(known(), (HeadModule::Carriage, Some(unread)));
+    }
+
+    // As the real machine does it. Nothing else runs meanwhile.
+    blade_read(port, json!("tool"), 3_700);
+    let (reader, started) = (h.clone(), std::time::Instant::now());
+    let reading = std::thread::spawn(move || reader.read_blade_again(epoch));
+    wait("the read", || {
+        h.device_connection_snapshot().pending_operation == Some(PendingOperation::Blade)
+    });
+    assert!(h.refresh_frame_position(epoch).is_err());
+    assert!(h.read_blade_again(epoch).is_err());
+    assert_eq!(
+        reading.join().unwrap().unwrap(),
+        Ok(HeadModule::RotaryBlade)
+    );
+    assert!(started.elapsed() >= std::time::Duration::from_millis(3_700));
+    assert_eq!(known(), (HeadModule::RotaryBlade, None));
+
+    // Named, so a cut is prepared. The machine is asked once more before it is
+    // sent, and an odd answer then stops it.
+    let send = || {
+        let id = prepare(&h).unwrap().candidate.candidate_id;
+        let meta = h.metadata();
+        h.begin_ordinary_process(&id, &meta.document_id, meta.revision, epoch)
+            .unwrap();
+    };
+    let transfers = || {
+        let trace = std::fs::read_to_string(out.join("trace.jsonl")).unwrap();
+        trace.matches("/v1/filetransfer/").count()
+    };
+    let before = transfers();
+    blade_read(port, json!("refuse"), 100);
+    send();
+    idle(&h);
+    let status = format!("{:?}", h.upload_status().unwrap());
+    assert!(status.contains("blade_not_read"), "{status}");
+    assert_eq!(transfers(), before);
+    blade_read(port, json!("tool"), 3_700);
+    send();
+    let processing = || edit(&h, "processing_status", json!({}))["state"].clone();
+    wait("sent", || processing() == "prepared");
+    // Not while a job waits for its button.
+    assert!(h.read_blade_again(epoch).is_err());
 }

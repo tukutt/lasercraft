@@ -1920,6 +1920,90 @@ fn the_machine_tab_lists_what_is_connected(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// A blade that the machine did not name is said so in the Machine tab, with
+/// the button that reads it again; only that button sends the question, and the
+/// blade then joins the list.
+#[gpui::test]
+fn the_blade_is_read_again_from_the_machine_tab(cx: &mut TestAppContext) {
+    use lasercraft::identity::HeadModule;
+    let (machine, port, output) = peer::simulator("ui-blade");
+    let head = json!({"driving":24,"drived":41,"drivingLock":1,"drivingError":0});
+    peer::operator(port, json!({"action":"head","value":head}));
+    let blade_read = |answer: &str| {
+        peer::operator(
+            port,
+            json!({"action":"blade_read","answer":answer,"delay_ms":200}),
+        );
+    };
+    blade_read("refuse");
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    let handle = owner.client();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    click(cx, "properties-tab-machine");
+    assert!(cx.debug_bounds("machine-blade").is_none());
+    peer::connect(&handle);
+    let module = |studio: &Studio| studio.handle.device().connection.module;
+    settle(cx, &view, "not named", |studio| {
+        module(studio) == Some(HeadModule::Carriage)
+    });
+    cx.run_until_parked();
+    bounds(cx, "blade-unread");
+
+    // The list of accessories goes on being read, and never asks for the blade.
+    let asked = || {
+        let trace = std::fs::read_to_string(output.join("trace.jsonl")).unwrap();
+        trace.matches("\"blade_asked\"").count()
+    };
+    let before = asked();
+    for _ in 0..2 {
+        view.update(cx, |studio, _| studio.accessories_read = None);
+        settle(cx, &view, "list read", |studio| {
+            studio.accessories_read.is_some()
+                && studio
+                    .handle
+                    .device()
+                    .connection
+                    .pending_operation
+                    .is_none()
+        });
+    }
+    let epoch = handle.device().connection.epoch;
+    handle.refresh_device_details_connected(epoch).unwrap();
+    settle(cx, &view, "details read", |studio| {
+        (studio.handle.device_details_status()).is_some_and(|read| read.result.is_some())
+    });
+    assert_eq!(asked(), before);
+
+    // A sheet for this blade may be framed, with a word about it.
+    draw_rectangle(cx, &view);
+    view.update(cx, |studio, _| {
+        let tool = json!({"tool":"rotary_blade","layer":1});
+        assert!(studio.handle.action("set_tool", tool, false).ok);
+        studio.refresh();
+        use lasercraft_ui_model::i18n::{Locale, tr, with_locale};
+        let note = studio.frame_blade_note().unwrap();
+        assert!(note.contains("has not said which blade"), "{note}");
+        assert!(with_locale(Locale::French, || tr(note)).contains("lame reste levée"));
+    });
+
+    blade_read("tool");
+    click(cx, "properties-tab-machine");
+    click(cx, "read-blade");
+    settle(cx, &view, "named", |studio| {
+        module(studio) == Some(HeadModule::RotaryBlade) && !studio.blade_pending
+    });
+    cx.run_until_parked();
+    assert_eq!(asked(), before + 1);
+    assert!(cx.debug_bounds("blade-unread").is_none());
+    assert!(cx.debug_bounds("blade-message").is_none());
+    view.read_with(cx, |studio, _| assert!(studio.frame_blade_note().is_none()));
+    drop(view);
+    drop(bridge);
+    drop(machine);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// The ink test from the Machine tab: only beside a connected inkjet module,
 /// with an empty sheet, and the same as the one of a print layer.
 #[gpui::test]
