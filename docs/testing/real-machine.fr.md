@@ -57,6 +57,7 @@ Fermer tout autre programme connecté à la machine. Rester à côté et ne pas 
 | B7 | **Marquer une zone** avec le viseur : la feuille de l'aperçu 3D prend cette taille. | ⬜ À essayer |  |
 | B8 | **Sur la machine** liste le module, la pompe à air et le tapis électrostatique, et suit quand on en débranche un. | ⬜ À essayer |  |
 | B9 | Sans module : l'application se connecte, dit **Aucun module détecté** et refuse tout mouvement. | ⬜ À essayer |  |
+| B10 | **Déplacer la tête** dans l'onglet **Machine** : vider le plateau, choisir 1 mm, puis appuyer une fois sur chaque flèche. La tête va dans le sens de la flèche, et le bouton du milieu la ramène à l'origine. Dans l'espace **Exécution**, les mêmes flèches sont dans le panneau **Exécution**. | ⬜ À essayer | [#223](https://github.com/tukutt/lasercraft/issues/223) |
 
 ## C. Sécurité
 

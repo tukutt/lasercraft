@@ -57,6 +57,7 @@ Close any other program connected to the machine. Stay beside it and keep hands 
 | B7 | **Mark area** with the pointer: the sheet in the 3D preview takes that size. | ⬜ To try |  |
 | B8 | **On the machine** lists the module, the air pump and the electrostatic mat, and follows when one is unplugged. | ⬜ To try |  |
 | B9 | With no module fitted: the app connects, says **No module detected** and refuses every move. | ⬜ To try |  |
+| B10 | **Move head** in the **Machine** tab: clear the bed, choose 1 mm, then press each arrow once. The head goes the way the arrow points, and the button in the middle homes it. In the **Run** workspace, the same arrows are in the **Run** panel. | ⬜ To try | [#223](https://github.com/tukutt/lasercraft/issues/223) |
 
 ## C. Safety
 
