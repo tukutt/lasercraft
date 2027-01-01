@@ -45,8 +45,8 @@ struct StepSequence {
     /// The step as it was before its job was sent.
     before: Option<(StepState, bool)>,
     stopped: Option<StepStop>,
-    /// Whether the electrostatic mat was in for the step last confirmed or
-    /// sent; `None` while nobody has said.
+    /// Whether the electrostatic mat is in, by the step last confirmed or sent
+    /// or by the machine's own word since; `None` while nobody has said.
     mat: Option<bool>,
     /// The material was lifted for the mat since its Distance was measured.
     lifted: bool,
@@ -354,9 +354,10 @@ impl StepSequence {
         }
     }
 
-    /// Whether any step is made on the electrostatic mat.
+    /// Whether the electrostatic mat matters to this sequence: a step is made
+    /// on it, or the machine reported one that has to come out.
     fn uses_mat(&self) -> bool {
-        self.list.iter().any(|step| step.electrostatic_mat)
+        self.mat == Some(true) || self.list.iter().any(|step| step.electrostatic_mat)
     }
 
     /// What the current step asks of the mat; nothing when it stays as it is.
@@ -829,10 +830,14 @@ impl SessionState {
         let run = (self.job.steps.runs.get_mut(&key))
             .and_then(Option::as_mut)
             .expect("attempt of a sequence");
-        // Refused for the mat, which is moved before the next try.
-        run.lifted |= upload
+        // Refused for the mat: the machine said that it is not as the step
+        // needs, so it is moved before the next try.
+        if upload
             .and_then(|upload| upload.error)
-            .is_some_and(|error| error.contains("electrostatic_mat"));
+            .is_some_and(|error| error.contains("electrostatic_mat"))
+        {
+            run.mat = Some(!run.list[run.current].electrostatic_mat);
+        }
         run.attempt = None;
         let before = run.before.take();
         let current = run.current;
@@ -1013,7 +1018,7 @@ impl SessionHandle {
         // Before the blade, which the machine moves to read.
         if uses_mat && self.read_mat(connection.epoch)? == Some(!step.on_mat()) {
             if let Some(run) = self.state().run_mut() {
-                run.lifted = true;
+                run.mat = Some(!step.on_mat());
             }
             return Err(if step.on_mat() {
                 ActionError::new("electrostatic_mat_not_fitted", MAT_MISSING_TEXT)

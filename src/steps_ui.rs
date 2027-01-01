@@ -479,7 +479,9 @@ impl Studio {
                         }
                     }))
                 }))
-                .child(tr(if steps.mat.is_some() {
+                .child(tr(if steps.mat.is_some() && number == 1 {
+                    "The material has to be lifted to move the mat. Check where it lies before you go on."
+                } else if steps.mat.is_some() {
                     "The material has to be lifted to move the mat. Put it back in exactly the same place, or this step will not line up with the ones before."
                 } else {
                     "Do not move the material."

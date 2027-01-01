@@ -452,6 +452,9 @@ fn the_machine_says_whether_the_electrostatic_mat_suits_each_step() {
     refused("electrostatic_mat_under_pen");
     assert_eq!(bench.at(), ("stopped".into(), 2));
     assert_eq!(bench.steps()["stopped"]["begun"], false);
+    // No step is on the mat, yet it has to come out before this one.
+    assert_eq!(bench.steps()["mat"], "take_out");
+    assert_eq!(bench.confirm(2), Err("electrostatic_mat_in_place".into()));
     mat(json!(false));
     bench.confirm(2).unwrap();
     bench.prepare_and_send();
