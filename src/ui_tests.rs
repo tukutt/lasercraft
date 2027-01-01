@@ -1401,7 +1401,7 @@ fn blade_settings_in_properties_reach_the_simulator_as_a_blade_task(cx: &mut Tes
     assert_eq!((end.pressure_g, end.speed_mm_s, end.passes), (105, 25., 2));
     click(cx, "electrostatic-mat");
     settle(cx, &view, "mat on", |studio| {
-        studio.document.electrostatic_mat
+        studio.document.layer_on_mat(1)
     });
     let description = process_on_simulator(cx, &view, &simulator, &output);
     assert!(
@@ -1860,9 +1860,9 @@ fn an_interrupted_homing_offers_home_with_the_inkjet_module(cx: &mut TestAppCont
     let _ = std::fs::remove_dir_all(output);
 }
 
-/// The Machine tab lists what is connected with an empty sheet, follows the mat
-/// without reconnecting, and says when the mat and the sheet of a blade
-/// disagree, without touching the switch.
+/// The Machine tab lists what is connected with an empty sheet and follows the
+/// mat without reconnecting. The Layer tab says when the mat and the selected
+/// layer disagree, without touching the switch.
 #[gpui::test]
 fn the_machine_tab_lists_what_is_connected(cx: &mut TestAppContext) {
     let (machine, port, output) = peer::simulator("ui-accessories");
@@ -1900,14 +1900,32 @@ fn the_machine_tab_lists_what_is_connected(cx: &mut TestAppContext) {
         let tool = json!({"tool":"fine_blade","layer":1});
         assert!(studio.handle.action("set_tool", tool, false).ok);
         studio.refresh();
-        assert!(studio.uses_blade());
     });
     bounds(cx, "mat-disagreement");
-    view.read_with(cx, |studio, _| assert!(!studio.document.electrostatic_mat));
+    bounds(cx, "mat-detected");
+    view.read_with(cx, |studio, _| assert!(!studio.document.layer_on_mat(1)));
+    // The pen has no such switch and is told to have the mat taken out.
+    let tool = |cx: &mut VisualTestContext, name: &str| {
+        view.update(cx, |studio, cx| {
+            let tool = json!({"tool":name,"layer":1});
+            assert!(studio.handle.action("set_tool", tool, false).ok);
+            studio.refresh();
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    tool(cx, "pen");
+    bounds(cx, "mat-disagreement");
+    assert!(cx.debug_bounds("electrostatic-mat").is_none());
+    tool(cx, "fine_blade");
+    bounds(cx, "electrostatic-mat");
+    // The answer is asked again while this tab shows a layer.
     plug(false);
     settle(cx, &view, "unplugged", |studio| mat(studio) == Some(false));
     cx.run_until_parked();
     assert!(cx.debug_bounds("mat-disagreement").is_none());
+    click(cx, "properties-tab-machine");
+    assert!(cx.debug_bounds("electrostatic-mat").is_none());
     action(&handle, "disconnect_device", json!({}));
     settle(cx, &view, "disconnected", |studio| {
         studio.handle.device().connection.state == ConnectionState::Disconnected
@@ -2487,6 +2505,91 @@ fn the_window_stops_between_steps_and_goes_on_only_with_the_right_tool(cx: &mut 
     let raw = std::fs::read(output.join("last-transfer.bin")).unwrap();
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
     assert!(archive.by_name("1-passive_knife_gcode.txt").is_ok());
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
+/// The same blade on two layers, the second on the electrostatic mat: the
+/// window stops, asks for the mat and for the material in the same place, and
+/// goes on only when the machine reports the mat.
+#[gpui::test]
+fn the_window_stops_for_the_mat_between_two_layers(cx: &mut TestAppContext) {
+    use lasercraft::session::{MatMove, StepsPhase};
+    let (simulator, owner, output) = connected_simulator(HarnessOptions {
+        studio_events: true,
+    });
+    simulator
+        .operator(json!({"action":"head","value":{"driving":3,"drived":43,"drivingLock":1,"drivingError":0}}))
+        .unwrap();
+    let handle = owner.client();
+    action(
+        &handle,
+        "set_preparation_distance",
+        json!({"value_mm":10.,"expected_preparation_revision":0}),
+    );
+    let mut ids = Vec::new();
+    for layer in [1, 2] {
+        let id = handle
+            .add_rectangle(20. + 40. * layer as f64, 20., 20., 20.)
+            .unwrap();
+        ids.push(id);
+        let targets = json!([{"kind":"shape","id":id}]);
+        action(
+            &handle,
+            "set_targets_layer",
+            json!({"targets":targets,"layer":layer}),
+        );
+        action(
+            &handle,
+            "set_tool",
+            json!({"tool":"fine_blade","layer":layer}),
+        );
+    }
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":ids[1]}],"change":"replace"}),
+    );
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    settle(cx, &view, "layer 2", |s| s.selection_layer() == Some(2));
+    click(cx, "electrostatic-mat");
+    settle(cx, &view, "on the mat, and two steps", |s| {
+        s.document.layer_on_mat(2)
+            && !s.document.layer_on_mat(1)
+            && (s.process_steps.as_ref()).is_some_and(|steps| steps.mat_changes == 1)
+    });
+    view.read_with(cx, |s, _| {
+        assert!(s.steps_line().unwrap().contains("electrostatic mat"));
+    });
+    process_on_simulator(cx, &view, &simulator, &output);
+    simulator.operator(json!({"action":"start"})).unwrap();
+    let phase = |s: &Studio| s.process_steps.as_ref().map(|steps| steps.phase);
+    settle(cx, &view, "working", |s| {
+        (s.processing_status.as_ref()).is_some_and(|status| status.state == "working")
+            && phase(s) == Some(StepsPhase::Running)
+    });
+    simulator
+        .operator(json!({"action":"advance","ms":3_600_000}))
+        .unwrap();
+    settle(cx, &view, "stopped for the mat", |s| {
+        phase(s) == Some(StepsPhase::ChangeTool)
+            && s.process_steps.as_ref().unwrap().mat == Some(MatMove::PutIn)
+    });
+    cx.run_until_parked();
+    let window = cx.update(|window, _| window.viewport_size());
+    assert!(bounds(cx, "process-step-mat").right() <= window.width);
+    click(cx, "process-step-confirm");
+    settle(cx, &view, "refused without the mat", |s| {
+        (s.step_message.as_ref()).is_some_and(|(code, _)| code == "electrostatic_mat_not_fitted")
+    });
+    simulator
+        .operator(json!({"action":"adsorption_mat","present":true}))
+        .unwrap();
+    click(cx, "process-step-confirm");
+    settle(cx, &view, "second job prepared", |s| {
+        s.scene == Scene::Process && s.upload.candidate.is_some()
+    });
     drop(view);
     drop(simulator);
     let _ = std::fs::remove_dir_all(output);

@@ -118,7 +118,12 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
                 "cutting_blade",
                 "inkjet",
             ];
-            ("set_tool", json!({"tool":d.one(&tools),"layer":layer(d)}))
+            let layer = layer(d);
+            if d.roll(3) == 0 {
+                let on = d.roll(3) != 0;
+                return ("set_tool", json!({"layer":layer,"electrostatic_mat":on}));
+            }
+            ("set_tool", json!({"tool":d.one(&tools),"layer":layer}))
         }
         39 | 40 => ("apply_user_recipe", json!({"id":1})),
         41 | 42 => ("update_user_recipe", material(d)),

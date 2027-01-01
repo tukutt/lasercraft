@@ -287,12 +287,7 @@ impl Document {
         }
         let list = found.and_then(|(list, _)| list);
         let (tool, on_mat) = tool.unwrap_or_default();
-        Ok((
-            list.cloned(),
-            tool,
-            on_mat,
-            output.unwrap_or(true),
-        ))
+        Ok((list.cloned(), tool, on_mat, output.unwrap_or(true)))
     }
 
     /// Objects that come with an operation of their own, such as a test's

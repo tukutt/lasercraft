@@ -1,4 +1,5 @@
-//! A design that needs a change of tool, done as one ordinary job for each
+//! A design that needs a change of tool, or the electrostatic mat put in or
+//! taken out, done as one ordinary job for each
 //! step. The person at the machine starts every job with its own button;
 //! nothing here starts one, and nothing waits inside a running program.
 use super::*;
@@ -44,6 +45,11 @@ struct StepSequence {
     /// The step as it was before its job was sent.
     before: Option<(StepState, bool)>,
     stopped: Option<StepStop>,
+    /// Whether the electrostatic mat was in for the step last confirmed or
+    /// sent; `None` while nobody has said.
+    mat: Option<bool>,
+    /// The material was lifted for the mat since its Distance was measured.
+    lifted: bool,
     /// The certificate pin of the machine that makes it.
     machine: Option<String>,
     /// It was begun before the project was opened.
@@ -91,7 +97,7 @@ pub enum StepsPhase {
     Ready,
     /// Its job is with the machine.
     Running,
-    /// Its tools must be confirmed first.
+    /// Its tools, and the electrostatic mat, must be confirmed first.
     ChangeTool,
     /// It was refused, cancelled or lost; confirming goes on with it.
     Stopped,
@@ -111,6 +117,9 @@ pub struct StepStatus {
     pub images: bool,
     /// The names of its layers, in the order they run.
     pub layers: Vec<String>,
+    /// The material lies on the electrostatic mat for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub electrostatic_mat: bool,
     pub state: StepState,
     /// The machine reported its end.
     pub done: bool,
@@ -123,6 +132,17 @@ impl StepStatus {
     }
 }
 
+/// What a person has to do about the electrostatic mat before a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MatMove {
+    PutIn,
+    TakeOut,
+    /// Nobody knows whether it is in now.
+    MustBeIn,
+    MustBeOut,
+}
+
 /// The steps of the active design, for every client.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ProcessSteps {
@@ -132,6 +152,12 @@ pub struct ProcessSteps {
     pub steps: Vec<StepStatus>,
     /// How many times the machine needs another tool, after the first step.
     pub changes: usize,
+    /// How many times the electrostatic mat is put in or taken out.
+    pub mat_changes: usize,
+    /// What to do about the mat before the current step, when it waits for a
+    /// person. The material has to be lifted for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mat: Option<MatMove>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped: Option<StepStop>,
     /// The steps were begun before the project was opened. Going on needs the
@@ -155,10 +181,13 @@ impl ProcessSteps {
 pub const STEPS_DESIGN_CHANGED_TEXT: &str = "The design changed after its first steps were made. Undo the change to go on, or start again from step 1 with new material.";
 pub const STEPS_CONFIRM_TEXT: &str =
     "Fit the tools for this step and confirm them before going on. Do not move the material.";
+const STEPS_CONFIRM_MAT_TEXT: &str = "Put the electrostatic mat in or take it out as this step needs, fit its tools, and confirm before going on. Put the material back in exactly the same place.";
+const MAT_IN_TEXT: &str = "The electrostatic mat is still in the machine. Take it out, put the material back in exactly the same place, then confirm again.";
+const MAT_MISSING_TEXT: &str = "The machine does not report the electrostatic mat. Put it in, put the material back in exactly the same place, then confirm again.";
 pub const STEPS_FINISHED_TEXT: &str =
     "Every step of this design is done. Choose a step to do it again.";
 
-const MATERIAL_TEXT: &str = "Check the material first: these steps were begun before the project was opened. If it has not moved, say so and confirm again. If it has, start again from step 1 with new material.";
+const MATERIAL_TEXT: &str = "Check the material first: these steps were begun before the project was opened. If it is in exactly the same place, say so and confirm again. If it is not, start again from step 1 with new material.";
 const OTHER_MACHINE_TEXT: &str = "The first steps were made on another machine. Connect that one to go on, or start again from step 1 with new material.";
 const NOT_STORED_TEXT: &str = "Lasercraft could not note that this step begins, so nothing was sent. Check the free disk space, then try again.";
 
@@ -173,6 +202,7 @@ fn status_of(design: &Document, steps: &[ToolStep], state: StepState) -> Vec<Ste
                 .flat_map(|run| &run.layers)
                 .map(|layer| design.layer_title(*layer))
                 .collect(),
+            electrostatic_mat: step.on_mat(),
             state,
             done: state == StepState::Done,
         })
@@ -243,6 +273,8 @@ impl StepSequence {
             attempt: None,
             before: None,
             stopped: None,
+            mat: None,
+            lifted: false,
             machine: None,
             recalled: false,
             unreadable: false,
@@ -320,6 +352,32 @@ impl StepSequence {
         if let Some(next) = (self.list.iter()).position(|step| !step.state.complete()) {
             self.go_to(next);
         }
+    }
+
+    /// Whether any step is made on the electrostatic mat.
+    fn uses_mat(&self) -> bool {
+        self.list.iter().any(|step| step.electrostatic_mat)
+    }
+
+    /// What the current step asks of the mat; nothing when it stays as it is.
+    fn mat_move(&self) -> Option<MatMove> {
+        let wanted = self.list[self.current].electrostatic_mat;
+        match (self.mat, wanted) {
+            _ if !self.uses_mat() => None,
+            (Some(now), _) if now == wanted => None,
+            (Some(_), true) => Some(MatMove::PutIn),
+            (Some(_), false) => Some(MatMove::TakeOut),
+            (None, true) => Some(MatMove::MustBeIn),
+            (None, false) => Some(MatMove::MustBeOut),
+        }
+    }
+
+    fn confirm_first(&self) -> ActionError {
+        let text = match self.mat_move() {
+            Some(_) => STEPS_CONFIRM_MAT_TEXT,
+            None => STEPS_CONFIRM_TEXT,
+        };
+        ActionError::new("tool_change_needed", text)
     }
 
     /// Whether every step is made from `design`.
@@ -633,7 +691,7 @@ impl SessionState {
         }
         let first = run.current == 0 && !run.touched();
         if !first && run.confirmed != Some(epoch) {
-            return Err(ActionError::new("tool_change_needed", STEPS_CONFIRM_TEXT));
+            return Err(run.confirm_first());
         }
         Ok(Some(run.steps[run.current].runs.clone()))
     }
@@ -653,7 +711,8 @@ impl SessionState {
         if self.document.controller.document().tool_steps().len() < 2 {
             return Ok(());
         }
-        let current = self.sequence().is_some_and(|run| {
+        let run = self.sequence();
+        let current = run.is_some_and(|run| {
             run.attempt.is_none()
                 && run.candidate.as_deref() == Some(candidate)
                 && run.confirmed.is_none_or(|confirmed| confirmed == epoch)
@@ -661,7 +720,10 @@ impl SessionState {
         if current {
             Ok(())
         } else {
-            Err(ActionError::new("tool_change_needed", STEPS_CONFIRM_TEXT))
+            Err(run.map_or_else(
+                || ActionError::new("tool_change_needed", STEPS_CONFIRM_TEXT),
+                StepSequence::confirm_first,
+            ))
         }
     }
 
@@ -704,6 +766,7 @@ impl SessionState {
             run.stopped = None;
             run.recalled = false;
             run.unreadable = false;
+            run.mat = Some(run.list[run.current].electrostatic_mat);
         }
     }
 
@@ -766,6 +829,10 @@ impl SessionState {
         let run = (self.job.steps.runs.get_mut(&key))
             .and_then(Option::as_mut)
             .expect("attempt of a sequence");
+        // Refused for the mat, which is moved before the next try.
+        run.lifted |= upload
+            .and_then(|upload| upload.error)
+            .is_some_and(|error| error.contains("electrostatic_mat"));
         run.attempt = None;
         let before = run.before.take();
         let current = run.current;
@@ -794,6 +861,11 @@ impl SessionState {
                 .filter(|step| !step.fit.is_empty())
                 .count()
         };
+        let mat_changes = |list: &[StepStatus]| {
+            (list.windows(2))
+                .filter(|pair| pair[0].electrostatic_mat != pair[1].electrostatic_mat)
+                .count()
+        };
         let same = self.sequence();
         let touched = (self.run()).filter(|run| run.attempt.is_some() || run.touched());
         let Some(run) = same.or(touched) else {
@@ -804,6 +876,8 @@ impl SessionState {
                 phase: StepsPhase::Ready,
                 current: 1,
                 changes: changes(&steps),
+                mat_changes: mat_changes(&steps),
+                mat: None,
                 steps,
                 stopped: None,
                 recalled: false,
@@ -831,6 +905,10 @@ impl SessionState {
             current: run.current + 1,
             steps: run.list.clone(),
             changes: changes(&run.list),
+            mat_changes: mat_changes(&run.list),
+            mat: matches!(phase, StepsPhase::ChangeTool | StepsPhase::Stopped)
+                .then(|| run.mat_move())
+                .flatten(),
             stopped: run.stopped.clone(),
             recalled: run.recalled,
             unreadable: run.unreadable,
@@ -871,6 +949,8 @@ impl SessionHandle {
     /// The person at the machine says the tools for `number` are fitted. The
     /// machine is read again now, and only a head that holds them, locked and
     /// without a fault, lets the step be prepared. Nothing is started.
+    /// A design with the electrostatic mat in some steps needs it in or out as
+    /// this step says; a machine that can't tell leaves it to the person.
     /// `material_unmoved` is their word for steps begun before the project was
     /// opened: nobody was asked in between to leave the material alone.
     pub fn confirm_process_step(
@@ -880,7 +960,7 @@ impl SessionHandle {
         number: usize,
         material_unmoved: bool,
     ) -> Result<ProcessSteps, ActionError> {
-        let (step, recalled, machine) = {
+        let (step, recalled, machine, uses_mat) = {
             let mut state = self.state();
             Self::check_upload_source(&state, document_id, revision)?;
             state.settle_steps(&self.device);
@@ -905,6 +985,7 @@ impl SessionHandle {
                         step,
                         steps.recalled,
                         steps.machine.clone().filter(|_| steps.begun()),
+                        steps.uses_mat(),
                     )
                 })
                 .ok_or_else(|| ActionError::new("stale_step", "This is not the step to do now"))?
@@ -929,6 +1010,17 @@ impl SessionHandle {
             ));
         }
         let head = self.read_fitted_tools(connection.epoch)?;
+        // Before the blade, which the machine moves to read.
+        if uses_mat && self.read_mat(connection.epoch)? == Some(!step.on_mat()) {
+            if let Some(run) = self.state().run_mut() {
+                run.lifted = true;
+            }
+            return Err(if step.on_mat() {
+                ActionError::new("electrostatic_mat_not_fitted", MAT_MISSING_TEXT)
+            } else {
+                ActionError::new("electrostatic_mat_in_place", MAT_IN_TEXT)
+            });
+        }
         let ask_blade = step.main_tool().in_carriage()
             && head.head_module.map(HeadModule::from_code) == Some(HeadModule::Carriage)
             && (head.head_locked, head.head_error) == (Some(true), Some(0));
@@ -954,17 +1046,22 @@ impl SessionHandle {
                 "This is not the step to do now",
             ));
         }
+        let measured = |tool: &Tool| matches!(tool, Tool::Laser | Tool::Inkjet);
         // A laser taken out and put back does not sit where it was measured.
-        if number > 1
-            && step
-                .fit
-                .iter()
-                .any(|tool| matches!(tool, Tool::Laser | Tool::Inkjet))
-        {
-            state.forget_measured_distance();
-        }
+        let mut forget = number > 1 && step.fit.iter().any(measured);
         if let Some(run) = state.run_mut() {
             run.confirmed = Some(connection.epoch);
+            if uses_mat {
+                // Neither does the material, once it was lifted for the mat. It
+                // is measured for the next step whose height depends on it.
+                run.lifted |= run.mat.replace(step.on_mat()) != Some(step.on_mat());
+                if step.runs.iter().any(|run| measured(&run.tool)) {
+                    forget |= std::mem::take(&mut run.lifted);
+                }
+            }
+        }
+        if forget {
+            state.forget_measured_distance();
         }
         state
             .steps_status()
@@ -1032,6 +1129,10 @@ impl SessionHandle {
         }
         state.job.upload_candidate = None;
         if start_over || changed || (status.phase == StepsPhase::Finished && number == 1) {
+            // The new piece may lie with the mat in or out.
+            if state.run().is_some_and(StepSequence::uses_mat) {
+                state.forget_measured_distance();
+            }
             let key = state.run_key();
             state.job.steps.runs.insert(key, None);
         } else if let Some(run) = state.run_mut() {
@@ -1046,6 +1147,42 @@ impl SessionHandle {
         state.store_steps();
         state.settle_tool_distance();
         state.steps_status().ok_or_else(stale)
+    }
+
+    /// A fresh answer to whether the electrostatic mat is in; `None` when the
+    /// machine can't say.
+    fn read_mat(&self, epoch: u64) -> Result<Option<bool>, ActionError> {
+        let failed = || {
+            ActionError::new(
+                "mat_read_failed",
+                "The machine did not answer about the electrostatic mat. Check the connection, then confirm again.",
+            )
+        };
+        let deadline = Instant::now() + Duration::from_secs(12);
+        loop {
+            match self.device.begin_accessories_read(epoch) {
+                Ok(()) => break,
+                Err(DeviceError::Busy) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return Err(failed()),
+            }
+        }
+        loop {
+            let device = self.device();
+            let connection = &device.connection;
+            if connection.epoch != epoch || connection.state != ConnectionState::Connected {
+                return Err(failed());
+            }
+            if connection.pending_operation != Some(crate::device::PendingOperation::Accessories) {
+                let list = device.accessories.as_ref().ok_or_else(failed)?;
+                return Ok(list.electrostatic_mat);
+            }
+            if Instant::now() >= deadline {
+                return Err(failed());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// A fresh read of what is on the head.
@@ -1421,6 +1558,8 @@ mod tests {
         for private in [path.to_str().unwrap(), "box.lcraft"] {
             assert!(!text.contains(private), "{text}");
         }
+        // Without the mat, a record is what earlier versions wrote.
+        assert!(!text.contains("electrostatic_mat"), "{text}");
         // Another version's record, a tool this one does not know, and a
         // finish that does not agree with itself.
         for (from, to) in [
@@ -1467,6 +1606,44 @@ mod tests {
         drop(state);
         assert_eq!(states(&handle), [ToDo; 3]);
         assert!(handle.process_steps().unwrap().not_stored);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Which steps lie on the mat comes back with the project; where the mat is
+    /// by then does not.
+    #[test]
+    fn the_mat_of_each_step_is_remembered() {
+        let folder = folder();
+        let path = folder.join("box.lcraft");
+        let (owner, handle) = start(&folder);
+        draw(&handle);
+        let on_mat = json!({"layer":3,"electrostatic_mat":true});
+        act(&handle, "set_tool", on_mat);
+        act(&handle, "save_file", json!({"path":path}));
+        begin(&handle);
+        finish(&handle);
+        // The pen's step leaves the mat out, as the first one did.
+        assert_eq!(handle.process_steps().unwrap().mat, None);
+        begin(&handle);
+        finish(&handle);
+        let steps = handle.process_steps().unwrap();
+        assert_eq!((steps.mat, steps.mat_changes), (Some(MatMove::PutIn), 1));
+        drop(owner);
+
+        let (owner, handle) = start(&folder);
+        open(&handle, &path);
+        let steps = handle.process_steps().unwrap();
+        assert!(steps.recalled && steps.step().electrostatic_mat);
+        assert_eq!(steps.mat, Some(MatMove::MustBeIn));
+        // Without its mat it is another design.
+        let off = json!({"layer":3,"electrostatic_mat":false});
+        act(&handle, "set_tool", off);
+        let steps = handle.process_steps().unwrap();
+        assert_eq!(steps.phase, StepsPhase::DesignChanged);
+        act(&handle, "undo", json!({}));
+        let steps = choose(&handle, json!({"step":1,"repeat":true})).unwrap();
+        assert_eq!(steps.mat, Some(MatMove::MustBeOut));
+        drop(owner);
         fs::remove_dir_all(folder).unwrap();
     }
 

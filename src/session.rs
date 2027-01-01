@@ -209,7 +209,7 @@ mod ui_bridge;
 pub use ink::{CAP_OFF_TEXT, CLEAR_BED_TEXT, CapStatus};
 pub use sheets::{SheetNavigationSnapshot, SheetOverviewSnapshot};
 pub use steps::{
-    ProcessSteps, STEPS_DESIGN_CHANGED_TEXT, StepState, StepStatus, StepStop, StepsPhase,
+    MatMove, ProcessSteps, STEPS_DESIGN_CHANGED_TEXT, StepState, StepStatus, StepStop, StepsPhase,
 };
 pub use ui_bridge::UiRequest;
 mod recovery;

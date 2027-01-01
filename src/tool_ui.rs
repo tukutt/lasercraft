@@ -12,10 +12,6 @@ impl Studio {
         self.document.common_tool(&ids)
     }
 
-    pub(super) fn uses_blade(&self) -> bool {
-        (self.document.tool_runs().iter()).any(|run| run.tool.is_blade())
-    }
-
     /// The tool of the job, or of its current step, that the multi-function
     /// module holds.
     pub(super) fn step_carriage_tool(&self) -> Option<SheetTool> {
@@ -30,10 +26,10 @@ impl Studio {
         self.step_carriage_tool().is_none()
     }
 
-    pub(super) fn set_electrostatic_mat(&mut self, on: bool) {
+    pub(super) fn set_electrostatic_mat(&mut self, layer: u8, on: bool) {
         self.submit_tool(cmd::SetToolArgs {
             tool: None,
-            layer: None,
+            layer: Some(layer),
             electrostatic_mat: Some(on),
         });
     }
