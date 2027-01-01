@@ -8681,10 +8681,12 @@ fn invalid_settings_draft_never_blocks_choosing_other_objects() {
         studio.processing_draft = Some(processing_draft(&studio));
         studio.replace_processing_value(0, "150");
         match select {
-            0 => studio.select_object_row(
-                SelectionTarget::Shape { id: 2 },
-                super::Modifiers::default(),
-            ),
+            0 => {
+                let row = (studio.object_rows().iter().map(|row| row.key))
+                    .find(|key| key.target() == Some(SelectionTarget::Shape { id: 2 }))
+                    .unwrap();
+                studio.select_object_row(row, super::Modifiers::default())
+            }
             1 => studio.select_objects(vec![
                 SelectionTarget::Shape { id: 9 },
                 SelectionTarget::Shape { id: 2 },

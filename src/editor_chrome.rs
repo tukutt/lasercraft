@@ -55,10 +55,21 @@ pub enum Icon {
     Grip,
     PopOut,
     MoveHead,
+    Eye,
+    EyeOff,
 }
 
 /// A consistent 20-unit line icon. Paths are independently authored here.
 pub fn icon(kind: Icon, color: u32) -> impl IntoElement {
+    scaled_icon(kind, color, 1.)
+}
+
+/// The same at the size of a line of the Objects panel.
+pub fn small_icon(kind: Icon, color: u32) -> impl IntoElement {
+    scaled_icon(kind, color, 0.7)
+}
+
+fn scaled_icon(kind: Icon, color: u32, scale: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -157,6 +168,43 @@ pub fn icon(kind: Icon, color: u32) -> impl IntoElement {
                     &[(3.5, 10.), (10., 4.), (16.5, 10.)],
                     &[(5.5, 8.5), (5.5, 16.), (14.5, 16.), (14.5, 8.5)],
                     &[(8.5, 16.), (8.5, 12.), (11.5, 12.), (11.5, 16.)],
+                ],
+                Icon::Eye => &[
+                    &[
+                        (1.5, 10.),
+                        (4.5, 6.5),
+                        (8., 4.8),
+                        (12., 4.8),
+                        (15.5, 6.5),
+                        (18.5, 10.),
+                        (15.5, 13.5),
+                        (12., 15.2),
+                        (8., 15.2),
+                        (4.5, 13.5),
+                        (1.5, 10.),
+                    ],
+                    &[
+                        (10., 7.5),
+                        (12.2, 8.6),
+                        (12.2, 11.4),
+                        (10., 12.5),
+                        (7.8, 11.4),
+                        (7.8, 8.6),
+                        (10., 7.5),
+                    ],
+                ],
+                Icon::EyeOff => &[
+                    &[
+                        (1.5, 8.),
+                        (4.5, 11.),
+                        (8., 12.5),
+                        (12., 12.5),
+                        (15.5, 11.),
+                        (18.5, 8.),
+                    ],
+                    &[(4.8, 11.2), (3., 14.)],
+                    &[(10., 12.7), (10., 16.)],
+                    &[(15.2, 11.2), (17., 14.)],
                 ],
                 Icon::MoveHead => &[
                     &[(10., 3.), (10., 17.)],
@@ -402,10 +450,13 @@ pub fn icon(kind: Icon, color: u32) -> impl IntoElement {
                     &[(8., 13.), (8., 17.)],
                 ],
             };
-            let mut path = PathBuilder::stroke(px(1.55));
+            let mut path = PathBuilder::stroke(px(1.55 * scale.max(0.8)));
             for line in lines {
                 for (index, &(x, y)) in line.iter().enumerate() {
-                    let position = point(bounds.origin.x + px(x), bounds.origin.y + px(y));
+                    let position = point(
+                        bounds.origin.x + px(x * scale),
+                        bounds.origin.y + px(y * scale),
+                    );
                     if index == 0 {
                         path.move_to(position);
                     } else {
@@ -418,8 +469,8 @@ pub fn icon(kind: Icon, color: u32) -> impl IntoElement {
             }
         },
     )
-    .w(px(20.))
-    .h(px(20.))
+    .w(px(20. * scale))
+    .h(px(20. * scale))
     .flex_shrink_0()
 }
 

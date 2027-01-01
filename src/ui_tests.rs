@@ -240,7 +240,7 @@ fn toolbars_dock_at_the_top_float_and_move_by_their_grips(cx: &mut TestAppContex
         "{toolbar:?} {bed_floating:?}"
     );
     assert!(toolbar.top() >= bounds(cx, "canvas-area").top());
-    click(cx, "objects-subset-all");
+    cx.simulate_keystrokes("secondary-a");
     settle(cx, &view, "all selected", |studio| {
         studio.selection.observed.targets.len() == 1
     });
@@ -11835,73 +11835,253 @@ fn the_cut_list_reorders_switches_output_and_edits_a_layer(cx: &mut TestAppConte
     });
 }
 
+/// The case of a person with a laser cut and two blade cuts: both are named
+/// Cut, and each has its own place to click.
 #[gpui::test]
-fn object_filter_tabs_show_rows_and_ctrl_a_selects_what_is_shown(cx: &mut TestAppContext) {
-    use crate::objects_ui;
-    use lasercraft::{composition::SelectionTarget, material_context::VectorOperation};
+fn two_tools_that_cut_are_apart_in_the_tree_and_each_can_be_selected(cx: &mut TestAppContext) {
+    use lasercraft::composition::SelectionTarget as T;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let ids: Vec<u64> = (0..4)
+        .map(|i| {
+            handle
+                .add_rectangle(20. + 50. * i as f64, 30., 40., 20.)
+                .unwrap()
+        })
+        .collect();
+    let shape = |i: usize| T::Shape { id: ids[i] };
+    let on_layer = |ids: &[T], layer: u8| {
+        action(
+            &handle,
+            "set_targets_layer",
+            json!({"targets": ids, "layer": layer}),
+        )
+    };
+    on_layer(&[shape(1)], 2);
+    on_layer(&[shape(2), shape(3)], 4);
+    action(
+        &handle,
+        "set_layer",
+        json!({"layer": 2, "operation": "cut"}),
+    );
+    action(
+        &handle,
+        "set_tool",
+        json!({"tool": "fine_blade", "layer": 4}),
+    );
+    settle(cx, &view, "laser cut and blade cut", |studio| {
+        studio.document.cut_list().len() == 3 && studio.document.layer_tool(4).is_blade()
+    });
+    let selected = |cx: &mut VisualTestContext, what: &str, wanted: &[T]| {
+        settle(cx, &view, what, |studio| {
+            let targets = &studio.selection.observed.targets;
+            targets.len() == wanted.len() && wanted.iter().all(|t| targets.contains(t))
+        });
+    };
+    // The letter of the blade's Cut takes the blade's objects and no others,
+    // and then the laser's takes its own.
+    click(cx, "object-work-layer-4-Cut");
+    selected(cx, "both blade cuts", &[shape(2), shape(3)]);
+    click(cx, "object-work-layer-2-Cut");
+    selected(cx, "the laser cut", &[shape(1)]);
+    click(cx, "layer-row-4");
+    selected(cx, "the blade's layer", &[shape(2), shape(3)]);
+    for i in 0..4 {
+        click(cx, &format!("object-name-{:?}", shape(i)));
+        selected(cx, "one object", &[shape(i)]);
+    }
+    assert!(cx.debug_bounds("object-name-layer-4-Cut").is_none());
+}
+
+/// Folding only tidies the list; the eye hides on the canvas and keeps the
+/// objects out of the job, in one undo step.
+#[gpui::test]
+fn a_layer_folds_in_the_list_and_hides_on_the_canvas_with_two_controls(cx: &mut TestAppContext) {
+    use lasercraft::composition::SelectionTarget as T;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let ids: Vec<u64> = (0..3)
+        .map(|i| {
+            handle
+                .add_rectangle(20. + 50. * i as f64, 30., 40., 20.)
+                .unwrap()
+        })
+        .collect();
+    let shape = |i: usize| T::Shape { id: ids[i] };
+    action(
+        &handle,
+        "set_targets_layer",
+        json!({"targets": [shape(1), shape(2)], "layer": 2}),
+    );
+    settle(cx, &view, "two layers", |studio| {
+        studio.document.cut_list().len() == 2
+    });
+    let name = |i: usize| format!("object-name-{:?}", shape(i));
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let going_out = |studio: &Studio| {
+        studio
+            .document
+            .output_shapes(lasercraft::output::OutputScope::PRIMARY)
+            .count()
+    };
+    let revision = handle.metadata().revision;
+    click(cx, "object-expand-layer-2");
+    assert!(cx.debug_bounds(leak(name(1))).is_none());
+    assert!(cx.debug_bounds(leak(name(0))).is_some());
+    assert_eq!(handle.metadata().revision, revision, "only the list folds");
+    assert_eq!(view.read_with(cx, |studio, _| going_out(studio)), 3);
+
+    // Picked on the canvas, an object opens its layer.
+    let at = bed_point(cx, &view, (90., 40.));
+    cx.simulate_click(at, Modifiers::none());
+    settle(cx, &view, "picked on the canvas", |studio| {
+        studio.selection.observed.targets == [shape(1)]
+    });
+    view.update(cx, |_, cx| cx.notify());
+    bounds(cx, &name(1));
+
+    click(cx, "object-visible-layer-2");
+    settle(cx, &view, "layer hidden", |studio| {
+        studio.document.is_hidden(ids[1]) && studio.document.is_hidden(ids[2])
+    });
+    assert_eq!(handle.metadata().revision, revision + 1);
+    assert_eq!(view.read_with(cx, |studio, _| going_out(studio)), 1);
+    bounds(cx, "layer-hidden-2");
+    assert!(cx.debug_bounds("layer-hidden-1").is_none());
+    bounds(cx, &name(1));
+    cx.simulate_keystrokes("secondary-z");
+    settle(cx, &view, "one undo shows both", |studio| {
+        !studio.document.is_hidden(ids[1]) && !studio.document.is_hidden(ids[2])
+    });
+    // One hidden object is counted on its layer, and the eye hides the rest.
+    click(cx, &format!("object-visible-{:?}", shape(2)));
+    settle(cx, &view, "one hidden", |studio| {
+        studio.document.is_hidden(ids[2]) && !studio.document.is_hidden(ids[1])
+    });
+    bounds(cx, "layer-hidden-2");
+    click(cx, "object-visible-layer-2");
+    settle(cx, &view, "all hidden", |studio| {
+        studio.document.is_hidden(ids[1])
+    });
+    click(cx, "object-visible-layer-2");
+    settle(cx, &view, "all shown", |studio| {
+        studio.document.hidden_shape_ids.is_empty()
+    });
+}
+
+/// A group on two layers is under both; its switches there change only what
+/// is listed, a click takes the group, and moving down passes what is shown.
+#[gpui::test]
+fn a_group_on_two_layers_is_listed_under_each(cx: &mut TestAppContext) {
+    use lasercraft::composition::SelectionTarget as T;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let ids: Vec<u64> = (0..3)
+        .map(|i| {
+            handle
+                .add_rectangle(20. + 50. * i as f64, 30., 40., 20.)
+                .unwrap()
+        })
+        .collect();
+    let shape = |i: usize| T::Shape { id: ids[i] };
+    action(
+        &handle,
+        "set_targets_layer",
+        json!({"targets": [shape(1)], "layer": 2}),
+    );
+    action(
+        &handle,
+        "group_targets",
+        json!({"targets": [shape(0), shape(1)]}),
+    );
+    settle(cx, &view, "grouped", |studio| {
+        studio.document.groups.len() == 1 && studio.document.cut_list().len() == 2
+    });
+    let group = T::Group {
+        id: view.read_with(cx, |studio, _| studio.document.groups[0].id),
+    };
+    let listed = view.read_with(cx, |studio, _| {
+        (studio.object_rows().iter())
+            .filter(|row| row.key.target() == Some(group))
+            .map(|row| row.leaves.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(listed, [vec![ids[0]], vec![ids[1]]]);
+    // The first listing has the group's plain name: layer 1's.
+    click(cx, &format!("object-visible-{group:?}"));
+    settle(cx, &view, "the member on layer 1 is hidden", |studio| {
+        studio.document.is_hidden(ids[0]) && !studio.document.is_hidden(ids[1])
+    });
+    bounds(cx, &format!("object-elsewhere-{group:?}"));
+    click(cx, &format!("object-name-{:?}", shape(2)));
+    settle(cx, &view, "the loose object", |studio| {
+        studio.selection.observed.targets == [shape(2)]
+    });
+    click(cx, &format!("object-name-{group:?}"));
+    settle(cx, &view, "the whole group", |studio| {
+        studio.selection.observed.targets == [group]
+    });
+}
+
+/// Ctrl+A takes the whole design, a range what is listed between two rows,
+/// and an action row the objects it lists.
+#[gpui::test]
+fn the_tree_groups_by_action_and_ranges_follow_what_is_shown(cx: &mut TestAppContext) {
+    use lasercraft::composition::SelectionTarget as T;
     let (view, cx) = open(cx, Studio::new());
     let handle = view.read_with(cx, |studio, _| studio.handle.clone());
     let ids = [0; 3].map(|_| handle.add_rectangle(20., 30., 40., 20.).unwrap());
+    let shape = |i: usize| T::Shape { id: ids[i] };
+    // One action: no level for it.
+    settle(cx, &view, "three objects", |studio| {
+        studio.document.shapes.len() == 3
+    });
+    assert!(cx.debug_bounds("object-name-layer-1-Score").is_none());
     action(
         &handle,
         "set_processing_mode",
         json!({"id": ids[1], "mode": "cut"}),
     );
     settle(cx, &view, "one cut", |studio| {
-        objects_ui::subset(
-            &studio.document,
-            Some(objects_ui::Work::laser(VectorOperation::Cut)),
-        )
-        .len()
-            == 1
+        (studio.object_rows().iter())
+            .filter_map(|row| row.key.target())
+            .eq([shape(0), shape(2), shape(1)])
     });
-    click(cx, "objects-subset-Cut");
-    view.read_with(cx, |studio, _| {
-        // A filter, not a selection.
-        assert!(studio.selection.observed.targets.is_empty());
-        let rows: Vec<_> = studio.object_rows().iter().map(|r| r.target).collect();
-        assert_eq!(rows, [SelectionTarget::Shape { id: ids[1] }]);
-    });
+    let selected = |cx: &mut VisualTestContext, what: &str, wanted: &[T]| {
+        settle(cx, &view, what, |studio| {
+            let targets = &studio.selection.observed.targets;
+            targets.len() == wanted.len() && wanted.iter().all(|t| targets.contains(t))
+        });
+    };
+    click(cx, "object-name-layer-1-Cut");
+    selected(cx, "the cut", &[shape(1)]);
+    click(cx, &format!("object-name-{:?}", shape(0)));
+    selected(cx, "the first", &[shape(0)]);
+    let at = center(cx, &format!("object-name-{:?}", shape(2)));
+    cx.simulate_click(at, Modifiers::shift());
+    selected(cx, "a range without the cut", &[shape(0), shape(2)]);
+    let at = center(cx, "object-name-layer-1-Cut");
+    cx.simulate_click(at, Modifiers::control());
+    selected(cx, "Ctrl adds the action", &[shape(0), shape(1), shape(2)]);
+    view.update(cx, |studio, _| studio.clear_canvas_selection());
+    selected(cx, "none", &[]);
     view.update(cx, |studio, _| {
         studio.composition_action(super::CompositionAction::SelectAll)
     });
-    settle(cx, &view, "select shown", |studio| {
-        studio.selection.observed.targets == [SelectionTarget::Shape { id: ids[1] }]
+    selected(cx, "all", &[shape(0), shape(1), shape(2)]);
+    // Arrows fold, unfold and walk; a layer reached keeps the selection.
+    click(cx, &format!("object-name-{:?}", shape(1)));
+    selected(cx, "the cut again", &[shape(1)]);
+    press(cx, "left");
+    press(cx, "left");
+    view.read_with(cx, |studio, _| {
+        let rows = studio.object_rows();
+        assert!(rows.iter().all(|row| row.key.target() != Some(shape(1))));
+        assert_eq!(studio.selection.observed.targets, [shape(1)]);
     });
-    // Shift-click range stays inside the filter: Score, Cut, Score filtered
-    // to Score selects only the two Score rows.
-    // Draw the selection's toolbar, which may wrap the top strip onto a
-    // second row, before finding the next button.
-    view.update(cx, |_, cx| cx.notify());
-    cx.run_until_parked();
-    click(cx, "objects-subset-Score");
-    let rows = view.read_with(cx, |studio, _| {
-        studio
-            .object_rows()
-            .iter()
-            .map(|r| r.target)
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(rows.len(), 2);
-    view.update(cx, |studio, _| {
-        studio.select_object_row(rows[0], Modifiers::none());
-    });
-    settle(cx, &view, "first", |studio| {
-        studio.selection.observed.targets == [rows[0]]
-    });
-    view.update(cx, |studio, _| {
-        studio.select_object_row(rows[1], Modifiers::shift());
-    });
-    settle(cx, &view, "range", |studio| {
-        studio.selection.observed.targets.len() == 2
-            && !studio
-                .selection
-                .observed
-                .targets
-                .contains(&SelectionTarget::Shape { id: ids[1] })
-    });
-    click(cx, "objects-subset-all");
-    view.read_with(cx, |studio, _| assert_eq!(studio.object_rows().len(), 3));
+    press(cx, "right");
+    press(cx, "down");
+    selected(cx, "walked back", &[shape(1)]);
 }
 
 #[gpui::test]
@@ -14256,9 +14436,7 @@ fn quick_open_finds_objects_layers_and_actions_by_prefix(cx: &mut TestAppContext
     let (view, cx) = open(cx, Studio::new_with_fixture(false));
     draw_rectangle(cx, &view);
     let title = view.read_with(cx, |s, _| {
-        crate::objects_ui::rows(&s.document, &Default::default())[0]
-            .title
-            .clone()
+        crate::objects_ui::rows(&s.document)[0].title.clone()
     });
     let items = |cx: &mut VisualTestContext| view.read_with(cx, |s, _| s.palette_items());
 

@@ -18,3 +18,4 @@ pub mod properties;
 pub mod simulator;
 pub mod solid_view;
 pub mod text;
+pub mod tree;
