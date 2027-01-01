@@ -119,7 +119,11 @@ always a step of its own, since the module takes the laser's place.
 
 First real run, on 29 December 2026 with the baseplate: an ink test ran to its end. The
 position read over the papers was X 317.96 and Y 218.18, and the machine acknowledged
-every step. Whether all three colours came out is not confirmed. No print has run yet.
+every step. No print has run yet.
+
+On 1 January 2027 the ink test left no ink on the paper, and neither did another
+program's, while the same cartridge leaves three colours on a damp towel. The cause is
+not known. So the moves of the test are confirmed, and ink from the head is not.
 
 ## To read on the machine
 
