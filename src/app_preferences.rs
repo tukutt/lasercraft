@@ -766,7 +766,7 @@ impl Preferences {
         if (next.panel_layout.hidden.iter()).any(|panel| next.workspace.keeps(*panel)) {
             return Err(ActionError::new(
                 "invalid_arguments",
-                "Properties stays open in the Design workspace",
+                "This panel stays open in the Design workspace",
             ));
         }
         self.store(next)

@@ -192,7 +192,9 @@ actions! {
     Dimensions "view.dimensions" [] "Sizes on the drawing" View Editor [],
     DisplayUnits "view.units" [] "Switch mm / inches" View Editor [],
     ObjectsPanel "view.objects_panel" [] "Objects panel" View Editor ["ctrl-b"],
-    PropertiesPanel "view.properties_panel" [] "Properties panel" View Editor ["ctrl-alt-b"],
+    ObjectPanel "view.object_panel" [] "Object panel" View Editor ["ctrl-alt-b"],
+    LayerPanel "view.layer_panel" [] "Layer panel" View Editor [],
+    MachinePanel "view.machine_panel" [] "Machine panel" View Editor [],
     HistoryPanel "view.history_panel" [] "History panel" View Editor [],
     RunOrderPanel "view.run_order_panel" ["run_order"] "Run order" View Editor [],
     RunPanel "view.run_panel" [] "Run panel" View Editor [],
@@ -435,6 +437,9 @@ pub struct Keymap {
 /// others still load.
 const RETIRED: [&str; 2] = ["view.dock_selection_toolbar", "view.geometry_in_toolbar"];
 
+/// An action that has another name now, old first.
+const RENAMED: (&str, &str) = ("view.properties_panel", "view.object_panel");
+
 /// Saved shortcuts, without those of retired actions.
 pub fn known_overrides<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Overrides, D::Error> {
     use serde::de::{Error, IntoDeserializer, value::StrDeserializer};
@@ -442,7 +447,8 @@ pub fn known_overrides<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Over
     (saved.into_iter())
         .filter(|(id, _)| !RETIRED.contains(&id.as_str()))
         .map(|(id, keys)| {
-            let id: StrDeserializer<'_, serde::de::value::Error> = id.as_str().into_deserializer();
+            let id = if id == RENAMED.0 { RENAMED.1 } else { &id };
+            let id: StrDeserializer<'_, serde::de::value::Error> = id.into_deserializer();
             Ok((Action::deserialize(id).map_err(D::Error::custom)?, keys))
         })
         .collect()

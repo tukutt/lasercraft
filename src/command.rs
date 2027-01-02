@@ -1333,25 +1333,27 @@ commands! {
     /// project and a running job do not change. Saved as an application preference. No document
     /// guards.
     SetWorkspace(WorkspaceArgs) = SET.attached(),
-    /// Arrange the editor's panels ("objects", "history", "properties", "run_order", "run"): `left`, `right` and
+    /// Arrange the editor's panels ("objects", "history", "object", "layer",
+    /// "machine", "run_order", "run"): `left`, `right` and
     /// `bottom` docks each hold `groups` of tabbed panels split along the dock plus a `size` in
     /// pixels, `floating` panels sit over the canvas and `hidden` lists closed panels. Replaces the
     /// whole layout; parts left out take their defaults ({} is the default layout). Saved as an
     /// application preference; read it back as application_preferences' panel_layout. No
     /// document guards.
     SetPanelLayout(PanelLayoutArgs) = SET.attached(),
-    /// Show an editor panel ("objects", "history", "properties", "run_order" or "run") where it last sat, in front
+    /// Show an editor panel ("objects", "history", "object", "layer",
+    /// "machine", "run_order" or "run") where it last sat, in front
     /// of its tab group, expanding its dock. Saved like set_panel_layout. No document guards.
     OpenPanel(PanelArgs) = SET.attached(),
-    /// Close an editor panel; it keeps its place for when it opens again. Properties stays open in
-    /// the Design workspace. No document guards.
+    /// Close an editor panel; it keeps its place for when it opens again. Object, Layer, Machine
+    /// and Run order stay open in the Design workspace. No document guards.
     ClosePanel(PanelArgs) = SET.attached(),
     /// Move an editor panel: `target` {"kind":"tab","dock":"left|right|bottom","group":N} adds it as
     /// a tab of group N (a new group when there are fewer), {"kind":"split","dock":..,"index":N}
     /// puts it in a new group before group N, {"kind":"float","x":..,"y":..} floats it over the
     /// canvas at that many pixels from the canvas area's top left (optional width, height), and
     /// {"kind":"window"} opens it in a window of its own (optional width, height); closing that
-    /// window docks it again. Properties and Run dock only left or right. No document guards.
+    /// window docks it again. The panels from "object" on dock only left or right. No document guards.
     MovePanel(MovePanelArgs) = SET.attached(),
     /// Put the tools ("tools") in the top strip, down the left or right edge, or floating over the
     /// canvas ("top", "left", "right", "float"). No document guards.

@@ -1573,15 +1573,18 @@ struct Studio {
     processing_focus_binding: Option<(Observed, u64, ProcessingMode)>,
     processing_sliders: Option<[Entity<SliderState>; 4]>,
     processing_slider_focus: Option<[FocusHandle; 4]>,
-    inspector_scroll: ScrollHandle,
+    /// How far Object, Layer and Machine are scrolled.
+    inspector_scrolls: [ScrollHandle; 3],
     run_scroll: ScrollHandle,
-    properties_tabs: lasercraft_ui_model::properties::PropertiesTabs,
+    follow_selection: lasercraft_ui_model::properties::FollowSelection,
     processing_slider_gesture: Option<(usize, Observed)>,
     processing_draft: Option<ProcessingDraft>,
     /// An edit under way has its controls in the Object tab.
     edit_revealed: bool,
     /// What the tool settings on screen belong to.
     tool_scope: tool_scope_ui::ToolScope,
+    /// Object or Layer: which has the tool settings while both are in view.
+    tool_panel: Panel,
     /// Why a settings draft was dropped when the user chose other objects,
     /// kept until that selection is accepted.
     dropped_draft_notice: Option<(Observed, Message)>,
@@ -1887,7 +1890,7 @@ struct Studio {
     recent_templates: Vec<String>,
     editor_menu: Option<EditorMenu>,
     editor_menu_focus: Option<FocusHandle>,
-    /// The menu was opened from Properties in its own window, and draws there.
+    /// The menu was opened from Object in its own window, and draws there.
     editor_menu_detached: bool,
     editor_menu_index: usize,
     editor_submenu: Option<EditorMenu>,
@@ -2141,13 +2144,14 @@ impl Studio {
             processing_focus_binding: None,
             processing_sliders: None,
             processing_slider_focus: None,
-            inspector_scroll: ScrollHandle::new(),
+            inspector_scrolls: Default::default(),
             run_scroll: ScrollHandle::new(),
-            properties_tabs: Default::default(),
+            follow_selection: Default::default(),
             processing_slider_gesture: None,
             processing_draft: None,
             edit_revealed: false,
             tool_scope: Default::default(),
+            tool_panel: Panel::Object,
             dropped_draft_notice: None,
             fill_draft: None,
             bitmap_draft: None,
@@ -4237,11 +4241,14 @@ impl Render for Studio {
         self.sync_bed_photo(cx);
         self.refresh_history_panel();
         self.refresh_run_order(cx);
-        self.properties_tabs.observe(
+        let wanted = self.follow_selection.observe(
             !self.selection.observed.targets.is_empty()
                 || self.text_creation.active
                 || self.tool_options_shown(),
         );
+        if let Some(panel) = wanted {
+            self.bring_forward(panel);
+        }
         self.reveal_edit(cx);
         self.refresh_tool_scope();
         self.request_material_thumbnails(cx);

@@ -93,7 +93,7 @@ fn panel_layout_commands_move_persist_and_refuse_unknown_panels() {
     layout.set_open(Panel::Objects, false);
     let layout = serde_json::to_value(&layout).unwrap();
     // Saved by an older version with Properties closed and a selection toolbar,
-    // it opens with Properties shown.
+    // it opens with the panels that took its place.
     let mut old = layout.clone();
     old["hidden"]
         .as_array_mut()
@@ -108,7 +108,7 @@ fn panel_layout_commands_move_persist_and_refuse_unknown_panels() {
         !shown["hidden"]
             .as_array()
             .unwrap()
-            .contains(&json!("properties"))
+            .contains(&json!("object"))
     );
     assert_eq!(shown["toolbars"], layout["toolbars"]);
     let reply = handle.action("set_panel_layout", json!({ "layout": layout }), false);
@@ -159,15 +159,19 @@ fn workspaces_keep_their_panels_across_a_restart_and_leave_the_project_alone() {
     assert_eq!(run["workspace"], "run");
     assert_eq!(
         run["panel_layout"]["hidden"],
-        json!(["objects", "history", "properties", "run_order"])
+        json!([
+            "objects",
+            "history",
+            "object",
+            "layer",
+            "machine",
+            "run_order"
+        ])
     );
     // The panel commands act on the workspace shown.
     ok("open_panel", json!({"panel": "objects"}));
     let design = ok("set_workspace", json!({"workspace": "design"}));
-    assert_eq!(
-        design["panel_layout"]["hidden"],
-        json!(["history", "run_order", "run"])
-    );
+    assert_eq!(design["panel_layout"]["hidden"], json!(["history", "run"]));
     assert_eq!(ok("set_workspace", json!({"workspace": "design"})), design);
     ok("set_workspace", json!({"workspace": "run"}));
     assert_eq!(handle.document(), document);
@@ -184,7 +188,7 @@ fn workspaces_keep_their_panels_across_a_restart_and_leave_the_project_alone() {
     assert_eq!(read["workspace"], "run");
     assert_eq!(
         read["panel_layout"]["hidden"],
-        json!(["history", "properties", "run_order"])
+        json!(["history", "object", "layer", "machine", "run_order"])
     );
     assert_eq!(read["other_layout"], design["panel_layout"]);
     let _ = std::fs::remove_file(&path);
@@ -237,11 +241,11 @@ fn panel_commands_open_close_move_and_refuse_a_dock_a_panel_cannot_use() {
 
     let refused = handle.action(
         "move_panel",
-        json!({"panel": "properties", "target": {"kind": "split", "dock": "bottom", "index": 0}}),
+        json!({"panel": "object", "target": {"kind": "split", "dock": "bottom", "index": 0}}),
         false,
     );
     assert_eq!(refused.code.as_deref(), Some("invalid_arguments"));
-    assert!(refused.error.unwrap().contains("Properties"));
+    assert!(refused.error.unwrap().contains("Object"));
     // The refused move changed nothing.
     let read = handle
         .action("application_preferences", json!({}), false)
@@ -262,9 +266,12 @@ fn shortcuts_of_retired_actions_do_not_stop_the_others_from_loading() {
     let saved = json!({
         "view.dock_selection_toolbar": ["ctrl-alt-t"],
         "view.geometry_in_toolbar": [],
+        "view.properties_panel": ["ctrl-alt-p"],
         "edit.duplicate": ["ctrl-alt-d"],
     });
     let read = known_overrides(saved).unwrap();
-    assert_eq!(read.keys().collect::<Vec<_>>(), [&Action::Duplicate]);
+    // The one that opened Properties opens Object.
+    assert_eq!(read.len(), 2);
+    assert!(read.contains_key(&Action::Duplicate) && read.contains_key(&Action::ObjectPanel));
     assert!(known_overrides(json!({"view.nothing": ["ctrl-alt-t"]})).is_err());
 }

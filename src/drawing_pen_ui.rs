@@ -1,4 +1,4 @@
-//! Drawing pen settings in Properties: Line or Fill, pressure, speed, passes and
+//! Drawing pen settings in the Layer panel: Line or Fill, pressure, speed, passes and
 //! the Fill line spacing.
 use super::*;
 use crate::tool_scope_ui::ToolEdit;

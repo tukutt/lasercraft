@@ -1,7 +1,6 @@
 //! The Move head section of the machine's settings: a direction pad, Home and
 //! the step size. Jogging itself is the guarded head action beside Distance.
 use super::*;
-use lasercraft_ui_model::properties::PropertiesTab;
 
 const PAD: f32 = 132.;
 /// The section's place among the children `machine_settings` gives.
@@ -13,12 +12,11 @@ impl Studio {
     pub(super) fn show_head_section(&mut self, cx: &mut Context<Self>) {
         let run = self.panels.is_visible(Panel::Run)
             || (self.workspace == lasercraft::panels::Workspace::Run
-                && !self.panels.is_visible(Panel::Properties));
+                && !self.panels.is_visible(Panel::Machine));
         let (panel, scroll) = if run {
             (Panel::Run, &self.run_scroll)
         } else {
-            self.properties_tabs.show(PropertiesTab::Machine);
-            (Panel::Properties, &self.inspector_scroll)
+            (Panel::Machine, self.inspector_scroll(Panel::Machine))
         };
         scroll.scroll_to_item(HEAD_SECTION);
         self.set_panel_open(panel, true, cx);

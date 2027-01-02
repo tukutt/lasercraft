@@ -1,4 +1,4 @@
-//! Settings of a layer's blade in Properties: cut pressure, speed and passes,
+//! Settings of a layer's blade in the Layer panel: cut pressure, speed and passes,
 //! and whether the material lies on the electrostatic mat.
 use super::*;
 use crate::tool_scope_ui::{ToolEdit, ToolScope};

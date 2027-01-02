@@ -179,7 +179,8 @@ impl Studio {
     /// Select a layer, so the settings panel edits it.
     pub(super) fn select_layer(&mut self, layer: u8) {
         let targets = layers::layer_targets(&self.document, layer);
-        self.properties_tabs.show_layer();
+        let panel = self.follow_selection.select_layer();
+        self.bring_forward(panel);
         // What is drawn next goes on a layer without objects to select.
         if targets.is_empty() {
             self.new_shapes.layer = Some(layer);

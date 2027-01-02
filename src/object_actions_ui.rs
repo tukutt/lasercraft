@@ -4,7 +4,6 @@
 //! under way, such as a text or a path's nodes, in sight.
 use super::*;
 use crate::editor_chrome::small_icon;
-use lasercraft_ui_model::properties::PropertiesTab;
 
 impl Studio {
     /// Every selected object is vector artwork.
@@ -155,11 +154,12 @@ impl Studio {
     }
 
     /// Typing on the canvas goes to the text's field. While that field is not
-    /// drawn in this window, such as with Properties in a window of its own, an
-    /// unseen one takes the keys.
+    /// drawn in this window, such as with the panels in windows of their own,
+    /// an unseen one takes the keys.
     pub(super) fn text_keyboard(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let drawn =
-            self.panels.is_visible(Panel::Properties) && !self.panel_in_window(Panel::Properties);
+        let drawn = self
+            .lead_panel()
+            .is_some_and(|panel| !self.panel_in_window(panel));
         (self.text_creation.active && !drawn).then(|| {
             div()
                 .absolute()
@@ -170,6 +170,27 @@ impl Studio {
                 .opacity(0.)
                 .child(self.text_creation_input(0, cx))
         })
+    }
+
+    /// Brings a panel of the right row to the front without touching the canvas
+    /// or saving. Run order stays in front when it is: it is read while objects
+    /// are selected.
+    pub(super) fn bring_forward(&mut self, panel: Panel) {
+        self.panels.bring_forward(panel, |shown| {
+            matches!(shown, Panel::Object | Panel::Layer | Panel::Machine)
+        });
+    }
+
+    /// The first of Object, Layer and Machine in view, in the main window if
+    /// there is one. It has what belongs to all three: the text being edited,
+    /// messages, and Preview, Framing and Process.
+    pub(super) fn lead_panel(&self) -> Option<Panel> {
+        let shown = [Panel::Object, Panel::Layer, Panel::Machine]
+            .into_iter()
+            .filter(|panel| self.panels.is_visible(*panel));
+        (shown.clone())
+            .find(|panel| !self.panel_in_window(*panel))
+            .or_else(|| shown.clone().next())
     }
 
     /// Shows the Object tab when an edit with controls there begins, wherever
@@ -184,14 +205,15 @@ impl Studio {
             || self.offset_dialog.is_some()
             || self.outline_panel.is_some();
         if editing && !self.edit_revealed {
-            self.properties_tabs.show(PropertiesTab::Object);
-            self.inspector_scroll.set_offset(point(px(0.), px(0.)));
-            if !self.panels.is_visible(Panel::Properties) {
+            self.inspector_scroll(Panel::Object)
+                .set_offset(point(px(0.), px(0.)));
+            self.panels.bring_forward(Panel::Object, |_| true);
+            if !self.panels.is_visible(Panel::Object) {
                 // Panel windows can't open while this one draws.
                 let studio = cx.entity().downgrade();
                 cx.defer(move |cx| {
                     let _ = studio.update(cx, |studio, cx| {
-                        studio.set_panel_open(Panel::Properties, true, cx);
+                        studio.set_panel_open(Panel::Object, true, cx);
                         cx.notify();
                     });
                 });

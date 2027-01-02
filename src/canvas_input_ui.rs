@@ -48,8 +48,7 @@ impl Studio {
         } else {
             self.drawing.tool = tool;
             if self.arc_tool() {
-                self.properties_tabs
-                    .show(lasercraft_ui_model::properties::PropertiesTab::Object);
+                self.bring_forward(Panel::Object);
             }
         }
     }

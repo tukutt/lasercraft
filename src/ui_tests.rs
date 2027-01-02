@@ -67,8 +67,16 @@ fn settle(
     }
 }
 
-/// Where `selector` is, opening the Properties tab that holds it if needed
-/// and scrolling the tab to it.
+const INSPECTORS: [&str; 3] = ["object-panel", "layer-panel", "machine-panel"];
+
+/// Whichever of Object, Layer and Machine is in front.
+fn inspector(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+    cx.run_until_parked();
+    INSPECTORS.into_iter().find_map(|id| cx.debug_bounds(id))
+}
+
+/// Where `selector` is, opening the panel of the right row that holds it
+/// if needed and scrolling the panel to it.
 fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     cx.run_until_parked();
     // GPUI looks selectors up by `&'static str`; leaking a test's few is fine.
@@ -76,11 +84,7 @@ fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     if cx.debug_bounds(selector).is_some() {
         return scrolled_bounds(cx, selector);
     }
-    for tab in [
-        "properties-tab-layer",
-        "properties-tab-object",
-        "properties-tab-machine",
-    ] {
+    for tab in ["panel-tab-layer", "panel-tab-object", "panel-tab-machine"] {
         if let Some(at) = cx.debug_bounds(tab) {
             cx.simulate_click(at.center(), Modifiers::none());
             cx.run_until_parked();
@@ -92,12 +96,25 @@ fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
     panic!("{selector} is not on screen")
 }
 
-/// Where `selector` is, after scrolling the Properties tab until it shows.
-/// Anything outside the tab stays where it is.
+/// Where `selector` is, after scrolling its panel until it shows.
+/// Anything outside those panels stays where it is.
 fn scrolled_bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
     for _ in 0..40 {
         let found = cx.debug_bounds(selector).expect("still on screen");
-        let Some(panel) = cx.debug_bounds("properties-panel") else {
+        let Some(panel) = INSPECTORS
+            .into_iter()
+            .filter_map(|id| cx.debug_bounds(id))
+            .filter(|panel| (panel.left()..=panel.right()).contains(&found.center().x))
+            // Of two stacked panels, the lowest that starts above it.
+            .reduce(|a, b| {
+                let (high, low) = if a.top() <= b.top() { (a, b) } else { (b, a) };
+                if low.top() <= found.center().y {
+                    low
+                } else {
+                    high
+                }
+            })
+        else {
             return found;
         };
         let (at, below) = (found.center(), found.center().y >= panel.bottom());
@@ -282,7 +299,7 @@ fn the_object_tab_starts_with_the_actions_that_fit_the_selection(cx: &mut TestAp
         .filter_map(|id| Some((cx.debug_bounds(id)?, id)))
         .collect();
         found.sort_by(|a, b| a.0.left().partial_cmp(&b.0.left()).unwrap());
-        let panel = bounds(cx, "properties-panel");
+        let panel = inspector(cx).unwrap();
         for (button, id) in &found {
             assert_eq!(button.top(), found[0].0.top(), "{id} is on the row");
             assert!(button.right() <= panel.right(), "{id}: {button:?}");
@@ -326,7 +343,7 @@ fn the_object_tab_starts_with_the_actions_that_fit_the_selection(cx: &mut TestAp
     click(cx, "object-Offset");
     let settings = bounds(cx, "action-settings");
     assert!(settings.top() >= row.bottom());
-    assert!(settings.right() <= bounds(cx, "properties-panel").right());
+    assert!(settings.right() <= inspector(cx).unwrap().right());
     action(
         &handle,
         "select_targets",
@@ -363,29 +380,43 @@ fn the_object_tab_starts_with_the_actions_that_fit_the_selection(cx: &mut TestAp
         cx.notify();
     });
     cx.run_until_parked();
-    let panel = bounds(cx, "properties-panel");
+    let panel = inspector(cx).unwrap();
     for id in ["object-Align", "object-Compound", "composition-primary"] {
         assert!(bounds(cx, id).right() <= panel.right(), "{id}");
     }
 }
 
-/// Properties can't be closed while designing: not by its button, the rail, its
-/// shortcut or a saved layout. In the Run workspace it comes and goes.
+/// The row on the right can't be closed while designing: not by a button, its
+/// shortcut or a saved layout. In the Run workspace its panels come and go.
 #[gpui::test]
-fn properties_stays_open_while_designing(cx: &mut TestAppContext) {
-    use lasercraft::panels::{Panel, Workspace};
+fn the_right_row_stays_open_while_designing(cx: &mut TestAppContext) {
+    use lasercraft::panels::{Dock, Panel, RIGHT_ROW, Workspace};
     let (view, cx) = open(cx, Studio::new());
-    let visible = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |s, _| s.panels.is_visible(Panel::Properties))
-    };
+    let visible =
+        |cx: &mut VisualTestContext| view.read_with(cx, |s, _| s.panels.is_visible(Panel::Object));
     bounds(cx, "panel-close-objects");
-    assert!(cx.debug_bounds("panel-close-properties").is_none());
-    click(cx, "activity-properties");
+    let dock = bounds(cx, "dock-right");
+    let mut left = dock.left();
+    for panel in RIGHT_ROW {
+        let id = panel.id();
+        let tab = bounds(cx, &format!("panel-tab-{id}"));
+        assert!(tab.left() >= left && tab.right() <= dock.right(), "{id}");
+        left = tab.right();
+        click(cx, &format!("panel-tab-{id}"));
+        let close: &'static str = format!("panel-close-{id}").leak();
+        assert!(cx.debug_bounds(close).is_none(), "{id}");
+        let rail: &'static str = format!("activity-{id}").leak();
+        assert!(cx.debug_bounds(rail).is_none(), "{id}");
+        view.update(cx, |s, cx| s.set_panel_open(panel, false, cx));
+        view.read_with(cx, |s, _| assert!(s.panels.is_visible(panel), "{id}"));
+    }
+    cx.simulate_keystrokes("ctrl-alt-b");
     assert!(visible(cx));
     cx.simulate_keystrokes("ctrl-alt-b");
     assert!(visible(cx));
-    view.update(cx, |s, cx| s.set_panel_open(Panel::Properties, false, cx));
-    assert!(visible(cx));
+    view.read_with(cx, |s, _| {
+        assert_eq!(s.panels.open_tabs(Dock::Right, 0), RIGHT_ROW);
+    });
 
     view.update(cx, |s, cx| {
         s.set_workspace(Workspace::Run, cx);
@@ -394,9 +425,9 @@ fn properties_stays_open_while_designing(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!visible(cx));
     bounds(cx, "run-panel");
-    click(cx, "activity-properties");
+    view.update(cx, |s, cx| s.set_panel_open(Panel::Object, true, cx));
     assert!(visible(cx));
-    click(cx, "activity-properties");
+    view.update(cx, |s, cx| s.set_panel_open(Panel::Object, false, cx));
     assert!(!visible(cx));
 
     // A path's nodes edited from there open their controls.
@@ -416,16 +447,16 @@ fn properties_stays_open_while_designing(cx: &mut TestAppContext) {
     settle(cx, &view, "path selected", |s| s.node_editable().is_some());
     view.update_in(cx, |s, window, cx| s.open_node_edit(window, cx));
     settle(cx, &view, "the panel opens", |s| {
-        s.panels.is_visible(Panel::Properties)
+        s.panels.is_visible(Panel::Object)
     });
     bounds(cx, "node-toolbar");
 }
 
-/// A text typed on the canvas: its field, Done and its messages stay above every
-/// tab, and typing goes on with Properties in a window of its own. Its menus
-/// open in that window.
+/// A text typed on the canvas: its field, Done and its messages stay above Object,
+/// Layer and Machine, and typing goes on with these in windows of their own. The
+/// menus of Object open in its window.
 #[gpui::test]
-fn a_text_is_typed_whatever_properties_shows(cx: &mut TestAppContext) {
+fn a_text_is_typed_whatever_the_right_row_shows(cx: &mut TestAppContext) {
     use lasercraft::panels::Panel;
     let (view, cx) = open(cx, Studio::new());
     draw_rectangle(cx, &view);
@@ -456,17 +487,22 @@ fn a_text_is_typed_whatever_properties_shows(cx: &mut TestAppContext) {
     click(cx, "text-create-cancel");
     settle(cx, &view, "cancelled", |s| !s.text_creation.active);
 
-    click(cx, "panel-window-properties");
+    // Run order in front: the text is typed all the same.
+    click(cx, "panel-tab-run_order");
+    assert!(inspector(cx).is_none());
+    for panel in ["layer", "machine", "object"] {
+        click(cx, &format!("panel-tab-{panel}"));
+        click(cx, &format!("panel-window-{panel}"));
+    }
     settle(cx, &view, "its own window", |s| {
-        (s.panel_windows.get(&Panel::Properties)).is_some_and(Option::is_some)
+        (s.panel_windows.get(&Panel::Object)).is_some_and(Option::is_some)
     });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("properties-panel").is_none());
+    assert!(inspector(cx).is_none());
     start(cx);
     cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("two");
     assert_eq!(typed(cx), "two");
-    let handle = view.read_with(cx, |s, _| s.panel_windows[&Panel::Properties].unwrap());
+    let handle = view.read_with(cx, |s, _| s.panel_windows[&Panel::Object].unwrap());
     let mut own = VisualTestContext::from_window(handle, cx);
     own.run_until_parked();
     click(&mut own, "text-create-cancel");
@@ -608,20 +644,20 @@ fn move_head_openers_lead_to_its_section(cx: &mut TestAppContext) {
         cx.simulate_resize(size(px(800.), px(height)));
         // Another tab, the Machine tab scrolled away, then another panel
         // in front.
-        click(cx, "properties-tab-object");
+        click(cx, "panel-tab-object");
         assert!(cx.debug_bounds("jog-left").is_none());
         click(cx, "jog-button");
-        shown(cx, "properties-panel");
+        shown(cx, "machine-panel");
         view.update(cx, |studio, cx| {
             studio
-                .inspector_scroll
+                .inspector_scroll(Panel::Machine)
                 .set_offset(point(px(0.), px(-10_000.)));
             cx.notify();
         });
         cx.run_until_parked();
         click(cx, "menubar-device");
         click(cx, "editor-menu-device.move_head");
-        shown(cx, "properties-panel");
+        shown(cx, "machine-panel");
         view.update(cx, |studio, cx| {
             studio.set_panel_open(Panel::RunOrder, true, cx);
             cx.notify();
@@ -629,7 +665,7 @@ fn move_head_openers_lead_to_its_section(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert!(cx.debug_bounds("jog-left").is_none());
         click(cx, "jog-button");
-        shown(cx, "properties-panel");
+        shown(cx, "machine-panel");
     }
     click(cx, "jog-step-50");
     assert_eq!(view.read_with(cx, |studio, _| studio.jog_step_mm), 50.);
@@ -644,7 +680,7 @@ fn move_head_openers_lead_to_its_section(cx: &mut TestAppContext) {
         });
         click(cx, "jog-button");
         shown(cx, "run-panel");
-        assert!(cx.debug_bounds("properties-panel").is_none());
+        assert!(inspector(cx).is_none());
     }
 }
 
@@ -927,7 +963,7 @@ fn adds_a_qr_code_and_edits_it_into_a_barcode(cx: &mut TestAppContext) {
         );
     });
     // Type new data and press Enter, in the panel rather than the toolbar.
-    let panel = bounds(cx, "properties-panel");
+    let panel = inspector(cx).unwrap();
     for selector in ["code-kind-0", "code-kind-4", "code-data", "code-invert"] {
         let control = bounds(cx, selector);
         assert!(
@@ -1131,7 +1167,7 @@ fn the_object_tab_shows_line_path_and_group_options(cx: &mut TestAppContext) {
         assert!((measure(s).0 - 20.).abs() < 1e-9);
     });
     // Leaving the refused text and coming back changes nothing.
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     click(cx, "line-angle");
     cx.simulate_keystrokes("enter");
     assert_eq!(handle.metadata().revision, revision);
@@ -1622,7 +1658,7 @@ fn a_shape_on_an_inkjet_layer_gets_print_colours(cx: &mut TestAppContext) {
     use lasercraft::print_style::PrintColour;
     let (view, cx) = open(cx, Studio::new());
     draw_rectangle(cx, &view);
-    click(cx, "properties-tab-object");
+    click(cx, "panel-tab-object");
     assert!(cx.debug_bounds("print-colours").is_none(), "a laser layer");
     click(cx, "tool-6");
     settle(cx, &view, "inkjet", |s| {
@@ -1710,7 +1746,7 @@ fn an_svg_is_imported_to_print_or_engraved_instead(cx: &mut TestAppContext) {
     });
     bounds(cx, "ink-settings");
     // Settings of an engraving are not offered for a print.
-    click(cx, "properties-tab-object");
+    click(cx, "panel-tab-object");
     assert!(cx.debug_bounds("picture-detail").is_some());
     assert!(cx.debug_bounds("bitmap-mode").is_none());
     click(cx, "image-print");
@@ -2005,7 +2041,7 @@ fn an_interrupted_homing_offers_home_with_the_inkjet_module(cx: &mut TestAppCont
     // Asked, put off: nothing moves.
     click(cx, "ink-test-home");
     click(cx, "ink-test-close");
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     click(cx, "distance-home");
     home(cx);
 
@@ -2017,7 +2053,7 @@ fn an_interrupted_homing_offers_home_with_the_inkjet_module(cx: &mut TestAppCont
         studio.automatic_distance.failure_label().is_some()
     });
     free(cx);
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     click(cx, "distance-home");
     home(cx);
     free(cx);
@@ -2060,7 +2096,7 @@ fn the_machine_tab_lists_what_is_connected(cx: &mut TestAppContext) {
     let owner = SessionOwner::new().unwrap();
     let handle = owner.client();
     let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     assert!(cx.debug_bounds("connected-accessories").is_none());
     peer::connect(&handle);
     let mat = |studio: &Studio| {
@@ -2078,7 +2114,7 @@ fn the_machine_tab_lists_what_is_connected(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("mat-disagreement").is_none());
 
     // On another tab nothing is asked.
-    click(cx, "properties-tab-layer");
+    click(cx, "panel-tab-layer");
     let asked = view.update(cx, |studio, _| {
         studio.accessories_read = None;
         studio.request_accessories()
@@ -2114,7 +2150,7 @@ fn the_machine_tab_lists_what_is_connected(cx: &mut TestAppContext) {
     settle(cx, &view, "unplugged", |studio| mat(studio) == Some(false));
     cx.run_until_parked();
     assert!(cx.debug_bounds("mat-disagreement").is_none());
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     assert!(cx.debug_bounds("electrostatic-mat").is_none());
     action(&handle, "disconnect_device", json!({}));
     settle(cx, &view, "disconnected", |studio| {
@@ -2148,7 +2184,7 @@ fn the_blade_is_read_again_from_the_machine_tab(cx: &mut TestAppContext) {
     let owner = SessionOwner::new().unwrap();
     let handle = owner.client();
     let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     assert!(cx.debug_bounds("machine-blade").is_none());
     peer::connect(&handle);
     let module = |studio: &Studio| studio.handle.device().connection.module;
@@ -2196,7 +2232,7 @@ fn the_blade_is_read_again_from_the_machine_tab(cx: &mut TestAppContext) {
     });
 
     blade_read("tool");
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     click(cx, "read-blade");
     settle(cx, &view, "named", |studio| {
         module(studio) == Some(HeadModule::RotaryBlade) && !studio.blade_pending
@@ -2228,7 +2264,7 @@ fn the_machine_tab_offers_the_ink_test_with_nothing_selected(cx: &mut TestAppCon
     let handle = owner.client();
     let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
     cx.simulate_resize(size(px(800.), px(560.)));
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     assert!(cx.debug_bounds("machine-ink-test").is_none());
     let connect = |cx: &mut VisualTestContext| {
         peer::connect(&handle);
@@ -2259,7 +2295,7 @@ fn the_machine_tab_offers_the_ink_test_with_nothing_selected(cx: &mut TestAppCon
 
     // In view without scrolling, in the smallest window.
     let button = cx.debug_bounds("machine-ink-test").expect("offered");
-    let panel = bounds(cx, "properties-panel");
+    let panel = inspector(cx).unwrap();
     assert!(button.top() >= panel.top() && button.bottom() <= panel.bottom());
 
     // Busy: the reason, and no window.
@@ -2271,9 +2307,10 @@ fn the_machine_tab_offers_the_ink_test_with_nothing_selected(cx: &mut TestAppCon
         studio.file_busy = false;
     });
 
-    // From the keyboard: past the three buttons of the device.
-    click(cx, "properties-tab-machine");
-    cx.update(|window, cx| (0..4).for_each(|_| window.focus_next(cx)));
+    // From the keyboard: past the Run order tab and the three buttons of the
+    // device.
+    click(cx, "panel-tab-machine");
+    cx.update(|window, cx| (0..5).for_each(|_| window.focus_next(cx)));
     press(cx, "enter");
     cx.run_until_parked();
     view.read_with(cx, |studio, _| {
@@ -2303,6 +2340,7 @@ fn the_machine_tab_offers_the_ink_test_with_nothing_selected(cx: &mut TestAppCon
         cx.notify();
     });
     cx.run_until_parked();
+    click(cx, "panel-tab-layer");
     for id in ["ink-test", "machine-ink-test"] {
         assert!(cx.debug_bounds(id).is_some(), "{id}");
         click(cx, id);
@@ -2434,7 +2472,7 @@ fn my_machine_hides_the_tools_that_are_not_ticked(cx: &mut TestAppContext) {
     assert_eq!(saved(), None);
 
     // From the Machine tab; the first Tab lands on the first tick.
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     click(cx, "my-machine-open");
     cx.update(|window, cx| window.focus_next(cx));
     press(cx, "space");
@@ -2473,7 +2511,7 @@ fn my_machine_hides_the_tools_that_are_not_ticked(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(offered(cx), [0, 1, 4, 6]);
     bounds(cx, "tool-not-ticked");
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     bounds(cx, "my-machine-note-0");
     view.read_with(cx, |studio, _| {
         assert_eq!(
@@ -2508,7 +2546,7 @@ fn my_machine_shows_and_changes_the_address(cx: &mut TestAppContext) {
     draw_rectangle(cx, &view);
     let shapes =
         |cx: &mut VisualTestContext| view.read_with(cx, |studio, _| studio.document.shapes.len());
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     click(cx, "my-machine-open");
     assert!(cx.debug_bounds("my-machine-address").is_none());
     press(cx, "escape");
@@ -5236,7 +5274,7 @@ fn a_start_point_is_picked_and_leads_are_previewed(cx: &mut TestAppContext) {
         studio.selection.observed.targets.len() == 1
             && studio.metadata.revision == studio.handle.metadata().revision
     });
-    click(cx, "properties-tab-layer");
+    click(cx, "panel-tab-layer");
     assert!(cx.debug_bounds("cut-option-lead-in").is_none());
     click(cx, "cut-option-leads");
     let options = |studio: &Studio| {
@@ -5923,7 +5961,7 @@ fn mark_area_refused_for_homing_offers_home_and_home_runs(cx: &mut TestAppContex
         studio.marking.modal == super::MarkingModal::Closed
     });
     let (panel, section) = (
-        cx.debug_bounds("properties-panel").unwrap(),
+        inspector(cx).unwrap(),
         cx.debug_bounds("head-section").expect("Move head shown"),
     );
     assert!(section.top() >= panel.top() && section.bottom() <= panel.bottom());
@@ -6224,7 +6262,7 @@ fn the_object_tab_edits_size_and_angle_from_the_picked_points(cx: &mut TestAppCo
         });
     };
     // The fields sit in the panel.
-    let panel = bounds(cx, "properties-panel");
+    let panel = inspector(cx).unwrap();
     for field in 0..5 {
         let input = bounds(cx, &format!("transform-input-{field}"));
         assert!(input.left() >= panel.left() && input.right() <= panel.right());
@@ -6278,12 +6316,9 @@ fn the_object_tab_edits_size_and_angle_from_the_picked_points(cx: &mut TestAppCo
     // A refused value stays visible with Cancel, on any tab.
     type_only(cx, 2, "0");
     cx.simulate_keystrokes("enter");
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     assert!(cx.debug_bounds("transform-notice").is_some());
-    let (cancel, panel) = (
-        bounds(cx, "transform-cancel"),
-        bounds(cx, "properties-panel"),
-    );
+    let (cancel, panel) = (bounds(cx, "transform-cancel"), inspector(cx).unwrap());
     assert!(cancel.right() <= panel.right(), "{cancel:?} {panel:?}");
     click(cx, "transform-cancel");
     assert!(view.read_with(cx, |s, _| !s.transform_pending()));
@@ -6312,7 +6347,7 @@ fn the_object_tab_edits_size_and_angle_from_the_picked_points(cx: &mut TestAppCo
     });
     assert_eq!(view.read_with(cx, |s, _| s.metadata.revision), revision + 1);
     let field = bounds(cx, "transform-input-6");
-    assert!(field.right() <= bounds(cx, "properties-panel").right());
+    assert!(field.right() <= inspector(cx).unwrap().right());
     click(cx, "transform-cancel");
 }
 
@@ -7527,7 +7562,7 @@ fn the_object_tab_edits_text_while_it_is_typed_on_the_canvas(cx: &mut TestAppCon
         studio.text_creation.active && studio.text_preview_layout.is_some()
     });
     assert!(cx.debug_bounds("corner-radius").is_none());
-    let panel = bounds(cx, "properties-panel");
+    let panel = inspector(cx).unwrap();
     for selector in [
         "text-font-choose",
         "text-draft-1",
@@ -8423,7 +8458,7 @@ fn score_shows_every_cut_option_but_overcut_and_tabs_and_applies_them(cx: &mut T
             .settings
             .cut_options
     };
-    click(cx, "properties-tab-layer");
+    click(cx, "panel-tab-layer");
     assert!(cx.debug_bounds("cut-option-kerf").is_some());
     assert!(cx.debug_bounds("cut-option-overcut").is_none());
     assert!(cx.debug_bounds("cut-option-tabs").is_none());
@@ -8626,10 +8661,7 @@ fn a_picture_enlarged_too_far_warns_in_the_object_tab(cx: &mut TestAppContext) {
     bounds(cx, "picture-detail");
     assert!(cx.debug_bounds("picture-too-coarse").is_none());
     resize(cx, 60.);
-    let (warning, panel) = (
-        bounds(cx, "picture-too-coarse"),
-        bounds(cx, "properties-panel"),
-    );
+    let (warning, panel) = (bounds(cx, "picture-too-coarse"), inspector(cx).unwrap());
     assert!(warning.right() <= panel.right());
 
     click(cx, "picture-crop");
@@ -10112,17 +10144,17 @@ fn panels_toggle_tab_split_float_resize_and_come_back_after_a_restart(cx: &mut T
     cx.run_until_parked();
     let dock_of =
         |cx: &mut VisualTestContext, panel| view.read_with(cx, |s, _| s.panels.dock_of(panel));
-    // Default: Objects above History on the left, Properties on the right.
-    assert!(bounds(cx, "objects-panel").origin.x < bounds(cx, "properties-panel").origin.x);
+    // Default: Objects above History on the left, the row of tabs on the right.
+    assert!(bounds(cx, "objects-panel").origin.x < inspector(cx).unwrap().origin.x);
     assert!(bounds(cx, "panel-tab-objects").origin.y < bounds(cx, "panel-tab-history").origin.y);
 
-    // Ctrl+Alt+B brings Properties to the front; Ctrl+B closes Objects, and the
+    // Ctrl+Alt+B brings Object to the front; Ctrl+B closes Objects, and the
     // canvas gets the room.
     click(cx, "activity-run");
-    assert!(cx.debug_bounds("properties-panel").is_none());
+    assert!(inspector(cx).is_none());
     cx.simulate_keystrokes("secondary-alt-b");
     cx.run_until_parked();
-    bounds(cx, "properties-panel");
+    inspector(cx).unwrap();
     click(cx, "activity-history");
     let before = bounds(cx, "canvas-area").size.width;
     cx.simulate_keystrokes("secondary-b");
@@ -10134,14 +10166,14 @@ fn panels_toggle_tab_split_float_resize_and_come_back_after_a_restart(cx: &mut T
     click(cx, "activity-objects");
     bounds(cx, "objects-panel");
 
-    // Dragging History's tab onto Properties' tab bar tabs them together.
+    // Dragging History's tab onto Object's tab bar tabs them together.
     let from = center(cx, "panel-tab-history");
-    let to = center(cx, "panel-tab-properties");
+    let to = center(cx, "panel-tab-object");
     panel_drag(cx, from, to);
     assert_eq!(dock_of(cx, Panel::History), Some(Dock::Right));
-    assert!(cx.debug_bounds("properties-panel").is_none());
-    click(cx, "panel-tab-properties");
-    bounds(cx, "properties-panel");
+    assert!(inspector(cx).is_none());
+    click(cx, "panel-tab-object");
+    inspector(cx).unwrap();
 
     // Dropped on the empty bottom dock's zone, Objects docks at the bottom.
     let area = bounds(cx, "canvas-area");
@@ -10207,7 +10239,7 @@ fn panels_toggle_tab_split_float_resize_and_come_back_after_a_restart(cx: &mut T
         view.read_with(cx, |s, _| s.panels.clone()),
         PanelLayout::default()
     );
-    assert!(bounds(cx, "objects-panel").origin.x < bounds(cx, "properties-panel").origin.x);
+    assert!(bounds(cx, "objects-panel").origin.x < inspector(cx).unwrap().origin.x);
     let _ = std::fs::remove_file(&path);
 }
 
@@ -10251,7 +10283,7 @@ fn the_design_and_run_workspaces_keep_their_own_panels(cx: &mut TestAppContext) 
         assert!(panel.contains(&bounds(cx, id).center()), "{id}");
     }
     assert!(cx.debug_bounds("objects-panel").is_none());
-    assert!(cx.debug_bounds("properties-panel").is_none());
+    assert!(inspector(cx).is_none());
     view.update(cx, |s, cx| {
         s.processing_status = Some(status.clone());
         cx.notify();
@@ -10286,9 +10318,9 @@ fn the_design_and_run_workspaces_keep_their_own_panels(cx: &mut TestAppContext) 
     });
     cx.run_until_parked();
     bounds(cx, "run-panel");
-    // Properties beside it does not show the machine's fields twice.
+    // Machine beside it does not show the machine's fields twice.
     view.update(cx, |s, cx| {
-        s.set_panel_open(Panel::Properties, true, cx);
+        s.set_panel_open(Panel::Machine, true, cx);
         s.drop_panel(
             Panel::Run,
             lasercraft::panels::Target::Split {
@@ -11824,7 +11856,7 @@ fn the_layer_tab_shows_its_material_and_what_changed_since(cx: &mut TestAppConte
     action(&handle, "set_layer", edit);
     settle(cx, &view, "changed", |s| power(s) == Some(60.));
     let changed = bounds(cx, "layer-material-changed");
-    assert!(changed.right() <= bounds(cx, "properties-panel").right());
+    assert!(changed.right() <= inspector(cx).unwrap().right());
     click(cx, "layer-material-update");
     settle(cx, &view, "updated", |s| power(s) == Some(33.));
 
@@ -11902,7 +11934,7 @@ fn updating_a_layer_from_its_material_names_the_operations_left(cx: &mut TestApp
     });
     cx.run_until_parked();
     let changed = bounds(cx, "layer-material-changed");
-    assert!(changed.right() <= bounds(cx, "properties-panel").right());
+    assert!(changed.right() <= inspector(cx).unwrap().right());
     assert!(cx.debug_bounds("layer-material-update").is_none());
     assert!(cx.debug_bounds("layer-material-same").is_none());
 }
@@ -12027,7 +12059,7 @@ fn the_objects_of_a_line_are_listed_and_moved(cx: &mut TestAppContext) {
         );
     }
     act("add_layer_operation", json!({"layer":1,"operation":"cut"}));
-    click(cx, "activity-run_order");
+    click(cx, "panel-tab-run_order");
     settle(cx, &view, "two lines", |studio| {
         (studio.run_order.plan.as_ref()).is_some_and(|(_, plan)| plan.lines.len() == 2)
     });
@@ -12200,7 +12232,7 @@ fn run_order_works_with_the_machine_off(cx: &mut TestAppContext) {
     use lasercraft::run_order::RunOrderMode;
     let (view, cx) = open(cx, Studio::new());
     let handle = view.read_with(cx, |studio, _| studio.handle.clone());
-    click(cx, "activity-run_order");
+    click(cx, "panel-tab-run_order");
     settle(cx, &view, "an empty design says so", |studio| {
         studio.run_order.plan.is_some()
     });
@@ -12223,8 +12255,8 @@ fn run_order_works_with_the_machine_off(cx: &mut TestAppContext) {
     act("set_layer", json!({"layer":1,"operation":"cut"}));
     act("set_tool", json!({"layer":3,"tool":"cutting_blade"}));
     // The link above Process opens it too.
-    click(cx, "activity-run_order");
-    settle(cx, &view, "closed", |studio| {
+    click(cx, "panel-tab-machine");
+    settle(cx, &view, "behind", |studio| {
         !studio.panels.is_visible(Panel::RunOrder)
     });
     click(cx, "run-order-open");
@@ -12463,7 +12495,7 @@ fn click_object(cx: &mut VisualTestContext, view: &Entity<Studio>, id: u64) {
 }
 
 fn show_tab(cx: &mut VisualTestContext, tab: &str) {
-    click(cx, &format!("properties-tab-{tab}"));
+    click(cx, &format!("panel-tab-{tab}"));
 }
 
 /// The Layer tab changes the whole layer with one object selected, and nothing
@@ -13127,7 +13159,7 @@ fn cut_tabs_are_placed_and_removed_on_the_canvas(cx: &mut TestAppContext) {
         studio.selection.observed.targets.len() == 1
             && studio.document.vector_assignment(id).is_ok()
     });
-    click(cx, "properties-tab-layer");
+    click(cx, "panel-tab-layer");
     assert!(cx.debug_bounds("cut-option-tabs-place").is_none());
     click(cx, "cut-option-tabs");
     settle(cx, &view, "tabs on", |studio| {
@@ -13456,7 +13488,7 @@ fn test_squares_are_saved_in_one_material(cx: &mut TestAppContext) {
             studio.selection.observed.targets
                 == [lasercraft::composition::SelectionTarget::Shape { id }]
         });
-        click(cx, "properties-tab-object");
+        click(cx, "panel-tab-object");
         click(cx, "save-recipe");
     };
     let recipes = || action(&handle, "user_recipes", json!({}))["recipes"].clone();
@@ -13472,7 +13504,7 @@ fn test_squares_are_saved_in_one_material(cx: &mut TestAppContext) {
     settle(cx, &view, "two squares selected", |studio| {
         studio.selection.observed.targets.len() == 2
     });
-    click(cx, "properties-tab-object");
+    click(cx, "panel-tab-object");
     // One of them has the layer's settings until it is customised too.
     click(cx, "customise-tool");
     settle(cx, &view, "two customised squares", |studio| {
@@ -15150,7 +15182,7 @@ fn attached_sessions_arrange_the_panels_and_read_the_layout(cx: &mut TestAppCont
         false,
     );
     assert!(reply.ok, "{reply:?}");
-    let refused = handle.action("close_panel", json!({"panel": "properties"}), false);
+    let refused = handle.action("close_panel", json!({"panel": "layer"}), false);
     assert_eq!(refused.code.as_deref(), Some("invalid_arguments"));
     let reply = handle.action("close_panel", json!({"panel": "objects"}), false);
     assert!(reply.ok, "{reply:?}");
@@ -15171,7 +15203,7 @@ fn attached_sessions_arrange_the_panels_and_read_the_layout(cx: &mut TestAppCont
     assert!(cx.debug_bounds("dock-left").is_none());
 
     let state = handle.action("ui_state", json!({}), false).result.unwrap();
-    assert_eq!(state["panels"], json!(["history", "properties"]));
+    assert_eq!(state["panels"], json!(["history", "machine"]));
     assert_eq!(
         state["panel_layout"]["bottom"]["groups"][0]["panels"],
         json!(["history"])
@@ -15297,7 +15329,7 @@ fn layout_presets_fit_small_and_big_windows_and_reset_to_the_default(cx: &mut Te
     settle(cx, &view, "selected", |s| {
         s.selection.observed.targets.len() == 1
     });
-    let right = bounds(cx, "properties-panel").right();
+    let right = inspector(cx).unwrap().right();
     for field in [
         "transform-input-1",
         "transform-input-3",
@@ -15316,7 +15348,7 @@ fn layout_presets_fit_small_and_big_windows_and_reset_to_the_default(cx: &mut Te
     cx.run_until_parked();
     view.read_with(cx, |s, _| {
         assert_eq!(s.panels.toolbars.get(Toolbar::Tools), ToolbarPlace::Top);
-        assert_eq!(s.panels.dock_of(Panel::Properties), Some(Dock::Right));
+        assert_eq!(s.panels.dock_of(Panel::Object), Some(Dock::Right));
     });
     assert!(bounds(cx, "canvas-area").size.width < compact_canvas);
 
@@ -16070,17 +16102,20 @@ fn bed_photo_from_the_camera_is_added_or_explains_why_not(cx: &mut TestAppContex
     });
 }
 
-/// Selecting opens Object, a layer opens Layer, and a tab chosen by hand
-/// stays while the selection moves. Preview, Framing and Process never leave.
+/// Selecting opens Object, a layer opens Layer, and a panel chosen by hand stays
+/// while the selection moves. Run order stays in front. Preview, Framing and
+/// Process are under each of the three.
 #[gpui::test]
-fn properties_tabs_follow_the_selection(cx: &mut TestAppContext) {
-    use lasercraft_ui_model::properties::PropertiesTab;
+fn the_right_row_follows_the_selection(cx: &mut TestAppContext) {
+    use lasercraft::panels::{Dock, Panel};
     let (view, cx) = open(cx, Studio::new());
-    let shown = |cx: &mut VisualTestContext| view.read_with(cx, |s, _| s.properties_tabs.shown());
-    assert_eq!(shown(cx), PropertiesTab::Machine);
+    let shown = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |s, _| s.panels.shown_tab(Dock::Right, 0).unwrap())
+    };
+    assert_eq!(shown(cx), Panel::Machine);
     assert!(cx.debug_bounds("process").is_some());
     draw_rectangle(cx, &view);
-    assert_eq!(shown(cx), PropertiesTab::Object);
+    assert_eq!(shown(cx), Panel::Object);
     for selector in [
         "object-tab-title",
         "corner-radius",
@@ -16092,15 +16127,121 @@ fn properties_tabs_follow_the_selection(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("mode-0").is_none());
     let layer = view.read_with(cx, |s, _| s.document.cut_list()[0].layer);
     click(cx, &format!("layer-row-{layer}"));
-    assert_eq!(shown(cx), PropertiesTab::Layer);
+    assert_eq!(shown(cx), Panel::Layer);
     for selector in ["mode-0", "process"] {
         assert!(cx.debug_bounds(selector).is_some(), "{selector}");
     }
-    click(cx, "properties-tab-machine");
+    click(cx, "panel-tab-machine");
     cx.simulate_keystrokes("secondary-a");
     cx.run_until_parked();
-    assert_eq!(shown(cx), PropertiesTab::Machine);
+    assert_eq!(shown(cx), Panel::Machine);
     assert!(cx.debug_bounds("process").is_some());
+
+    let select = |cx: &mut VisualTestContext, at: (f32, f32), objects: usize| {
+        let at = bed_point(cx, &view, at);
+        cx.simulate_click(at, Modifiers::none());
+        settle(cx, &view, "selection", |s| {
+            s.selection.observed.targets.len() == objects
+        });
+    };
+    let inside = view.read_with(cx, |s, _| {
+        let (x, y, width, height) = s.document.shapes[0].bounds();
+        ((x + width / 2.) as f32, (y + height / 2.) as f32)
+    });
+    click(cx, "rail-0");
+    select(cx, (290., 290.), 0);
+    click(cx, "panel-tab-run_order");
+    select(cx, inside, 1);
+    assert_eq!(shown(cx), Panel::RunOrder);
+
+    // Selecting by pressing and dragging still moves the object: bringing
+    // Object forward does not end the drag.
+    select(cx, (290., 290.), 0);
+    click(cx, "panel-tab-machine");
+    let from = bed_point(cx, &view, inside);
+    let to = bed_point(cx, &view, (inside.0 + 20., inside.1));
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    settle(cx, &view, "moved", |s| {
+        let (x, _, width, _) = s.document.shapes[0].bounds();
+        (x + width / 2. - f64::from(inside.0) - 20.).abs() < 1.
+    });
+    assert_eq!(shown(cx), Panel::Object);
+}
+
+/// Object and Layer side by side have one set of tool settings: a click moves
+/// them, and each changes only what it is for.
+#[gpui::test]
+fn object_and_layer_in_view_share_the_tool_settings(cx: &mut TestAppContext) {
+    use lasercraft::panels::{Dock, Panel, Target};
+    let (view, cx) = open(cx, Studio::new());
+    cx.simulate_resize(size(px(1400.), px(1100.)));
+    let ids = three_on_a_layer(cx, &view);
+    let handle = view.read_with(cx, |s, _| s.handle.clone());
+    let one = [lasercraft::composition::SelectionTarget::Shape { id: ids[0] }];
+    action(
+        &handle,
+        "customise_targets",
+        json!({"targets": one, "customise": true}),
+    );
+    click_object(cx, &view, ids[0]);
+    view.update(cx, |s, cx| {
+        let mut layout = s.panels.clone();
+        let split = Target::Split {
+            dock: Dock::Right,
+            index: 1,
+        };
+        layout.move_panel(Panel::Layer, split).unwrap();
+        layout.activate(Panel::Object);
+        s.set_panel_layout(layout, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let power = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |s, _| {
+            [0, 1].map(|i| {
+                let a = s.document.vector_assignment(ids[i]).unwrap();
+                a.score.settings.power_percent
+            })
+        })
+    };
+    let (object, layer) = (bounds(cx, "object-panel"), bounds(cx, "layer-panel"));
+    let set = |cx: &mut VisualTestContext, panel: Bounds<Pixels>, value: &str| {
+        let field = bounds(cx, "processing-input-0");
+        assert!(panel.contains(&field.center()), "{field:?} in {panel:?}");
+        click(cx, "processing-input-0");
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    };
+    set(cx, object, "31");
+    settle(cx, &view, "the object", |s| {
+        s.document
+            .vector_assignment(ids[0])
+            .unwrap()
+            .score
+            .settings
+            .power_percent
+            == 31.
+    });
+    let before = power(cx)[1];
+    assert_ne!(before, 31.);
+    click(cx, "tool-settings-here");
+    set(cx, layer, "52");
+    settle(cx, &view, "the layer", |s| {
+        s.document
+            .vector_assignment(ids[1])
+            .unwrap()
+            .score
+            .settings
+            .power_percent
+            == 52.
+    });
+    assert_eq!(power(cx), [31., 52.]);
 }
 
 /// In French the window draws French, while what the CLI and MCP read of it

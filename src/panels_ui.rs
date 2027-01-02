@@ -65,16 +65,18 @@ fn panel_icon(icon: PanelIcon) -> Icon {
     match icon {
         PanelIcon::Layers => Icon::List,
         PanelIcon::History => Icon::Undo,
+        PanelIcon::Object => Icon::Select,
         PanelIcon::Settings => Icon::Settings,
+        PanelIcon::Machine => Icon::Gear,
         PanelIcon::Order => Icon::Arrange,
         PanelIcon::Run => Icon::Play,
     }
 }
 
 impl Studio {
-    /// One button per registered panel at the foot of the left rail, like
-    /// VS Code's activity bar: a click shows the panel or, when it is in
-    /// view already, closes it.
+    /// One button per panel that can be closed at the foot of the left rail,
+    /// like VS Code's activity bar: a click shows the panel or, when it is in
+    /// view already, closes it. Those that stay open have their tabs.
     pub(super) fn activity_bar(&self, cx: &mut Context<Self>) -> Div {
         let mut bar = div()
             .debug_selector(|| "activity-bar".into())
@@ -85,12 +87,17 @@ impl Studio {
             .border_t_1()
             .border_color(rgb(palette().border));
         for spec in REGISTRY {
+            if self.workspace.keeps(spec.panel) {
+                continue;
+            }
             let panel = spec.panel;
             let shown = self.panels.is_visible(panel);
             let hint = match panel {
                 Panel::Objects => "Objects panel (Ctrl+B)",
                 Panel::History => "History panel",
-                Panel::Properties => "Properties panel (Ctrl+Alt+B)",
+                Panel::Object => "Object panel (Ctrl+Alt+B)",
+                Panel::Layer => "Layer panel",
+                Panel::Machine => "Machine panel",
                 Panel::RunOrder => "Run order: what is done, and when to change a tool",
                 Panel::Run => "Run panel: machine, distance and progress",
             };
@@ -170,7 +177,7 @@ impl Studio {
         match panel {
             Panel::Objects => self.objects_panel(cx),
             Panel::History => self.history_panel(cx),
-            Panel::Properties => self.inspector(cx),
+            Panel::Object | Panel::Layer | Panel::Machine => self.inspector(panel, cx),
             Panel::RunOrder => self.run_order_panel(cx),
             Panel::Run => div().size_full().child(self.run_panel(cx)),
         }
@@ -390,9 +397,13 @@ impl Studio {
                     .id(SharedString::from(format!("panel-tab-{}", panel.id())))
                     .debug_selector(move || format!("panel-tab-{}", panel.id()))
                     .h_full()
-                    .px(px(10.))
+                    .min_w_0()
+                    .px(px(if tabs.len() > 3 { 7. } else { 10. }))
                     .flex()
                     .items_center()
+                    .focusable()
+                    .tab_stop(true)
+                    .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                     .cursor_grab()
                     .when(active, |tab| {
                         tab.font_weight(FontWeight::SEMIBOLD)
@@ -403,7 +414,7 @@ impl Studio {
                         tab.text_color(rgb(palette().text_muted))
                             .hover(|s| s.text_color(rgb(palette().text)))
                     })
-                    .child(tr(panel.title()))
+                    .child(div().truncate().child(tr(panel.spec().tab)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let mut next = this.panels.clone();
                         next.activate(panel);
@@ -516,10 +527,9 @@ impl Studio {
             Panel::History => ("Open History in its own window", "Close History panel"),
             Panel::RunOrder => ("Open Run order in its own window", "Close Run order panel"),
             Panel::Run => ("Open Run in its own window", "Close Run panel"),
-            Panel::Properties => (
-                "Open Properties in its own window",
-                "Close Properties panel",
-            ),
+            Panel::Object => ("Open Object in its own window", "Close Object panel"),
+            Panel::Layer => ("Open Layer in its own window", "Close Layer panel"),
+            Panel::Machine => ("Open Machine in its own window", "Close Machine panel"),
         };
         div()
             .flex()
@@ -891,7 +901,7 @@ impl Render for PanelWindow {
                     overlays.push(s.object_tree_menu(window, cx).into_any_element());
                 }
             }
-            if panel == Panel::Properties && s.editor_menu.is_some() && s.editor_menu_detached {
+            if panel == Panel::Object && s.editor_menu.is_some() && s.editor_menu_detached {
                 overlays.push(s.editor_menu_overlay(cx).into_any_element());
             }
             (s.panel_body(panel, cx), overlays)
