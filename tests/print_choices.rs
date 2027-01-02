@@ -51,14 +51,15 @@ fn a_picture_moves_between_the_laser_and_print_layers() {
         "printed before the laser cuts"
     );
     assert_eq!(c.document().tool_runs()[0].tool, Tool::Inkjet);
-    // Another colour makes another print layer, and the old one goes.
+    // Another colour makes another print layer, and the old one stays, empty.
     run(
         &mut c,
         "set_targets_layer",
         json!({"targets":picture,"layer":9}),
     );
     assert_eq!(c.document().image_print_layer(id), Some(9));
-    assert!(c.document().layer(layer).is_none());
+    assert!(!c.document().layer_has_objects(layer));
+    assert!(c.document().layer(layer).is_some());
     refused(
         &mut c,
         "set_targets_layer",

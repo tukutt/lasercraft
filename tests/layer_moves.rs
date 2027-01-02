@@ -96,7 +96,8 @@ fn a_new_colour_takes_the_whole_list_and_the_output_switch() {
     // The whole layer, then one object of it.
     recolour(&mut c, &ids, 3).unwrap();
     assert_eq!((list(&c, 3), gcode(&c)), before);
-    assert!(c.document().layer(1).is_none());
+    // The layer they leave stays as it was, and is no work.
+    assert_eq!(list(&c, 1), before.0);
     recolour(&mut c, &ids[1..], 5).unwrap();
     assert_eq!((list(&c, 5), list(&c, 3)), (before.0.clone(), before.0));
     assert!(c.undo());
@@ -198,7 +199,8 @@ fn a_saved_colour_default_still_applies_and_keeps_output_off() {
     recolour(&mut other, &ids[..1], 2).unwrap();
     recolour(&mut other, &ids[1..], 3).unwrap();
     run(&mut other, "set_layer", json!({"layer":2,"output":false}));
-    assert!(other.document().layer(1).is_none());
+    // The default is for a colour that is not listed.
+    other.remove_layer(1).unwrap();
     assert!(recolour(&mut other, &ids, 1).is_err(), "Output differs");
     recolour(&mut other, &ids[..1], 1).unwrap();
     assert_eq!(list(&other, 1), [(Fill, 20., true), (Cut, 90., true)]);

@@ -931,6 +931,9 @@ mod tests {
         // Another colour keeps the link; unlinking keeps the settings.
         c.set_targets_layer(&[SelectionTarget::Shape { id }], 4)
             .unwrap();
+        // The layer it leaves stays, empty, with its own link.
+        assert_eq!(link(&c).title, "Walnut");
+        c.remove_layer(1).unwrap();
         assert_eq!(link(&c).title, "Walnut");
         assert!(c.unlink_layer_material(4).unwrap());
         assert!(c.cut_list()[0].material.is_none());

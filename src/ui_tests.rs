@@ -11986,6 +11986,67 @@ fn the_objects_of_a_line_are_listed_and_moved(cx: &mut TestAppContext) {
     });
 }
 
+/// "+ New layer" with nothing selected: the empty layer is chosen, edited in
+/// the Layer tab, drawn on, and takes what is dropped on it.
+#[gpui::test]
+fn an_empty_layer_is_made_edited_and_drawn_on(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let rows = |studio: &Studio| -> Vec<(u8, usize)> {
+        (studio.document.cut_list().iter())
+            .map(|row| (row.layer, row.objects))
+            .collect()
+    };
+    click(cx, "layer-add");
+    settle(cx, &view, "first layer", |studio| {
+        studio.chosen_layer() == Some(1)
+    });
+    click(cx, "layer-add");
+    settle(cx, &view, "second layer chosen", |studio| {
+        rows(studio) == [(1, 0), (2, 0)] && studio.selection_layer() == Some(2)
+    });
+    bounds(cx, "layer-air-pump");
+    click(cx, "layer-air-0-2");
+    settle(cx, &view, "air of layer 2", |studio| {
+        studio.document.layers[1].air.score == Some(lasercraft::air::AirAssist::Level(2))
+    });
+    // Drawn on it, without naming it.
+    click(cx, "rail-6");
+    click(cx, "shape-menu-rectangle");
+    let (from, to) = (
+        bed_point(cx, &view, (40., 40.)),
+        bed_point(cx, &view, (90., 90.)),
+    );
+    drag(cx, from, to);
+    settle(cx, &view, "drawn on layer 2", |studio| {
+        rows(studio) == [(1, 0), (2, 1)]
+    });
+    // Dropped on layer 1, both stay.
+    let id = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
+    let row = (cx.debug_bounds(Box::leak(
+        format!(
+            "object-name-{:?}",
+            lasercraft::composition::SelectionTarget::Shape { id }
+        )
+        .into_boxed_str(),
+    )))
+    .expect("the object's row");
+    let to = bounds(cx, "layer-row-1").center();
+    panel_drag(cx, row.center(), to);
+    settle(cx, &view, "dropped on layer 1", |studio| {
+        rows(studio) == [(1, 1), (2, 0)]
+    });
+    // With a selection, both ways are offered.
+    click(cx, "layer-add");
+    click(cx, "layer-add-empty");
+    settle(cx, &view, "a third, empty", |studio| {
+        rows(studio) == [(1, 1), (2, 0), (3, 0)]
+    });
+    click(cx, "layer-remove-3");
+    click(cx, "layer-remove-2");
+    settle(cx, &view, "removed", |studio| rows(studio) == [(1, 1)]);
+    assert!(cx.debug_bounds("layer-remove-1").is_none());
+}
+
 /// The air of each operation in the Layer tab, with no machine: levels can be
 /// chosen, a cut without air is warned about, and only laser layers have it.
 #[gpui::test]
@@ -12280,6 +12341,7 @@ fn the_cut_list_reorders_switches_output_and_edits_a_layer(cx: &mut TestAppConte
     });
     // New layer moves the selection to the first free colour.
     click(cx, "layer-add");
+    click(cx, "layer-add-move");
     settle(cx, &view, "layer 3", |studio| {
         studio
             .document

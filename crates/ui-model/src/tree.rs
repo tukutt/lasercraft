@@ -482,6 +482,14 @@ impl Tree {
         }
     }
 
+    /// Show `layer`, which has no objects to select, as the selected one.
+    pub fn choose(mut self, layer: Option<u8>) -> Self {
+        for row in &mut self.layers {
+            row.selected |= Some(row.layer) == layer;
+        }
+        self
+    }
+
     /// Row `index` as drawn; `highlighted` are the objects shown as selected.
     pub fn view(
         &self,

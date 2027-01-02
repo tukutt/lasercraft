@@ -165,7 +165,7 @@ impl Layer {
     pub fn on_mat(&self) -> bool {
         self.electrostatic_mat && self.tool.works_on_mat()
     }
-    pub(crate) fn new(layer: u8, settings: &VectorAssignment) -> Self {
+    pub fn new(layer: u8, settings: &VectorAssignment) -> Self {
         let mut settings = settings.clone();
         settings.shape_id = 0;
         settings.layer = layer;
@@ -587,7 +587,7 @@ impl Document {
             own_settings: 0,
         }
     }
-    /// The layers in use, in output order.
+    /// The layers, in output order, also those without objects.
     pub fn cut_list(&self) -> Vec<CutListRow> {
         let mut rows: Vec<CutListRow> = Vec::new();
         for a in &self.processing_settings {
@@ -608,6 +608,16 @@ impl Document {
                 rows.len() - 1
             });
             rows[index].objects += 1;
+        }
+        // A layer is listed until it is removed, with or without objects.
+        for entry in &self.layers {
+            if !rows.iter().any(|row| row.layer == entry.layer) {
+                let settings = VectorAssignment {
+                    layer: entry.layer,
+                    ..entry.settings.clone()
+                };
+                rows.push(self.cut_list_row(&settings));
+            }
         }
         rows.sort_by_key(|row| self.layer_rank(row.layer));
         rows
@@ -640,12 +650,20 @@ impl Document {
     ///   its settings as an override;
     /// - a new follower (added, pasted) joins the layer with its settings, or
     ///   keeps its own settings on its layer;
-    /// - followers then share their layer's settings, every colour in use has
-    ///   a layer and unused layers are dropped.
+    /// - followers then share their layer's settings and every colour in use
+    ///   has a layer. A layer whose last object left stays until it is removed.
     ///
     /// A document that has never used layers (everything on layer 1, none
-    /// listed) is left alone until a layer command lists its layers.
+    /// listed) is left alone until a layer command lists its layers, or its
+    /// last object goes.
     pub fn sync_layers(&mut self, prev: &Document) {
+        if self.layers.is_empty()
+            && prev.layers.is_empty()
+            && self.processing_settings.is_empty()
+            && let Some(last) = prev.processing_settings.first()
+        {
+            self.layers.push(Layer::new(last.layer, last));
+        }
         if !self.layers.is_empty()
             || self.image_layers().next().is_some()
             || self
@@ -716,10 +734,34 @@ impl Document {
                 (self.layers).push(Layer::new(*layer, &image_layer_settings(*layer)));
             }
         }
-        let used: HashSet<u8> = (self.processing_settings.iter().map(|a| a.layer))
-            .chain(images)
-            .collect();
-        self.layers.retain(|entry| used.contains(&entry.layer));
+    }
+
+    /// Whether any object is on a layer, whether or not it goes out.
+    pub fn layer_has_objects(&self, layer: u8) -> bool {
+        self.processing_settings.iter().any(|a| a.layer == layer)
+            || self.image_layers().any(|(_, other)| other == layer)
+    }
+    /// List a layer that has no objects yet, after the others.
+    pub fn add_layer(&mut self, entry: Layer) -> Result<(), DocumentError> {
+        validate_layer_number(entry.layer)?;
+        self.list_layers();
+        if self.layer(entry.layer).is_some() {
+            return Err("That layer colour is in use already".into());
+        }
+        self.layers.push(entry);
+        Ok(())
+    }
+    /// Take a layer without objects off the list.
+    pub fn remove_layer(&mut self, layer: u8) -> Result<(), DocumentError> {
+        if self.layer_has_objects(layer) {
+            return Err(
+                "Only an empty layer can be removed: move or delete its objects first".into(),
+            );
+        }
+        let at = (self.layers.iter().position(|entry| entry.layer == layer))
+            .ok_or("There is no such layer")?;
+        self.layers.remove(at);
+        Ok(())
     }
 }
 
@@ -850,7 +892,7 @@ mod tests {
     }
 
     #[test]
-    fn unused_layers_are_dropped_and_rank_follows_the_list() {
+    fn empty_layers_stay_until_removed_and_rank_follows_the_list() {
         use VectorOperation::*;
         let mut d = doc(&[Score, Cut]);
         d.processing_settings[1].layer = 2;
@@ -865,7 +907,21 @@ mod tests {
         let prev = d.clone();
         d.processing_settings.remove(1);
         d.sync_layers(&prev);
+        // Empty, it keeps its place and settings and is no work.
+        assert_eq!(d.layers.len(), 2);
+        let empty = &d.cut_list()[0];
+        assert_eq!((empty.layer, empty.objects), (2, 0));
+        assert_eq!(empty.settings.active_operation, Cut);
+        assert!(d.remove_layer(1).is_err());
+        d.remove_layer(2).unwrap();
+        assert!(d.remove_layer(2).is_err());
         assert_eq!(d.layers.len(), 1);
+        // The last object of a sheet that never listed its layers.
+        let mut d = doc(&[Cut]);
+        let prev = d.clone();
+        d.processing_settings.clear();
+        d.sync_layers(&prev);
+        assert_eq!(d.cut_list()[0].settings.active_operation, Cut);
         assert!(validate_layer_number(0).is_err() && validate_layer_number(17).is_err());
     }
 }

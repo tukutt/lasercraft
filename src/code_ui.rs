@@ -27,16 +27,16 @@ impl Studio {
             ec_level: EcLevel::M,
             invert: false,
         };
-        self.dispatch_selection(
-            "add_code",
-            json!({
+        let mut arguments = json!({
                 "spec": spec,
                 "center": {"x": self.document.width_mm / 2., "y": self.document.height_mm / 2.},
                 "width_mm": 30.0,
                 "expected_selection_epoch": self.selection.observed.epoch,
-            }),
-            Transition::Composed,
-        );
+        });
+        if let Some(layer) = self.new_shapes.layer {
+            arguments["layer"] = json!(layer);
+        }
+        self.dispatch_selection("add_code", arguments, Transition::Composed);
     }
 
     fn edit_code(&mut self, change: impl FnOnce(&mut CodeSpec)) {

@@ -64,6 +64,23 @@ makes the same job. `customise_targets` switches it (CLI `layer customise`).
   the layer. The window never counts on that. `set_layer` with `remember` also makes the
   new settings those of what is drawn next, as the window does.
 
+## Empty layers
+
+A layer is listed from when it is made, or first used, until it is removed.
+`add_layer` makes one without objects, with its colour's saved default or the
+last settings used. It is set up like any other. When the last object of a layer
+leaves, the layer stays as it was; `remove_layer` takes an empty layer off the
+list and refuses one with objects. Only what goes out makes a run, so an empty
+layer is no line of the run order, no stop and no question about a blade's mat.
+Files hold empty layers as the others. Versions before this opened such a file
+and dropped them at the next edit.
+
+In the app, **+ New layer** makes an empty one when nothing is selected, and
+otherwise asks whether to move the selection to it. An empty layer that is
+clicked is where the next object drawn goes (`Studio::chosen_layer`); a click on
+an empty place of the canvas gives that up. Objects of the tree can be dropped on
+any layer.
+
 ## Runs and steps
 
 `Document::tool_runs` splits the lines of the [run order](run-order.md) wherever

@@ -946,6 +946,14 @@ commands! {
     /// cut or fill settings patches. Objects following the layer take the new settings; objects
     /// with their own settings keep them. One undoable edit.
     SetLayer(crate::layers::LayerEdit) = SET.guarded(),
+    /// Make an empty layer, to prepare it before drawing: the colour given, or the first free
+    /// one. It starts with that colour's saved default or the last settings used, and is saved
+    /// with the project. Draw on it with the `layer` of a create command, or move objects to it
+    /// with set_targets_layer. It makes no work while it is empty. One undoable edit.
+    AddLayer(AddLayerArgs) = EDIT.guarded(),
+    /// Remove a layer that has no objects. Layers stay when their last object leaves. One
+    /// undoable edit.
+    RemoveLayer(RemoveLayerArgs) = EDIT.guarded(),
     /// Move a layer to a position in the cut list (0 is first). In the automatic run order this
     /// only decides where neither cuts nor stops do; in a manual one it changes nothing of the
     /// job. One undoable edit.
@@ -2996,6 +3004,23 @@ pub struct LayerArgs {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct AddLayerArgs {
+    /// Colour number, 1-16; the first free one when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveLayerArgs {
+    /// Colour number, 1-16.
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: u8,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MoveLayerArgs {
     /// Colour number, 1-16.
     #[schemars(range(min = 1, max = 16))]
@@ -3726,6 +3751,11 @@ pub struct AddCodeArgs {
     )]
     #[schemars(with = "u64")]
     pub expected_selection_epoch: Option<u64>,
+    /// The layer (colour 1-16) it goes on, following that layer's settings; omitted puts it with
+    /// the remembered settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 16))]
+    pub layer: Option<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
