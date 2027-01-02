@@ -2,6 +2,7 @@
 //! "My materials" and "Favourites" lists of the Material library. The library
 //! itself, its checks and applying a recipe live in the engine.
 use super::*;
+use crate::tool_scope_ui::ToolScope;
 use lasercraft::app_preferences::decimal;
 use serde_json::Value;
 
@@ -63,6 +64,8 @@ pub(super) struct RecipeForm {
     /// chosen; `None` makes a new material.
     pub materials: Vec<Value>,
     pub into: Option<u64>,
+    /// The settings are the layer's, which the targets may not have.
+    of_layer: bool,
     targets: Vec<SelectionTarget>,
     /// The document, revision and selection the targets were read from; a save
     /// is refused once any of them has changed.
@@ -76,7 +79,21 @@ pub(super) struct RecipeForm {
     pub pending: bool,
 }
 
+const ARTWORK_CHANGED: &str =
+    "The artwork changed after this form opened. Cancel, then save the recipe again.";
+
 impl RecipeForm {
+    /// Where a save takes its settings: the layer's as read, or the targets.
+    fn source(&self) -> Value {
+        if self.of_layer {
+            json!({"settings": self.saving})
+        } else {
+            json!({
+                "targets": self.targets,
+                "expected_selection_epoch": self.selection_epoch,
+            })
+        }
+    }
     /// The saved material the selection's settings go in.
     fn chosen(&self) -> Option<&Value> {
         self.materials
@@ -149,6 +166,7 @@ impl Studio {
         cx: &mut Context<Self>,
     ) {
         let mut saving = Value::Null;
+        let mut of_layer = false;
         if recipe.is_none() {
             if let Some(reason) = self.composition_blocker() {
                 self.message = Notice::info(reason);
@@ -158,10 +176,19 @@ impl Studio {
                 self.message = Notice::info("Select artwork to save its settings");
                 return;
             }
-            match lasercraft::controller::shared_recipe_settings(
-                &self.document,
-                &self.selection.observed.targets,
-            ) {
+            let layer = match self.tool_scope {
+                ToolScope::Layer(layer) => self.document.layer_settings(layer),
+                ToolScope::Objects => None,
+            };
+            let settings = match layer {
+                Some(settings) => lasercraft::controller::assignment_recipe_settings(settings),
+                None => lasercraft::controller::shared_recipe_settings(
+                    &self.document,
+                    &self.selection.observed.targets,
+                ),
+            };
+            of_layer = layer.is_some();
+            match settings {
                 Ok(settings) => saving = json!(settings),
                 Err(error) => {
                     self.message = Notice::info(error.to_string());
@@ -230,6 +257,7 @@ impl Studio {
             saving,
             materials: Vec::new(),
             into: None,
+            of_layer,
             targets: self.selection.observed.targets.clone(),
             document_id: self.metadata.document_id.clone(),
             revision: self.metadata.revision,
@@ -405,12 +433,17 @@ impl Studio {
         let Some(form) = self.recipe_form.as_mut().filter(|f| !f.pending) else {
             return;
         };
+        // The engine checks targets; a layer's settings are checked here.
+        if form.of_layer
+            && (&form.document_id, form.revision)
+                != (&self.metadata.document_id, self.metadata.revision)
+        {
+            form.error = Some(ARTWORK_CHANGED.into());
+            return;
+        }
         if let Some(id) = form.into {
-            let arguments = json!({
-                "id": id,
-                "targets": form.targets,
-                "expected_selection_epoch": form.selection_epoch,
-            });
+            let mut arguments = form.source();
+            arguments["id"] = json!(id);
             self.send_recipe_form("add_to_user_recipe", arguments, cx);
             return;
         }
@@ -480,10 +513,11 @@ impl Studio {
                 "save_user_recipe",
                 json!({"details":details,"settings":process,"other_settings":other}),
             ),
-            (None, None) => (
-                "save_user_recipe",
-                json!({"details":details,"targets":form.targets,"expected_selection_epoch":form.selection_epoch}),
-            ),
+            (None, None) => {
+                let mut arguments = form.source();
+                arguments["details"] = details;
+                ("save_user_recipe", arguments)
+            }
         };
         self.send_recipe_form(action, arguments, cx);
     }
@@ -546,10 +580,7 @@ impl Studio {
                     reply.code.as_deref(),
                     Some("stale_revision" | "selection_changed")
                 ) {
-                    form.error = Some(
-                        "The artwork changed after this form opened. Cancel, then save the recipe again."
-                            .into(),
-                    );
+                    form.error = Some(ARTWORK_CHANGED.into());
                 } else {
                     form.error = reply.error.or_else(|| Some("Recipe not saved".into()));
                 }

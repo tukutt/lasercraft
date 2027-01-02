@@ -936,6 +936,12 @@ commands! {
     /// at the end of the cut list with its saved default, or else the first object's settings. One
     /// undoable edit.
     SetTargetsLayer(TargetsLayerArgs) = EDIT.guarded(),
+    /// Give objects settings of their own (customise true), which start as their layer's, or make
+    /// them follow their layer again (false), which drops their own. An object keeps its layer and
+    /// its tool; change its own settings with the patch_targets_* and set_targets_vector_operation
+    /// commands. An object with its own settings runs one operation, even on a layer that runs
+    /// several. Refused on a layer that is printed. One undoable edit.
+    CustomiseTargets(CustomiseTargetsArgs) = EDIT.guarded(),
     /// Change one layer: its name, output (whether its objects go out with the job), operation, and score,
     /// cut or fill settings patches. Objects following the layer take the new settings; objects
     /// with their own settings keep them. One undoable edit.
@@ -2927,6 +2933,23 @@ pub struct OutputSetArgs {
     pub targets: Vec<SelectionTarget>,
     pub scope: OutputScope,
     pub enabled: bool,
+    /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
+    /// for select_targets only the prior epoch is checked.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "u64")]
+    pub expected_selection_epoch: Option<u64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CustomiseTargetsArgs {
+    #[schemars(length(min = 1, max = MAX_TARGETS))]
+    pub targets: Vec<SelectionTarget>,
+    /// Whether the objects have settings of their own.
+    pub customise: bool,
     /// Optional selection guard. For edits both ordered normalized targets and epoch must match;
     /// for select_targets only the prior epoch is checked.
     #[serde(

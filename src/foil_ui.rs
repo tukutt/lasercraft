@@ -3,6 +3,7 @@
 //! Fill line spacing. Each click sends one sparse Foil settings patch; the
 //! engine owns and checks the values.
 use super::*;
+use crate::tool_scope_ui::ToolEdit;
 use lasercraft::material_context::{
     FOIL_PRESSURE_RANGE_G, FOIL_SPACING_RANGE_MM, FOIL_SPEED_RANGE_MM_S, FoilSettings,
     FoilSettingsPatch, FoilStyle, FoilTip,
@@ -11,44 +12,26 @@ use lasercraft::material_context::{
 impl Studio {
     /// The selection's Foil settings when the pen transfers every selected object.
     pub(super) fn active_foil(&self) -> Option<FoilSettings> {
-        if self.selection_tool() != Some(SheetTool::HotFoilPen) {
+        if self.scoped_tool() != Some(SheetTool::HotFoilPen) {
             return None;
         }
-        let ids = lasercraft::controller::resolve_target_leaf_ids(
-            &self.document,
-            &self.selection.observed.targets,
-        )
-        .ok()?;
-        let mut first = None;
-        for id in ids {
-            let binding = self
-                .document
-                .vector_assignment(id)
-                .ok()
-                .filter(|b| b.active_operation.is_output())?;
-            first = first.or(Some(binding.foil.settings));
-        }
-        first
+        let settings = self.scoped_settings()?;
+        (settings.iter().all(|a| a.active_operation.is_output())).then(|| settings[0].foil.settings)
     }
 
     fn patch_foil(&mut self, patch: FoilSettingsPatch) {
-        let command = cmd::Command::PatchTargetsFoilSettings(cmd::PatchTargetsFoilSettingsArgs {
-            targets: self.selection.observed.targets.clone(),
-            patch,
-            expected_selection_epoch: self.selection.observed.epoch,
-        });
-        self.patch_tool_settings(command);
+        self.patch_tool_settings(ToolEdit::Foil(patch));
     }
 
     /// Send one settings edit of a layer's tool.
-    pub(super) fn patch_tool_settings(&mut self, command: cmd::Command) {
+    pub(super) fn patch_tool_settings(&mut self, edit: ToolEdit) {
         if self.editor_settings_pending() || self.queued_history.is_some() {
             self.message =
                 Notice::info("Apply or reset pending settings before changing tool settings");
             return;
         }
         let Some(reply) = self.handle.try_document_request(CommandRequest {
-            command,
+            command: self.tool_edit_command(edit),
             expected_document_id: Some(self.metadata.document_id.clone()),
             expected_revision: Some(self.metadata.revision),
             discard_document_id: None,
@@ -175,27 +158,9 @@ impl Studio {
             .child(button("up", "+", up))
     }
 
-    /// Whether every selected object is closed, so it can be filled.
-    pub(super) fn selection_can_fill(&self) -> bool {
-        lasercraft::controller::resolve_target_leaf_ids(
-            &self.document,
-            &self.selection.observed.targets,
-        )
-        .is_ok_and(|ids| {
-            let ids: HashSet<u64> = ids.into_iter().collect();
-            self.document
-                .shapes
-                .iter()
-                .filter(|s| ids.contains(&s.id()))
-                .all(|s| {
-                    lasercraft::engraving_geometry::shape_geometry(s).is_ok_and(|g| g.fill_eligible)
-                })
-        })
-    }
-
     /// The Foil settings for an all-Foil selection.
     pub(super) fn foil_controls(&self, foil: FoilSettings, cx: &mut Context<Self>) -> Div {
-        let fill_allowed = self.selection_can_fill();
+        let fill_allowed = self.scope_can_fill();
         let pressure = |delta: i32| {
             let next = i32::from(foil.pressure_g) + delta;
             u16::try_from(next)

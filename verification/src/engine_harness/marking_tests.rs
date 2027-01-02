@@ -105,6 +105,13 @@ fn issue(handle: &SessionHandle, name: &str, extra: Value) -> Value {
     action(handle, name, args)
 }
 fn open(handle: &SessionHandle, epoch: u64) {
+    // A finished area is committed just before marking releases the device.
+    wait(handle, "marking released the device", || {
+        handle
+            .device_connection_snapshot()
+            .pending_operation
+            .is_none()
+    });
     action(
         handle,
         "mark_area_open",

@@ -32,6 +32,38 @@ older versions refuse a file that has it, like the tool.
 one setting. Opening one gives it to every layer whose tool works on the mat.
 A sheet that made one job before makes the same one.
 
+## The layer's settings and an object's own
+
+The Layer tab sets the tool, its action and its settings for the whole layer, whatever
+object is selected and even when every object is customised. A selection on several
+layers first asks which one to set.
+
+**Customise the tool** in the Object tab gives the selected objects settings of their
+own. They start as the layer's, and only these objects change after that. Off again,
+they follow their layer, and Undo brings their own settings back. With some of the
+selected objects customised the switch is mixed, and a click customises the others.
+The tool itself is never customised: one colour, one tool. A laser object can have
+another action than its layer, and runs that one alone on a layer with several
+operations.
+
+This is `VectorAssignment::follow_layer`, as before, so files have not changed: an
+object that had settings of its own in an older project opens as a customised one and
+makes the same job. `customise_targets` switches it (CLI `layer customise`).
+
+- The copies of a live array take the settings of their source, customised or not.
+- The mat belongs to the layer, and so do an inkjet layer's intensity and passes:
+  a layer is printed in one go.
+- An engraved image is on no layer. Its settings stay in the Layer tab.
+- An open line can't be filled. Where a layer engraves filled areas, a line beside
+  closed objects is engraved as an outline with settings of its own, and
+  `customise_targets` refuses to make it follow.
+- What is drawn in the window always follows a layer: the one with the last settings
+  used, or the first. Settings pasted on an object customise it.
+- The `patch_targets_*` commands keep their meaning for the CLI and MCP: changing some
+  of a layer's followers customises them, and changing all of them the same way changes
+  the layer. The window never counts on that. `set_layer` with `remember` also makes the
+  new settings those of what is drawn next, as the window does.
+
 ## Runs and steps
 
 `Document::tool_runs` splits the lines of the [run order](run-order.md) wherever

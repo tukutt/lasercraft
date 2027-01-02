@@ -4,6 +4,7 @@
 //! click sends one sparse Fill settings patch; the engine owns and checks the
 //! values.
 use super::*;
+use crate::tool_scope_ui::ToolEdit;
 use lasercraft::material_context::{FillSettingsPatch, FillType, OffsetDirection, ScanMode};
 
 fn fill_type_label(fill_type: FillType) -> &'static str {
@@ -21,11 +22,7 @@ impl Studio {
             return;
         }
         let Some(reply) = self.handle.try_document_request(CommandRequest {
-            command: cmd::Command::PatchTargetsFillSettings(cmd::PatchTargetsFillSettingsArgs {
-                targets: self.selection.observed.targets.clone(),
-                patch,
-                expected_selection_epoch: self.selection.observed.epoch,
-            }),
+            command: self.tool_edit_command(ToolEdit::Fill(patch)),
             expected_document_id: Some(self.metadata.document_id.clone()),
             expected_revision: Some(self.metadata.revision),
             discard_document_id: None,
@@ -36,7 +33,7 @@ impl Studio {
         };
         self.refresh();
         self.message = if reply.ok {
-            Notice::done("Fill options applied to selection")
+            Notice::done("Fill options applied")
         } else {
             Notice::error(
                 reply

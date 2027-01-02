@@ -111,34 +111,17 @@ pub fn selection_layer(document: &Document, targets: &[SelectionTarget]) -> Opti
         .flatten()
 }
 
-/// The objects that follow a layer's settings, as selection targets, so
-/// editing them edits the layer and leaves objects with their own settings
-/// alone. A layer of only such objects gives all of them.
+/// The objects of a layer, as selection targets.
 pub fn layer_targets(document: &Document, layer: u8) -> Vec<SelectionTarget> {
-    let on_layer = || {
-        document
-            .processing_settings
-            .iter()
-            .filter(move |a| a.layer == layer)
-    };
-    let images = || {
-        (document.print_styles.iter())
-            .map(|style| style.shape_id)
-            .filter(move |id| document.image_print_layer(*id) == Some(layer))
-            .map(|id| SelectionTarget::Shape { id })
-    };
-    let followers: Vec<_> = on_layer()
-        .filter(|a| a.follow_layer)
-        .map(|a| SelectionTarget::Shape { id: a.shape_id })
-        .chain(images())
-        .collect();
-    if followers.is_empty() {
-        on_layer()
-            .map(|a| SelectionTarget::Shape { id: a.shape_id })
-            .collect()
-    } else {
-        followers
-    }
+    let shapes = (document.processing_settings.iter())
+        .filter(|a| a.layer == layer)
+        .map(|a| a.shape_id);
+    let images = (document.print_styles.iter())
+        .map(|style| style.shape_id)
+        .filter(|id| document.image_print_layer(*id) == Some(layer));
+    (shapes.chain(images))
+        .map(|id| SelectionTarget::Shape { id })
+        .collect()
 }
 
 /// The layer whose objects are exactly the selection.

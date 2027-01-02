@@ -391,7 +391,7 @@ impl Studio {
             if self.pen.draft.is_none() {
                 self.pen_command(
                     "vector_begin",
-                    json!({ "layer": self.new_shapes.layer }),
+                    json!({ "layer": self.new_object_layer() }),
                     |_| {},
                 );
                 // Refused, or waiting for the editor: this press places nothing.

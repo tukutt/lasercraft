@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 70 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 71 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **84** |
+| **Total** | | **85** |
 
 ## A. Sans la machine
 
@@ -45,6 +45,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A23 | Machine éteinte : monter une découpe tout en haut avec sa flèche. L'ordre devient manuel et un avertissement dit que la pièce pourrait bouger. **Utiliser l'ordre automatique** remet les découpes en dernier, et annuler ramène chaque ordre. | ⬜ À essayer | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 | A24 | Ouvrir une copie d'un ancien projet : **Ordre de passage** affiche **Ordre d'origine**, et l'**Aperçu** est le même qu'avant. | ⬜ À essayer | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 | A25 | Ouvrir une copie d'un projet `.xs` qui marque et découpe : dans **Ordre de passage**, tous les marquages sont avant les découpes, sauf si le projet va calque par calque, ce qui est gardé. | ⬜ À essayer | [#219](https://github.com/tukutt/lasercraft/issues/219) |
+| A26 | Onglet **Objet**, **Personnaliser l'outil** : désactivé, il montre les réglages du calque. Activé, un changement ne touche que cet objet. Désactivé à nouveau, l'objet reprend les réglages du calque. L'onglet **Calque** change toujours tout le calque. | ⬜ À essayer |  |
 
 ## B. Connexion et déplacements
 

@@ -5,7 +5,7 @@ use lasercraft::laser_speed::MIN_LASER_SPEED_MM_S;
 use lasercraft::{
     composition::SelectionTarget,
     controller::resolve_target_leaf_ids,
-    model::{Document, ProcessSettings, ProcessSettingsPatch, ProcessingMode},
+    model::{Document, ProcessSettings, ProcessSettingsPatch, ProcessingMode, ResolvedProcessing},
 };
 
 #[derive(Clone, Debug)]
@@ -45,12 +45,19 @@ pub struct ProcessingSelection {
 impl ProcessingSelection {
     pub fn read(document: &Document, targets: &[SelectionTarget]) -> Option<Self> {
         let ids = resolve_target_leaf_ids(document, targets).ok()?;
-        let mut profiles = ids.into_iter().map(|id| document.processing_settings(id));
-        let first = profiles.next()?.ok()?;
+        Self::of(
+            ids.into_iter()
+                .map(|id| document.processing_settings(id).ok()),
+        )
+    }
+    /// What several settings share; None when one of them has no profile.
+    pub fn of(profiles: impl IntoIterator<Item = Option<ResolvedProcessing>>) -> Option<Self> {
+        let mut profiles = profiles.into_iter();
+        let first = profiles.next()??;
         let mut mode = Some(first.active_mode);
         let mut values = settings_values(first.active_settings());
         for profile in profiles {
-            let profile = profile.ok()?;
+            let profile = profile?;
             if mode != Some(profile.active_mode) {
                 mode = None;
             }

@@ -249,6 +249,10 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
             edit[kind] = json!({"power_percent":10 + d.roll(80),"passes":1 + d.roll(3)});
             ("set_layer", edit)
         }
+        23 if d.roll(2) == 0 => (
+            "customise_targets",
+            json!({"targets":targets,"customise":d.roll(2) == 0}),
+        ),
         23 => (
             "patch_targets_process_settings",
             json!({"targets":targets,"mode":d.one(&["score", "cut"]),"patch":{"power_percent":10 + d.roll(80)}}),
@@ -859,6 +863,41 @@ fn check_recolour(before: &Document, after: &Document, arguments: &Value, has_de
     }
 }
 
+/// Customising starts as the layer was, and going back takes what it has; no
+/// other object changes.
+fn check_customised(before: &Document, after: &Document, targets: &Value, customise: bool) {
+    let mut before = before.clone();
+    before.list_layers();
+    let targets: Vec<lasercraft::composition::SelectionTarget> =
+        serde_json::from_value(targets.clone()).unwrap();
+    let ids = lasercraft::controller::resolve_target_leaf_ids(after, &targets).unwrap();
+    for now in &after.processing_settings {
+        let was = before.vector_assignment(now.shape_id).unwrap();
+        // A live copy takes what its source has, which `check_arrays` checks.
+        let follows_source = after.arrays.iter().any(|array| {
+            (array.copies.iter()).any(|copy| {
+                (array.source.iter().zip(copy))
+                    .any(|(source, copy)| *copy == Some(now.shape_id) && ids.contains(source))
+            })
+        });
+        if follows_source && !ids.contains(&now.shape_id) {
+            continue;
+        }
+        if !ids.contains(&now.shape_id) {
+            assert_eq!(now, was, "not asked for");
+            continue;
+        }
+        assert_eq!(now.follow_layer, !customise);
+        assert_eq!(now.layer, was.layer);
+        if customise {
+            assert!(now.same_settings(was), "starts as it was");
+        } else {
+            let layer = after.layer_settings(now.layer).unwrap();
+            assert!(now.same_settings(layer), "as its layer");
+        }
+    }
+}
+
 /// An update reaches the operations that were as the material gave them, and
 /// no others where there are several.
 fn check_update(before: &Document, after: &Document, layer: u8, material: &Value) {
@@ -980,6 +1019,10 @@ fn play(seed: u64, steps: usize) {
                     let colour = arguments["layer"].as_u64().unwrap() as u8;
                     let has_default = c.layers_with_defaults().contains(&colour);
                     check_recolour(&before, &after, &arguments, has_default);
+                }
+                "customise_targets" => {
+                    let customise = arguments["customise"].as_bool().unwrap();
+                    check_customised(&before, &after, &arguments["targets"], customise);
                 }
                 "update_layer_material" => {
                     let layer = arguments["layer"].as_u64().unwrap() as u8;

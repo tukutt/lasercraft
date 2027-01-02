@@ -1728,6 +1728,13 @@ fn run_labelled_command(
                 json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
             )
         }
+        Command::CustomiseTargets(args) => {
+            composition_guard(controller, &args.targets, args.expected_selection_epoch)?;
+            let changed = controller.customise_targets(&args.targets, args.customise)?;
+            Ok(
+                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
         Command::SetLayer(args) => {
             let changed = controller.set_layer(&args)?;
             Ok(

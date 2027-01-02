@@ -46,7 +46,7 @@ pub use layer_defaults::LayerDefault;
 use layer_defaults::NewLayers;
 pub use nesting::NestResult;
 pub use outline_edit::OutlineEdit;
-pub use recipes::shared_recipe_settings;
+pub use recipes::{assignment_recipe_settings, shared_recipe_settings};
 use serde::{Deserialize, Serialize};
 pub use shape_nesting::ShapeNestResult;
 pub use sheets::{SheetChange, SheetError, SheetSummary};

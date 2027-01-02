@@ -537,6 +537,7 @@ impl SessionHandle {
                 | Command::SetProcessingOrdering(_)
                 | Command::SetTool(_)
                 | Command::SetTargetsLayer(_)
+                | Command::CustomiseTargets(_)
                 | Command::SetLayer(_)
                 | Command::MoveLayer(_)
                 | Command::SetRunOrder(_)

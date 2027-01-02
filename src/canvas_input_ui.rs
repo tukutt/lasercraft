@@ -474,7 +474,7 @@ impl Studio {
                         drag.token,
                         line.start,
                         line.end_point,
-                        self.new_shapes.layer,
+                        Some(self.new_object_layer()),
                     ) {
                         Ok(_) => {
                             self.message = Notice::done("Line created");
@@ -517,7 +517,10 @@ impl Studio {
                     bounds.y,
                     bounds.width,
                     bounds.height,
-                    self.new_shapes,
+                    lasercraft::session::NewShapeOptions {
+                        layer: Some(self.new_object_layer()),
+                        ..self.new_shapes
+                    },
                 ) {
                     Ok(_) => {
                         self.message = Notice::done(match drag.kind {

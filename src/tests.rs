@@ -8148,9 +8148,11 @@ fn hidden_group_members_do_not_offer_canvas_hits_or_resize_handles() {
     ));
 }
 fn group_processing_draft(studio: &Studio) -> ProcessingDraft {
-    let selection =
-        super::ProcessingSelection::read(&studio.document, &studio.selection.observed.targets)
-            .unwrap();
+    let selection = super::processing_settings_ui::ProcessingSelection::read(
+        &studio.document,
+        &studio.selection.observed.targets,
+    )
+    .unwrap();
     ProcessingDraft::from_values(
         studio.selection.observed.clone(),
         studio.generation,
@@ -8452,9 +8454,12 @@ fn group_processing_pending_draft_blocks_mode_and_group_fill_is_explicit() {
         studio.generation,
     );
     assert_eq!(
-        super::ProcessingSelection::read(&studio.document, &studio.selection.observed.targets)
-            .unwrap()
-            .mode,
+        super::processing_settings_ui::ProcessingSelection::read(
+            &studio.document,
+            &studio.selection.observed.targets
+        )
+        .unwrap()
+        .mode,
         Some(ProcessingMode::Cut)
     );
 }
@@ -8574,7 +8579,7 @@ fn reset_fill_draft(studio: &mut Studio) {
         studio.selection.observed.clone(),
         studio.generation,
         studio.selected,
-        &studio.document,
+        &studio.scoped_settings().unwrap(),
     );
 }
 fn engrave_fill_studio() -> Studio {
@@ -9740,9 +9745,10 @@ fn drawn_and_imported_artwork_start_with_the_same_operation() {
         studio.finish_draw_at((at + 20., 90.), false, None);
         assert_eq!(studio.message, "Rectangle created");
         let drawn = studio.selection.observed.targets.clone();
-        let drawn_mode = super::ProcessingSelection::read(&studio.document, &drawn)
-            .unwrap()
-            .mode;
+        let drawn_mode =
+            super::processing_settings_ui::ProcessingSelection::read(&studio.document, &drawn)
+                .unwrap()
+                .mode;
         let guard = studio.guard();
         let mut request = file_request(studio, "import_design_file", Some(&svg_path), false);
         let cmd::Command::ImportDesignFile(args) = &mut request.command else {
@@ -9755,9 +9761,10 @@ fn drawn_and_imported_artwork_start_with_the_same_operation() {
         studio.refresh();
         let imported = studio.selection.observed.targets.clone();
         assert!(matches!(imported[..], [SelectionTarget::Group { .. }]));
-        let imported_mode = super::ProcessingSelection::read(&studio.document, &imported)
-            .unwrap()
-            .mode;
+        let imported_mode =
+            super::processing_settings_ui::ProcessingSelection::read(&studio.document, &imported)
+                .unwrap()
+                .mode;
         (drawn, drawn_mode, imported_mode)
     };
     let (drawn, drawn_mode, imported_mode) = draw_then_import(&mut studio, 120.);

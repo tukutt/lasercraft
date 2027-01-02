@@ -200,7 +200,13 @@ fn recipe_settings_of(document: &Document, id: u64) -> Result<RecipeSettings, Co
         return Ok(RecipeSettings::Bitmap(*engrave));
     }
     document.require_laser_objects(&[id])?;
-    let binding = document.vector_assignment(id)?;
+    assignment_recipe_settings(document.vector_assignment(id)?)
+}
+
+/// The active laser settings of an object or a layer, as a recipe keeps them.
+pub fn assignment_recipe_settings(
+    binding: &crate::material_context::VectorAssignment,
+) -> Result<RecipeSettings, CompositionError> {
     Ok(match binding.active_operation {
         VectorOperation::Score => RecipeSettings::Score(binding.score.settings),
         VectorOperation::Fill => RecipeSettings::Fill(binding.fill.settings.clone()),

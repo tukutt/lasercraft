@@ -610,6 +610,7 @@ impl Studio {
                 title,
                 power,
                 elsewhere,
+                customised,
             } => self.object_name(
                 line,
                 key,
@@ -617,6 +618,7 @@ impl Studio {
                 title,
                 power.clone(),
                 *elsewhere,
+                *customised,
                 &view,
                 cx,
             ),
@@ -781,6 +783,7 @@ impl Studio {
         title: &str,
         power: Option<String>,
         elsewhere: usize,
+        customised: bool,
         view: &tree::RowView,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -841,7 +844,21 @@ impl Studio {
                 .on_hover(Studio::hint(hint, cx))
                 .child(text)
         };
-        line.when(elsewhere > 0, |line| {
+        line.when(customised, |line| {
+            let id = format!("object-customised-{name}");
+            line.child(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id.clone())
+                    .flex_shrink_0()
+                    .child(small_icon(Icon::Settings, palette().accent))
+                    .on_hover(Studio::hint(
+                        "Customised: made with tool settings of its own, in the Object tab",
+                        cx,
+                    )),
+            )
+        })
+        .when(elsewhere > 0, |line| {
             line.child(note(
                 format!("object-elsewhere-{name}"),
                 "The group's other objects are under their own layer or action",

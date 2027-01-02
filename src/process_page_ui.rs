@@ -1959,7 +1959,7 @@ impl Studio {
         let bitmap_current = self.bitmap_draft.as_ref().is_some_and(|d| {
             bitmap.is_some() && d.matches(&self.selection.observed, self.generation, self.selected)
         });
-        let resolved = ProcessingSelection::read(&self.document, &self.selection.observed.targets);
+        let resolved = self.scoped_processing();
         let fill_current = self.fill_draft.as_ref().is_some_and(|d| {
             fill.is_some() && d.matches(&self.selection.observed, self.generation, self.selected)
         });
@@ -1982,11 +1982,12 @@ impl Studio {
                     settings,
                 )
             });
+            let settings = self.scoped_settings().unwrap_or_default();
             self.fill_draft = FillDraft::aggregate(
                 self.selection.observed.clone(),
                 self.generation,
                 self.selected,
-                &self.document,
+                &settings,
             );
             self.processing_draft = resolved.and_then(|settings| {
                 settings.mode.map(|mode| {

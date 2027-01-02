@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-205 tools (* marks a required argument), full list sha256 dbb74ea8d106edf757374552b16f3c986a4fdb355df6fa77c48bf0d4dd5f10c8
+206 tools (* marks a required argument), full list sha256 892b475e0f04140cfffbcfb0bfef38f086e96bdd63f067d11120559117a021af
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -694,11 +694,17 @@ arguments: targets*, layer*, expected_selection_epoch
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 30579a51350afca0
 
+## customise_targets
+Give objects settings of their own (customise true), which start as their layer's, or make them follow their layer again (false), which drops their own. An object keeps its layer and its tool; change its own settings with the patch_targets_* and set_targets_vector_operation commands. An object with its own settings runs one operation, even on a layer that runs several. Refused on a layer that is printed. One undoable edit.
+arguments: targets*, customise*, expected_selection_epoch
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: b89186d3d5d43b13
+
 ## set_layer
 Change one layer: its name, output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
-arguments: layer*, name, output, number, operation, score, cut, fill, foil, blade, cutting_blade, rotary_blade, pen, ink
+arguments: layer*, name, output, number, operation, score, cut, fill, foil, blade, cutting_blade, rotary_blade, pen, ink, remember
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: a14e2da954c81cc8
+schema sha256: 143d556ad3bcbb55
 
 ## move_layer
 Move a layer to a position in the cut list (0 is first). In the automatic run order this only decides where neither cuts nor stops do; in a manual one it changes nothing of the job. One undoable edit.
