@@ -1,5 +1,6 @@
 //! The History panel's view model: the undo history read for one document,
-//! sheet and revision, listed as rows from "Original" to the newest step.
+//! sheet and revision, listed as rows from the newest step down to
+//! "Original".
 use lasercraft_model::history::UndoHistory;
 
 /// Which document, sheet and revision a history was read for.
@@ -32,12 +33,12 @@ impl HistoryPanel {
         self.read = Some((key, history));
     }
 
-    /// The rows to draw, or none before the history is read.
+    /// The rows to draw, newest first, or none before the history is read.
     pub fn rows(&self) -> Vec<StepRow<'_>> {
         let Some((_, history)) = &self.read else {
             return Vec::new();
         };
-        std::iter::once(("Original", true))
+        let mut rows: Vec<_> = std::iter::once(("Original", true))
             .chain(history.steps.iter().map(|s| (s.label.as_str(), s.done)))
             .enumerate()
             .map(|(position, (label, done))| StepRow {
@@ -46,7 +47,9 @@ impl HistoryPanel {
                 done,
                 current: position == history.position,
             })
-            .collect()
+            .collect();
+        rows.reverse();
+        rows
     }
 }
 
@@ -56,7 +59,7 @@ mod tests {
     use lasercraft_model::history::HistoryStep;
 
     #[test]
-    fn rows_start_at_the_original_and_mark_the_current_step() {
+    fn rows_start_at_the_newest_step_and_mark_the_current_one() {
         let mut panel = HistoryPanel::default();
         let key: HistoryKey = ("doc".into(), 1, 3);
         assert!(panel.rows().is_empty() && panel.stale(&key));
@@ -79,11 +82,11 @@ mod tests {
                 .map(|r| (r.label, r.done, r.current))
                 .collect::<Vec<_>>(),
             [
-                ("Original", true, false),
+                ("Delete", false, false),
                 ("Move", true, true),
-                ("Delete", false, false)
+                ("Original", true, false)
             ]
         );
-        assert_eq!(rows[2].position, 2);
+        assert_eq!(rows[0].position, 2);
     }
 }
