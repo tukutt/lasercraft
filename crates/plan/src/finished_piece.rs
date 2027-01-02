@@ -458,7 +458,9 @@ fn laser_work(document: &Document, work: &mut Work) -> Result<(), FinishedPieceE
             }
             PreparedItem::Raster(raster) => {
                 let (mut at, mut power, before) = (None, 0_u16, work.total);
-                for record in raster.scan.records() {
+                // Each pass shows where its lines are its own.
+                let scans = std::iter::once(&raster.scan).chain(&raster.turned);
+                for record in scans.flat_map(|scan| scan.records()) {
                     let RasterScanRecord::Move {
                         destination_mm: to,
                         power_s,
@@ -487,8 +489,12 @@ fn laser_work(document: &Document, work: &mut Work) -> Result<(), FinishedPieceE
                     }
                     at = Some(*to);
                 }
-                // The marks show on the first pass.
-                let more = f64::from(raster.settings.passes.max(1) - 1);
+                // Otherwise the marks show on the first pass.
+                let more = if raster.turned.is_empty() {
+                    f64::from(raster.settings.passes.max(1) - 1)
+                } else {
+                    0.0
+                };
                 work.total += (work.total - before) * more;
             }
         }

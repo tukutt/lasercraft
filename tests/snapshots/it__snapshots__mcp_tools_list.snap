@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-209 tools (* marks a required argument), full list sha256 de0dafd6904114f3b2ab6a5171c2af00e923b28dfdf9acdce171d31a9f906707
+209 tools (* marks a required argument), full list sha256 a4038d17a50319fd40a013ce9cd0c7c927537e278cea8dd29836507f19006da9
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -326,7 +326,7 @@ schema sha256: 9e568984118bf81a
 Set retained Engrave settings for bitmap targets atomically. This does not generate or run a job.
 arguments: targets*, settings*, expected_selection_epoch
 annotations: none
-schema sha256: 096205745302282b
+schema sha256: 57af3ae9d040b3ba
 
 ## common_engrave_settings
 Read common Engrave settings for bitmap targets; mixed values remain explicit.

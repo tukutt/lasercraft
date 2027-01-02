@@ -128,6 +128,7 @@ fn independent_preprocess_to_scan_composition() {
         feed_mm_min: e["speed"].as_f64().unwrap(),
         passes: 2,
         one_way: false,
+        angle_degrees: 0.0,
     };
     let body =
         format_scan_pass(&compile_grayscale_scan(processed.pixels(), 60, 45, p).unwrap()).unwrap();

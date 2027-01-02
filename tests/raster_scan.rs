@@ -13,6 +13,7 @@ fn params() -> RasterScanParameters {
         feed_mm_min: 4800.0,
         passes: 1,
         one_way: false,
+        angle_degrees: 0.0,
     }
 }
 fn fixture(name: &str) -> (Vec<u8>, u32, u32, RasterScanParameters) {
@@ -59,6 +60,7 @@ fn fixture(name: &str) -> (Vec<u8>, u32, u32, RasterScanParameters) {
             feed_mm_min: e["speed"].as_f64().unwrap(),
             passes: e["repeat"].as_u64().unwrap() as u8,
             one_way: false,
+            angle_degrees: 0.0,
         },
     )
 }

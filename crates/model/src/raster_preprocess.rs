@@ -10,6 +10,7 @@ pub enum RasterPreprocessPolicy {
     Grayscale11BitDrop4VerticalFraction,
     AffineNearestLinePitch,
     PassThrough,
+    TurnedLines,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RasterPreprocessError {
@@ -198,6 +199,7 @@ pub fn preprocess_grayscale(
 /// Adjustments act only on the image's own pixels: transparent pixels and the
 /// padding around rotated or sheared artwork stay white (never burned), even
 /// with invert or negative brightness.
+/// The rows are horizontal: [`preprocess_lines`] has those of a turned scan.
 pub fn preprocess_affine(
     asset: &crate::raster::RasterAssetRef,
     transform: crate::curves::CurveTransform,
@@ -206,6 +208,163 @@ pub fn preprocess_affine(
     if settings.mode == BitmapMode::PassThrough {
         return pass_through(asset, transform);
     }
+    let (mut processed, coverage) = tones(asset, transform, settings)?;
+    let width = processed.dimensions.0 as usize;
+    let upright = kurbo::Affine::IDENTITY;
+    dither(&mut processed.pixels, width, &settings, &coverage, upright);
+    processed.pixel_sha256 = sha256(&processed.pixels);
+    Ok(processed)
+}
+
+/// From a frame whose rows are scan lines turned counter-clockwise by
+/// `degrees`, as the scan angle of a filled shape, to the bed.
+pub fn bed_from_lines(degrees: f64) -> kurbo::Affine {
+    kurbo::Affine::rotate(-degrees.to_radians())
+}
+
+/// Where a point of that frame is on the bed.
+pub fn on_bed(p: crate::model::Point, degrees: f64) -> crate::model::Point {
+    let p = bed_from_lines(degrees) * kurbo::Point::new(p.x, p.y);
+    crate::model::Point { x: p.x, y: p.y }
+}
+
+/// The picture with one row per scan line, and the corner of that grid in the
+/// frame of the lines ([`bed_from_lines`]), in mm. The picture is resampled and
+/// adjusted upright, so its tones and effects don't change with the angle; then
+/// its rows are turned, and the bitmap mode follows the lines.
+pub fn preprocess_lines(
+    asset: &crate::raster::RasterAssetRef,
+    transform: crate::curves::CurveTransform,
+    settings: EngraveSettings,
+    degrees: f64,
+) -> Result<(ProcessedGrayscale, crate::model::Point), RasterPreprocessError> {
+    let (x, y, w, h) = asset
+        .bounds(transform)
+        .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
+    if degrees == 0.0 || settings.mode == BitmapMode::PassThrough {
+        let processed = preprocess_affine(asset, transform, settings)?;
+        return Ok((processed, crate::model::Point { x, y }));
+    }
+    let (upright, covered) = tones(asset, transform, settings)?;
+    let pitch = settings.pitch_mm();
+    let to_bed = bed_from_lines(degrees);
+    let corners: Vec<_> = (asset.corners(transform))
+        .map_err(|_| RasterPreprocessError::InvalidDimensions)?
+        .into_iter()
+        .map(|p| to_bed.inverse() * kurbo::Point::new(p.x, p.y))
+        .collect();
+    let area = kurbo::Rect::from_points(corners[0], corners[0]);
+    let area = corners.iter().fold(area, |area, &p| area.union_pt(p));
+    let (width, height) =
+        target_dimensions(area.width(), area.height(), settings.density_lines_cm)?;
+    let count = dimensions(width, height)?;
+    // From a pixel of the turned grid to one of the upright grid.
+    let (columns, rows) = upright.dimensions;
+    let per_mm = kurbo::Affine::scale_non_uniform(f64::from(columns) / w, f64::from(rows) / h);
+    let to_upright = per_mm
+        * kurbo::Affine::translate((-x, -y))
+        * to_bed
+        * kurbo::Affine::translate((area.x0, area.y0))
+        * kurbo::Affine::scale(pitch);
+    let mut pixels = vec![255; count];
+    let mut coverage = vec![0; count];
+    for (i, (value, cover)) in pixels.iter_mut().zip(&mut coverage).enumerate() {
+        let (column, row) = (i as u32 % width, i as u32 / width);
+        let at = to_upright * kurbo::Point::new(f64::from(column) + 0.5, f64::from(row) + 0.5);
+        if at.x < 0.0 || at.y < 0.0 || at.x >= f64::from(columns) || at.y >= f64::from(rows) {
+            continue;
+        }
+        *value = between(&upright.pixels, upright.dimensions, at);
+        *cover = between(&covered, upright.dimensions, at);
+    }
+    dither(
+        &mut pixels,
+        width as usize,
+        &settings,
+        &coverage,
+        to_upright,
+    );
+    let processed = ProcessedGrayscale {
+        policy: RasterPreprocessPolicy::TurnedLines,
+        dimensions: (width, height),
+        pixel_sha256: sha256(&pixels),
+        pixels,
+        ..upright
+    };
+    let corner = crate::model::Point {
+        x: area.x0,
+        y: area.y0,
+    };
+    Ok((processed, corner))
+}
+
+/// What the first pass burns, upright: each pixel has the value of the turned
+/// one under its centre.
+pub fn preprocess_shown(
+    asset: &crate::raster::RasterAssetRef,
+    transform: crate::curves::CurveTransform,
+    settings: EngraveSettings,
+) -> Result<ProcessedGrayscale, RasterPreprocessError> {
+    let degrees = settings.line_angle(0);
+    if degrees == 0.0 {
+        return preprocess_affine(asset, transform, settings);
+    }
+    let (x, y, w, h) = asset
+        .bounds(transform)
+        .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
+    let (width, height) = target_dimensions(w, h, settings.density_lines_cm)?;
+    let (turned, corner) = preprocess_lines(asset, transform, settings, degrees)?;
+    let pitch = settings.pitch_mm();
+    let to_turned = kurbo::Affine::scale(1.0 / pitch)
+        * kurbo::Affine::translate((-corner.x, -corner.y))
+        * bed_from_lines(degrees).inverse()
+        * kurbo::Affine::translate((x, y))
+        * kurbo::Affine::scale_non_uniform(w / f64::from(width), h / f64::from(height));
+    let (columns, rows) = turned.dimensions;
+    let pixels: Vec<u8> = (0..dimensions(width, height)? as u32)
+        .map(|i| {
+            let (column, row) = (i % width, i / width);
+            let at = to_turned * kurbo::Point::new(f64::from(column) + 0.5, f64::from(row) + 0.5);
+            let inside =
+                at.x >= 0.0 && at.y >= 0.0 && at.x < f64::from(columns) && at.y < f64::from(rows);
+            if inside {
+                turned.pixels[at.y as usize * columns as usize + at.x as usize]
+            } else {
+                255
+            }
+        })
+        .collect();
+    Ok(ProcessedGrayscale {
+        dimensions: (width, height),
+        pixel_sha256: sha256(&pixels),
+        pixels,
+        ..turned
+    })
+}
+
+/// The value at a point of a grid, between its four nearest pixel centres.
+fn between(pixels: &[u8], (width, height): (u32, u32), at: kurbo::Point) -> u8 {
+    let axis = |v: f64, size: u32| {
+        let v = (v - 0.5).clamp(0.0, f64::from(size - 1));
+        let low = v.floor();
+        (
+            low as usize,
+            (low as usize + 1).min(size as usize - 1),
+            v - low,
+        )
+    };
+    let ((left, right, x), (top, bottom, y)) = (axis(at.x, width), axis(at.y, height));
+    let value = |row: usize, column: usize| f64::from(pixels[row * width as usize + column]);
+    let along = |row| value(row, left) * (1.0 - x) + value(row, right) * x;
+    (along(top) * (1.0 - y) + along(bottom) * y).round() as u8
+}
+
+/// The resampled and adjusted picture before its bitmap mode, and its coverage.
+fn tones(
+    asset: &crate::raster::RasterAssetRef,
+    transform: crate::curves::CurveTransform,
+    settings: EngraveSettings,
+) -> Result<(ProcessedGrayscale, Vec<u8>), RasterPreprocessError> {
     let (mut processed, coverage) = resample_affine(asset, transform, settings.density_lines_cm)?;
     let width = processed.dimensions.0 as usize;
     if settings.adjust != ImageAdjustments::default() {
@@ -231,9 +390,7 @@ pub fn preprocess_affine(
             *v = 255 - ((ink + 127) / 255) as u8;
         }
     }
-    dither(&mut processed.pixels, width, &settings, &coverage);
-    processed.pixel_sha256 = sha256(&processed.pixels);
-    Ok(processed)
+    Ok((processed, coverage))
 }
 
 /// Columns and rows, and the width and height of one pixel in mm.
@@ -633,7 +790,15 @@ const SIERRA: (i32, &[(isize, usize, i32)]) = (
 /// except Grayscale and Pass-through, which keep its tones. Pixels with zero `coverage`
 /// (transparent or outside the image) end white and take no part in error
 /// diffusion.
-pub fn dither(pixels: &mut [u8], width: usize, settings: &EngraveSettings, coverage: &[u8]) {
+/// `to_upright` places the pixels on the upright grid, which the dots of a
+/// halftone keep to however the lines are turned.
+pub fn dither(
+    pixels: &mut [u8],
+    width: usize,
+    settings: &EngraveSettings,
+    coverage: &[u8],
+    to_upright: kurbo::Affine,
+) {
     match settings.mode {
         BitmapMode::Grayscale | BitmapMode::PassThrough => {}
         BitmapMode::Threshold => {
@@ -652,6 +817,7 @@ pub fn dither(pixels: &mut [u8], width: usize, settings: &EngraveSettings, cover
                 width,
                 dots_per_pixel,
                 settings.halftone.angle_degrees,
+                to_upright,
             );
         }
         BitmapMode::Bayer => bayer(pixels, width),
@@ -698,11 +864,11 @@ fn diffuse(
 
 /// Round dots on a turned square grid, each as large as its share of black.
 /// The grid starts at the buffer's corner; `scale` is dots per pixel.
-fn halftone(pixels: &mut [u8], width: usize, scale: f64, degrees: f64) {
+fn halftone(pixels: &mut [u8], width: usize, scale: f64, degrees: f64, to_upright: kurbo::Affine) {
     let (sin, cos) = degrees.to_radians().sin_cos();
     for (i, v) in pixels.iter_mut().enumerate() {
-        let x = ((i % width) as f64 + 0.5) * scale;
-        let y = ((i / width) as f64 + 0.5) * scale;
+        let at = to_upright * kurbo::Point::new((i % width) as f64 + 0.5, (i / width) as f64 + 0.5);
+        let (x, y) = (at.x * scale, at.y * scale);
         let (across, down) = (x * cos + y * sin, y * cos - x * sin);
         let from_dot = (across - across.round()).hypot(down - down.round());
         let ink = 1.0 - f64::from(*v) / 255.0;
@@ -784,9 +950,21 @@ mod processing_tests {
                 mode,
                 ..Default::default()
             };
-            dither(&mut once, 64, &settings, &[255; 16 * 64]);
+            dither(
+                &mut once,
+                64,
+                &settings,
+                &[255; 16 * 64],
+                kurbo::Affine::IDENTITY,
+            );
             let mut twice = source.clone();
-            dither(&mut twice, 64, &settings, &[255; 16 * 64]);
+            dither(
+                &mut twice,
+                64,
+                &settings,
+                &[255; 16 * 64],
+                kurbo::Affine::IDENTITY,
+            );
             assert_eq!(once, twice, "{mode:?}");
             if matches!(mode, BitmapMode::Grayscale | BitmapMode::PassThrough) {
                 assert_eq!(once, source);
@@ -814,7 +992,7 @@ mod processing_tests {
             mode: BitmapMode::Bayer,
             ..Default::default()
         };
-        dither(&mut uniform, 8, &bayer, &[255; 64]);
+        dither(&mut uniform, 8, &bayer, &[255; 64], kurbo::Affine::IDENTITY);
         assert_eq!(uniform.iter().filter(|&&v| v == 0).count(), 32);
     }
     #[test]
@@ -1238,7 +1416,13 @@ mod processing_tests {
             };
             settings.validate().unwrap();
             let mut pixels = [0, 100, 128, 200, 255];
-            dither(&mut pixels, 5, &settings, &[255; 5]);
+            dither(
+                &mut pixels,
+                5,
+                &settings,
+                &[255; 5],
+                kurbo::Affine::IDENTITY,
+            );
             let mut expected = [255; 5];
             expected[..burned].fill(0);
             assert_eq!(pixels, expected, "{threshold}");
@@ -1258,7 +1442,13 @@ mod processing_tests {
                 ..Default::default()
             };
             let mut pixels = vec![gray; 400 * 400];
-            dither(&mut pixels, 400, &settings, &[255; 400 * 400]);
+            dither(
+                &mut pixels,
+                400,
+                &settings,
+                &[255; 400 * 400],
+                kurbo::Affine::IDENTITY,
+            );
             pixels
         };
         for angle in [0.0, 22.5, 45.0] {

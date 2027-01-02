@@ -780,7 +780,7 @@ impl Studio {
                 cx,
             ),
         ];
-        div()
+        let direction = div()
             .px(px(18.))
             .mt(px(10.))
             .text_size(px(11.))
@@ -792,7 +792,49 @@ impl Studio {
                     .text_color(rgb(palette().text_muted))
                     .child(tr("Engraving mode")),
             )
-            .child(div().flex().gap(px(4.)).children(directions))
+            .child(div().flex().gap(px(4.)).children(directions));
+        div().child(direction).children(self.bitmap_angle_rows(cx))
+    }
+    /// The angle of the lines, and how much it turns at each pass when there
+    /// are several. Pass-through has the picture's own rows and says so.
+    fn bitmap_angle_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(draft) = self.bitmap_draft.as_ref() else {
+            return Vec::new();
+        };
+        if draft.mode == lasercraft::raster::BitmapMode::PassThrough {
+            let note = "The lines can't be turned: they are the picture's own rows.";
+            return vec![
+                div()
+                    .debug_selector(|| "bitmap-angle-fixed".into())
+                    .px(px(18.))
+                    .mt(px(6.))
+                    .text_size(px(11.))
+                    .whitespace_normal()
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr(note))
+                    .into_any_element(),
+            ];
+        }
+        let angle = self.option_value_row(
+            "bitmap-scan-angle",
+            ("Scan angle (°)", 15.0, 0.0, 180.0),
+            draft.scan_angle_degrees,
+            |this, v| this.edit_bitmap_image(|draft| draft.scan_angle_degrees = v),
+            cx,
+        );
+        let several = self.active_bitmap().is_some_and(|image| image.passes > 1);
+        let turn = (several || draft.pass_turn_degrees != 0.0).then(|| {
+            self.option_value_row(
+                "bitmap-pass-turn",
+                ("Turn at each pass (°)", 15.0, 0.0, 180.0),
+                draft.pass_turn_degrees,
+                |this, v| this.edit_bitmap_image(|draft| draft.pass_turn_degrees = v),
+                cx,
+            )
+        });
+        (std::iter::once(angle).chain(turn))
+            .map(IntoElement::into_any_element)
+            .collect()
     }
     pub(super) fn bitmap_adjust_controls(&self, cx: &mut Context<Self>) -> Div {
         use lasercraft::raster::ImageEffect;

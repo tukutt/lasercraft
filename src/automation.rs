@@ -687,7 +687,7 @@ pub(crate) fn job_summary(
                         })?;
                     aggregate.expanded_record_count = aggregate
                         .expanded_record_count
-                        .checked_add(item.scan.expanded_record_count())
+                        .checked_add(item.expanded_record_count())
                         .ok_or_else(|| {
                             ActionError::new("validation_error", "Raster record count overflow")
                         })?;

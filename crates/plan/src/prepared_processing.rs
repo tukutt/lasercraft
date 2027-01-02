@@ -5,7 +5,7 @@ use crate::{
     model::{Document, MAX_FILE_BYTES, Shape},
     processing::{ProcessingDocumentMode, ProcessingItem, ProcessingRepeatOrder},
     raster::EngraveSettings,
-    raster_preprocess::{RasterPreprocessError, preprocess_affine},
+    raster_preprocess::{RasterPreprocessError, preprocess_lines},
     raster_scan::{
         RasterScanError, RasterScanParameters, RasterScanPhase, RasterScanPlan, RasterScanRecord,
         compile_grayscale_scan,
@@ -66,9 +66,26 @@ pub enum PreparedItem {
 pub struct PreparedRasterItem {
     pub source_id: u64,
     pub settings: EngraveSettings,
+    /// The lines of the first pass, and of them all unless they turn.
     pub scan: RasterScanPlan,
+    /// The lines of each later pass, when they turn from one to the next.
+    pub turned: Vec<RasterScanPlan>,
     pub processed: PreparedRasterMetadata,
     pub processing_length_mm: f64,
+}
+impl PreparedRasterItem {
+    /// The scan of each pass in turn.
+    pub fn passes(&self) -> impl Iterator<Item = &RasterScanPlan> {
+        (0..self.settings.passes).map(|pass| self.pass(pass))
+    }
+    pub fn pass(&self, pass: u8) -> &RasterScanPlan {
+        (usize::from(pass).checked_sub(1))
+            .and_then(|later| self.turned.get(later))
+            .unwrap_or(&self.scan)
+    }
+    pub fn expanded_record_count(&self) -> usize {
+        self.passes().map(|scan| scan.records().len()).sum()
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreparedRasterMetadata {
@@ -283,62 +300,31 @@ pub(crate) fn compile_prepared_sources(
                 engrave
                     .validate()
                     .map_err(|_| RasterPreparationError::InvalidGeometry)?;
-                let (x, y, _, _) = asset
-                    .bounds(*transform)
-                    .map_err(|_| RasterPreparationError::InvalidGeometry)?;
-                let processed = preprocess_affine(asset, *transform, *engrave)?;
-                let (w, h) = processed.dimensions();
-                let (column_mm, pitch_mm) =
-                    crate::raster_preprocess::scan_pitch_mm(asset, *transform, *engrave)?;
-                let origin_mm = crate::model::Point {
-                    x: quantize(x).map_err(|_| RasterPreparationError::Arithmetic)?,
-                    y: quantize(y).map_err(|_| RasterPreparationError::Arithmetic)?,
-                };
-                // Pixels off the bed are not engraved.
-                let mut pixels = processed.pixels().to_vec();
-                if crate::bed_clip::whiten_off_bed_pixels(
-                    &mut pixels,
-                    w,
-                    origin_mm,
-                    (column_mm, pitch_mm),
-                    world_bed,
-                ) && pixels.iter().all(|&v| v >= 253)
-                {
+                let turns = engrave.passes_turn();
+                let Some((scan, processed)) =
+                    raster_pass((asset, *transform, *engrave), translation, world_bed, 0)?
+                else {
                     return Ok(None);
-                }
-                let scan = compile_grayscale_scan(
-                    &pixels,
-                    w,
-                    h,
-                    RasterScanParameters {
-                        origin_mm,
-                        translation,
-                        column_mm,
-                        pitch_mm,
-                        maximum_power_s: engrave.power_percent * 10.0,
-                        feed_mm_min: engrave.speed_mm_s * 60.0,
-                        passes: engrave.passes,
-                        one_way: engrave.scan_mode == crate::material_context::ScanMode::OneWay,
-                    },
-                )?;
-                let mut prior: Option<crate::model::Point> = None;
-                let mut length = 0.0;
-                for record in scan.records() {
-                    if let RasterScanRecord::Move {
-                        destination_mm,
-                        phase,
-                        ..
-                    } = record
-                    {
-                        if *phase == RasterScanPhase::GrayRun
-                            && let Some(p) = prior
-                        {
-                            length += (destination_mm.x - p.x).hypot(destination_mm.y - p.y);
+                };
+                let mut turned = Vec::new();
+                for pass in 1..if turns { engrave.passes } else { 1 } {
+                    let source = (asset, *transform, *engrave);
+                    let lines = match raster_pass(source, translation, world_bed, pass) {
+                        Ok(Some((lines, _))) => lines,
+                        // So little is left at this angle that no line meets
+                        // it: this pass is as the one before.
+                        Ok(None) | Err(RasterPreparationError::Empty) => {
+                            turned.last().unwrap_or(&scan).clone()
                         }
-                        prior = Some(*destination_mm);
-                    }
+                        Err(cause) => return Err(cause),
+                    };
+                    turned.push(lines);
                 }
-                length *= f64::from(engrave.passes);
+                let length = if turns {
+                    turned.iter().chain([&scan]).map(burnt_length_mm).sum()
+                } else {
+                    burnt_length_mm(&scan) * f64::from(engrave.passes)
+                };
                 if !length.is_finite() {
                     return Err(RasterPreparationError::Arithmetic);
                 }
@@ -346,14 +332,8 @@ pub(crate) fn compile_prepared_sources(
                     source_id: *id,
                     settings: *engrave,
                     scan,
-                    processed: PreparedRasterMetadata {
-                        width: w,
-                        height: h,
-                        source_asset_sha256: processed.source_asset_sha256().into(),
-                        source_rgba_sha256: processed.source_rgba_sha256().into(),
-                        pixel_sha256: crate::raster::sha256(&pixels),
-                        preprocess_policy: processed.policy(),
-                    },
+                    turned,
+                    processed,
                     processing_length_mm: length,
                 }))
             };
@@ -365,7 +345,7 @@ pub(crate) fn compile_prepared_sources(
                 continue;
             };
             expanded = expanded
-                .checked_add(raster.scan.expanded_record_count())
+                .checked_add(raster.expanded_record_count())
                 .filter(|&n| n <= crate::raster_scan::MAX_RECORDS)
                 .ok_or(PreparedProcessingError::Raster {
                     source_id: *id,
@@ -412,6 +392,90 @@ pub(crate) fn compile_prepared_sources(
         vector_execution_plan: None,
         vector_plan_qualification: crate::vector_planning::VectorPlanQualification::ExplicitLegacy,
     })
+}
+
+/// The lines of one pass of a picture, without what is off the bed; `None` when
+/// that is all of it.
+fn raster_pass(
+    (asset, transform, engrave): (
+        &crate::raster::RasterAssetRef,
+        crate::curves::CurveTransform,
+        EngraveSettings,
+    ),
+    translation: PlanarTranslation,
+    world_bed: crate::bed_clip::BedRect,
+    pass: u8,
+) -> Result<Option<(RasterScanPlan, PreparedRasterMetadata)>, RasterPreparationError> {
+    asset
+        .bounds(transform)
+        .map_err(|_| RasterPreparationError::InvalidGeometry)?;
+    let angle_degrees = engrave.line_angle(pass);
+    let (processed, corner) = preprocess_lines(asset, transform, engrave, angle_degrees)?;
+    let (width, height) = processed.dimensions();
+    let (column_mm, pitch_mm) = crate::raster_preprocess::scan_pitch_mm(asset, transform, engrave)?;
+    let parameters = RasterScanParameters {
+        origin_mm: crate::model::Point {
+            x: quantize(corner.x).map_err(|_| RasterPreparationError::Arithmetic)?,
+            y: quantize(corner.y).map_err(|_| RasterPreparationError::Arithmetic)?,
+        },
+        translation,
+        column_mm,
+        pitch_mm,
+        maximum_power_s: engrave.power_percent * 10.0,
+        feed_mm_min: engrave.speed_mm_s * 60.0,
+        passes: if engrave.passes_turn() {
+            1
+        } else {
+            engrave.passes
+        },
+        one_way: engrave.scan_mode == crate::material_context::ScanMode::OneWay,
+        angle_degrees,
+    };
+    // Pixels off the bed are not engraved.
+    let mut pixels = processed.pixels().to_vec();
+    if crate::bed_clip::whiten_off_bed_pixels(
+        &mut pixels,
+        width,
+        parameters.origin_mm,
+        (column_mm, pitch_mm),
+        world_bed,
+        |p| parameters.on_bed(p),
+    ) && pixels.iter().all(|&v| v >= 253)
+    {
+        return Ok(None);
+    }
+    let scan = compile_grayscale_scan(&pixels, width, height, parameters)?;
+    let metadata = PreparedRasterMetadata {
+        width,
+        height,
+        source_asset_sha256: processed.source_asset_sha256().into(),
+        source_rgba_sha256: processed.source_rgba_sha256().into(),
+        pixel_sha256: crate::raster::sha256(&pixels),
+        preprocess_policy: processed.policy(),
+    };
+    Ok(Some((scan, metadata)))
+}
+
+/// What one pass runs over between the ends of its lines.
+fn burnt_length_mm(scan: &RasterScanPlan) -> f64 {
+    let mut prior: Option<crate::model::Point> = None;
+    let mut length = 0.0;
+    for record in scan.records() {
+        if let RasterScanRecord::Move {
+            destination_mm,
+            phase,
+            ..
+        } = record
+        {
+            if *phase == RasterScanPhase::GrayRun
+                && let Some(p) = prior
+            {
+                length += (destination_mm.x - p.x).hypot(destination_mm.y - p.y);
+            }
+            prior = Some(*destination_mm);
+        }
+    }
+    length
 }
 
 /// Internal ordinary context. An unqualified native ordering retains the
