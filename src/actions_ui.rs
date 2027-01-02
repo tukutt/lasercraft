@@ -163,7 +163,9 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         | A::ShowMenuBar
         | A::QuickOpen
         | A::ObjectsPanel
-        | A::PropertiesPanel
+        | A::ObjectPanel
+        | A::LayerPanel
+        | A::MachinePanel
         | A::HistoryPanel
         | A::RunOrderPanel
         | A::RunPanel
@@ -254,7 +256,9 @@ impl Studio {
             A::Autosave => Some(self.autosave_enabled),
             A::AlignToBed => Some(self.align_to_bed),
             A::ObjectsPanel => Some(self.panels.is_visible(Panel::Objects)),
-            A::PropertiesPanel => Some(self.panels.is_visible(Panel::Properties)),
+            A::ObjectPanel => Some(self.panels.is_visible(Panel::Object)),
+            A::LayerPanel => Some(self.panels.is_visible(Panel::Layer)),
+            A::MachinePanel => Some(self.panels.is_visible(Panel::Machine)),
             A::HistoryPanel => Some(self.panels.is_visible(Panel::History)),
             A::RunOrderPanel => Some(self.panels.is_visible(Panel::RunOrder)),
             A::RunPanel => Some(self.panels.is_visible(Panel::Run)),
@@ -285,7 +289,9 @@ impl Studio {
             | A::QuickOpen
             | A::ShowMenuBar => true,
             A::ObjectsPanel
-            | A::PropertiesPanel
+            | A::ObjectPanel
+            | A::LayerPanel
+            | A::MachinePanel
             | A::HistoryPanel
             | A::RunOrderPanel
             | A::RunPanel
@@ -532,7 +538,9 @@ impl Studio {
             A::ToggleHidden => self.object_state_action("toggle-hidden"),
             A::SnapObjects => self.toggle_snapping(cx),
             A::ObjectsPanel => self.toggle_panel(Panel::Objects, window, cx),
-            A::PropertiesPanel => self.toggle_panel(Panel::Properties, window, cx),
+            A::ObjectPanel => self.toggle_panel(Panel::Object, window, cx),
+            A::LayerPanel => self.toggle_panel(Panel::Layer, window, cx),
+            A::MachinePanel => self.toggle_panel(Panel::Machine, window, cx),
             A::HistoryPanel => self.toggle_panel(Panel::History, window, cx),
             A::RunOrderPanel => self.toggle_panel(Panel::RunOrder, window, cx),
             A::RunPanel => self.toggle_panel(Panel::Run, window, cx),

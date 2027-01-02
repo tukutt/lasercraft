@@ -51,6 +51,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A29 | Machine éteinte : dans **Ordre de passage**, ouvrir une ligne qui découpe deux objets et monter le deuxième. **Aperçu** les joue dans le nouvel ordre, et seule cette ligne dit que l'ordre est le vôtre. | ⬜ À essayer | [#237](https://github.com/tukutt/lasercraft/issues/237) |
 | A30 | Machine éteinte : sélectionner un objet. Aucune barre ne s'ouvre au-dessus du dessin, qui ne bouge pas. L'onglet **Objet** commence par l'ordre, l'alignement, la symétrie et le décalage ; avec plusieurs objets, l'alignement est en premier. Modifier un texte et les nœuds d'un tracé depuis cet onglet. | ⬜ À essayer |  |
 | A31 | Machine éteinte : **+ Nouveau** sans rien de sélectionné, choisir l'outil et les réglages du calque, puis dessiner. L'objet va sur ce calque, et le calque reste quand on supprime l'objet. | ⬜ À essayer | [#239](https://github.com/tukutt/lasercraft/issues/239) |
+| A32 | Machine éteinte : à droite, une seule rangée d'onglets, **Objet**, **Calque**, **Machine** et **Ordre**, qu'on ne peut pas fermer. Sélectionner un objet affiche **Objet**, cliquer un calque affiche **Calque**. Glisser un onglet ailleurs, ou l'ouvrir dans une fenêtre, puis le ramener. | ⬜ À essayer |  |
 
 ## B. Connexion et déplacements
 

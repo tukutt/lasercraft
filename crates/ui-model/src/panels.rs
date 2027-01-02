@@ -25,8 +25,12 @@ pub enum Panel {
     Objects,
     /// Undo history: the named steps, newest first.
     History,
-    /// The selected object, its layer settings, and the machine, in tabs.
-    Properties,
+    /// The selected objects: their place, size and own options.
+    Object,
+    /// The selected layer: its tool, action and settings.
+    Layer,
+    /// The device, its tool, the material and the distance.
+    Machine,
     /// Every line of the work in the order the job does it, with the stops.
     RunOrder,
     /// Running a job: the machine, distance, framing, preview and progress.
@@ -76,7 +80,9 @@ impl Dock {
 pub enum PanelIcon {
     Layers,
     History,
+    Object,
     Settings,
+    Machine,
     Order,
     Run,
 }
@@ -86,6 +92,8 @@ pub enum PanelIcon {
 pub struct PanelSpec {
     pub panel: Panel,
     pub title: &'static str,
+    /// Its name on a tab, short enough for four of them in a narrow dock.
+    pub tab: &'static str,
     pub icon: PanelIcon,
     /// Docks the panel may sit in. Every panel may also float.
     pub docks: &'static [Dock],
@@ -99,6 +107,9 @@ pub struct PanelSpec {
     pub open_by_default: bool,
 }
 
+/// The panels that share one row of tabs on the right, in order.
+pub const RIGHT_ROW: [Panel; 4] = [Panel::Object, Panel::Layer, Panel::Machine, Panel::RunOrder];
+
 const ANY_DOCK: &[Dock] = &[Dock::Left, Dock::Right, Dock::Bottom];
 const SIDE_DOCKS: &[Dock] = &[Dock::Left, Dock::Right];
 
@@ -107,6 +118,7 @@ pub const REGISTRY: &[PanelSpec] = &[
     PanelSpec {
         panel: Panel::Objects,
         title: "Objects",
+        tab: "Objects",
         icon: PanelIcon::Layers,
         docks: ANY_DOCK,
         default_dock: Dock::Left,
@@ -117,6 +129,7 @@ pub const REGISTRY: &[PanelSpec] = &[
     PanelSpec {
         panel: Panel::History,
         title: "History",
+        tab: "History",
         icon: PanelIcon::History,
         docks: ANY_DOCK,
         default_dock: Dock::Left,
@@ -125,10 +138,34 @@ pub const REGISTRY: &[PanelSpec] = &[
         open_by_default: true,
     },
     PanelSpec {
-        panel: Panel::Properties,
-        title: "Properties",
+        panel: Panel::Object,
+        title: "Object",
+        tab: "Object",
+        icon: PanelIcon::Object,
+        // Its rows are laid out for a tall, narrow column, as are those of
+        // the panels below.
+        docks: SIDE_DOCKS,
+        default_dock: Dock::Right,
+        min_size: 260.,
+        default_size: 283.,
+        open_by_default: true,
+    },
+    PanelSpec {
+        panel: Panel::Layer,
+        title: "Layer",
+        tab: "Layer",
         icon: PanelIcon::Settings,
-        // The inspector's rows are laid out for a tall, narrow column.
+        docks: SIDE_DOCKS,
+        default_dock: Dock::Right,
+        min_size: 260.,
+        default_size: 283.,
+        open_by_default: true,
+    },
+    PanelSpec {
+        panel: Panel::Machine,
+        title: "Machine",
+        tab: "Machine",
+        icon: PanelIcon::Machine,
         docks: SIDE_DOCKS,
         default_dock: Dock::Right,
         min_size: 260.,
@@ -138,16 +175,18 @@ pub const REGISTRY: &[PanelSpec] = &[
     PanelSpec {
         panel: Panel::RunOrder,
         title: "Run order",
+        tab: "Order",
         icon: PanelIcon::Order,
         docks: SIDE_DOCKS,
         default_dock: Dock::Right,
         min_size: 260.,
         default_size: 283.,
-        open_by_default: false,
+        open_by_default: true,
     },
     PanelSpec {
         panel: Panel::Run,
         title: "Run",
+        tab: "Run",
         icon: PanelIcon::Run,
         docks: SIDE_DOCKS,
         default_dock: Dock::Right,
@@ -179,7 +218,9 @@ impl Panel {
         match self {
             Panel::Objects => "objects",
             Panel::History => "history",
-            Panel::Properties => "properties",
+            Panel::Object => "object",
+            Panel::Layer => "layer",
+            Panel::Machine => "machine",
             Panel::RunOrder => "run_order",
             Panel::Run => "run",
         }

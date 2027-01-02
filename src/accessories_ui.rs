@@ -7,7 +7,6 @@ use lasercraft::{
     identity::{BladeUnread, HeadModule},
     panels::Panel,
 };
-use lasercraft_ui_model::properties::PropertiesTab;
 
 const READ_EVERY: Duration = Duration::from_secs(5);
 
@@ -150,13 +149,9 @@ impl Studio {
     pub(super) fn request_accessories(&mut self) -> bool {
         let connection = self.handle.device().connection.clone();
         let shown = self.panels.is_visible(Panel::Run)
-            || (self.panels.is_visible(Panel::Properties)
-                && match self.properties_tabs.shown() {
-                    PropertiesTab::Machine => true,
-                    // It says whether the electrostatic mat is in.
-                    PropertiesTab::Layer => self.selection_layer().is_some(),
-                    PropertiesTab::Object => false,
-                });
+            || self.panels.is_visible(Panel::Machine)
+            // It says whether the electrostatic mat is in.
+            || (self.panels.is_visible(Panel::Layer) && self.selection_layer().is_some());
         let due = (self.accessories_read)
             .is_none_or(|(epoch, at)| epoch != connection.epoch || at.elapsed() >= READ_EVERY);
         // A refused question stays due, so it is asked again at the next tick.

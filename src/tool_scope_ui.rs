@@ -8,7 +8,6 @@ use lasercraft::material_context::{
     BladeSettingsPatch, FillSettingsPatch, FoilSettingsPatch, PenSettingsPatch, VectorAssignment,
 };
 use lasercraft::model::ProcessSettingsPatch;
-use lasercraft_ui_model::properties::PropertiesTab;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum ToolScope {
@@ -38,8 +37,14 @@ impl Studio {
     /// Follows the tab and the selection. A value being typed goes where it
     /// was typed for, before the other settings show.
     pub(super) fn refresh_tool_scope(&mut self) {
-        let scope = match (self.properties_tabs.shown(), self.selection_layer()) {
-            (PropertiesTab::Layer, Some(layer)) => ToolScope::Layer(layer),
+        let visible = |panel| self.panels.is_visible(panel);
+        self.tool_panel = match (visible(Panel::Object), visible(Panel::Layer)) {
+            (true, true) => self.tool_panel,
+            (false, true) => Panel::Layer,
+            _ => Panel::Object,
+        };
+        let scope = match (self.tool_panel, self.selection_layer()) {
+            (Panel::Layer, Some(layer)) => ToolScope::Layer(layer),
             _ => ToolScope::Objects,
         };
         if scope == self.tool_scope {
@@ -54,6 +59,36 @@ impl Studio {
             self.processing_draft = None;
             self.fill_draft = None;
         }
+    }
+
+    /// With Object and Layer both in view, the one without the tool settings:
+    /// they have one set of fields, so a click moves them here.
+    pub(super) fn tool_settings_elsewhere(
+        &self,
+        here: Panel,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let both = [Panel::Object, Panel::Layer]
+            .iter()
+            .all(|panel| self.panels.is_visible(*panel));
+        (both && self.tool_panel != here).then(|| {
+            div().px(px(16.)).py(px(8.)).child(
+                div()
+                    .id("tool-settings-here")
+                    .debug_selector(|| "tool-settings-here".into())
+                    .focusable()
+                    .tab_stop(true)
+                    .focus_visible(|el| el.bg(rgb(palette().accent_soft)))
+                    .text_size(px(11.))
+                    .text_color(rgb(palette().accent))
+                    .cursor_pointer()
+                    .child(tr("Show the tool settings here"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.tool_panel = here;
+                        cx.notify();
+                    })),
+            )
+        })
     }
 
     /// The settings on screen: the layer's, or one of each selected object.
@@ -332,7 +367,9 @@ impl Studio {
                             }),
                     )
                     .when(same_tool, |el| {
-                        el.child(self.tool_settings(cx)).child(div().h(px(12.)))
+                        let elsewhere = self.tool_settings_elsewhere(Panel::Object, cx);
+                        el.child(elsewhere.unwrap_or_else(|| self.tool_settings(cx)))
+                            .child(div().h(px(12.)))
                     }),
             );
         }

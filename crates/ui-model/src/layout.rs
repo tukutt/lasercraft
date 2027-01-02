@@ -6,7 +6,7 @@
 //! every registered panel appears exactly once, only in a dock it allows, no
 //! group is empty and every size is in range. That makes the saved form
 //! canonical and lets the CLI, MCP and the GUI share one set of edits.
-use crate::panels::{Dock, Panel, REGISTRY};
+use crate::panels::{Dock, Panel, REGISTRY, RIGHT_ROW};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -228,7 +228,7 @@ pub const FLOAT_HEIGHT: f32 = 360.;
 const MIN_FLOAT: f32 = 120.;
 
 /// The whole layout. Saved in app preferences as `panel_layout`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, try_from = "LayoutWire")]
 pub struct PanelLayout {
     pub left: DockLayout,
@@ -260,6 +260,49 @@ struct LayoutWire {
     hidden: BTreeSet<Panel>,
     #[serde(default)]
     toolbars: Toolbars,
+}
+
+impl<'de> Deserialize<'de> for PanelLayout {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut saved = serde_json::Value::deserialize(from)?;
+        split_properties(&mut saved);
+        let wire: LayoutWire = serde_json::from_value(saved).map_err(D::Error::custom)?;
+        wire.try_into().map_err(D::Error::custom)
+    }
+}
+
+/// Older versions had Object, Layer and Machine as tabs inside one panel,
+/// "properties". The three take its place; floating or in a window of its own,
+/// Object does, and the other two dock.
+fn split_properties(saved: &mut serde_json::Value) {
+    use serde_json::{Value, json};
+    const OLD: &str = "properties";
+    fn list<'a>(value: Option<&'a mut Value>, key: &str) -> Option<&'a mut Vec<Value>> {
+        value?.get_mut(key)?.as_array_mut()
+    }
+    /// Replaces the old panel in a list of panels; where it was.
+    fn split(panels: Option<&mut Vec<Value>>) -> Option<usize> {
+        let panels = panels?;
+        let at = panels.iter().position(|panel| panel == OLD)?;
+        panels.splice(at..=at, ["object", "layer", "machine"].map(Value::from));
+        Some(at)
+    }
+    for dock in ["left", "right", "bottom"] {
+        for group in list(saved.get_mut(dock), "groups").into_iter().flatten() {
+            let active = group.get("active").and_then(Value::as_u64).unwrap_or(0);
+            // Machine was the tab shown before anything was selected.
+            if split(list(Some(group), "panels")).is_some_and(|at| active >= at as u64) {
+                group["active"] = json!(active + 2);
+            }
+        }
+    }
+    for floating in list(Some(saved), "floating").into_iter().flatten() {
+        if floating.get("panel").is_some_and(|panel| panel == OLD) {
+            floating["panel"] = json!("object");
+        }
+    }
+    split(list(Some(saved), "hidden"));
 }
 
 impl TryFrom<LayoutWire> for PanelLayout {
@@ -322,17 +365,16 @@ impl Workspace {
         }
         layout
     }
-    /// Whether `panel` can't be closed here. What is selected is edited in
-    /// Properties, so designing always has it; running has its own panel.
+    /// Whether `panel` can't be closed here. What is selected is edited on the
+    /// right, so designing always has that row; running has its own panel.
     pub fn keeps(self, panel: Panel) -> bool {
-        self == Workspace::Design && panel == Panel::Properties
+        self == Workspace::Design && RIGHT_ROW.contains(&panel)
     }
     /// Shows the panels this workspace keeps, for a layout saved without them.
     pub fn settle(self, layout: &mut PanelLayout) {
         for panel in Panel::all().filter(|panel| self.keeps(*panel)) {
-            if layout.hidden.contains(&panel) {
-                layout.set_open(panel, true);
-            } else if let Some(dock) = layout.dock_of(panel) {
+            layout.hidden.remove(&panel);
+            if let Some(dock) = layout.dock_of(panel) {
                 layout.set_collapsed(dock, false);
             }
         }
@@ -350,10 +392,10 @@ impl Workspace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Preset {
-    /// Objects above History on the left, Properties on the right.
+    /// Objects above History on the left, the row of tabs on the right.
     Default,
     /// For small windows such as 1100×740: Objects and History share one
-    /// narrow tab group, Properties is narrower and the project tabs sit
+    /// narrow tab group, the right dock is narrower and the project tabs sit
     /// beside the menus.
     Compact,
     /// For big screens: wider docks, and the tools in the top strip.
@@ -383,8 +425,8 @@ impl Preset {
 }
 
 impl Default for PanelLayout {
-    /// Objects above History on the left, Properties on the right, close to
-    /// xTool Studio's arrangement.
+    /// Objects above History on the left; Object, Layer, Machine and Run order
+    /// in one row of tabs on the right.
     fn default() -> Self {
         let mut layout = Self {
             left: DockLayout::new(
@@ -395,8 +437,12 @@ impl Default for PanelLayout {
                 ],
             ),
             right: DockLayout::new(
-                Panel::Properties.spec().default_size,
-                [Group::new([Panel::Properties])],
+                Panel::Object.spec().default_size,
+                // Nothing is selected at first, so the machine shows.
+                [Group {
+                    active: 2,
+                    ..Group::new(RIGHT_ROW)
+                }],
             ),
             bottom: DockLayout::new(200., []),
             floating: Vec::new(),
@@ -545,6 +591,22 @@ impl PanelLayout {
     pub fn toggle(&mut self, panel: Panel) {
         let visible = self.is_visible(panel);
         self.set_open(panel, !visible);
+    }
+
+    /// Makes an open panel the shown tab of its group when `over` may give way;
+    /// whether it did.
+    pub fn bring_forward(&mut self, panel: Panel, over: impl Fn(Panel) -> bool) -> bool {
+        if !self.is_open(panel) || self.is_visible(panel) {
+            return false;
+        }
+        let Some(Place::Docked { dock, group, tab }) = self.place(panel) else {
+            return false;
+        };
+        let gives_way = self.shown_tab(dock, group).is_some_and(over);
+        if gives_way {
+            self.dock_mut(dock).groups[group].active = tab;
+        }
+        gives_way
     }
 
     /// Makes `panel` the shown tab of its group and expands its dock.
@@ -746,6 +808,22 @@ impl PanelLayout {
                     None => groups.push(Group::new([panel])),
                 }
                 self.hidden.insert(panel);
+            } else if let Some(row) = (RIGHT_ROW.contains(&panel))
+                .then(|| {
+                    (groups.iter_mut())
+                        .find(|group| group.panels.iter().any(|p| RIGHT_ROW.contains(p)))
+                })
+                .flatten()
+            {
+                // Beside those of its row, in the row's order.
+                let rank = |panel: &Panel| RIGHT_ROW.iter().position(|p| p == panel);
+                let at = (row.panels.iter())
+                    .rposition(|p| rank(p).is_some_and(|r| Some(r) < rank(&panel)))
+                    .map_or(0, |at| at + 1);
+                row.panels.insert(at, panel);
+                if row.panels.len() > 1 && at <= row.active {
+                    row.active += 1;
+                }
             } else {
                 groups.push(Group::new([panel]));
             }
@@ -803,7 +881,13 @@ mod tests {
         );
         assert_eq!(
             panels(&layout, Dock::Right),
-            [vec![Panel::Properties, Panel::RunOrder, Panel::Run]]
+            [vec![
+                Panel::Object,
+                Panel::Layer,
+                Panel::Machine,
+                Panel::RunOrder,
+                Panel::Run
+            ]]
         );
         assert_eq!(layout.extent(Dock::Bottom), 0.);
         assert_eq!(layout.extent(Dock::Right), 283.);
@@ -852,7 +936,9 @@ mod tests {
             "bottom":{"groups":[],"size":200.0}}"#;
         let layout: PanelLayout = serde_json::from_str(old).unwrap();
         assert!(!layout.is_open(Panel::Run));
-        assert!(layout.is_visible(Panel::Properties));
+        // Object, Layer and Machine take the place of the panel they were in.
+        assert!(layout.is_visible(Panel::Machine));
+        assert!(layout.is_open(Panel::Object) && layout.is_open(Panel::Layer));
         assert_eq!(layout.dock_of(Panel::Run), Some(Dock::Right));
         // One panel hidden and the rest left out still opens nothing new.
         let partial: PanelLayout = serde_json::from_str(r#"{"hidden":["history"]}"#).unwrap();
@@ -902,11 +988,17 @@ mod tests {
         );
         assert_eq!(layout.left.groups[0].active, 0);
         assert_eq!(layout.left.size, 180.);
-        // Properties can't sit at the bottom, so it goes home to the right,
+        // Object and its row can't sit at the bottom, so they go home to the right,
         // where Run waits as a closed tab.
         assert_eq!(
             panels(&layout, Dock::Right),
-            [vec![Panel::Properties, Panel::RunOrder, Panel::Run]]
+            [vec![
+                Panel::Object,
+                Panel::Layer,
+                Panel::Machine,
+                Panel::RunOrder,
+                Panel::Run
+            ]]
         );
         assert_eq!(layout.right.size, MAX_DOCK_SIZE);
         assert!(panels(&layout, Dock::Bottom).is_empty());
@@ -999,7 +1091,7 @@ mod tests {
         assert!(
             layout
                 .move_panel(
-                    Panel::Properties,
+                    Panel::Object,
                     Target::Tab {
                         dock: Dock::Bottom,
                         group: 0
@@ -1007,7 +1099,7 @@ mod tests {
                 )
                 .is_err()
         );
-        assert_eq!(layout.dock_of(Panel::Properties), Some(Dock::Right));
+        assert_eq!(layout.dock_of(Panel::Object), Some(Dock::Right));
     }
 
     #[test]
@@ -1072,10 +1164,15 @@ mod tests {
     #[test]
     fn closing_toggling_and_collapsing_keep_each_panels_place() {
         let mut layout = PanelLayout::default();
-        layout.toggle(Panel::Properties);
-        assert!(!layout.is_open(Panel::Properties));
+        layout.toggle(Panel::Machine);
+        assert!(!layout.is_open(Panel::Machine));
+        assert_eq!(layout.extent(Dock::Right), 283.);
+        for panel in [Panel::Object, Panel::Layer, Panel::RunOrder] {
+            layout.set_open(panel, false);
+        }
         assert_eq!(layout.extent(Dock::Right), 0.);
-        layout.toggle(Panel::Properties);
+        layout.toggle(Panel::Machine);
+        assert!(layout.is_visible(Panel::Machine));
         assert_eq!(layout.extent(Dock::Right), 283.);
 
         // A tab behind another comes to the front instead of closing.
@@ -1147,22 +1244,85 @@ mod tests {
     }
 
     #[test]
-    fn designing_keeps_properties_and_running_does_not() {
+    fn designing_keeps_the_right_row_and_running_does_not() {
         let mut saved = PanelLayout::default();
-        saved.set_open(Panel::Properties, false);
+        for panel in RIGHT_ROW {
+            saved.set_open(panel, false);
+        }
         let mut run = saved.clone();
         Workspace::Run.settle(&mut run);
         assert_eq!(run, saved);
         Workspace::Design.settle(&mut saved);
-        assert!(saved.is_visible(Panel::Properties));
+        assert_eq!(saved.open_tabs(Dock::Right, 0), RIGHT_ROW);
         saved.set_collapsed(Dock::Right, true);
         Workspace::Design.settle(&mut saved);
-        assert!(saved.is_visible(Panel::Properties));
+        assert!(saved.extent(Dock::Right) > 0.);
         // Behind another tab it is open, and stays behind.
         saved.set_open(Panel::Run, true);
         let behind = saved.clone();
         Workspace::Design.settle(&mut saved);
         assert_eq!(saved, behind);
+    }
+
+    #[test]
+    fn a_layout_saved_with_properties_opens_with_the_panels_in_its_place() {
+        let read = |text: &str| {
+            let mut layout: PanelLayout = serde_json::from_str(text).unwrap();
+            Workspace::Design.settle(&mut layout);
+            layout
+        };
+        // As the version before saved it, Run order closed beside it.
+        let plain = read(
+            r#"{"right":{"groups":[{"panels":["properties","run_order","run"],"active":0}],"size":300},
+                "hidden":["run","run_order"]}"#,
+        );
+        assert_eq!(plain.open_tabs(Dock::Right, 0), RIGHT_ROW);
+        assert!(plain.is_visible(Panel::Machine));
+        assert_eq!(plain.right.size, 300.);
+        // On the left under Objects, and closed.
+        let left = read(
+            r#"{"left":{"groups":[{"panels":["objects"]},{"panels":["history","properties"],"active":0}],"size":300},
+                "right":{"groups":[],"size":300},"hidden":["properties"]}"#,
+        );
+        assert_eq!(
+            left.open_tabs(Dock::Left, 1),
+            [Panel::History, Panel::Object, Panel::Layer, Panel::Machine]
+        );
+        assert!(left.is_visible(Panel::History));
+        assert_eq!(left.dock_of(Panel::RunOrder), Some(Dock::Right));
+        // In a window of its own: Object stays there and the others dock.
+        let window = read(
+            r#"{"right":{"groups":[{"panels":["run_order","run"]}],"size":300},
+                "floating":[{"panel":"properties","x":0,"y":0,"width":300,"height":500,"window":true}]}"#,
+        );
+        assert_eq!(window.windowed().count(), 1);
+        assert_eq!(window.dock_of(Panel::Object), None);
+        assert_eq!(
+            window.open_tabs(Dock::Right, 0)[..3],
+            [Panel::Layer, Panel::Machine, Panel::RunOrder]
+        );
+        // What it is saved as now reads the same.
+        for layout in [plain, left, window] {
+            let text = serde_json::to_string(&layout).unwrap();
+            assert!(!text.contains("properties"));
+            assert_eq!(read(&text), layout);
+        }
+    }
+
+    #[test]
+    fn a_panel_comes_forward_only_over_what_may_give_way() {
+        let mut layout = PanelLayout::default();
+        let inspectors = |panel| panel != Panel::RunOrder;
+        assert!(layout.bring_forward(Panel::Object, inspectors));
+        assert!(layout.is_visible(Panel::Object));
+        assert!(!layout.bring_forward(Panel::Object, inspectors), "already");
+        layout.activate(Panel::RunOrder);
+        assert!(!layout.bring_forward(Panel::Object, inspectors));
+        assert!(layout.is_visible(Panel::RunOrder));
+        let mut run = Workspace::Run.layout();
+        let before = run.clone();
+        assert!(!run.bring_forward(Panel::Object, inspectors), "closed");
+        assert_eq!(run, before);
     }
 
     #[test]
@@ -1197,6 +1357,6 @@ mod tests {
         assert!(layout.left.groups[0].weight > 0.);
         layout.swap_sides();
         assert_eq!(layout.dock_of(Panel::Objects), Some(Dock::Right));
-        assert_eq!(layout.dock_of(Panel::Properties), Some(Dock::Left));
+        assert_eq!(layout.dock_of(Panel::Object), Some(Dock::Left));
     }
 }

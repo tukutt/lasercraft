@@ -1,4 +1,4 @@
-//! Hot foil pen settings in Properties, as in xTool Studio's Hot foil pen
+//! Hot foil pen settings in the Layer panel, as in xTool Studio's Hot foil pen
 //! mode: Line or Fill transfer, the tip, pen pressure, speed, passes and the
 //! Fill line spacing. Each click sends one sparse Foil settings patch; the
 //! engine owns and checks the values.

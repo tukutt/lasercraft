@@ -1,7 +1,7 @@
-//! The Objects panel and the Properties inspector.
+//! The Objects panel, and the Object, Layer and Machine panels.
 use super::*;
 use crate::tool_scope_ui::ToolScope;
-use lasercraft_ui_model::{properties::PropertiesTab, tree};
+use lasercraft_ui_model::tree;
 
 impl Studio {
     #[cfg(test)]
@@ -301,7 +301,7 @@ impl Studio {
     }
 
     /// Device, tool, material and distance: in the Run panel, or in
-    /// Properties while that is closed. Move head is a child of its own, at
+    /// Machine while that is closed. Move head is a child of its own, at
     /// `HEAD_SECTION`, so the panel can scroll to it.
     pub(super) fn machine_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let device = div()
@@ -592,52 +592,6 @@ impl Studio {
         p
     }
 
-    fn properties_tab_bar(&self, cx: &mut Context<Self>) -> Div {
-        let shown = self.properties_tabs.shown();
-        let mut bar = div()
-            .h(px(34.))
-            .flex_shrink_0()
-            .px(px(12.))
-            .flex()
-            .gap(px(4.))
-            .border_b_1()
-            .border_color(rgb(palette().divider))
-            .text_size(px(12.));
-        for tab in PropertiesTab::ALL {
-            let active = tab == shown;
-            bar = bar.child(
-                div()
-                    .id(SharedString::from(format!("properties-tab-{}", tab.id())))
-                    .debug_selector(move || format!("properties-tab-{}", tab.id()))
-                    .focusable()
-                    .tab_stop(true)
-                    .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .border_b_2()
-                    .border_color(if active {
-                        rgb(palette().accent)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .text_color(rgb(if active {
-                        palette().text
-                    } else {
-                        palette().text_muted
-                    }))
-                    .cursor_pointer()
-                    .child(tr(tab.title()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.properties_tabs.show(tab);
-                        cx.notify();
-                    })),
-            );
-        }
-        bar
-    }
-
     /// The selected objects: their colour, output and own options.
     fn object_tab(&self, cx: &mut Context<Self>) -> Div {
         let targets = &self.selection.observed.targets;
@@ -836,7 +790,8 @@ impl Studio {
         if let Some(choose) = self.choose_layer_section(cx) {
             return p.child(choose);
         }
-        p.child(self.tool_settings(cx))
+        let elsewhere = self.tool_settings_elsewhere(Panel::Layer, cx);
+        p.child(elsewhere.unwrap_or_else(|| self.tool_settings(cx)))
     }
 
     /// The top of the Layer tab: the layer and whether it goes out, or the same
@@ -1242,44 +1197,61 @@ impl Studio {
         p
     }
 
-    pub(super) fn inspector(&self, cx: &mut Context<Self>) -> Div {
-        let tab = match self.properties_tabs.shown() {
-            PropertiesTab::Object => vec![self.object_tab(cx).into_any_element()],
-            PropertiesTab::Layer => vec![self.layer_tab(cx).into_any_element()],
-            PropertiesTab::Machine => self.machine_tab(cx),
+    pub(super) fn inspector_scroll(&self, panel: Panel) -> &ScrollHandle {
+        &self.inspector_scrolls[match panel {
+            Panel::Object => 0,
+            Panel::Layer => 1,
+            _ => 2,
+        }]
+    }
+
+    /// The Object, Layer or Machine panel.
+    pub(super) fn inspector(&self, panel: Panel, cx: &mut Context<Self>) -> Div {
+        let content = match panel {
+            Panel::Object => vec![self.object_tab(cx).into_any_element()],
+            Panel::Layer => vec![self.layer_tab(cx).into_any_element()],
+            _ => self.machine_tab(cx),
         };
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .text_color(rgb(palette().text))
-            .child(self.properties_tab_bar(cx))
-            .children(self.text_edit_bar(cx))
-            .child(self.properties_feedback())
-            .child(
-                div()
-                    .debug_selector(|| "properties-panel".into())
-                    .relative()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .id("inspector-settings-scroll")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.inspector_scroll)
-                            .children(tab),
+        let lead = self.lead_panel() == Some(panel);
+        let scroll = self.inspector_scroll(panel);
+        div().size_full().child(
+            div()
+                .id(SharedString::from(format!("inspector-{}", panel.id())))
+                .size_full()
+                .flex()
+                .flex_col()
+                .text_color(rgb(palette().text))
+                .when(lead, |body| {
+                    body.children(self.text_edit_bar(cx))
+                        .child(self.properties_feedback())
+                })
+                .child(
+                    div()
+                        .debug_selector(move || format!("{}-panel", panel.id()))
+                        .relative()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .id("inspector-settings-scroll")
+                                .size_full()
+                                .overflow_y_scroll()
+                                .track_scroll(scroll)
+                                .children(content),
+                        )
+                        .child(Scrollbar::vertical(scroll).mode(ScrollbarMode::Always)),
+                )
+                // Below the fields: it goes when a click applies the draft, and
+                // must not move what is being clicked.
+                .when(lead, |body| {
+                    body.children(
+                        self.transform_notice(cx)
+                            .map(|notice| notice.flex_shrink_0().px(px(16.)).py(px(4.))),
                     )
-                    .child(Scrollbar::vertical(&self.inspector_scroll).mode(ScrollbarMode::Always)),
-            )
-            // Below the fields: it goes when a click applies the draft, and
-            // must not move what is being clicked.
-            .children(
-                self.transform_notice(cx)
-                    .map(|notice| notice.flex_shrink_0().px(px(16.)).py(px(4.))),
-            )
-            .child(self.run_buttons(cx))
+                    .child(self.run_buttons(cx))
+                }),
+        )
     }
 
     /// Preview, Framing and Process.

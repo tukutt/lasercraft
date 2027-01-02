@@ -10,7 +10,9 @@ impl Studio {
     /// while it is edited.
     pub(super) fn text_content_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.text_creation.active;
-        let detached = self.panel_in_window(Panel::Properties);
+        let detached = self
+            .lead_panel()
+            .is_some_and(|panel| self.panel_in_window(panel));
         let selected_spec = (!active).then(|| self.selected_standalone_text()).flatten();
         div()
             .id("text-content-toolbar")
