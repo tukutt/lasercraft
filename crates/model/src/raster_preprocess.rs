@@ -1,7 +1,9 @@
 //! Bounded bitmap processing: luminance, resize to the line pitch, image
 //! adjustments and the bitmap mode. Pass-through skips all of that.
 //! Pure functions over grayscale buffers; source assets stay immutable.
-use crate::raster::{BitmapMode, EngraveSettings, ImageAdjustments, RasterAsset, sha256};
+use crate::raster::{
+    BitmapMode, EngraveSettings, ImageAdjustments, ImageEffect, RasterAsset, sha256,
+};
 use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RasterPreprocessPolicy {
@@ -218,7 +220,12 @@ pub fn preprocess_affine(
                 255 - ((ink + u32::from(c) / 2) / u32::from(c)).min(255) as u8
             };
         }
-        adjust(&mut processed.pixels, width, settings.adjust);
+        adjust(
+            &mut processed.pixels,
+            width,
+            settings.adjust,
+            settings.pitch_mm(),
+        );
         for (v, &c) in processed.pixels.iter_mut().zip(&coverage) {
             let ink = (255 - u32::from(*v)) * u32::from(c);
             *v = 255 - ((ink + 127) / 255) as u8;
@@ -420,14 +427,16 @@ pub fn luminance(rgba: &[u8]) -> Vec<u8> {
         .collect()
 }
 
-/// Apply invert, brightness, contrast and gamma (in that order), then sharpen
-/// with a 3 × 3 unsharp mask. Default adjustments leave the pixels unchanged.
-pub fn adjust(pixels: &mut [u8], width: usize, a: ImageAdjustments) {
+/// Apply the black and white points, invert, brightness, contrast and gamma
+/// (in that order), then sharpen or blur, then the effect. Default adjustments
+/// leave the pixels unchanged. `pitch_mm` is the size of a pixel.
+pub fn adjust(pixels: &mut [u8], width: usize, a: ImageAdjustments, pitch_mm: f64) {
     if a == ImageAdjustments::default() || width == 0 {
         return;
     }
     let lut: [u8; 256] = std::array::from_fn(|i| {
-        let mut v = i as f64 / 255.0;
+        let mut v = (i as f64 - a.black_point) / (a.white_point - a.black_point);
+        v = v.clamp(0.0, 1.0);
         if a.invert {
             v = 1.0 - v;
         }
@@ -438,7 +447,17 @@ pub fn adjust(pixels: &mut [u8], width: usize, a: ImageAdjustments) {
     for v in pixels.iter_mut() {
         *v = lut[usize::from(*v)];
     }
-    if a.sharpen > 0.0 {
+    let detail = a.detail_mm / pitch_mm;
+    // At full strength a sharpened edge overshoots twice its contrast, and a
+    // blurred one is all blur.
+    let strength = a.sharpen / if a.sharpen > 0.0 { 50.0 } else { 100.0 };
+    if a.sharpen != 0.0 && a.detail_mm > 0.0 {
+        let soft = blurred(pixels, width, detail);
+        for (v, soft) in pixels.iter_mut().zip(soft) {
+            let own = f64::from(*v);
+            *v = to_gray(own + strength * (own - f64::from(soft)));
+        }
+    } else if a.sharpen != 0.0 {
         let height = pixels.len() / width;
         let source = pixels.to_vec();
         let at = |x: usize, y: usize| f64::from(source[y * width + x]);
@@ -453,10 +472,96 @@ pub fn adjust(pixels: &mut [u8], width: usize, a: ImageAdjustments) {
                 let count = ((y + 1).min(height - 1) - y.saturating_sub(1) + 1)
                     * ((x + 1).min(width - 1) - x.saturating_sub(1) + 1);
                 let v = at(x, y);
-                let sharpened = v + a.sharpen / 50.0 * (v - sum / count as f64);
-                pixels[y * width + x] = sharpened.round().clamp(0.0, 255.0) as u8;
+                pixels[y * width + x] = to_gray(v + strength * (v - sum / count as f64));
             }
         }
+    }
+    draw_effect(pixels, width, a.effect, detail.max(0.7));
+}
+
+fn to_gray(value: f64) -> u8 {
+    value.round().clamp(0.0, 255.0) as u8
+}
+
+/// Edges are where a pixel differs from the blurred picture around it, or
+/// from its neighbour towards the light; `detail` is in pixels.
+fn draw_effect(pixels: &mut [u8], width: usize, effect: ImageEffect, detail: f64) {
+    /// A pixel this much darker than what is around it is on an edge.
+    const EDGE: f64 = 3.0;
+    /// Emboss keeps the tones, a little flatter, under its light and shadow.
+    const TONE: (f64, f64) = (0.826, 23.0);
+    const LIGHT: f64 = 5.0;
+    match effect {
+        ImageEffect::None => {}
+        ImageEffect::Sketch | ImageEffect::Outline => {
+            let soft = blurred(pixels, width, detail);
+            for (v, soft) in pixels.iter_mut().zip(soft) {
+                let (own, soft) = (f64::from(*v), f64::from(soft));
+                *v = match effect {
+                    ImageEffect::Outline if own < soft - EDGE => 0,
+                    ImageEffect::Outline => 255,
+                    _ if own == 0.0 => 0,
+                    _ => to_gray(own / soft.max(own) * 255.0),
+                };
+            }
+        }
+        ImageEffect::Emboss => {
+            let soft = blurred(pixels, width, detail * 0.3);
+            let height = pixels.len() / width;
+            let across = (detail.round() as usize).max(1);
+            let down = ((detail * 1.5).round() as usize).max(1);
+            for (i, v) in pixels.iter_mut().enumerate() {
+                let x = (i % width + across).min(width - 1);
+                let y = (i / width + down).min(height - 1);
+                let light = f64::from(soft[y * width + x]) - f64::from(soft[i]);
+                *v = to_gray(f64::from(*v) * TONE.0 + TONE.1 + LIGHT * light);
+            }
+        }
+    }
+}
+
+/// The picture blurred by nearly a Gaussian of deviation `sigma` pixels: three
+/// running means each way, so that a wide blur costs no more than a small one.
+fn blurred(pixels: &[u8], width: usize, sigma: f64) -> Vec<f32> {
+    let mut out: Vec<f32> = pixels.iter().map(|&v| f32::from(v)).collect();
+    let height = pixels.len() / width;
+    // A mean over 2r + 1 pixels; the two outermost count for the part of r
+    // beyond a whole number.
+    let radius = ((4.0 * sigma * sigma + 1.0).sqrt() - 1.0) / 2.0;
+    let mut line = Vec::with_capacity(width.max(height));
+    for row in out.chunks_exact_mut(width) {
+        line.clear();
+        line.extend_from_slice(row);
+        running_means(&mut line, radius);
+        row.copy_from_slice(&line);
+    }
+    for x in 0..width {
+        line.clear();
+        line.extend(out[x..].iter().step_by(width));
+        running_means(&mut line, radius);
+        for (y, &v) in line.iter().enumerate() {
+            out[y * width + x] = v;
+        }
+    }
+    out
+}
+
+fn running_means(line: &mut [f32], radius: f64) {
+    let (whole, part) = (radius.floor() as isize, radius.fract());
+    let size = 2.0 * radius + 1.0;
+    let last = line.len() as isize - 1;
+    let mut source = line.to_vec();
+    for _ in 0..3 {
+        // Beyond its ends the line goes on as it ended.
+        let at = |i: isize| f64::from(source[i.clamp(0, last) as usize]);
+        let mut sum: f64 = (-whole..=whole).map(at).sum();
+        for (i, v) in line.iter_mut().enumerate() {
+            let i = i as isize;
+            let ends = at(i - whole - 1) + at(i + whole + 1);
+            *v = ((sum + part * ends) / size) as f32;
+            sum += at(i + whole + 1) - at(i - whole);
+        }
+        source.copy_from_slice(line);
     }
 }
 
@@ -717,7 +822,7 @@ mod processing_tests {
         let source: Vec<u8> = vec![0, 64, 128, 192, 255];
         let run = |a: ImageAdjustments| {
             let mut p = source.clone();
-            adjust(&mut p, 5, a);
+            adjust(&mut p, 5, a, 0.1);
             p
         };
         let base = ImageAdjustments::default();
@@ -755,6 +860,7 @@ mod processing_tests {
                 sharpen: 50.0,
                 ..base
             },
+            0.1,
         );
         assert!(edge[2] < 100 && edge[3] > 200 && edge[0] == 100 && edge[5] == 200);
         for bad in [
@@ -770,6 +876,134 @@ mod processing_tests {
         ] {
             assert!(bad.validate().is_err());
         }
+    }
+    #[test]
+    fn black_and_white_points_stretch_the_tones_between_them() {
+        let run = |black_point, white_point, invert| {
+            let mut p = vec![0, 40, 90, 140, 200, 255];
+            let a = ImageAdjustments {
+                black_point,
+                white_point,
+                invert,
+                ..Default::default()
+            };
+            a.validate().unwrap();
+            adjust(&mut p, 6, a, 0.1);
+            p
+        };
+        assert_eq!(run(40., 140., false), [0, 0, 128, 255, 255, 255]);
+        assert_eq!(run(40., 140., true), [255, 255, 128, 0, 0, 0]);
+        assert_eq!(run(0., 255., false), [0, 40, 90, 140, 200, 255]);
+        for (black_point, white_point) in [(140., 140.), (200., 100.), (-1., 255.), (0., 256.)] {
+            let a = ImageAdjustments {
+                black_point,
+                white_point,
+                ..Default::default()
+            };
+            assert!(a.validate().is_err(), "{black_point} {white_point}");
+        }
+    }
+    /// A black square on white, 40 by 40 pixels of 0.1 mm.
+    fn square() -> Vec<u8> {
+        let inside = |i: usize| (10..30).contains(&(i % 40)) && (10..30).contains(&(i / 40));
+        (0..1600)
+            .map(|i| if inside(i) { 60 } else { 255 })
+            .collect()
+    }
+    fn adjusted(a: ImageAdjustments) -> impl Fn(usize, usize) -> u8 {
+        let mut p = square();
+        a.validate().unwrap();
+        adjust(&mut p, 40, a, 0.1);
+        move |x, y| p[y * 40 + x]
+    }
+    #[test]
+    fn blur_and_sharpening_reach_as_far_as_the_detail_size() {
+        let soft = |detail_mm| {
+            adjusted(ImageAdjustments {
+                sharpen: -100.,
+                detail_mm,
+                ..Default::default()
+            })
+        };
+        let (fine, wide) = (soft(0.), soft(0.3));
+        assert_eq!((fine(8, 20), fine(20, 20)), (255, 60), "neighbours only");
+        assert!((fine(9, 20), fine(10, 20)) == (190, 125));
+        // Halfway at the edge, and a Gaussian's 16 % one deviation out.
+        assert!((i32::from(wide(9, 20)) + i32::from(wide(10, 20)) - 315).abs() <= 1);
+        let out = (f64::from(wide(6, 20)) + f64::from(wide(7, 20))) / 2.;
+        assert!(((255. - out) / 195. - 0.16).abs() < 0.02, "{out}");
+        assert_eq!((wide(0, 0), wide(20, 20)), (255, 60));
+        let half = adjusted(ImageAdjustments {
+            sharpen: -50.,
+            detail_mm: 0.3,
+            ..Default::default()
+        });
+        assert!(half(9, 20) > wide(9, 20) && half(9, 20) < 255);
+        let sharp = adjusted(ImageAdjustments {
+            sharpen: 25.,
+            detail_mm: 0.3,
+            ..Default::default()
+        });
+        assert!(sharp(10, 20) < 30 && sharp(20, 20) == 60);
+    }
+    #[test]
+    fn effects_draw_the_edges_and_leave_flat_areas_plain() {
+        let effect = |effect| {
+            adjusted(ImageAdjustments {
+                effect,
+                detail_mm: 0.15,
+                ..Default::default()
+            })
+        };
+        let sketch = effect(ImageEffect::Sketch);
+        assert_eq!(
+            (sketch(2, 2), sketch(20, 20), sketch(8, 20)),
+            (255, 255, 255)
+        );
+        assert!((60..200).contains(&sketch(10, 20)), "{}", sketch(10, 20));
+        let outline = effect(ImageEffect::Outline);
+        assert_eq!(
+            (outline(2, 2), outline(20, 20), outline(9, 20)),
+            (255, 255, 255)
+        );
+        assert_eq!(
+            (outline(10, 20), outline(29, 20), outline(20, 10)),
+            (0, 0, 0)
+        );
+        let emboss = effect(ImageEffect::Emboss);
+        assert_eq!((emboss(2, 2), emboss(20, 20)), (234, 73), "the tones stay");
+        assert!(
+            emboss(20, 9) < 20 && emboss(20, 29) == 255,
+            "dark above, lit below"
+        );
+    }
+    /// The blur's cost does not grow with its size, nor does it leave the line.
+    #[test]
+    fn a_blur_wider_than_the_picture_gives_its_mean() {
+        let wide = adjusted(ImageAdjustments {
+            sharpen: -100.,
+            detail_mm: 10.,
+            ..Default::default()
+        });
+        assert!(wide(0, 0) > 200 && wide(20, 20) > 200);
+        let mut one = vec![10];
+        let a = ImageAdjustments {
+            sharpen: -100.,
+            detail_mm: 10.,
+            effect: ImageEffect::Emboss,
+            ..Default::default()
+        };
+        adjust(&mut one, 1, a, 0.1);
+        assert_eq!(one, [31]);
+    }
+    #[test]
+    fn adjustments_at_their_defaults_are_saved_as_before() {
+        let saved = serde_json::to_string(&ImageAdjustments::default()).unwrap();
+        let before =
+            r#"{"brightness":0.0,"contrast":0.0,"gamma":1.0,"invert":false,"sharpen":0.0}"#;
+        assert_eq!(saved, before);
+        let read: ImageAdjustments = serde_json::from_str(before).unwrap();
+        assert_eq!(read, ImageAdjustments::default());
     }
     #[test]
     fn transparency_composites_onto_white_and_colour_uses_luminance() {

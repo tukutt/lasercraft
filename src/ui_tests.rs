@@ -8785,6 +8785,78 @@ fn bitmap_panel_sets_mode_density_and_adjustments(cx: &mut TestAppContext) {
     assert_eq!(engrave(cx).mode, lasercraft::raster::BitmapMode::Floyd);
 }
 
+/// The black and white points, the effect and its detail size change the
+/// picture on the canvas at once, and Reset gives it back.
+#[gpui::test]
+fn picture_points_blur_and_effects_show_on_the_canvas(cx: &mut TestAppContext) {
+    use lasercraft::raster::ImageEffect;
+    let (view, cx) = open(cx, Studio::new());
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-image-effects");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{}-steps.png", std::process::id()));
+    image::GrayImage::from_fn(50, 20, |x, _| image::Luma([if x < 25 { 10 } else { 200 }]))
+        .save(&file)
+        .unwrap();
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    action(
+        &handle,
+        "import_bitmap_file",
+        json!({"path": file, "width_mm": 50}),
+    );
+    std::fs::remove_file(&file).unwrap();
+    settle(cx, &view, "picture selected", |studio| {
+        studio.active_bitmap().is_some() && studio.bitmap_draft.is_some()
+    });
+    let greys = |studio: &Studio| -> std::collections::BTreeSet<u8> {
+        let image = studio.geometry.outlines[0].image.clone().unwrap();
+        let bytes = image.as_bytes(0).unwrap();
+        bytes.chunks(4).map(|pixel| pixel[0]).collect()
+    };
+    let adjust = |studio: &Studio| studio.active_bitmap().unwrap().adjust;
+    let before = view.read_with(cx, |studio, _| greys(studio));
+    assert!(before.contains(&10) && before.contains(&200));
+    // The size of the details is asked for only once something uses it.
+    assert!(cx.debug_bounds("bitmap-adjust-plus-9").is_none());
+
+    click(cx, "bitmap-adjust-plus-7");
+    click(cx, "bitmap-adjust-plus-7");
+    settle(cx, &view, "black point applied", |studio| {
+        adjust(studio).black_point == 10. && greys(studio).contains(&0)
+    });
+    click(cx, "bitmap-adjust-minus-8");
+    settle(cx, &view, "white point applied", |studio| {
+        adjust(studio).white_point == 250.
+    });
+    click(cx, "bitmap-adjust-reset");
+    settle(cx, &view, "points reset", |studio| greys(studio) == before);
+
+    click(cx, "bitmap-adjust-minus-3");
+    settle(cx, &view, "blurred", |studio| {
+        adjust(studio).sharpen == -10. && greys(studio).len() > before.len()
+    });
+    click(cx, "bitmap-adjust-plus-9");
+    settle(cx, &view, "detail applied", |studio| {
+        adjust(studio).detail_mm == 0.1
+    });
+    click(cx, "bitmap-adjust-reset");
+    settle(cx, &view, "blur reset", |studio| greys(studio) == before);
+
+    for (id, effect) in [
+        ("sketch", ImageEffect::Sketch),
+        ("edges", ImageEffect::Outline),
+        ("emboss", ImageEffect::Emboss),
+        ("none", ImageEffect::None),
+    ] {
+        click(cx, &format!("bitmap-effect-{id}"));
+        settle(cx, &view, id, |studio| adjust(studio).effect == effect);
+        let shown = view.read_with(cx, |studio, _| greys(studio));
+        assert_eq!(shown == before, effect == ImageEffect::None, "{id}");
+        if effect == ImageEffect::Outline {
+            assert_eq!(shown, [0, 255].into());
+        }
+    }
+}
+
 /// Threshold and Halftone show their own options and Pass-through hides what
 /// it ignores; the canvas follows each, and says why a turned picture can't
 /// pass through.

@@ -2633,7 +2633,8 @@ fn bitmap_cli_mcp_share_assets_settings_and_guarded_document_state() {
             contrast: -20.0,
             gamma: 1.5,
             invert: true,
-            sharpen: 30.0
+            sharpen: 30.0,
+            ..Default::default()
         }
     );
     let tools = mcp[1]["result"]["tools"].as_array().unwrap();

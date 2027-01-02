@@ -23,7 +23,7 @@ pub struct ImageControl {
     pub max: f64,
 }
 /// Adjust image, then the options of single modes.
-pub const IMAGE_CONTROLS: [ImageControl; 7] = [
+pub const IMAGE_CONTROLS: [ImageControl; 10] = [
     ImageControl {
         label: "Brightness",
         step: 10.0,
@@ -43,9 +43,9 @@ pub const IMAGE_CONTROLS: [ImageControl; 7] = [
         max: 10.0,
     },
     ImageControl {
-        label: "Sharpen",
+        label: "Sharpen, or blur below 0",
         step: 10.0,
-        min: 0.0,
+        min: -100.0,
         max: 100.0,
     },
     ImageControl {
@@ -66,9 +66,31 @@ pub const IMAGE_CONTROLS: [ImageControl; 7] = [
         min: 0.0,
         max: 90.0,
     },
+    ImageControl {
+        label: "Black point",
+        step: 5.0,
+        min: 0.0,
+        max: 254.0,
+    },
+    ImageControl {
+        label: "White point",
+        step: 5.0,
+        min: 1.0,
+        max: 255.0,
+    },
+    ImageControl {
+        label: "Detail size",
+        step: 0.1,
+        min: 0.0,
+        max: 10.0,
+    },
 ];
-pub const ADJUST_CONTROLS: std::ops::Range<usize> = 0..4;
 pub const DOT_SPACING: usize = 5;
+const BLACK_POINT: usize = 7;
+const WHITE_POINT: usize = 8;
+pub const DETAIL_SIZE: usize = 9;
+/// In the order they are applied; `DETAIL_SIZE` comes after the effect.
+pub const ADJUST_CONTROLS: [usize; 6] = [BLACK_POINT, WHITE_POINT, 0, 1, 2, 3];
 /// The steppers of `mode`'s own options.
 pub fn mode_controls(mode: BitmapMode) -> std::ops::Range<usize> {
     match mode {
@@ -110,6 +132,9 @@ impl BitmapDraft {
             3 => &mut self.adjust.sharpen,
             4 => &mut self.threshold,
             DOT_SPACING => &mut self.halftone.spacing_mm,
+            BLACK_POINT => &mut self.adjust.black_point,
+            WHITE_POINT => &mut self.adjust.white_point,
+            DETAIL_SIZE => &mut self.adjust.detail_mm,
             _ => &mut self.halftone.angle_degrees,
         }
     }
@@ -120,9 +145,15 @@ impl BitmapDraft {
     /// Step an image control by `steps` increments, within its range.
     pub fn step_image_setting(&mut self, control: usize, steps: f64) {
         let c = &IMAGE_CONTROLS[control];
+        // Black stays darker than white.
+        let (min, max) = match control {
+            BLACK_POINT => (c.min, self.adjust.white_point - 1.0),
+            WHITE_POINT => (self.adjust.black_point + 1.0, c.max),
+            _ => (c.min, c.max),
+        };
         let value = self.image_value(control);
         // Every step is a whole number of tenths; rounding keeps 0.1 + 0.2 exact.
-        *value = (((*value + steps * c.step) * 10.0).round() / 10.0).clamp(c.min, c.max);
+        *value = (((*value + steps * c.step) * 10.0).round() / 10.0).clamp(min, max);
     }
     pub fn matches(&self, origin: &Observed, generation: u64, id: u64) -> bool {
         self.origin == *origin && self.generation == generation && self.shape_id == id
@@ -244,6 +275,13 @@ mod tests {
             assert!(invalid.field_error(field).is_some());
             assert_eq!(invalid.values[field], value);
         }
+        let mut points = draft.clone();
+        points.step_image_setting(WHITE_POINT, -48.0);
+        points.step_image_setting(BLACK_POINT, 10.0);
+        points.step_image_setting(DETAIL_SIZE, 3.0);
+        let adjust = points.settings().unwrap().adjust;
+        assert_eq!((adjust.black_point, adjust.white_point), (14.0, 15.0));
+        assert_eq!(adjust.detail_mm, 0.3);
         assert!(draft.matches(&Observed::default(), 3, 7));
         assert!(!draft.matches(&Observed::default(), 4, 7));
     }
