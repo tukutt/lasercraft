@@ -1223,12 +1223,12 @@ impl Studio {
     /// Preview, Framing and Process.
     pub(super) fn run_buttons(&self, cx: &mut Context<Self>) -> Div {
         div()
-            .h(px(96.))
             .flex_shrink_0()
             .border_t_1()
             .border_color(rgb(palette().divider))
             .px(px(15.))
             .py(px(9.))
+            .children(self.run_order_link(cx))
             .child(
                 div()
                     .h(px(32.))

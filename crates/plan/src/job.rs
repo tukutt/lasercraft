@@ -618,6 +618,45 @@ fn prepare_one_tool(
         .map_err(PlanarJobError::for_object)
 }
 
+/// What a line of the run order meets when it is compiled on its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LineCheck {
+    /// Why it can't be made.
+    pub problem: Option<String>,
+    /// Objects that are made only up to the edge of the bed.
+    pub past_edge: usize,
+}
+
+/// Compile each line of [`Document::work_plan`] on its own, with no machine: a
+/// Distance that is not measured yet is no problem of a line.
+pub fn check_lines(document: &Document) -> Vec<LineCheck> {
+    let context = PlanarJobContext {
+        profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
+        material_category: MaterialCategory::default(),
+        translation: PlanarTranslation::explicit_offline(0., 0.),
+        manual_distance_mm: Some(10.),
+    };
+    (document.work_plan().lines.iter())
+        .map(|line| {
+            let only = document.for_runs(&[crate::tool::ToolRun {
+                tool: line.tool,
+                electrostatic_mat: line.electrostatic_mat,
+                images: line.key.is_images(),
+                layers: (!line.key.is_images())
+                    .then_some(line.key.layer)
+                    .into_iter()
+                    .collect(),
+                work: vec![line.key],
+            }]);
+            LineCheck {
+                problem: (prepare_ordinary_planar_job(&only, context).err())
+                    .map(|error| error.to_string()),
+                past_edge: only.output_past_edge().len(),
+            }
+        })
+        .collect()
+}
+
 /// What the job writes next: a whole object, or one planned outline.
 pub(crate) enum JobStep<'a> {
     Item(&'a crate::prepared_processing::PreparedItem),

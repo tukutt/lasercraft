@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-202 tools (* marks a required argument), full list sha256 497e964336238afd2269d770f414097b64a79bb69a3751e95e59c5185ddfde76
+205 tools (* marks a required argument), full list sha256 dbb74ea8d106edf757374552b16f3c986a4fdb355df6fa77c48bf0d4dd5f10c8
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -242,7 +242,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 0e1bf04ea7d34bf9
+schema sha256: 1e27e7666e66d928
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs`, Bambu Suite `.lac` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -683,7 +683,7 @@ annotations: none
 schema sha256: c06c6a266aedb0ff
 
 ## list_layers
-The cut list: the layers (colours 1-16) in use, in the order the job runs them, each with its colour, Output switch, settings, object count and how many objects have their own settings (per-object overrides).
+The cut list: the layers (colours 1-16) in use, in the order of the layer list, each with its colour, Output switch, settings, object count and how many objects have their own settings (per-object overrides).
 arguments: 
 annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
 schema sha256: c06c6a266aedb0ff
@@ -701,13 +701,31 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: a14e2da954c81cc8
 
 ## move_layer
-Move a layer to a position in the cut list (0 runs first). One undoable edit.
+Move a layer to a position in the cut list (0 is first). In the automatic run order this only decides where neither cuts nor stops do; in a manual one it changes nothing of the job. One undoable edit.
 arguments: layer*, position*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
 schema sha256: 9858430f9b7cf3fd
 
+## run_order
+The order the job does the work in: one line for each operation of each layer, with its tool, whether it lies on the electrostatic mat, its step, why the automatic order has it there (reason) and, for a cut that runs before other work, the first such line (cuts_before). A person starts every step; steps say what to fit before them. mode is automatic, manual, or earlier for a project that keeps the order of an older version. It needs no machine, Distance or prepared job. check also compiles every line and says why one can't be made (problem) and how many of its objects pass the edge of the bed (past_edge).
+arguments: check
+annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
+schema sha256: ee43ea51d67fb4bd
+
+## set_run_order
+Choose how the order of the work is made: automatic puts cuts last, then takes the fewest stops, then follows the layer list; manual keeps the present order until lines are moved. One undoable edit.
+arguments: mode*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
+schema sha256: 5339bf1e687cb56b
+
+## move_run_order_line
+Move a line of run_order to another place. The order is manual from then on, and the app never changes it by itself. One undoable edit.
+arguments: line*, to*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: a5222fc1413ad965
+
 ## add_layer_operation
-Run another laser operation (score, fill or cut) on a layer's objects, after the ones the layer has: engrave a shape, then cut its outline. It starts with the settings the layer keeps for that operation; change them with set_layer and `number`. The job then follows the cut list strictly, operation by operation. Objects with their own settings run those only. Up to 8 operations. One undoable edit.
+Run another laser operation (score, fill or cut) on a layer's objects, after the ones the layer has: engrave a shape, then cut its outline. It starts with the settings the layer keeps for that operation; change them with set_layer and `number`. run_order says when each operation runs. Objects with their own settings run those only. Up to 8 operations. One undoable edit.
 arguments: layer*, operation*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
 schema sha256: 2d03444c71f88616

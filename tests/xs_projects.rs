@@ -5,6 +5,7 @@ use lasercraft::{
     job::{MaterialCategory, PlanarJobContext, PlanarSetupProfile, prepare_ordinary_planar_job},
     material_context::VectorOperation,
     model::Document,
+    run_order::RunOrder,
     score::PlanarTranslation,
     session::SessionOwner,
     text::FontRegistry,
@@ -184,6 +185,28 @@ fn a_score_beside_cuts_runs_before_every_cut() {
             [(1, Cut), (2, Score), (3, Cut)]
         );
     }
+}
+
+/// Two layers that both score and cut: no order of whole layers can do it.
+#[test]
+fn two_layers_that_score_and_cut_are_scored_first_and_then_cut() {
+    use VectorOperation::{Cut, Score};
+    let objects = [(RED, true), (RED, false), (GREEN, false), (GREEN, true)];
+    let document = rectangles(&objects, json!({"pathPlanning": "auto"}));
+    assert_eq!(document.run_order, Some(RunOrder::Automatic));
+    let runs = planned_runs(&document);
+    assert_eq!(
+        runs.iter().map(|run| run.1).collect::<Vec<_>>(),
+        [Score, Score, Cut, Cut]
+    );
+    let by_layer = json!({"pathPlanning": "custom", "isProcessByLayer": true});
+    let document = rectangles(&objects, by_layer);
+    assert!(matches!(document.run_order, Some(RunOrder::Manual(_))));
+    let runs = planned_runs(&document);
+    assert_eq!(
+        runs.iter().map(|run| run.1).collect::<Vec<_>>(),
+        [Score, Cut, Score, Cut]
+    );
 }
 
 /// Objects or letters that share one path of 30 000 lines: each use counts.

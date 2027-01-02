@@ -66,6 +66,7 @@ fn panel_icon(icon: PanelIcon) -> Icon {
         PanelIcon::Layers => Icon::List,
         PanelIcon::History => Icon::Undo,
         PanelIcon::Settings => Icon::Settings,
+        PanelIcon::Order => Icon::Arrange,
         PanelIcon::Run => Icon::Play,
     }
 }
@@ -90,6 +91,7 @@ impl Studio {
                 Panel::Objects => "Objects panel (Ctrl+B)",
                 Panel::History => "History panel",
                 Panel::Properties => "Properties panel (Ctrl+Alt+B)",
+                Panel::RunOrder => "Run order: what is done, and when to change a tool",
                 Panel::Run => "Run panel: machine, distance and progress",
             };
             bar = bar.child(
@@ -164,6 +166,7 @@ impl Studio {
             Panel::Objects => self.objects_panel(cx),
             Panel::History => self.history_panel(cx),
             Panel::Properties => self.inspector(cx),
+            Panel::RunOrder => self.run_order_panel(cx),
             Panel::Run => div().size_full().child(self.run_panel(cx)),
         }
     }
@@ -506,6 +509,7 @@ impl Studio {
         let (window_hint, close_hint) = match panel {
             Panel::Objects => ("Open Objects in its own window", "Close Objects panel"),
             Panel::History => ("Open History in its own window", "Close History panel"),
+            Panel::RunOrder => ("Open Run order in its own window", "Close Run order panel"),
             Panel::Run => ("Open Run in its own window", "Close Run panel"),
             Panel::Properties => (
                 "Open Properties in its own window",

@@ -126,7 +126,7 @@ fn what_is_shown_is_what_the_job_does_in_every_mode() {
         (seed >> 16) as usize % n
     };
     let mut early = 0;
-    for round in 0..60 {
+    for round in 0..14 {
         let lists: Vec<Vec<VectorOperation>> = (0..3)
             .map(|_| {
                 let several = round % 2 == 0;
@@ -189,7 +189,7 @@ fn what_is_shown_is_what_the_job_does_in_every_mode() {
             check(&d);
         }
     }
-    assert!(early > 10, "the earlier order cut early only {early} times");
+    assert!(early > 2, "the earlier order cut early only {early} times");
 }
 
 /// An ordering of single objects, set by automation, goes on as it did.

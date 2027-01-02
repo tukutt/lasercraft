@@ -23,7 +23,12 @@ pub(super) fn swatch(layer: u8) -> Div {
 impl Studio {
     /// Send a layer command; the reply refreshes the document.
     fn layer_command(&mut self, action: &str, arguments: serde_json::Value) {
-        self.layer_command_with(action, arguments, "Layers updated");
+        let done = if action == "move_layer" {
+            self.layer_moved_text()
+        } else {
+            "Layers updated"
+        };
+        self.layer_command_with(action, arguments, done);
     }
 
     pub(super) fn layer_command_with(

@@ -1,5 +1,6 @@
 //! Layers and the cut list through the engine and the real attached CLI and
 //! MCP adapters.
+use lasercraft::model::Document;
 use lasercraft::{
     Controller,
     composition::SelectionTarget as T,
@@ -29,7 +30,10 @@ fn order(c: &Controller) -> Vec<u64> {
 
 #[test]
 fn layers_order_the_job_switch_output_and_keep_overrides() {
+    // A project from before the run order: the layer list alone decides.
     let mut c = Controller::new();
+    c.load_json(&Document::default().to_json().unwrap())
+        .unwrap();
     let ids = [10., 60., 110.].map(|x| c.add_rectangle(x, 20., 20., 20.).unwrap());
     // New objects with the same settings share layer 1.
     assert_eq!(c.cut_list().len(), 1);

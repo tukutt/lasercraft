@@ -1256,6 +1256,7 @@ mod tests {
     /// Fine blade, pen, fine blade: three steps. The first square is turned, so
     /// that its numbers are not round.
     fn draw(handle: &SessionHandle) {
+        act(handle, "set_run_order", json!({"mode":"manual"}));
         for (layer, tool) in [(1, "fine_blade"), (2, "pen"), (3, "fine_blade")] {
             let id = handle
                 .add_rectangle(20.1 + 30.7 * f64::from(layer), 20.3, 20. / 3., 20.)

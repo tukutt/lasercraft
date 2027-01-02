@@ -2,7 +2,7 @@
 
 [Version française](real-machine.fr.md)
 
-Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its owner has seen on the machine counts as working.** Automatic tests and the simulator do not count. Updated on 1 January 2027.
+Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its owner has seen on the machine counts as working.** Automatic tests and the simulator do not count. Updated on 2 January 2027.
 
 ## Count
 
@@ -10,9 +10,15 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
+<<<<<<< HEAD
 | ⬜ To try | Not tried yet, or not seen clearly enough to say | 64 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
 | **Total** | | **78** |
+=======
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 68 |
+| ⛔ Not yet | Cannot be tried yet | 4 |
+| **Total** | | **82** |
+>>>>>>> 95b1121 (Show the run order in its own panel and before a job, with the machine off too)
 
 ## A. Without the machine
 
@@ -41,6 +47,10 @@ Work on copies of your projects: an older version may refuse a project saved by 
 | A19 | Run the app in a browser from its container, with Docker. Never open it to the Internet. | ⬜ To try |  |
 | A20 | Open a copy of a project saved with the electrostatic mat on for the whole sheet: every layer with the fine-point or cutting blade has **Electrostatic mat** on, and **Preview** is the same. | ⬜ To try | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 | A21 | **Objects** panel: each layer has its objects under it. The arrow only folds the list. The eye hides the layer on the canvas, its line says so, and **Preview** leaves it out. | ⬜ To try |  |
+| A22 | Machine off: draw a shape to score, one to cut and one with a blade, then open **Run order** above **Process**. It lists every line, with the cuts last, the stops to change a tool and what to fit, and says that the tools are not known. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
+| A23 | Machine off: move a cut to the top with its arrow. The order becomes manual and a warning says that the piece could move. **Use the automatic order** puts the cuts last again, and undo brings each order back. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
+| A24 | Open a copy of an older project: **Run order** shows **Original order**, and **Preview** is the same as before. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
+| A25 | Open a copy of an `.xs` project that scores and cuts: in **Run order** every score is before the cuts, unless the project goes layer by layer, which is kept. | ⬜ To try | [#219](https://github.com/tukutt/lasercraft/issues/219) |
 
 ## B. Connection and moves
 
@@ -125,6 +135,7 @@ The laser can burn a cutting mat, and some mats give off harmful fumes. Use one 
 | F1 | Laser and fine-point blade in one design: frame first, then a very faint laser line and a light cut. Measure the gap; above 0.3 mm, stop and report it. | ⬜ To try |  |
 | F2 | Change of tool: the machine stops, the app asks for the next tool, and refuses a wrong tool or a module that is not locked. | ⬜ To try |  |
 | F3 | Change of mat between two layers: the machine stops, the app asks to put the mat in or take it out, and does not go on while the mat disagrees. Put the material back in exactly the same place, then measure the gap between the two layers. A laser layer that follows asks for **Distance** again. | ⬜ To try | [#209](https://github.com/tukutt/lasercraft/issues/209) |
+| F4 | Two layers that are both scored then cut, and a third for a blade, on scrap at low power: the machine scores both, cuts both, then stops for the blade, as **Run order** showed. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 
 ## G. Colour printing
 

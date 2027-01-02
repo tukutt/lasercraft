@@ -1815,7 +1815,18 @@ fn run_labelled_command(
                 json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
             )
         }
-        Command::RunOrder(_) => Ok(run_order(controller.document())),
+        Command::RunOrder(args) => {
+            let mut reply = run_order(controller.document());
+            if args.check {
+                let checks = crate::job::check_lines(controller.document());
+                let lines = reply["lines"].as_array_mut().expect("lines");
+                for (line, check) in lines.iter_mut().zip(checks) {
+                    line["problem"] = json!(check.problem);
+                    line["past_edge"] = json!(check.past_edge);
+                }
+            }
+            Ok(reply)
+        }
         Command::SetRunOrder(args) => {
             let automatic = args.mode == crate::command::RunOrderChoice::Automatic;
             let changed = controller.set_run_order(automatic)?;

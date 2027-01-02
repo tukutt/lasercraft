@@ -949,7 +949,10 @@ commands! {
     /// there (reason) and, for a cut that runs before other work, the first such line
     /// (cuts_before). A person starts every step; steps say what to fit before them. mode is
     /// automatic, manual, or earlier for a project that keeps the order of an older version.
-    RunOrder(NoArgs) = READ,
+    /// It needs no machine, Distance or prepared job. check also compiles every line and says
+    /// why one can't be made (problem) and how many of its objects pass the edge of the bed
+    /// (past_edge).
+    RunOrder(RunOrderArgs) = READ,
     /// Choose how the order of the work is made: automatic puts cuts last, then takes the fewest
     /// stops, then follows the layer list; manual keeps the present order until lines are moved.
     /// One undoable edit.
@@ -1308,14 +1311,14 @@ commands! {
     /// project and a running job do not change. Saved as an application preference. No document
     /// guards.
     SetWorkspace(WorkspaceArgs) = SET.attached(),
-    /// Arrange the editor's panels ("objects", "history", "properties", "run"): `left`, `right` and
+    /// Arrange the editor's panels ("objects", "history", "properties", "run_order", "run"): `left`, `right` and
     /// `bottom` docks each hold `groups` of tabbed panels split along the dock plus a `size` in
     /// pixels, `floating` panels sit over the canvas and `hidden` lists closed panels. Replaces the
     /// whole layout; parts left out take their defaults ({} is the default layout). Saved as an
     /// application preference; read it back as application_preferences' panel_layout. No
     /// document guards.
     SetPanelLayout(PanelLayoutArgs) = SET.attached(),
-    /// Show an editor panel ("objects", "history", "properties" or "run") where it last sat, in front
+    /// Show an editor panel ("objects", "history", "properties", "run_order" or "run") where it last sat, in front
     /// of its tab group, expanding its dock. Saved like set_panel_layout. No document guards.
     OpenPanel(PanelArgs) = SET.attached(),
     /// Close an editor panel; it keeps its place for when it opens again. No document guards.
@@ -2973,6 +2976,13 @@ pub struct MoveLayerArgs {
 pub enum RunOrderChoice {
     Automatic,
     Manual,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunOrderArgs {
+    /// Look for what would stop each line; slower on a large design.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

@@ -100,6 +100,7 @@ mod processing_settings_ui;
 mod project_tabs_ui;
 mod recipe_ui;
 mod recovery_ui;
+mod run_order_ui;
 mod run_panel_ui;
 mod selection_toolbar_ui;
 mod selection_ui;
@@ -1481,6 +1482,7 @@ struct Studio {
     float_resize_from: Option<(Point<Pixels>, f32, f32)>,
     history_panel: lasercraft_ui_model::history::HistoryPanel,
     history_scroll: ScrollHandle,
+    run_order: run_order_ui::RunOrderView,
     object_tree: object_tree_ui::ObjectTreeUi,
     object_selection_anchor: Option<(String, lasercraft_ui_model::tree::Key)>,
     recent_projects: Vec<String>,
@@ -2348,6 +2350,7 @@ impl Studio {
             float_resize_from: None,
             history_panel: Default::default(),
             history_scroll: ScrollHandle::new(),
+            run_order: Default::default(),
             object_selection_anchor: None,
             recent_projects: if startup != Startup::Empty || cfg!(test) {
                 Vec::new()
@@ -4210,6 +4213,7 @@ impl Render for Studio {
         self.refresh_object_tree();
         self.sync_bed_photo(cx);
         self.refresh_history_panel();
+        self.refresh_run_order(cx);
         self.properties_tabs.observe(
             !self.selection.observed.targets.is_empty()
                 || self.text_creation.active
