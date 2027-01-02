@@ -198,9 +198,7 @@ actions! {
     RunPanel "view.run_panel" [] "Run panel" View Editor [],
     DesignWorkspace "view.design_workspace" [] "Design workspace" View Editor ["ctrl-alt-1"],
     RunWorkspace "view.run_workspace" [] "Run workspace" View Editor ["ctrl-alt-2"],
-    DockSelectionToolbar "view.dock_selection_toolbar" [] "Dock selection toolbar at the top" View Editor [],
     TabsBesideMenus "view.tabs_beside_menus" [] "Project tabs beside the menus" View Editor [],
-    GeometryInToolbar "view.geometry_in_toolbar" [] "Position and size in the toolbar when Properties is closed" View Editor [],
     SwapPanels "view.swap_panels" [] "Swap side panels" View Editor [],
     ResetLayout "view.reset_layout" [] "Reset panel layout" View Editor [],
     CompactLayout "view.compact_layout" [] "Compact layout for small windows" View Editor [],
@@ -433,6 +431,23 @@ impl fmt::Display for Conflict {
 pub struct Keymap {
     overrides: Overrides,
 }
+/// Actions of older versions. A shortcut saved for one is dropped, so the
+/// others still load.
+const RETIRED: [&str; 2] = ["view.dock_selection_toolbar", "view.geometry_in_toolbar"];
+
+/// Saved shortcuts, without those of retired actions.
+pub fn known_overrides<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Overrides, D::Error> {
+    use serde::de::{Error, IntoDeserializer, value::StrDeserializer};
+    let saved = std::collections::BTreeMap::<String, Vec<Chord>>::deserialize(from)?;
+    (saved.into_iter())
+        .filter(|(id, _)| !RETIRED.contains(&id.as_str()))
+        .map(|(id, keys)| {
+            let id: StrDeserializer<'_, serde::de::value::Error> = id.as_str().into_deserializer();
+            Ok((Action::deserialize(id).map_err(D::Error::custom)?, keys))
+        })
+        .collect()
+}
+
 impl Keymap {
     /// Applies all saved overrides, then refuses the map if any two actions
     /// share a chord (checked on the whole map, so swaps are allowed).

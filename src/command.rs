@@ -1335,7 +1335,8 @@ commands! {
     /// Show an editor panel ("objects", "history", "properties", "run_order" or "run") where it last sat, in front
     /// of its tab group, expanding its dock. Saved like set_panel_layout. No document guards.
     OpenPanel(PanelArgs) = SET.attached(),
-    /// Close an editor panel; it keeps its place for when it opens again. No document guards.
+    /// Close an editor panel; it keeps its place for when it opens again. Properties stays open in
+    /// the Design workspace. No document guards.
     ClosePanel(PanelArgs) = SET.attached(),
     /// Move an editor panel: `target` {"kind":"tab","dock":"left|right|bottom","group":N} adds it as
     /// a tab of group N (a new group when there are fewer), {"kind":"split","dock":..,"index":N}
@@ -1344,8 +1345,8 @@ commands! {
     /// {"kind":"window"} opens it in a window of its own (optional width, height); closing that
     /// window docks it again. Properties and Run dock only left or right. No document guards.
     MovePanel(MovePanelArgs) = SET.attached(),
-    /// Put a toolbar ("tools" or "selection") in the top strip, down the left or right edge, or
-    /// floating over the canvas ("top", "left", "right", "float"). No document guards.
+    /// Put the tools ("tools") in the top strip, down the left or right edge, or floating over the
+    /// canvas ("top", "left", "right", "float"). No document guards.
     MoveToolbar(MoveToolbarArgs) = SET.attached(),
     /// List every editor action of the attached window (the menus, shortcuts and command palette
     /// share them): id such as "edit.undo", label, category, whether it can run now and why not,

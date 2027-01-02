@@ -203,7 +203,7 @@ a module only marks as `pub(super)` the methods that other areas call.
 | Area | Modules |
 | --- | --- |
 | Top bar, menus, tabs | `topbar_ui`, `menubar_ui`, `project_tabs_ui`, `sheet_tabs_ui`, `palette_ui`, `shortcuts_ui`, `actions_ui` |
-| Canvas | `bed_view_ui`, `canvas_input_ui`, `canvas_gesture_ui`, `canvas_pan_ui`, `drawing_ui`, `primitive_ui`, `selection_ui`, `selection_toolbar_ui`, `snapping_ui`, `path_edit_ui`, `pen_ui`, `measure_ui`, `notice_ui` |
+| Canvas | `bed_view_ui`, `canvas_input_ui`, `canvas_gesture_ui`, `canvas_pan_ui`, `drawing_ui`, `primitive_ui`, `selection_ui`, `object_actions_ui`, `snapping_ui`, `path_edit_ui`, `pen_ui`, `measure_ui`, `notice_ui` |
 | Arrange and edit | `transform_ui`, `transform_edit_ui`, `placement_ui`, `array_ui`, `crop_ui`, `trim_ui`, `path_ops_ui`, `nesting_ui`, `trace_ui`, `clipboard_ui`, `length_field_ui` |
 | Panels | `inspector_ui`, `objects_ui`, `object_tree_ui`, `object_state_ui`, `layers_ui`, `history_ui`, `panels_ui`, `toolbars_ui` |
 | Text and generators | `text_creation_ui`, `text_editing_ui`, `text_toolbar_ui`, `code_ui`, `generator_ui` |

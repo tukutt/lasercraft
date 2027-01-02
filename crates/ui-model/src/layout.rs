@@ -126,16 +126,12 @@ pub enum Place {
 pub enum Toolbar {
     /// The drawing tools: select, text, shapes, measure and the rest.
     Tools,
-    /// Transform, arrange and per-kind tools for the selection.
-    Selection,
 }
 
 impl Toolbar {
-    pub const ALL: [Toolbar; 2] = [Toolbar::Tools, Toolbar::Selection];
     pub fn title(self) -> &'static str {
         match self {
             Toolbar::Tools => "Tools",
-            Toolbar::Selection => "Selection toolbar",
         }
     }
 }
@@ -151,40 +147,57 @@ pub enum ToolbarPlace {
     Float,
 }
 
-/// Where each toolbar sits.
+/// Where the tools sit, and what shows around the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, from = "ToolbarsWire")]
 pub struct Toolbars {
-    #[serde(default = "tools_default")]
     pub tools: ToolbarPlace,
-    #[serde(default = "selection_default")]
-    pub selection: ToolbarPlace,
     /// Project tabs share the menu bar's row instead of a row of their own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tabs_beside_menus: bool,
-    /// X, Y, W and H show in the selection toolbar while Properties is closed.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub geometry_fields: bool,
     /// The selection's width and height are not written beside it on the canvas.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hide_dimensions: bool,
 }
 
+/// The saved form, which older versions wrote with a selection toolbar.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ToolbarsWire {
+    #[serde(default = "tools_default")]
+    tools: ToolbarPlace,
+    #[serde(default)]
+    tabs_beside_menus: bool,
+    #[serde(default)]
+    hide_dimensions: bool,
+    /// Ignored: its actions are in the Object tab now.
+    #[serde(default, rename = "selection")]
+    _selection: Option<ToolbarPlace>,
+    /// Ignored with it.
+    #[serde(default, rename = "geometry_fields")]
+    _geometry_fields: bool,
+}
+
+impl From<ToolbarsWire> for Toolbars {
+    fn from(wire: ToolbarsWire) -> Self {
+        Self {
+            tools: wire.tools,
+            tabs_beside_menus: wire.tabs_beside_menus,
+            hide_dimensions: wire.hide_dimensions,
+        }
+    }
+}
+
 fn tools_default() -> ToolbarPlace {
     ToolbarPlace::Left
 }
-fn selection_default() -> ToolbarPlace {
-    ToolbarPlace::Top
-}
 
 impl Default for Toolbars {
-    /// Tools down the left edge, the selection toolbar docked at the top.
+    /// Tools down the left edge.
     fn default() -> Self {
         Self {
             tools: tools_default(),
-            selection: selection_default(),
             tabs_beside_menus: false,
-            geometry_fields: false,
             hide_dimensions: false,
         }
     }
@@ -194,20 +207,12 @@ impl Toolbars {
     pub fn get(&self, toolbar: Toolbar) -> ToolbarPlace {
         match toolbar {
             Toolbar::Tools => self.tools,
-            Toolbar::Selection => self.selection,
         }
     }
     pub fn set(&mut self, toolbar: Toolbar, place: ToolbarPlace) {
         match toolbar {
             Toolbar::Tools => self.tools = place,
-            Toolbar::Selection => self.selection = place,
         }
-    }
-    /// The toolbars in a place, tools first.
-    pub fn at(&self, place: ToolbarPlace) -> impl Iterator<Item = Toolbar> + '_ {
-        Toolbar::ALL
-            .into_iter()
-            .filter(move |toolbar| self.get(*toolbar) == place)
     }
 }
 
@@ -317,6 +322,21 @@ impl Workspace {
         }
         layout
     }
+    /// Whether `panel` can't be closed here. What is selected is edited in
+    /// Properties, so designing always has it; running has its own panel.
+    pub fn keeps(self, panel: Panel) -> bool {
+        self == Workspace::Design && panel == Panel::Properties
+    }
+    /// Shows the panels this workspace keeps, for a layout saved without them.
+    pub fn settle(self, layout: &mut PanelLayout) {
+        for panel in Panel::all().filter(|panel| self.keeps(*panel)) {
+            if layout.hidden.contains(&panel) {
+                layout.set_open(panel, true);
+            } else if let Some(dock) = layout.dock_of(panel) {
+                layout.set_collapsed(dock, false);
+            }
+        }
+    }
     /// Swaps in this workspace's panels, `other`, for those shown. Toolbars
     /// belong to the window, not to a workspace.
     pub fn switch(self, shown: &mut PanelLayout, other: &mut Option<PanelLayout>) {
@@ -330,15 +350,13 @@ impl Workspace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Preset {
-    /// Objects above History on the left, Properties on the right, the
-    /// selection toolbar docked at the top: close to xTool Studio.
+    /// Objects above History on the left, Properties on the right.
     Default,
     /// For small windows such as 1100×740: Objects and History share one
     /// narrow tab group, Properties is narrower and the project tabs sit
     /// beside the menus.
     Compact,
-    /// For big screens: wider docks, and the tools in the top strip beside
-    /// the selection toolbar.
+    /// For big screens: wider docks, and the tools in the top strip.
     Wide,
 }
 
@@ -1109,34 +1127,42 @@ mod tests {
     }
 
     #[test]
-    fn toolbars_default_to_tools_left_and_selection_top_and_move() {
+    fn the_tools_start_on_the_left_and_a_saved_selection_toolbar_is_ignored() {
         let mut layout = PanelLayout::default();
-        assert_eq!(
-            layout.toolbars.at(ToolbarPlace::Left).collect::<Vec<_>>(),
-            [Toolbar::Tools]
-        );
-        assert_eq!(layout.toolbars.get(Toolbar::Selection), ToolbarPlace::Top);
+        assert_eq!(layout.toolbars.get(Toolbar::Tools), ToolbarPlace::Left);
         layout.toolbars.set(Toolbar::Tools, ToolbarPlace::Top);
-        assert_eq!(
-            layout.toolbars.at(ToolbarPlace::Top).collect::<Vec<_>>(),
-            [Toolbar::Tools, Toolbar::Selection]
-        );
         let text = serde_json::to_string(&layout).unwrap();
         assert_eq!(serde_json::from_str::<PanelLayout>(&text).unwrap(), layout);
-        let partial: PanelLayout =
-            serde_json::from_str(r#"{"toolbars":{"selection":"float"}}"#).unwrap();
-        assert_eq!(partial.toolbars.tools, ToolbarPlace::Left);
-        assert_eq!(partial.toolbars.selection, ToolbarPlace::Float);
-        assert!(!partial.toolbars.tabs_beside_menus);
-        assert!(
-            !serde_json::to_string(&partial)
-                .unwrap()
-                .contains("tabs_beside_menus")
-        );
-        let beside: PanelLayout =
-            serde_json::from_str(r#"{"toolbars":{"tabs_beside_menus":true}}"#).unwrap();
-        assert!(beside.toolbars.tabs_beside_menus);
-        assert!(Preset::Compact.layout().toolbars.tabs_beside_menus);
+        // As an older version saved it.
+        let old: PanelLayout = serde_json::from_str(
+            r#"{"toolbars":{"tools":"right","selection":"float","geometry_fields":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(old.toolbars.tools, ToolbarPlace::Right);
+        let saved = serde_json::to_string(&old).unwrap();
+        for gone in ["selection", "geometry_fields", "tabs_beside_menus"] {
+            assert!(!saved.contains(gone), "{gone}");
+        }
+        assert!(serde_json::from_str::<PanelLayout>(r#"{"toolbars":{"wheels":"top"}}"#).is_err());
+    }
+
+    #[test]
+    fn designing_keeps_properties_and_running_does_not() {
+        let mut saved = PanelLayout::default();
+        saved.set_open(Panel::Properties, false);
+        let mut run = saved.clone();
+        Workspace::Run.settle(&mut run);
+        assert_eq!(run, saved);
+        Workspace::Design.settle(&mut saved);
+        assert!(saved.is_visible(Panel::Properties));
+        saved.set_collapsed(Dock::Right, true);
+        Workspace::Design.settle(&mut saved);
+        assert!(saved.is_visible(Panel::Properties));
+        // Behind another tab it is open, and stays behind.
+        saved.set_open(Panel::Run, true);
+        let behind = saved.clone();
+        Workspace::Design.settle(&mut saved);
+        assert_eq!(saved, behind);
     }
 
     #[test]

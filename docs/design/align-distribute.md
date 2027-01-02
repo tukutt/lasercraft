@@ -47,7 +47,7 @@ document/revision guards. The CLI has `object align` and `object distribute`.
 
 ## In the app
 
-The selection toolbar's **Align ▾** menu follows Studio's Arrange items and
+The **Align** menu at the top of the Object tab follows Studio's Arrange items and
 shortcuts: Align left (Ctrl+Shift+L), Align horizontal centers (Ctrl+Shift+E),
 Align right (Ctrl+Shift+R), Align top (Ctrl+Shift+Alt+T), Align vertical
 centers (Ctrl+Shift+M), Align bottom (Ctrl+Shift+B), Align centers

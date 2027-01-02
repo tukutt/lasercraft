@@ -219,6 +219,15 @@ impl NodeEditUi {
     }
 }
 
+/// Starts the next group of node tools on a row of its own.
+fn next_row() -> Div {
+    div()
+        .w_full()
+        .h(px(1.))
+        .my(px(3.))
+        .bg(rgb(palette().divider))
+}
+
 impl Studio {
     /// The nodes of the shape being node-edited, with a drag in progress applied.
     pub(crate) fn node_contours(&self) -> Option<Vec<NodeContour>> {
@@ -733,36 +742,6 @@ impl Studio {
         )
     }
 
-    /// The selection toolbar's Edit button: node editing for one vector shape.
-    pub(crate) fn node_edit_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let enabled = self.node_editable().is_some();
-        let color = if enabled {
-            palette().text
-        } else {
-            palette().text_muted
-        };
-        div()
-            .id("object-Edit")
-            .debug_selector(|| "object-Edit".into())
-            .px(px(8.))
-            .h(px(28.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .rounded(px(4.))
-            .text_size(px(10.))
-            .text_color(rgb(color))
-            .child(icon(Icon::Path, color))
-            .child(tr_in("button", "Edit"))
-            .on_hover(hint("Edit the nodes of the path", cx))
-            .when(enabled, |el| {
-                el.cursor_pointer()
-                    .hover(|el| el.bg(rgb(palette().window)))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_node_edit(window, cx)))
-            })
-    }
-
     /// Start editing nodes and give the canvas the keyboard.
     pub(crate) fn open_node_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.begin_node_edit();
@@ -772,7 +751,7 @@ impl Studio {
         cx.notify();
     }
 
-    /// Studio's node editing toolbar, in place of the selection toolbar.
+    /// The tools for the nodes being edited, in the Object tab.
     pub(crate) fn node_toolbar(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let edit = self.pen.edit.as_ref()?;
         let contours = self.node_contours()?;
@@ -830,7 +809,7 @@ impl Studio {
                         None => "X —  Y —".into(),
                     }),
             )
-            .child(separator());
+            .child(next_row());
         for (kind, label, id) in NODE_KINDS {
             let on = first.is_some_and(|n| n.kind() == kind);
             bar = bar.child(button(id.into(), label.into(), on, some).when(some, |el| {
@@ -841,7 +820,7 @@ impl Studio {
                 }))
             }));
         }
-        bar = bar.child(separator());
+        bar = bar.child(next_row());
         let several = edit.selected.len() >= 2;
         for (align, label, _, tip) in NODE_ALIGN {
             bar = bar.child(
@@ -861,29 +840,24 @@ impl Studio {
                 }),
             );
         }
-        bar = bar.child(separator());
+        bar = bar.child(next_row());
         for (tool, label, key, tip) in NODE_TOOLS {
+            let id =
+                format!("node-tool-{}", label.split(' ').next().unwrap_or_default()).to_lowercase();
             let label = if key.is_empty() {
-                label.to_string()
+                tr(label).to_string()
             } else {
-                format!("{label} {key}")
+                format!("{} {key}", tr(label))
             };
             bar = bar.child(
-                button(
-                    format!("node-tool-{}", label.split(' ').next().unwrap_or_default())
-                        .to_lowercase()
-                        .into(),
-                    label.into(),
-                    edit.tool == tool,
-                    true,
-                )
-                .on_hover(hint(tip, cx))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(edit) = this.pen.edit.as_mut() {
-                        edit.tool = tool;
-                    }
-                    cx.notify();
-                })),
+                button(id.into(), label.into(), edit.tool == tool, true)
+                    .on_hover(hint(tip, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(edit) = this.pen.edit.as_mut() {
+                            edit.tool = tool;
+                        }
+                        cx.notify();
+                    })),
             );
         }
         bar = bar
@@ -907,9 +881,9 @@ impl Studio {
                         }))
                     }),
             )
-            .child(separator())
+            .child(next_row())
             .child(self.node_corner_tools(button, cx))
-            .child(separator())
+            .child(next_row())
             .child(
                 button("node-done".into(), "Done".into(), false, true).on_click(cx.listener(
                     |this, _, _, cx| {

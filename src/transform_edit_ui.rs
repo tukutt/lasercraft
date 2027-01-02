@@ -360,26 +360,6 @@ impl Studio {
             .label()
     }
 
-    /// X, Y, W and H on one row, for the toolbar while Properties is closed.
-    pub(super) fn geometry_row(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .debug_selector(|| "toolbar-geometry".into())
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(4.))
-            .child(self.inline_transform_input(0, cx))
-            .child(self.inline_transform_input(1, cx))
-            .child(self.inline_transform_input(2, cx))
-            .child(self.aspect_button(cx))
-            .child(self.inline_transform_input(3, cx))
-            .child(
-                div()
-                    .text_color(rgb(palette().text_muted))
-                    .child(self.transform_units()),
-            )
-    }
-
     /// X, Y, W, H and angle of the selection, with the points they refer to.
     pub(super) fn transform_fields(&self, cx: &mut Context<Self>) -> Div {
         let units = self.transform_units();

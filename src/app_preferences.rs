@@ -244,6 +244,17 @@ pub struct PreferenceSnapshot {
 }
 
 impl PreferenceSnapshot {
+    /// Shows what each workspace keeps open, for panels saved without it.
+    fn keep_panels(&mut self) {
+        self.workspace.settle(&mut self.panel_layout);
+        if let Some(other) = &mut self.other_layout {
+            let other_workspace = match self.workspace {
+                Workspace::Design => Workspace::Run,
+                Workspace::Run => Workspace::Design,
+            };
+            other_workspace.settle(other);
+        }
+    }
     pub fn ticked_laser(&self) -> Option<crate::material_context::LaserModule> {
         crate::my_machine::ticked_laser(self.my_machine.as_ref()?)
     }
@@ -259,7 +270,11 @@ struct StoredPreferences {
     favorite_fonts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     recent_templates: Vec<String>,
-    #[serde(default, skip_serializing_if = "Overrides::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "crate::keymap::known_overrides",
+        skip_serializing_if = "Overrides::is_empty"
+    )]
     shortcuts: Overrides,
     #[serde(default, skip_serializing_if = "is_default")]
     snapping: Snapping,
@@ -433,7 +448,9 @@ pub fn read_keymap_file(path: &std::path::Path) -> Result<Option<Overrides>, Str
     let Some(bytes) = read_capped(path)? else {
         return Ok(None);
     };
-    let overrides: Overrides = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let overrides =
+        crate::keymap::known_overrides(&mut serde_json::Deserializer::from_slice(&bytes))
+            .map_err(|e| e.to_string())?;
     Keymap::new(&overrides)?;
     Ok(Some(overrides))
 }
@@ -515,6 +532,7 @@ impl Preferences {
                     preferences.snapshot.panel_layout = stored.panel_layout;
                     preferences.snapshot.workspace = stored.workspace;
                     preferences.snapshot.other_layout = stored.other_layout;
+                    preferences.snapshot.keep_panels();
                     preferences.snapshot.appearance = stored.appearance;
                     preferences.snapshot.language = stored.language;
                     preferences.snapshot.my_machine = stored.my_machine;
@@ -577,6 +595,7 @@ impl Preferences {
                     snapshot.panel_layout = stored.panel_layout;
                     snapshot.workspace = stored.workspace;
                     snapshot.other_layout = stored.other_layout;
+                    snapshot.keep_panels();
                     snapshot.appearance = stored.appearance;
                     snapshot.language = stored.language;
                     snapshot.my_machine = stored.my_machine;
@@ -720,6 +739,7 @@ impl Preferences {
     ) -> Result<PreferenceSnapshot, ActionError> {
         let mut next = self.snapshot();
         next.panel_layout = layout;
+        next.workspace.settle(&mut next.panel_layout);
         self.store(next)
     }
     /// Show the other workspace with the panels it had when it was left. The
@@ -743,6 +763,12 @@ impl Preferences {
         let mut next = self.snapshot();
         edit(&mut next.panel_layout)
             .map_err(|refusal| ActionError::new("invalid_arguments", refusal))?;
+        if (next.panel_layout.hidden.iter()).any(|panel| next.workspace.keeps(*panel)) {
+            return Err(ActionError::new(
+                "invalid_arguments",
+                "Properties stays open in the Design workspace",
+            ));
+        }
         self.store(next)
     }
     pub(crate) fn set_appearance(

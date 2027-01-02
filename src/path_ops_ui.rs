@@ -80,44 +80,22 @@ impl Studio {
             )
             .is_ok_and(|ids| !ids.is_empty())
     }
-    /// The selection toolbar's Offset button, which opens the Offset panel.
-    pub(crate) fn offset_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let enabled = self.offset_enabled();
-        let color = if enabled {
-            palette().text
-        } else {
-            palette().text_muted
-        };
-        div()
-            .id("object-Offset")
-            .debug_selector(|| "object-Offset".into())
-            .px(px(8.))
-            .h(px(28.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .rounded(px(4.))
-            .text_size(px(10.))
-            .text_color(rgb(color))
-            .when(self.offset_dialog.is_some(), |el| {
-                el.bg(rgb(palette().accent_soft))
-            })
-            .child(icon(Icon::Path, color))
-            .child(tr("Offset"))
-            .on_hover(Studio::hint("Add an offset path around the selection", cx))
-            .when(enabled, |el| {
-                el.cursor_pointer()
-                    .hover(|el| el.bg(rgb(palette().window)))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let open = this.offset_dialog.is_some();
-                        this.close_canvas_panel();
-                        this.offset_dialog = (!open).then(OffsetSettings::default);
-                        cx.notify();
-                    }))
-            })
+    /// Opens the Offset settings below the row of actions.
+    pub(crate) fn offset_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        object_actions_ui::action_button(
+            "object-Offset",
+            Icon::Offset,
+            self.offset_dialog.is_some(),
+        )
+        .on_hover(Studio::hint("Add an offset path around the selection", cx))
+        .on_click(cx.listener(|this, _, _, cx| {
+            let open = this.offset_dialog.is_some();
+            this.close_canvas_panel();
+            this.offset_dialog = (!open).then(OffsetSettings::default);
+            cx.notify();
+        }))
     }
-    /// Studio's Offset dialog, in the floating selection toolbar.
+    /// The Offset settings.
     pub(crate) fn offset_panel(
         &self,
         settings: OffsetSettings,
@@ -181,51 +159,67 @@ impl Studio {
             ))
             .child(
                 div()
-                    .text_color(rgb(palette().text_muted))
-                    .child(tr("Corner")),
+                    .w_full()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_color(rgb(palette().text_muted))
+                            .child(tr("Corner")),
+                    )
+                    .child(chip(
+                        "offset-corner-miter",
+                        "Miter".into(),
+                        settings.corner == Corner::Miter,
+                        cx,
+                        |s| s.corner = Corner::Miter,
+                    ))
+                    .child(chip(
+                        "offset-corner-round",
+                        "Round".into(),
+                        settings.corner == Corner::Round,
+                        cx,
+                        |s| s.corner = Corner::Round,
+                    ))
+                    .child(chip(
+                        "offset-corner-bevel",
+                        "Bevel".into(),
+                        settings.corner == Corner::Bevel,
+                        cx,
+                        |s| s.corner = Corner::Bevel,
+                    )),
             )
-            .child(chip(
-                "offset-corner-miter",
-                "Miter".into(),
-                settings.corner == Corner::Miter,
-                cx,
-                |s| s.corner = Corner::Miter,
-            ))
-            .child(chip(
-                "offset-corner-round",
-                "Round".into(),
-                settings.corner == Corner::Round,
-                cx,
-                |s| s.corner = Corner::Round,
-            ))
-            .child(chip(
-                "offset-corner-bevel",
-                "Bevel".into(),
-                settings.corner == Corner::Bevel,
-                cx,
-                |s| s.corner = Corner::Bevel,
-            ))
-            .child(chip("offset-less", "−".into(), false, cx, |s| {
-                s.distance_mm = (s.distance_mm - 0.5).max(0.5)
-            }))
-            .when_some(self.offset_field.as_ref(), |el, field| {
-                el.child(
-                    div()
-                        .id("offset-distance")
-                        .debug_selector(|| "offset-distance".into())
-                        .w(px(70.))
-                        .child(stepped_input(
-                            "offset-step",
-                            &field.input,
-                            NumberStep::length(self.display_units, 0.1, MAX_OFFSET_MM).live(),
-                            cx,
-                        )),
-                )
-                .child(tr(self.display_units.label()))
-            })
-            .child(chip("offset-more", "+".into(), false, cx, |s| {
-                s.distance_mm = (s.distance_mm + 0.5).min(MAX_OFFSET_MM)
-            }))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(chip("offset-less", "−".into(), false, cx, |s| {
+                        s.distance_mm = (s.distance_mm - 0.5).max(0.5)
+                    }))
+                    .when_some(self.offset_field.as_ref(), |el, field| {
+                        el.child(
+                            div()
+                                .id("offset-distance")
+                                .debug_selector(|| "offset-distance".into())
+                                .w(px(70.))
+                                .child(stepped_input(
+                                    "offset-step",
+                                    &field.input,
+                                    NumberStep::length(self.display_units, 0.1, MAX_OFFSET_MM)
+                                        .live(),
+                                    cx,
+                                )),
+                        )
+                        .child(tr(self.display_units.label()))
+                    })
+                    .child(chip("offset-more", "+".into(), false, cx, |s| {
+                        s.distance_mm = (s.distance_mm + 0.5).min(MAX_OFFSET_MM)
+                    })),
+            )
             .child(chip(
                 "offset-outer-only",
                 "Outer shapes only".into(),

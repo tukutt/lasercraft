@@ -49,6 +49,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A27 | Machine éteinte : dans l'onglet **Calque**, donner au marquage et à la découpe d'un même calque un niveau d'**Assistance d'air** différent. **Ordre de passage** montre chaque niveau, et une découpe à 0 a un avertissement. | ⬜ À essayer | [#230](https://github.com/tukutt/lasercraft/issues/230) |
 | A28 | Machine éteinte : donner à un texte avec une liste de noms la mise en page **Largeur maximale**, puis passer les exemplaires. Seuls les noms trop longs rétrécissent, et le panneau le dit. | ⬜ À essayer | [#231](https://github.com/tukutt/lasercraft/issues/231) |
 | A29 | Machine éteinte : dans **Ordre de passage**, ouvrir une ligne qui découpe deux objets et monter le deuxième. **Aperçu** les joue dans le nouvel ordre, et seule cette ligne dit que l'ordre est le vôtre. | ⬜ À essayer | [#237](https://github.com/tukutt/lasercraft/issues/237) |
+| A30 | Machine éteinte : sélectionner un objet. Aucune barre ne s'ouvre au-dessus du dessin, qui ne bouge pas. L'onglet **Objet** commence par l'ordre, l'alignement, la symétrie et le décalage ; avec plusieurs objets, l'alignement est en premier. Modifier un texte et les nœuds d'un tracé depuis cet onglet. | ⬜ À essayer |  |
 
 ## B. Connexion et déplacements
 

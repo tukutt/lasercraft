@@ -687,8 +687,13 @@ impl Studio {
         };
         tab = tab
             .child(heading(title))
-            .child(self.selection_layer_row(cx))
+            .children(self.object_actions(cx))
+            .children(
+                (self.node_toolbar(cx)).map(|nodes| div().px(px(16.)).py(px(8.)).child(nodes)),
+            )
+            .children(self.action_settings(cx))
             .child(self.transform_fields(cx))
+            .child(self.selection_layer_row(cx))
             .children(self.customise_section(cx))
             .children(self.power_scale_row(cx))
             .children(self.print_colour_rows(cx));
@@ -705,6 +710,10 @@ impl Studio {
             .children(self.array_controls(cx))
             .children(self.code_controls(cx))
             .children(self.text_attach_control(cx))
+            .when(
+                !self.text_creation.active && self.selected_standalone_text().is_some(),
+                |options| options.child(self.text_content_toolbar(cx)),
+            )
             .children(self.text_options(cx))
             .when(self.primitive_draft.is_some(), |row| {
                 row.child(self.primitive_parameters(cx))
@@ -1245,6 +1254,7 @@ impl Studio {
             .flex_col()
             .text_color(rgb(palette().text))
             .child(self.properties_tab_bar(cx))
+            .children(self.text_edit_bar(cx))
             .child(self.properties_feedback())
             .child(
                 div()

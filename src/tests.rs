@@ -2684,7 +2684,7 @@ fn fit_view_recovers_equal_axes_at_two_sizes_without_mutating_prepared_design() 
     let generation = studio.upload.context_generation;
     let setup_before = studio.upload.context().unwrap();
     assert!(before.2.dirty && before.2.can_undo);
-    for (width, height, expected_extent) in [(1100.0, 740.0, 524.0), (1400.0, 860.0, 644.0)] {
+    for (width, height, expected_extent) in [(1100.0, 740.0, 608.0), (1400.0, 860.0, 728.0)] {
         studio.zoom = 240;
         studio.pan_x = -500;
         studio.pan_y = 900;
@@ -7251,7 +7251,7 @@ fn fitted_bed_stays_clear_of_the_canvas_status_bars() {
             assert!(studio.fit_view());
             assert_eq!(studio.zoom_label(), "100% fit");
             let bed = Viewport::new(&studio.document, extent, studio.zoom);
-            let bed_bottom = studio.bed_top() + studio.pan_y as f32 + bed.height;
+            let bed_bottom = super::CANVAS_BED_TOP + studio.pan_y as f32 + bed.height;
             let status_top = canvas_height - CANVAS_STATUS_INSET - CANVAS_STATUS_HEIGHT;
             assert!(
                 bed_bottom + CANVAS_FIT_GAP <= status_top + 0.01,

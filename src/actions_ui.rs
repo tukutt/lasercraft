@@ -169,9 +169,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         | A::RunPanel
         | A::DesignWorkspace
         | A::RunWorkspace
-        | A::DockSelectionToolbar
         | A::TabsBesideMenus
-        | A::GeometryInToolbar
         | A::Dimensions
         | A::SwapPanels
         | A::ResetLayout
@@ -262,11 +260,7 @@ impl Studio {
             A::RunPanel => Some(self.panels.is_visible(Panel::Run)),
             A::DesignWorkspace => Some(self.workspace == Workspace::Design),
             A::RunWorkspace => Some(self.workspace == Workspace::Run),
-            A::DockSelectionToolbar => {
-                Some(self.panels.toolbars.selection == lasercraft::panels::ToolbarPlace::Top)
-            }
             A::TabsBesideMenus => Some(self.panels.toolbars.tabs_beside_menus),
-            A::GeometryInToolbar => Some(self.panels.toolbars.geometry_fields),
             A::Dimensions => Some(!self.panels.toolbars.hide_dimensions),
             _ => None,
         };
@@ -297,9 +291,7 @@ impl Studio {
             | A::RunPanel
             | A::DesignWorkspace
             | A::RunWorkspace
-            | A::DockSelectionToolbar
             | A::TabsBesideMenus
-            | A::GeometryInToolbar
             | A::Dimensions
             | A::SwapPanels => true,
             A::ResetLayout => self.panels != self.workspace.layout(),
@@ -546,22 +538,9 @@ impl Studio {
             A::RunPanel => self.toggle_panel(Panel::Run, window, cx),
             A::DesignWorkspace => self.set_workspace(Workspace::Design, cx),
             A::RunWorkspace => self.set_workspace(Workspace::Run, cx),
-            A::DockSelectionToolbar => {
-                use lasercraft::panels::{Toolbar, ToolbarPlace};
-                let place = match self.panels.toolbars.selection {
-                    ToolbarPlace::Top => ToolbarPlace::Float,
-                    _ => ToolbarPlace::Top,
-                };
-                self.move_toolbar(Toolbar::Selection, place, cx);
-            }
             A::TabsBesideMenus => {
                 let mut layout = self.panels.clone();
                 layout.toolbars.tabs_beside_menus = !layout.toolbars.tabs_beside_menus;
-                self.set_panel_layout(layout, cx);
-            }
-            A::GeometryInToolbar => {
-                let mut layout = self.panels.clone();
-                layout.toolbars.geometry_fields = !layout.toolbars.geometry_fields;
                 self.set_panel_layout(layout, cx);
             }
             A::Dimensions => {
