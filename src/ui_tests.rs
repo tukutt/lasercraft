@@ -17029,8 +17029,8 @@ fn preview_turns_the_finished_piece_in_3d(cx: &mut TestAppContext) {
     view.read_with(cx, |studio, _| {
         let piece = studio.piece_view.piece().unwrap();
         assert_eq!((piece.parts.len(), piece.held.len()), (2, 1));
-        // It starts from the untouched sheet: the bed, as nothing is known.
-        assert_eq!(studio.piece_view.progress, 0.);
+        // It opens on the finished piece, on the bed as no sheet is known.
+        assert_eq!(studio.piece_view.progress, 1.);
         assert_eq!(studio.piece_view.sheet().unwrap().size(), (300., 300.));
     });
     // Every control fits, at the smallest usual size too.
@@ -17088,6 +17088,21 @@ fn preview_turns_the_finished_piece_in_3d(cx: &mut TestAppContext) {
         );
         assert!(!shown.leftover);
     });
+    // Laser path and 3D keep the same place in the work.
+    cx.simulate_keystrokes("pageup pageup pageup pageup pageup");
+    let share = |s: &Studio| s.preview_playback.as_ref().unwrap().work_share().unwrap();
+    piece_click(cx, "preview-path");
+    assert!(view.read_with(cx, |s, _| (share(s) - 0.75).abs() < 1e-9));
+    piece_click(cx, "preview-3d");
+    assert!(view.read_with(cx, |s, _| (s.piece_view.progress - 0.75).abs() < 1e-9));
+    // From the finished piece, playing starts again at the untouched sheet.
+    piece_click(cx, "piece-end");
+    view.update(cx, |studio, _| {
+        studio.toggle_preview_playback();
+        assert!(studio.piece_view.playing);
+        assert_eq!(studio.piece_view.progress, 0.);
+        studio.toggle_preview_playback();
+    });
     piece_click(cx, "piece-start");
     cx.simulate_keystrokes("space");
     assert!(view.read_with(cx, |s, _| s.piece_view.playing));
@@ -17099,6 +17114,8 @@ fn preview_turns_the_finished_piece_in_3d(cx: &mut TestAppContext) {
     view.read_with(cx, |studio, _| {
         assert_eq!(studio.scene, Scene::Editor);
         assert!(!studio.piece_view.has_picture());
+        // The next Preview opens finished again.
+        assert_eq!(studio.piece_view.progress, 1.);
     });
 }
 

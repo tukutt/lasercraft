@@ -158,6 +158,22 @@ pub struct PlaybackSnapshot {
     pub machine_sequence_verified: bool,
     pub device_acceptance_verified: bool,
 }
+impl PlaybackSnapshot {
+    /// The path was opened and not played or moved through yet: a window shows
+    /// it finished, whatever `distance_mm` Play starts from.
+    pub fn shown_finished(&self) -> bool {
+        self.mode == PlaybackMode::Path && self.full_path_visible && !self.playing
+    }
+
+    /// Where a window puts its slider.
+    pub fn shown_distance_mm(&self) -> f64 {
+        if self.shown_finished() {
+            self.total_distance_mm
+        } else {
+            self.distance_mm
+        }
+    }
+}
 #[derive(Clone)]
 pub struct LocalPlaybackView {
     pub source: Arc<Document>,
