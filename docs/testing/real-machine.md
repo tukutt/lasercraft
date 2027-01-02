@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 70 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 71 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **84** |
+| **Total** | | **85** |
 
 ## A. Without the machine
 
@@ -45,6 +45,7 @@ Work on copies of your projects: an older version may refuse a project saved by 
 | A23 | Machine off: move a cut to the top with its arrow. The order becomes manual and a warning says that the piece could move. **Use the automatic order** puts the cuts last again, and undo brings each order back. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 | A24 | Open a copy of an older project: **Run order** shows **Original order**, and **Preview** is the same as before. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 | A25 | Open a copy of an `.xs` project that scores and cuts: in **Run order** every score is before the cuts, unless the project goes layer by layer, which is kept. | ⬜ To try | [#219](https://github.com/tukutt/lasercraft/issues/219) |
+| A26 | **Object** tab, **Customise the tool**: off, it shows the layer's settings. On, a change reaches that object only. Off again, it takes the layer's settings back. The **Layer** tab always changes the whole layer. | ⬜ To try |  |
 
 ## B. Connection and moves
 

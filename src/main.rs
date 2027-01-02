@@ -119,6 +119,7 @@ mod text_options_ui;
 mod text_toolbar_ui;
 mod theme;
 mod tool_options_ui;
+mod tool_scope_ui;
 mod tool_ui;
 mod toolbars_ui;
 mod topbar_ui;
@@ -190,7 +191,7 @@ use placement_ui::PlacementUi;
 use planning_ui::{PlanningDraft, accept_key_draft};
 use prepared_preview_ui::{PreviewBinding, PreviewCamera, stroke_runs};
 use primitive_ui::{Draft as PrimitiveDraft, Kind as PrimitiveKind};
-use processing_settings_ui::{ProcessingDraft, ProcessingSelection};
+use processing_settings_ui::ProcessingDraft;
 use selection_ui::{Observed, SelectionUi, Transition};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
@@ -563,6 +564,7 @@ fn sidebar_success_in_details(message: &str, distance: &AutomaticDistanceUi) -> 
             | "New document"
             | "Processing settings applied to selected outline"
             | "Processing settings applied to selection"
+            | "Settings applied to the layer"
             | "Canvas display preference saved"
             | "Output updated"
             | "Geometry updated"
@@ -1574,6 +1576,8 @@ struct Studio {
     properties_tabs: lasercraft_ui_model::properties::PropertiesTabs,
     processing_slider_gesture: Option<(usize, Observed)>,
     processing_draft: Option<ProcessingDraft>,
+    /// What the tool settings on screen belong to.
+    tool_scope: tool_scope_ui::ToolScope,
     /// Why a settings draft was dropped when the user chose other objects,
     /// kept until that selection is accepted.
     dropped_draft_notice: Option<(Observed, Message)>,
@@ -2134,6 +2138,7 @@ impl Studio {
             properties_tabs: Default::default(),
             processing_slider_gesture: None,
             processing_draft: None,
+            tool_scope: Default::default(),
             dropped_draft_notice: None,
             fill_draft: None,
             bitmap_draft: None,
@@ -4219,6 +4224,7 @@ impl Render for Studio {
                 || self.text_creation.active
                 || self.tool_options_shown(),
         );
+        self.refresh_tool_scope();
         self.request_material_thumbnails(cx);
         window.set_window_title(&format!(
             "{a}{b} — Lasercraft",

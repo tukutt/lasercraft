@@ -35,6 +35,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "layer",
+        "customise",
+        "customise_targets",
+        "Give objects settings of their own, or make them follow their layer again",
+    ),
+    (
+        "layer",
         "set",
         "set_layer",
         "Name a layer, turn its Output on or off or change its settings",

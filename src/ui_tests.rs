@@ -6034,7 +6034,9 @@ fn the_object_tab_edits_size_and_angle_from_the_picked_points(cx: &mut TestAppCo
     reads(cx, ["120", "120", "60", "40", "0"]);
     // Picking another point first applies what was typed for the old one.
     type_only(cx, 0, "130");
-    assert!(bounds(cx, "transform-notice").size.height > px(0.));
+    // It is below the fields, out of what scrolls.
+    let notice = cx.debug_bounds("transform-notice").expect("the notice");
+    assert!(notice.size.height > px(0.));
     click(cx, "transform-anchor-0");
     reads(cx, ["70", "80", "60", "40", "0"]);
 
@@ -8024,7 +8026,7 @@ fn cut_option_queued_behind_a_busy_engine_applies_without_the_poll_clock(cx: &mu
         studio.queued_edits.is_empty()
     });
     view.read_with(cx, |studio, _| {
-        assert_eq!(studio.message, "Cut options applied to selection");
+        assert_eq!(studio.message, "Cut options applied");
         let assignment = studio.document.vector_assignment(id).unwrap();
         assert!(assignment.cut.settings.cut_options.kerf_enabled);
     });
@@ -8194,7 +8196,7 @@ fn score_shows_every_cut_option_but_overcut_and_tabs_and_applies_them(cx: &mut T
     });
     assert!(cx.debug_bounds("cut-option-shared-kerf-note").is_none());
     view.read_with(cx, |studio, _| {
-        assert_eq!(studio.message, "Cut options applied to selection");
+        assert_eq!(studio.message, "Cut options applied");
     });
 }
 
@@ -11985,6 +11987,301 @@ fn the_cut_list_reorders_switches_output_and_edits_a_layer(cx: &mut TestAppConte
     });
 }
 
+/// Three rectangles on layer 1, drawn through the engine.
+fn three_on_a_layer(cx: &mut VisualTestContext, view: &Entity<Studio>) -> Vec<u64> {
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let ids: Vec<u64> = (0..3)
+        .map(|i| {
+            handle
+                .add_rectangle(20. + 50. * i as f64, 30., 40., 20.)
+                .unwrap()
+        })
+        .collect();
+    settle(cx, view, "three rectangles", |studio| {
+        studio.document.shapes.len() == 3
+    });
+    ids
+}
+
+fn click_object(cx: &mut VisualTestContext, view: &Entity<Studio>, id: u64) {
+    let target = lasercraft::composition::SelectionTarget::Shape { id };
+    click(cx, &format!("object-name-{target:?}"));
+    settle(cx, view, "object selected", |studio| {
+        studio.selection.observed.targets == [target]
+    });
+}
+
+fn show_tab(cx: &mut VisualTestContext, tab: &str) {
+    click(cx, &format!("properties-tab-{tab}"));
+}
+
+/// The Layer tab changes the whole layer with one object selected, and nothing
+/// becomes customised. The Object tab's switch gives one object its own
+/// settings, and off takes the layer's again; undo brings them back.
+#[gpui::test]
+fn the_layer_tab_sets_the_layer_and_the_object_tab_customises_one(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let ids = three_on_a_layer(cx, &view);
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    action(&handle, "set_tool", json!({"tool": "pen", "layer": 1}));
+    settle(cx, &view, "a pen", |studio| {
+        studio.document.layer_tool(1) == lasercraft::tool::Tool::Pen
+    });
+    let pressure = |studio: &Studio| -> Vec<u16> {
+        (ids.iter())
+            .map(|id| {
+                let settings = studio.document.vector_assignment(*id).unwrap();
+                settings.pen.settings.pressure_g
+            })
+            .collect()
+    };
+    let start = view.read_with(cx, |studio, _| pressure(studio)[0]);
+    click_object(cx, &view, ids[1]);
+
+    show_tab(cx, "object");
+    bounds(cx, "customise-off");
+    bounds(cx, "customise-layer-1");
+    assert!(cx.debug_bounds("pen-settings").is_none());
+    show_tab(cx, "layer");
+    click(cx, "pen-pressure-up");
+    settle(cx, &view, "the whole layer", |studio| {
+        pressure(studio) == [start + 5; 3]
+            && studio
+                .document
+                .processing_settings
+                .iter()
+                .all(|a| a.follow_layer)
+    });
+    assert!(cx.debug_bounds("layer-customised").is_none());
+
+    show_tab(cx, "object");
+    click(cx, "customise-tool");
+    settle(cx, &view, "its own, the same at first", |studio| {
+        pressure(studio) == [start + 5; 3]
+            && !studio
+                .document
+                .vector_assignment(ids[1])
+                .unwrap()
+                .follow_layer
+    });
+    click(cx, "pen-pressure-up");
+    let own = [start + 5, start + 10, start + 5];
+    settle(cx, &view, "one object", |studio| pressure(studio) == own);
+    bounds(
+        cx,
+        &format!(
+            "object-customised-{:?}",
+            lasercraft::composition::SelectionTarget::Shape { id: ids[1] }
+        ),
+    );
+
+    // The same object selected, the Layer tab still shows and sets the layer.
+    show_tab(cx, "layer");
+    bounds(cx, "layer-customised");
+    click(cx, "pen-pressure-down");
+    let after = [start, start + 10, start];
+    settle(cx, &view, "the layer alone", |studio| {
+        pressure(studio) == after
+    });
+
+    show_tab(cx, "object");
+    click(cx, "customise-tool");
+    settle(cx, &view, "follows again", |studio| {
+        pressure(studio) == [start; 3]
+            && studio
+                .document
+                .vector_assignment(ids[1])
+                .unwrap()
+                .follow_layer
+    });
+    cx.simulate_keystrokes("secondary-z");
+    settle(cx, &view, "undo brings its own back", |studio| {
+        pressure(studio) == after
+    });
+}
+
+/// A laser object can have another action than its layer, and keeps it when
+/// the layer changes. What is typed in one tab never lands in the other.
+#[gpui::test]
+fn a_customised_laser_object_has_its_own_action_and_power(cx: &mut TestAppContext) {
+    use lasercraft::material_context::VectorOperation;
+    let (view, cx) = open(cx, Studio::new());
+    let ids = three_on_a_layer(cx, &view);
+    let works = |studio: &Studio| -> Vec<(VectorOperation, f64)> {
+        (ids.iter())
+            .map(|id| {
+                let a = studio.document.vector_assignment(*id).unwrap();
+                let power = match a.active_operation {
+                    VectorOperation::Cut => a.cut.settings.power_percent,
+                    _ => a.score.settings.power_percent,
+                };
+                (a.active_operation, power)
+            })
+            .collect()
+    };
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    action(
+        &handle,
+        "set_layer",
+        json!({"layer": 1, "operation": "score", "score": {"power_percent": 10}}),
+    );
+    click_object(cx, &view, ids[0]);
+    show_tab(cx, "object");
+    click(cx, "customise-tool");
+    click(cx, "mode-2");
+    settle(cx, &view, "one cut", |studio| {
+        let works = works(studio);
+        works[0].0 == VectorOperation::Cut && works[1].0 == VectorOperation::Score
+    });
+    let type_power = |cx: &mut VisualTestContext, value: &str| {
+        click(cx, "processing-input-0");
+        cx.simulate_keystrokes("secondary-a");
+        cx.simulate_input(value);
+    };
+    type_power(cx, "44");
+    // Leaving for the other tab applies it to the object it was typed for.
+    show_tab(cx, "layer");
+    settle(cx, &view, "the object's power", |studio| {
+        works(studio)
+            == [
+                (VectorOperation::Cut, 44.),
+                (VectorOperation::Score, 10.),
+                (VectorOperation::Score, 10.),
+            ]
+    });
+    type_power(cx, "22");
+    show_tab(cx, "object");
+    settle(cx, &view, "the layer's power", |studio| {
+        works(studio)
+            == [
+                (VectorOperation::Cut, 44.),
+                (VectorOperation::Score, 22.),
+                (VectorOperation::Score, 22.),
+            ]
+    });
+    // The layer engraves now; the object still cuts.
+    show_tab(cx, "layer");
+    click(cx, "mode-1");
+    settle(cx, &view, "the layer's action", |studio| {
+        let works = works(studio);
+        works[0] == (VectorOperation::Cut, 44.)
+            && works[1].0 == VectorOperation::Fill
+            && works[2].0 == VectorOperation::Fill
+    });
+}
+
+/// Several objects: some customised shows a mixed switch that customises all;
+/// objects on several layers choose the layer to set.
+#[gpui::test]
+fn a_mixed_selection_customises_all_and_chooses_its_layer(cx: &mut TestAppContext) {
+    use lasercraft::composition::SelectionTarget as T;
+    let (view, cx) = open(cx, Studio::new());
+    let ids = three_on_a_layer(cx, &view);
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let shape = |i: usize| T::Shape { id: ids[i] };
+    action(
+        &handle,
+        "customise_targets",
+        json!({"targets": [shape(0)], "customise": true}),
+    );
+    action(
+        &handle,
+        "set_targets_layer",
+        json!({"targets": [shape(2)], "layer": 2}),
+    );
+    settle(cx, &view, "two layers", |studio| {
+        studio.document.cut_list().len() == 2
+    });
+    cx.simulate_keystrokes("secondary-a");
+    settle(cx, &view, "all selected", |studio| {
+        studio.selection.observed.targets.len() == 3
+    });
+    show_tab(cx, "object");
+    bounds(cx, "customise-mixed");
+    bounds(cx, "customise-layer-2");
+    assert!(cx.debug_bounds("processing-input-0").is_none());
+    show_tab(cx, "layer");
+    bounds(cx, "choose-layer");
+    assert!(cx.debug_bounds("processing-input-0").is_none());
+    show_tab(cx, "object");
+    click(cx, "customise-tool");
+    settle(cx, &view, "all customised", |studio| {
+        studio
+            .document
+            .processing_settings
+            .iter()
+            .all(|a| !a.follow_layer)
+    });
+    bounds(cx, "customise-on");
+    bounds(cx, "processing-input-0");
+    click(cx, "customise-tool");
+    settle(cx, &view, "all follow", |studio| {
+        studio
+            .document
+            .processing_settings
+            .iter()
+            .all(|a| a.follow_layer)
+    });
+    show_tab(cx, "layer");
+    click(cx, "choose-layer-2");
+    settle(cx, &view, "layer 2", |studio| {
+        studio.selection.observed.targets == [shape(2)]
+    });
+    bounds(cx, "processing-input-0");
+
+    // Another tool on one of the layers: nothing is offered in common.
+    action(
+        &handle,
+        "set_tool",
+        json!({"tool": "fine_blade", "layer": 2}),
+    );
+    settle(cx, &view, "two tools", |studio| {
+        studio.document.layer_tool(2).is_blade()
+    });
+    cx.simulate_keystrokes("secondary-a");
+    settle(cx, &view, "two tools selected", |studio| {
+        studio.selection.observed.targets.len() == 3
+    });
+    show_tab(cx, "object");
+    click(cx, "customise-tool");
+    settle(cx, &view, "customised with two tools", |studio| {
+        studio
+            .document
+            .processing_settings
+            .iter()
+            .all(|a| !a.follow_layer)
+    });
+    bounds(cx, "customise-tools-differ");
+    assert!(cx.debug_bounds("blade-settings").is_none());
+}
+
+/// What is drawn after customising an object follows its layer, and an open
+/// line on a layer that engraves filled areas is the one exception.
+#[gpui::test]
+fn drawing_after_customising_never_customises_the_new_object(cx: &mut TestAppContext) {
+    use lasercraft::material_context::VectorOperation;
+    let (view, cx) = open(cx, Studio::new());
+    let ids = three_on_a_layer(cx, &view);
+    click_object(cx, &view, ids[0]);
+    show_tab(cx, "object");
+    click(cx, "customise-tool");
+    click(cx, "mode-2");
+    settle(cx, &view, "one cut", |studio| {
+        studio
+            .document
+            .vector_assignment(ids[0])
+            .unwrap()
+            .active_operation
+            == VectorOperation::Cut
+    });
+    draw_rectangle(cx, &view);
+    settle(cx, &view, "drawn", |studio| {
+        studio.document.shapes.len() == 4
+            && studio.document.processing_settings[3].follow_layer
+            && studio.document.cut_list().len() == 1
+    });
+}
+
 /// The case of a person with a laser cut and two blade cuts: both are named
 /// Cut, and each has its own place to click.
 #[gpui::test]
@@ -12708,7 +13005,7 @@ fn test_squares_are_saved_in_one_material(cx: &mut TestAppContext) {
             studio.selection.observed.targets
                 == [lasercraft::composition::SelectionTarget::Shape { id }]
         });
-        click(cx, "properties-tab-layer");
+        click(cx, "properties-tab-object");
         click(cx, "save-recipe");
     };
     let recipes = || action(&handle, "user_recipes", json!({}))["recipes"].clone();
@@ -12724,7 +13021,14 @@ fn test_squares_are_saved_in_one_material(cx: &mut TestAppContext) {
     settle(cx, &view, "two squares selected", |studio| {
         studio.selection.observed.targets.len() == 2
     });
-    click(cx, "properties-tab-layer");
+    click(cx, "properties-tab-object");
+    // One of them has the layer's settings until it is customised too.
+    click(cx, "customise-tool");
+    settle(cx, &view, "two customised squares", |studio| {
+        studio
+            .selection_customised()
+            .is_some_and(|c| (c.own, c.of) == (2, 2))
+    });
     click(cx, "save-recipe");
     view.read_with(cx, |studio, _| {
         assert!(studio.recipe_form.is_none());

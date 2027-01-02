@@ -453,6 +453,8 @@ pub enum Kind {
         power: Option<String>,
         /// A group's members listed elsewhere, not counted in the row.
         elsewhere: usize,
+        /// It, or a member listed here, has tool settings of its own.
+        customised: bool,
     },
 }
 
@@ -525,6 +527,11 @@ impl Tree {
                     title: objects::title(document, target),
                     power: power_label(document, leaves),
                     elsewhere,
+                    customised: (leaves.iter())
+                        .filter_map(|id| document.vector_assignment(*id).ok())
+                        .any(|a| {
+                            !document.layer_tool(a.layer).prints() && document.is_customised(a)
+                        }),
                 }
             }
         };

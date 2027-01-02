@@ -1,5 +1,6 @@
 //! Editing processing settings: operation, engraving, bitmap, output, primitive and planning drafts, and their sliders.
 use super::*;
+use crate::tool_scope_ui::{ToolEdit, ToolScope};
 
 impl Studio {
     pub(super) fn processing_slider_enabled(&self, field: usize) -> bool {
@@ -30,7 +31,7 @@ impl Studio {
                             .as_ref()
                             .is_some_and(|(active, _)| *active == field))
             }) || self.processing_draft.as_ref().is_some_and(|draft| {
-                ProcessingSelection::read(&self.document, &self.selection.observed.targets)
+                self.scoped_processing()
                     .and_then(|selection| selection.mode)
                     .is_some_and(|mode| {
                         draft.matches(&self.selection.observed, self.generation, mode)
@@ -328,9 +329,7 @@ impl Studio {
         if field >= 3 || self.active_bitmap().is_some() {
             return;
         }
-        let Some(selection) =
-            ProcessingSelection::read(&self.document, &self.selection.observed.targets)
-        else {
+        let Some(selection) = self.scoped_processing() else {
             return;
         };
         let Some(mode) = selection.mode else {
@@ -358,33 +357,15 @@ impl Studio {
         self.commit_processing_settings();
     }
     pub(super) fn active_fill(&self) -> Option<&FillSettings> {
-        let ids = lasercraft::controller::resolve_target_leaf_ids(
-            &self.document,
-            &self.selection.observed.targets,
-        )
-        .ok()?;
-        let mut first = None;
-        for id in ids {
-            let binding = self
-                .document
-                .processing_settings
-                .iter()
-                .find(|b| b.shape_id == id && b.active_operation == VectorOperation::Fill)?;
-            first = first.or(Some(&binding.fill.settings));
-        }
-        first
+        let settings = self.scoped_settings()?;
+        (settings
+            .iter()
+            .all(|a| a.active_operation == VectorOperation::Fill))
+        .then(|| &settings[0].fill.settings)
     }
     pub(super) fn vector_operation_controls(&self, cx: &mut Context<Self>) -> Div {
-        let ids = lasercraft::controller::resolve_target_leaf_ids(
-            &self.document,
-            &self.selection.observed.targets,
-        )
-        .unwrap_or_default();
-        let bindings: Vec<_> = ids
-            .iter()
-            .filter_map(|id| self.document.vector_assignment(*id).ok())
-            .collect();
-        let vectors = !ids.is_empty() && bindings.len() == ids.len();
+        let bindings = self.scoped_settings().unwrap_or_default();
+        let vectors = !bindings.is_empty();
         let active = bindings
             .first()
             .map(|b| self.document.binding_tool(b).operation(b.active_operation))
@@ -400,7 +381,7 @@ impl Studio {
             .flex()
             .bg(rgb(palette().raised))
             .rounded(px(6.));
-        let tool = self.selection_tool().unwrap_or_default();
+        let tool = self.scoped_tool().unwrap_or_default();
         for (i, operation) in [
             VectorOperation::Score,
             VectorOperation::Fill,
@@ -476,23 +457,7 @@ impl Studio {
     pub(super) fn engraving_style_controls(&self, cx: &mut Context<Self>) -> Div {
         use lasercraft::material_context::EngravingStyle;
         let selected = self.fill_draft.as_ref().and_then(|draft| draft.style);
-        let fill_allowed = lasercraft::controller::resolve_target_leaf_ids(
-            &self.document,
-            &self.selection.observed.targets,
-        )
-        .is_ok_and(|ids| {
-            !ids.is_empty()
-                && ids.iter().all(|id| {
-                    self.document
-                        .shapes
-                        .iter()
-                        .find(|s| s.id() == *id)
-                        .is_some_and(|s| {
-                            lasercraft::engraving_geometry::shape_geometry(s)
-                                .is_ok_and(|g| g.fill_eligible)
-                        })
-                })
-        });
+        let fill_allowed = self.scope_can_fill();
         let mut choices = div().flex().gap(px(4.));
         for (style, label) in [
             (EngravingStyle::Fill, "Fill"),
@@ -1126,26 +1091,17 @@ impl Studio {
             self.message = Notice::info(reason);
             return;
         }
-        let singleton = origin.targets == [SelectionTarget::Shape { id: self.selected }];
-        let command = if singleton {
-            cmd::Command::SetVectorOperation(cmd::SetVectorOperationArgs {
-                shape_id: self.selected,
-                operation,
-                expected_selection_epoch: origin.epoch,
-            })
-        } else {
-            cmd::Command::SetTargetsVectorOperation(cmd::SetTargetsVectorOperationArgs {
-                targets: origin.targets.clone(),
-                operation,
-                expected_selection_epoch: origin.epoch,
-            })
-        };
+        let command = self.tool_edit_command(ToolEdit::Operation(operation));
         let request = CommandRequest {
             command,
             expected_document_id: Some(origin.document_id.clone()),
             expected_revision: Some(origin.revision),
             discard_document_id: None,
         };
+        if matches!(self.tool_scope, ToolScope::Layer(_)) {
+            self.submit_edit(request, |studio, reply| studio.finish_vector_mode(reply));
+            return;
+        }
         self.queue_selection(SelectionCommand {
             reply: self.handle.submit(request.clone()),
             origin,
@@ -1233,11 +1189,7 @@ impl Studio {
             }
         };
         let request = CommandRequest {
-            command: cmd::Command::PatchTargetsFillSettings(cmd::PatchTargetsFillSettingsArgs {
-                targets: draft.origin.targets.clone(),
-                patch,
-                expected_selection_epoch: draft.origin.epoch,
-            }),
+            command: self.tool_edit_command(ToolEdit::Fill(patch)),
             expected_document_id: Some(draft.origin.document_id),
             expected_revision: Some(draft.origin.revision),
             discard_document_id: None,
@@ -1259,7 +1211,10 @@ impl Studio {
         });
     }
     pub(super) fn settings_applied_message(&self) -> &'static str {
-        if self.selection.observed.targets == [SelectionTarget::Shape { id: self.selected }] {
+        if matches!(self.tool_scope, ToolScope::Layer(_)) {
+            "Settings applied to the layer"
+        } else if self.selection.observed.targets == [SelectionTarget::Shape { id: self.selected }]
+        {
             "Processing settings applied to selected outline"
         } else {
             "Processing settings applied to selection"
@@ -1333,9 +1288,9 @@ impl Studio {
             self.message = Notice::info("Select a vector outline to edit its processing settings");
             return;
         };
-        let current_mode =
-            ProcessingSelection::read(&self.document, &self.selection.observed.targets)
-                .and_then(|selection| selection.mode);
+        let current_mode = self
+            .scoped_processing()
+            .and_then(|selection| selection.mode);
         if !current_mode
             .is_some_and(|mode| draft.matches(&self.selection.observed, self.generation, mode))
             || draft.origin.document_id != self.metadata.document_id
@@ -1359,12 +1314,7 @@ impl Studio {
         };
         let mode = draft.mode;
         let request = CommandRequest {
-            command: cmd::Command::PatchTargetsProcessSettings(cmd::PatchSettingsTargetsArgs {
-                targets: draft.origin.targets.clone(),
-                mode,
-                patch: Box::new(patch),
-                expected_selection_epoch: Some(draft.origin.epoch),
-            }),
+            command: self.tool_edit_command(ToolEdit::Process(mode, patch)),
             expected_document_id: Some(draft.origin.document_id),
             expected_revision: Some(draft.origin.revision),
             discard_document_id: None,
@@ -1577,10 +1527,14 @@ impl Studio {
             .map(|_| &*self.message)
     }
     pub(super) fn processing_scope_label(&self) -> &'static str {
-        if self.selection.observed.targets != [SelectionTarget::Shape { id: self.selected }]
-            && (ProcessingSelection::read(&self.document, &self.selection.observed.targets)
-                .is_some()
-                || self.active_fill().is_some())
+        if matches!(self.tool_scope, ToolScope::Layer(_)) {
+            if self.processing_settings_pending() {
+                "Apply to the layer · Enter"
+            } else {
+                "Settings apply to the layer"
+            }
+        } else if self.selection.observed.targets != [SelectionTarget::Shape { id: self.selected }]
+            && (self.scoped_processing().is_some() || self.active_fill().is_some())
         {
             if self.processing_settings_pending() {
                 "Apply to selection · Enter"

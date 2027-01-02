@@ -1,41 +1,30 @@
 //! Settings of a layer's blade in Properties: cut pressure, speed and passes,
 //! and whether the material lies on the electrostatic mat.
 use super::*;
+use crate::tool_scope_ui::{ToolEdit, ToolScope};
 use lasercraft::material_context::{BladeSettings, BladeSettingsPatch, blade_ranges};
 
 impl Studio {
     /// The selection's blade settings when the blade cuts every selected object.
     pub(super) fn active_blade(&self) -> Option<BladeSettings> {
-        let tool = self.selection_tool().filter(|tool| tool.is_blade())?;
-        let ids = lasercraft::controller::resolve_target_leaf_ids(
-            &self.document,
-            &self.selection.observed.targets,
-        )
-        .ok()?;
-        let mut first = None;
-        for id in ids {
-            let binding = self
-                .document
-                .vector_assignment(id)
-                .ok()
-                .filter(|b| b.active_operation.is_output())?;
-            first = first.or(Some(binding.blade_of(tool).settings));
-        }
-        first
+        let tool = self.scoped_tool().filter(|tool| tool.is_blade())?;
+        let settings = self.scoped_settings()?;
+        (settings.iter().all(|a| a.active_operation.is_output()))
+            .then(|| settings[0].blade_of(tool).settings)
     }
 
     fn patch_blade(&mut self, patch: BladeSettingsPatch) {
-        let command = cmd::Command::PatchTargetsBladeSettings(cmd::PatchTargetsBladeSettingsArgs {
-            targets: self.selection.observed.targets.clone(),
-            patch,
-            expected_selection_epoch: self.selection.observed.epoch,
-        });
-        self.patch_tool_settings(command);
+        self.patch_tool_settings(ToolEdit::Blade(patch));
     }
 
     pub(super) fn blade_controls(&self, blade: BladeSettings, cx: &mut Context<Self>) -> Div {
-        let tool = self.selection_tool().unwrap_or(SheetTool::FineBlade);
-        let layer = self.selection_layer();
+        let tool = self.scoped_tool().unwrap_or(SheetTool::FineBlade);
+        // The mat belongs to the layer, so it is not among an object's own
+        // settings.
+        let layer = match self.tool_scope {
+            ToolScope::Layer(layer) => Some(layer),
+            ToolScope::Objects => None,
+        };
         let (pressures, speeds) = blade_ranges(tool);
         // The rotary blade presses up to 2800 g.
         let step = if tool == SheetTool::RotaryBlade {
@@ -106,8 +95,7 @@ impl Studio {
                 cx,
             ))
             .children(self.material_blade_rows(blade, cx))
-            .children(self.mat_section(cx))
-            // Layers selected together may differ in their mat.
+            .children(layer.and_then(|_| self.mat_section(cx)))
             .children(layer.map(|layer| {
                 div()
                     .debug_selector(|| "blade-hint".into())
@@ -134,7 +122,7 @@ impl Studio {
 
     /// What the library gives for this blade on the sheet's material.
     fn material_blade_rows(&self, blade: BladeSettings, cx: &mut Context<Self>) -> Option<Div> {
-        let tool = self.selection_tool()?;
+        let tool = self.scoped_tool()?;
         let offered: Vec<_> = (self.handle.editor().blade_settings.iter())
             .filter(|(blade, _)| *blade == tool)
             .map(|(_, settings)| *settings)

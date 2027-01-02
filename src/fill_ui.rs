@@ -1,7 +1,9 @@
 //! Retained Fill drafts; execution stays in the shared compiler capability gate.
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
 use lasercraft::app_preferences::decimal;
-use lasercraft::material_context::{EngravingStyle, FillSettings};
+use lasercraft::material_context::{
+    EngravingStyle, FillSettings, VectorAssignment, VectorOperation,
+};
 
 /// Plain reason shown beside Pass while Engrave supports a single pass.
 pub const ENGRAVE_PASS_LIMIT: &str = "Engrave runs 1 pass for now.";
@@ -37,24 +39,16 @@ impl FillDraft {
             original: settings,
         }
     }
+    /// What `settings` share; None when one of them does not engrave.
     pub fn aggregate(
         origin: Observed,
         generation: u64,
         shape_id: u64,
-        document: &lasercraft::model::Document,
+        settings: &[&VectorAssignment],
     ) -> Option<Self> {
-        let ids =
-            lasercraft::controller::resolve_target_leaf_ids(document, &origin.targets).ok()?;
-        let mut settings = ids.into_iter().map(|id| {
-            document
-                .processing_settings
-                .iter()
-                .find(|binding| {
-                    binding.shape_id == id
-                        && binding.active_operation
-                            == lasercraft::material_context::VectorOperation::Fill
-                })
-                .map(|binding| binding.fill.settings.clone())
+        let mut settings = settings.iter().map(|binding| {
+            (binding.active_operation == VectorOperation::Fill)
+                .then(|| binding.fill.settings.clone())
         });
         let first = settings.next()??;
         let mut draft = Self::new(origin, generation, shape_id, first);
@@ -198,7 +192,10 @@ mod tests {
             ],
             ..Observed::default()
         };
-        let mut draft = FillDraft::aggregate(origin, 0, 0, c.document()).unwrap();
+        let mut draft = {
+            let settings: Vec<_> = c.document().processing_settings.iter().collect();
+            FillDraft::aggregate(origin, 0, 0, &settings).unwrap()
+        };
         assert_eq!(draft.values[0], "");
         assert_eq!(draft.values[1], "");
         assert_eq!(draft.values[2], "1");

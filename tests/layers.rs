@@ -28,6 +28,114 @@ fn order(c: &Controller) -> Vec<u64> {
         .collect()
 }
 
+/// An object is customised from its layer's settings, keeps them while the
+/// layer changes, and follows again on request. Each is one undo step, and the
+/// job is the same until one of the two changes.
+#[test]
+fn objects_are_customised_and_follow_their_layer_again() {
+    let mut c = Controller::new();
+    let ids = [10., 60., 110.].map(|x| c.add_rectangle(x, 20., 20., 20.).unwrap());
+    let one = [T::Shape { id: ids[1] }];
+    let compile = |c: &Controller| {
+        compile_processing_document(c.document(), PlanarTranslation::document_coordinates())
+            .unwrap()
+            .items
+    };
+    let power = |c: &Controller, id| {
+        let settings = c.document().vector_assignment(id).unwrap();
+        settings.score.settings.power_percent
+    };
+    let mut ten = edit(1);
+    ten.operation = Some(VectorOperation::Score);
+    ten.score = serde_json::from_value(json!({"power_percent": 10})).unwrap();
+    c.set_layer(&ten).unwrap();
+    let job = compile(&c);
+    let plain = c.document().clone();
+    assert!(c.customise_targets(&one, true).unwrap());
+    assert!(!c.customise_targets(&one, true).unwrap(), "already");
+    assert_eq!(compile(&c), job, "the same until something changes");
+    assert_eq!(c.cut_list()[0].own_settings, 1);
+    let mut thirty = edit(1);
+    thirty.score = serde_json::from_value(json!({"power_percent": 30})).unwrap();
+    c.set_layer(&thirty).unwrap();
+    assert_eq!(ids.map(|id| power(&c, id)), [30., 10., 30.]);
+
+    // It is saved, and read the same.
+    let mut again = Controller::new();
+    again
+        .load_project_bytes(&c.project_bytes().unwrap())
+        .unwrap();
+    assert_eq!(again.document(), c.document());
+
+    assert!(c.customise_targets(&one, false).unwrap());
+    assert_eq!(ids.map(|id| power(&c, id)), [30.; 3]);
+    assert!(c.undo());
+    assert_eq!(power(&c, ids[1]), 10.);
+    assert!(c.undo() && c.undo());
+    assert_eq!(c.document(), &plain);
+
+    // A layer with every object customised still takes settings.
+    let all = ids.map(|id| T::Shape { id });
+    c.customise_targets(&all, true).unwrap();
+    c.set_layer(&thirty).unwrap();
+    assert_eq!(ids.map(|id| power(&c, id)), [10.; 3]);
+    c.customise_targets(&all, false).unwrap();
+    assert_eq!(ids.map(|id| power(&c, id)), [30.; 3]);
+
+    // A print is one pass over the whole layer.
+    let print = serde_json::from_value(json!("inkjet")).unwrap();
+    c.set_tool(Some(1), Some(print), None).unwrap();
+    assert!(c.customise_targets(&one, true).is_err());
+    assert!(c.customise_targets(&[T::Shape { id: 999 }], true).is_err());
+}
+
+/// A line can't be filled. Beside filled objects it engraves as an outline with
+/// settings of its own; alone, the layer does. The job never fails on it.
+#[test]
+fn an_open_line_on_an_engraving_layer_keeps_an_outline() {
+    use lasercraft::job::{
+        MaterialCategory, PlanarJobContext, PlanarSetupProfile, prepare_ordinary_planar_job,
+    };
+    use lasercraft::material_context::EngravingStyle;
+    let style = |c: &Controller, id| {
+        let a = c.document().vector_assignment(id).unwrap();
+        (a.fill.settings.engraving_style, a.follow_layer)
+    };
+    let engraves = |c: &Controller| {
+        let context = PlanarJobContext {
+            profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
+            material_category: MaterialCategory::Wood,
+            translation: PlanarTranslation::document_coordinates(),
+            manual_distance_mm: Some(26.),
+        };
+        prepare_ordinary_planar_job(c.document(), context).unwrap();
+    };
+    let mut c = Controller::new();
+    let filled = c.add_rectangle(10., 20., 20., 20.).unwrap();
+    let point = |x, y| lasercraft::model::Point { x, y };
+    let epoch = c.vector_state().selection_epoch;
+    let line = c
+        .create_line(point(50., 20.), point(80., 20.), epoch)
+        .unwrap();
+    let mut engrave = edit(1);
+    engrave.operation = Some(VectorOperation::Fill);
+    c.set_layer(&engrave).unwrap();
+    assert_eq!(style(&c, filled), (EngravingStyle::Fill, true));
+    assert_eq!(style(&c, line), (EngravingStyle::Outline, false));
+    engraves(&c);
+    let refused = c.customise_targets(&[T::Shape { id: line }], false);
+    assert!(refused.unwrap_err().to_string().contains("open line"));
+
+    let mut c = Controller::new();
+    let epoch = c.vector_state().selection_epoch;
+    let line = c
+        .create_line(point(50., 20.), point(80., 20.), epoch)
+        .unwrap();
+    c.set_layer(&engrave).unwrap();
+    assert_eq!(style(&c, line), (EngravingStyle::Outline, true));
+    engraves(&c);
+}
+
 #[test]
 fn layers_order_the_job_switch_output_and_keep_overrides() {
     // A project from before the run order: the layer list alone decides.

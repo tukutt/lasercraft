@@ -3,22 +3,8 @@
 //! one processing settings patch; the engine owns and checks the values.
 use super::*;
 use crate::hand_tabs_ui::Placing;
+use crate::tool_scope_ui::ToolEdit;
 use lasercraft::model::{CutOptions, ProcessSettingsPatch, TabPlacement};
-
-/// The mode and outline options every selected leaf shares, when all of
-/// them Score or all of them Cut.
-fn common(
-    document: &Document,
-    targets: &[SelectionTarget],
-) -> Option<(ProcessingMode, CutOptions)> {
-    let ids = lasercraft::controller::resolve_target_leaf_ids(document, targets).ok()?;
-    let mut options = ids.into_iter().map(|id| {
-        let p = document.processing_settings(id).ok()?;
-        Some((p.active_mode, p.settings(p.active_mode).cut_options))
-    });
-    let first = options.next()??;
-    options.all(|o| o == Some(first)).then_some(first)
-}
 
 #[derive(Clone, Copy)]
 enum Toggle {
@@ -163,22 +149,29 @@ impl Value {
 }
 
 impl Studio {
+    /// The mode and outline options that the settings on screen share, when
+    /// all of them Score or all of them Cut.
+    fn common_cut_options(&self) -> Option<(ProcessingMode, CutOptions)> {
+        let settings = self.scoped_settings()?;
+        let mut options = settings.into_iter().map(|settings| {
+            let p = settings.resolved().ok()?;
+            Some((p.active_mode, p.settings(p.active_mode).cut_options))
+        });
+        let first = options.next()??;
+        options.all(|o| o == Some(first)).then_some(first)
+    }
+
     fn patch_cut_options(&mut self, patch: ProcessSettingsPatch) {
         if self.editor_settings_pending() || self.queued_history.is_some() {
             self.message =
                 Notice::info("Apply or reset pending settings before changing Cut options");
             return;
         }
-        let Some((mode, _)) = common(&self.document, &self.selection.observed.targets) else {
+        let Some((mode, _)) = self.common_cut_options() else {
             return;
         };
         let request = CommandRequest {
-            command: cmd::Command::PatchTargetsProcessSettings(cmd::PatchSettingsTargetsArgs {
-                targets: self.selection.observed.targets.clone(),
-                mode,
-                patch: Box::new(patch),
-                expected_selection_epoch: Some(self.selection.observed.epoch),
-            }),
+            command: self.tool_edit_command(ToolEdit::Process(mode, patch)),
             expected_document_id: Some(self.metadata.document_id.clone()),
             expected_revision: Some(self.metadata.revision),
             discard_document_id: None,
@@ -186,7 +179,7 @@ impl Studio {
         self.submit_edit(request, |studio, reply| {
             studio.refresh();
             studio.message = if reply.ok {
-                Notice::done("Cut options applied to selection")
+                Notice::done("Cut options applied")
             } else {
                 Notice::error(reply.error.unwrap_or_else(|| "Cut options rejected".into()))
             };
@@ -379,7 +372,7 @@ impl Studio {
     /// The options of a selection that cuts, and those of them that apply to
     /// one that scores.
     pub(super) fn cut_options_section(&self, cx: &mut Context<Self>) -> Div {
-        let Some((mode, options)) = common(&self.document, &self.selection.observed.targets) else {
+        let Some((mode, options)) = self.common_cut_options() else {
             return div();
         };
         let placement = |label: &'static str, choice: TabPlacement, cx: &mut Context<Self>| {

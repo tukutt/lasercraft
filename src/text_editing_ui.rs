@@ -325,7 +325,7 @@ impl Studio {
         self.text_creation.busy = true;
         let generation = self.text_creation.generation;
         let intent = self.text_creation.intent.clone();
-        let layer = self.new_shapes.layer;
+        let layer = Some(self.new_object_layer());
         let handle = self.handle.clone();
         let cleanup_handle = handle.clone();
         let operations = self.text_operations.clone();

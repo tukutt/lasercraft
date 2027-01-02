@@ -176,7 +176,7 @@ impl Studio {
         let arguments = json!({
             "arc": lasercraft::arc::ArcSpec::Center(arc),
             "expected_selection_epoch": self.selection.observed.epoch,
-            "layer": self.new_shapes.layer,
+            "layer": self.new_object_layer(),
         });
         self.pen_command("create_arc", arguments, |studio| {
             studio.end_arc();

@@ -1,6 +1,7 @@
 //! Drawing pen settings in Properties: Line or Fill, pressure, speed, passes and
 //! the Fill line spacing.
 use super::*;
+use crate::tool_scope_ui::ToolEdit;
 use lasercraft::material_context::{
     FOIL_PRESSURE_RANGE_G, FOIL_SPACING_RANGE_MM, FOIL_SPEED_RANGE_MM_S, FoilStyle, PenSettings,
     PenSettingsPatch,
@@ -9,33 +10,15 @@ use lasercraft::material_context::{
 impl Studio {
     /// The selection's pen settings when the pen draws every selected object.
     pub(super) fn active_pen(&self) -> Option<PenSettings> {
-        if self.selection_tool() != Some(SheetTool::Pen) {
+        if self.scoped_tool() != Some(SheetTool::Pen) {
             return None;
         }
-        let ids = lasercraft::controller::resolve_target_leaf_ids(
-            &self.document,
-            &self.selection.observed.targets,
-        )
-        .ok()?;
-        let mut first = None;
-        for id in ids {
-            let binding = self
-                .document
-                .vector_assignment(id)
-                .ok()
-                .filter(|b| b.active_operation.is_output())?;
-            first = first.or(Some(binding.pen.settings));
-        }
-        first
+        let settings = self.scoped_settings()?;
+        (settings.iter().all(|a| a.active_operation.is_output())).then(|| settings[0].pen.settings)
     }
 
     fn patch_pen(&mut self, patch: PenSettingsPatch) {
-        let command = cmd::Command::PatchTargetsPenSettings(cmd::PatchTargetsPenSettingsArgs {
-            targets: self.selection.observed.targets.clone(),
-            patch,
-            expected_selection_epoch: self.selection.observed.epoch,
-        });
-        self.patch_tool_settings(command);
+        self.patch_tool_settings(ToolEdit::Pen(patch));
     }
 
     pub(super) fn pen_controls(&self, pen: PenSettings, cx: &mut Context<Self>) -> Div {
@@ -89,7 +72,7 @@ impl Studio {
                 pen.style,
                 &[
                     (FoilStyle::Line, "Line", true),
-                    (FoilStyle::Fill, "Fill", self.selection_can_fill()),
+                    (FoilStyle::Fill, "Fill", self.scope_can_fill()),
                 ],
                 |style| PenSettingsPatch {
                     style: Some(style),

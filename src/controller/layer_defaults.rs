@@ -278,6 +278,7 @@ impl Controller {
         let remembered = self.active_processing_defaults().clone();
         let shapes: HashMap<u64, &Shape> = next.shapes.iter().map(|s| (s.id(), s)).collect();
         let mut fresh: HashMap<u8, Option<VectorAssignment>> = HashMap::new();
+        let mut joined = HashSet::new();
         for binding in &mut next.processing_settings {
             let id = binding.shape_id;
             if !missing.contains(&id) {
@@ -304,6 +305,7 @@ impl Controller {
             }
             if let (NewLayers::On(_), Some(row)) = (layers, row) {
                 binding.take_settings(&row.settings);
+                joined.insert(layer);
                 continue;
             }
             // Fill falls back to Outline for shapes that can't be filled.
@@ -339,6 +341,9 @@ impl Controller {
                     }
                 }
             }
+        }
+        for layer in joined {
+            next.outline_open_paths(layer);
         }
         // What is drawn next matches the layer that just started. Notes are
         // never remembered: artwork drawn after one still goes out.

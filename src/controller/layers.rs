@@ -185,6 +185,71 @@ impl Controller {
         let mut next = self.document().clone();
         next.list_layers();
         edit.apply(&mut next)?;
+        if edit.operation.is_some() || edit.fill.is_some() {
+            next.outline_open_paths(edit.layer);
+        }
+        if next == *self.document {
+            return Ok(false);
+        }
+        self.validate_document_candidate(&mut next)?;
+        let history_stamp = self.reserve_history_stamp()?;
+        let before = self.snapshot();
+        if edit.remember {
+            self.remember_processing_changes(&next)?;
+        }
+        self.clipboard.edited();
+        self.document = Arc::new(next);
+        self.playback = None;
+        self.push_history(before, self.snapshot(), None, history_stamp);
+        Ok(true)
+    }
+
+    /// Give the targets' vector objects settings of their own, which start as
+    /// their layer's, or make them follow their layer again.
+    pub fn customise_targets(
+        &mut self,
+        targets: &[SelectionTarget],
+        customise: bool,
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let ids = composition::resolve_targets(self.document(), targets)?;
+        let mut next = self.document().clone();
+        next.list_layers();
+        let on: Vec<(u64, u8)> = (next.processing_settings.iter())
+            .filter(|a| ids.contains(&a.shape_id))
+            .map(|a| (a.shape_id, a.layer))
+            .collect();
+        if on.is_empty() {
+            return Err(CompositionError::validation("Select vector objects"));
+        }
+        if (on.iter()).any(|(_, layer)| next.layer_tool(*layer).prints()) {
+            return Err(CompositionError::validation(
+                "A layer is printed in one go: put the object on another layer to print it with other settings",
+            ));
+        }
+        for a in &mut next.processing_settings {
+            if !ids.contains(&a.shape_id) {
+                continue;
+            }
+            a.follow_layer = !customise;
+            if let Some(entry) = (next.layers.iter()).find(|entry| entry.layer == a.layer)
+                && !customise
+            {
+                a.take_settings(&entry.settings);
+            }
+        }
+        if !customise {
+            for layer in on.iter().map(|(_, layer)| *layer) {
+                next.outline_open_paths(layer);
+            }
+            if (next.processing_settings.iter())
+                .any(|a| ids.contains(&a.shape_id) && !a.follow_layer)
+            {
+                return Err(CompositionError::validation(
+                    "An open line can't be filled like the rest of its layer, so it keeps its own settings",
+                ));
+            }
+        }
         self.commit_layers(next)
     }
 

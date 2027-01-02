@@ -212,7 +212,7 @@ pub struct CutListRow {
 }
 
 /// A change to one layer; omitted fields keep the layer's values.
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LayerEdit {
     /// The layer's colour number, 1-16.
@@ -261,6 +261,10 @@ pub struct LayerEdit {
     /// Inkjet settings: intensity 10 to 100 % in steps of 10, 1 to 10 passes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ink: Option<InkSettingsPatch>,
+    /// What is drawn next starts with the layer's new settings, as after an
+    /// edit in the window; no without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remember: bool,
 }
 
 impl LayerEdit {
@@ -482,6 +486,59 @@ impl Document {
                 rank
             }
         }
+    }
+    /// The settings of a layer in use, whatever its objects have of their own.
+    pub fn layer_settings(&self, layer: u8) -> Option<&VectorAssignment> {
+        (self.layer(layer).map(|entry| &entry.settings))
+            .or_else(|| self.processing_settings.iter().find(|a| a.layer == layer))
+    }
+    /// Whether the object has settings of its own instead of its layer's.
+    pub fn is_customised(&self, a: &VectorAssignment) -> bool {
+        !a.follow_layer
+            || (self.layer_settings(a.layer)).is_some_and(|settings| !a.same_settings(settings))
+    }
+    /// An open path can't be filled. Where a layer engraves filled areas, its
+    /// open paths are engraved as outlines: as the layer's setting when it has
+    /// nothing else, and as settings of their own beside filled objects.
+    pub fn outline_open_paths(&mut self, layer: u8) {
+        use crate::material_context::EngravingStyle;
+        let fills = |a: &VectorAssignment| {
+            a.active_operation == VectorOperation::Fill
+                && a.fill.settings.engraving_style == EngravingStyle::Fill
+        };
+        if !self.layer_tool(layer).is_laser() || !self.layer_settings(layer).is_some_and(fills) {
+            return;
+        }
+        let open: HashSet<u64> = (self.processing_settings.iter())
+            .filter(|a| a.layer == layer && a.follow_layer)
+            .filter(|a| !self.can_fill(a.shape_id))
+            .map(|a| a.shape_id)
+            .collect();
+        let followers = (self.processing_settings.iter())
+            .filter(|a| a.layer == layer && a.follow_layer)
+            .count();
+        let outline = |a: &mut VectorAssignment| {
+            a.fill.settings.engraving_style = EngravingStyle::Outline;
+            a.fill.origin = ProfileOrigin::Custom;
+        };
+        let all = open.len() == followers;
+        for entry in &mut self.layers {
+            if all && !open.is_empty() && entry.layer == layer {
+                outline(&mut entry.settings);
+            }
+        }
+        for a in &mut self.processing_settings {
+            if open.contains(&a.shape_id) {
+                outline(a);
+                a.follow_layer = all;
+            }
+        }
+    }
+    /// Whether a shape is closed, so its area can be filled.
+    pub fn can_fill(&self, id: u64) -> bool {
+        (self.shapes.iter().find(|shape| shape.id() == id)).is_none_or(|shape| {
+            crate::engraving_geometry::shape_geometry(shape).is_ok_and(|g| g.fill_eligible)
+        })
     }
     /// The row of the layer `first` is on, before its objects are counted.
     fn cut_list_row(&self, first: &VectorAssignment) -> CutListRow {

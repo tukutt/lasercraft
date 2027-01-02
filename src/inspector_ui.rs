@@ -1,5 +1,6 @@
 //! The Objects panel and the Properties inspector.
 use super::*;
+use crate::tool_scope_ui::ToolScope;
 use lasercraft_ui_model::{properties::PropertiesTab, tree};
 
 impl Studio {
@@ -688,6 +689,7 @@ impl Studio {
             .child(heading(title))
             .child(self.selection_layer_row(cx))
             .child(self.transform_fields(cx))
+            .children(self.customise_section(cx))
             .children(self.power_scale_row(cx))
             .children(self.print_colour_rows(cx));
         let options = div()
@@ -796,13 +798,14 @@ impl Studio {
             .w_full()
             .flex()
             .flex_col()
-            .child(self.selection_layer_row(cx))
+            .child(self.layer_tab_row(cx))
             .children(self.image_print_row(cx))
             .children(self.layer_name_row(cx))
             .children(self.tool_row(cx))
             .children(self.mat_to_take_out())
             .children(self.layer_material_row(cx))
             .children(self.layer_default_row(cx))
+            .children(self.layer_customised_row(cx))
             .children(self.layer_operations_section(cx));
         let selection_ids = lasercraft::controller::resolve_target_leaf_ids(
             &self.document,
@@ -820,12 +823,69 @@ impl Studio {
             )));
         }
         p = p.children(self.object_selection_navigation(cx));
+        if let Some(choose) = self.choose_layer_section(cx) {
+            return p.child(choose);
+        }
+        p.child(self.tool_settings(cx))
+    }
+
+    /// The top of the Layer tab: the layer and whether it goes out, or the same
+    /// for the selected objects when they are not on one layer.
+    fn layer_tab_row(&self, cx: &mut Context<Self>) -> Div {
+        let Some(layer) = self.selection_layer() else {
+            return self.selection_layer_row(cx);
+        };
+        let output = self.document.layer(layer).is_none_or(|entry| entry.output);
+        div()
+            .child(
+                div()
+                    .h(px(45.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_size(px(11.))
+                    .text_color(rgb(palette().text_muted))
+                    .child(self.layer_button(Some(layer), cx))
+                    .child(
+                        div()
+                            .id("layer-tab-output")
+                            .debug_selector(|| "layer-tab-output".into())
+                            .h(px(28.))
+                            .px(px(4.))
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .cursor_pointer()
+                            .focusable()
+                            .tab_stop(true)
+                            .focus_visible(|style| style.bg(rgb(palette().accent_soft)))
+                            .child(tr("Output"))
+                            .child(object_tree_ui::mini_switch(output, false))
+                            .on_hover(Studio::hint("Output: include this layer in processing", cx))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.edit_layer(json!({"layer": layer, "output": !output}));
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .when(self.layer_menu_open, |el| {
+                el.child(self.layer_picker(Some(layer), cx))
+            })
+    }
+
+    /// Operation and settings of the layer, in its tab, or of the customised
+    /// objects in theirs.
+    pub(super) fn tool_settings(&self, cx: &mut Context<Self>) -> Div {
+        let mut p = div().w_full().flex().flex_col();
+        let of_layer = matches!(self.tool_scope, ToolScope::Layer(_));
+        let scoped = self.scoped_settings().unwrap_or_default();
+        let nothing = self.selection.observed.targets.is_empty();
         let mixed = self.active_fill().is_none()
             && self.active_bitmap().is_none()
-            && ProcessingSelection::read(&self.document, &self.selection.observed.targets)
-                .is_none_or(|selection| selection.mode.is_none());
-        let all_info =
-            !selection_ids.is_empty() && selection_ids.iter().all(|id| self.document.is_info(*id));
+            && (self.scoped_processing()).is_none_or(|selection| selection.mode.is_none());
+        let all_info = !scoped.is_empty()
+            && (scoped.iter()).all(|a| a.active_operation == VectorOperation::Info);
         if let Some(foil) = self.active_foil() {
             p = p
                 .child(self.vector_operation_controls(cx))
@@ -834,7 +894,7 @@ impl Studio {
             p = p
                 .child(self.vector_operation_controls(cx))
                 .child(self.pen_controls(pen, cx));
-        } else if let Some((_, ink)) = self.active_ink() {
+        } else if let Some((_, ink)) = self.active_ink().filter(|_| of_layer) {
             p = p
                 .child(self.ink_controls(ink, cx))
                 .children((self.mat_section(cx)).map(|mat| mat.px(px(18.)).mt(px(10.))));
@@ -860,7 +920,7 @@ impl Studio {
                     ),
             );
         } else if mixed {
-            if !selection_ids.is_empty() {
+            if !nothing {
                 p = p.child(self.vector_operation_controls(cx));
             }
             p = p.child(
@@ -870,7 +930,7 @@ impl Studio {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .child(tr(if selection_ids.is_empty() {
+                    .child(tr(if nothing {
                         "Select objects to edit".to_string()
                     } else {
                         objects_ui::summary(&self.document, &self.selection.observed.targets)
@@ -881,34 +941,20 @@ impl Studio {
             );
         } else {
             let segments = self.vector_operation_controls(cx);
-            let aggregate =
-                ProcessingSelection::read(&self.document, &self.selection.observed.targets);
-            let active_mode = aggregate.as_ref().and_then(|selection| selection.mode);
-            let singleton_vector =
-                self.selection.observed.targets == [SelectionTarget::Shape { id: self.selected }];
+            let aggregate = self.scoped_processing();
+            // One set of settings, which can come from one material.
+            let singleton_vector = of_layer
+                || self.selection.observed.targets
+                    == [SelectionTarget::Shape { id: self.selected }];
             let fill_active = self.active_fill().is_some();
             let bitmap_active = self.active_bitmap().is_some();
-            let attribution = active_mode
-                .and_then(|mode| {
-                    self.document
-                        .material_assignments()
-                        .into_iter()
-                        .find(|entry| entry.shape_id == self.selected && entry.mode == mode)
-                })
-                .map(|entry| lasercraft::material_context::RecipeProvenance::from(&entry))
-                .or_else(|| {
-                    let binding = self.document.processing_settings.iter().find(|binding| {
-                        binding.shape_id == self.selected
-                            && binding.active_operation == VectorOperation::Fill
-                    })?;
-                    if let lasercraft::material_context::ProfileOrigin::OfficialRecipe {
-                        provenance,
-                    } = &binding.fill.origin
-                    {
+            let attribution = (scoped.first())
+                .map(|settings| settings.origin(settings.active_operation))
+                .and_then(|origin| match origin {
+                    lasercraft::material_context::ProfileOrigin::OfficialRecipe { provenance } => {
                         Some((**provenance).clone())
-                    } else {
-                        None
                     }
+                    _ => None,
                 });
             let (mut material_title, mut material_context) = attribution.map_or_else(
                 || (tr("User-defined").to_string(), String::new()),
@@ -1091,91 +1137,96 @@ impl Studio {
                             el.child(tr(self.processing_scope_label()))
                         }),
                 )
-                .child(
-                    div()
-                        .id("planning-details-toggle")
-                        .mx(px(18.))
-                        .mt(px(14.))
-                        .text_size(px(11.))
-                        .text_color(rgb(palette().text_muted))
-                        .cursor_pointer()
-                        .child(tr(if self.planning_details_open {
-                            "Layer and priority ▴"
-                        } else {
-                            "Layer and priority ▾"
-                        }))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.planning_details_open = !this.planning_details_open;
-                            cx.notify();
-                        })),
-                )
-                .when(self.planning_details_open, |panel| {
-                    panel
-                        .child(
-                            div()
-                                .mx(px(18.))
-                                .mt(px(14.))
-                                .text_size(px(11.))
-                                .child(tr("Selected outline planning keys")),
-                        )
-                        .child(
-                            div()
-                                .mx(px(18.))
-                                .mt(px(5.))
-                                .flex()
-                                .justify_between()
-                                .items_center()
-                                .child(tr("Layer"))
-                                .child(self.planning_input(0, cx)),
-                        )
-                        .child(
-                            div()
-                                .mx(px(18.))
-                                .mt(px(5.))
-                                .flex()
-                                .justify_between()
-                                .items_center()
-                                .child(tr("Priority"))
-                                .child(self.planning_input(1, cx)),
-                        )
-                        .child(
-                            div()
-                                .mx(px(18.))
-                                .mt(px(4.))
-                                .text_size(px(10.))
-                                .text_color(rgb(palette().text_muted))
-                                .child(tr("Blank = Unassigned · signed whole numbers")),
-                        )
-                        .child(
-                            div()
-                                .mx(px(18.))
-                                .mt(px(6.))
-                                .text_size(px(11.))
-                                .id("planning-apply")
-                                .cursor_pointer()
-                                .child(tr("Apply keys to selected outline"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.commit_planning_keys();
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .mx(px(18.))
-                                .mt(px(4.))
-                                .text_size(px(11.))
-                                .id("planning-reset")
-                                .cursor_pointer()
-                                .child(tr("Reset key draft"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.planning_draft = None;
-                                    this.message = Notice::done(
-                                        "Layer and priority draft reset to accepted keys",
-                                    );
-                                    cx.notify();
-                                })),
-                        )
+                .when(of_layer || bitmap_active, |panel| {
+                    panel.child(
+                        div()
+                            .id("planning-details-toggle")
+                            .mx(px(18.))
+                            .mt(px(14.))
+                            .text_size(px(11.))
+                            .text_color(rgb(palette().text_muted))
+                            .cursor_pointer()
+                            .child(tr(if self.planning_details_open {
+                                "Layer and priority ▴"
+                            } else {
+                                "Layer and priority ▾"
+                            }))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.planning_details_open = !this.planning_details_open;
+                                cx.notify();
+                            })),
+                    )
                 })
+                .when(
+                    self.planning_details_open && (of_layer || bitmap_active),
+                    |panel| {
+                        panel
+                            .child(
+                                div()
+                                    .mx(px(18.))
+                                    .mt(px(14.))
+                                    .text_size(px(11.))
+                                    .child(tr("Selected outline planning keys")),
+                            )
+                            .child(
+                                div()
+                                    .mx(px(18.))
+                                    .mt(px(5.))
+                                    .flex()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(tr("Layer"))
+                                    .child(self.planning_input(0, cx)),
+                            )
+                            .child(
+                                div()
+                                    .mx(px(18.))
+                                    .mt(px(5.))
+                                    .flex()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(tr("Priority"))
+                                    .child(self.planning_input(1, cx)),
+                            )
+                            .child(
+                                div()
+                                    .mx(px(18.))
+                                    .mt(px(4.))
+                                    .text_size(px(10.))
+                                    .text_color(rgb(palette().text_muted))
+                                    .child(tr("Blank = Unassigned · signed whole numbers")),
+                            )
+                            .child(
+                                div()
+                                    .mx(px(18.))
+                                    .mt(px(6.))
+                                    .text_size(px(11.))
+                                    .id("planning-apply")
+                                    .cursor_pointer()
+                                    .child(tr("Apply keys to selected outline"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.commit_planning_keys();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .mx(px(18.))
+                                    .mt(px(4.))
+                                    .text_size(px(11.))
+                                    .id("planning-reset")
+                                    .cursor_pointer()
+                                    .child(tr("Reset key draft"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.planning_draft = None;
+                                        this.message = Notice::done(
+                                            "Layer and priority draft reset to accepted keys",
+                                        );
+                                        cx.notify();
+                                    })),
+                            )
+                    },
+                )
                 .child(self.cut_options_section(cx));
         }
         p
