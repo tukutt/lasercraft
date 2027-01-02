@@ -25,6 +25,7 @@ pub mod handles;
 pub mod history;
 pub mod index;
 pub mod ink;
+pub mod inside;
 pub mod io;
 pub mod lac_import;
 pub mod laser_speed;

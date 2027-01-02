@@ -963,8 +963,11 @@ commands! {
     SetImageAir(SetImageAirArgs) = SET.guarded(),
     /// The order the job does the work in: one line for each operation of each layer, with its
     /// tool, whether it lies on the electrostatic mat, its step, why the automatic order has it
-    /// there (reason) and, for a cut that runs before other work, the first such line
-    /// (cuts_before). A person starts every step; steps say what to fit before them. mode is
+    /// there (reason; for inner_cut, inside is the layer around it) and, for a cut that runs before
+    /// other work, the first such line (cuts_before). late names objects that are cut after the one
+    /// around them, which an earlier line cuts: the part could have moved; with both, each of the
+    /// two lines has objects inside the other, so no order of them helps.
+    /// A person starts every step; steps say what to fit before them. mode is
     /// automatic, manual, or earlier for a project that keeps the order of an older version.
     /// It needs no machine, Distance or prepared job. check also compiles every line and says
     /// why one can't be made (problem) and how many of its objects pass the edge of the bed
@@ -972,7 +975,9 @@ commands! {
     /// nothing of their own to do, and with mixed some are made in parts, in turns.
     RunOrder(RunOrderArgs) = READ,
     /// Choose how the order of the work is made: automatic puts cuts last, then takes the fewest
-    /// stops, then follows the layer list; manual keeps the present order until lines are moved.
+    /// stops, then cuts what is inside before what is around it, then follows the layer list;
+    /// manual keeps the present order until lines are moved; inner_cuts_first keeps it too, except
+    /// that what is inside goes before what is around it, even if that adds a stop.
     /// With line, it is about the objects inside that line: planned, or in the order they have.
     /// One undoable edit.
     SetRunOrder(SetRunOrderArgs) = SET.guarded(),
@@ -3041,6 +3046,8 @@ pub struct MoveLayerArgs {
 pub enum RunOrderChoice {
     Automatic,
     Manual,
+    /// Manual, with what is inside cut before what is around it.
+    InnerCutsFirst,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

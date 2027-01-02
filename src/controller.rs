@@ -5062,6 +5062,7 @@ mod tests {
             several_operations: false,
             run_order: None,
             object_orders: Vec::new(),
+            blades_inside_first: false,
             image_air: None,
             electrostatic_mat: false,
             output_scopes: Vec::new(),

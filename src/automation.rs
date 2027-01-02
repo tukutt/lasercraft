@@ -1880,10 +1880,17 @@ fn run_labelled_command(
             Ok(json!({"changed":changed,"document":controller.document()}))
         }
         Command::SetRunOrder(args) => {
-            let automatic = args.mode == crate::command::RunOrderChoice::Automatic;
-            let changed = match args.line {
-                Some(line) => controller.set_line_order(line, automatic)?,
-                None => controller.set_run_order(automatic)?,
+            use crate::command::RunOrderChoice as Choice;
+            let changed = match (args.line, args.mode) {
+                (Some(_), Choice::InnerCutsFirst) => {
+                    return Err(ActionError::new(
+                        "validation_error",
+                        "Inner cuts first is for the whole run order, not for one line",
+                    ));
+                }
+                (Some(line), mode) => controller.set_line_order(line, mode == Choice::Automatic)?,
+                (None, Choice::InnerCutsFirst) => controller.put_inner_cuts_first()?,
+                (None, mode) => controller.set_run_order(mode == Choice::Automatic)?,
             };
             Ok(
                 json!({"changed":changed,"run_order":run_order(controller.document()),"document":controller.document()}),

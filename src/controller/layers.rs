@@ -330,6 +330,15 @@ impl Controller {
         self.commit_layers(next)
     }
 
+    /// Keep the present order by hand, with inner cuts before outer ones.
+    pub fn put_inner_cuts_first(&mut self) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        next.list_layers();
+        next.put_inner_cuts_first();
+        self.commit_layers(next)
+    }
+
     /// Move a line of the run order, 1 first; it is a person's from then on.
     pub fn move_run_order_line(
         &mut self,

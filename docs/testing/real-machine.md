@@ -145,6 +145,7 @@ The laser can burn a cutting mat, and some mats give off harmful fumes. Use one 
 | F4 | Two layers that are both scored then cut, and a third for a blade, on scrap at low power: the machine scores both, cuts both, then stops for the blade, as **Run order** showed. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 | F5 | On scrap wood, with the first pump model: one layer that scores with the air at 0 and cuts at 4. The air is off during the score and strong during the cut. | ⬜ To try | [#230](https://github.com/tukutt/lasercraft/issues/230) |
 | F6 | On scrap, two separate shapes in one line, moved by hand in **Run order**: the machine cuts them in the order listed. | ⬜ To try | [#237](https://github.com/tukutt/lasercraft/issues/237) |
+| F7 | On scrap, a part cut on one layer and the holes in it on another, with the order left on automatic: the machine cuts the holes first, then the part. The same with a blade, holes and part on one layer. | ⬜ To try | [#252](https://github.com/tukutt/lasercraft/issues/252) |
 
 ## G. Colour printing
 

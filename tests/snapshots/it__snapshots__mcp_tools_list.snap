@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-209 tools (* marks a required argument), full list sha256 a4038d17a50319fd40a013ce9cd0c7c927537e278cea8dd29836507f19006da9
+209 tools (* marks a required argument), full list sha256 bcf7e7d7f38089357eedf4a17af78b59725ff40fd4119d557b053214a4175ec5
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -242,7 +242,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 0411e70190e32499
+schema sha256: af4cca37facf9205
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs`, Bambu Suite `.lac` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -731,16 +731,16 @@ annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false
 schema sha256: 4a5035e9ce18d1b9
 
 ## run_order
-The order the job does the work in: one line for each operation of each layer, with its tool, whether it lies on the electrostatic mat, its step, why the automatic order has it there (reason) and, for a cut that runs before other work, the first such line (cuts_before). A person starts every step; steps say what to fit before them. mode is automatic, manual, or earlier for a project that keeps the order of an older version. It needs no machine, Distance or prepared job. check also compiles every line and says why one can't be made (problem) and how many of its objects pass the edge of the bed (past_edge). line adds objects, those of one line as the job does them: left_out have nothing of their own to do, and with mixed some are made in parts, in turns.
+The order the job does the work in: one line for each operation of each layer, with its tool, whether it lies on the electrostatic mat, its step, why the automatic order has it there (reason; for inner_cut, inside is the layer around it) and, for a cut that runs before other work, the first such line (cuts_before). late names objects that are cut after the one around them, which an earlier line cuts: the part could have moved; with both, each of the two lines has objects inside the other, so no order of them helps. A person starts every step; steps say what to fit before them. mode is automatic, manual, or earlier for a project that keeps the order of an older version. It needs no machine, Distance or prepared job. check also compiles every line and says why one can't be made (problem) and how many of its objects pass the edge of the bed (past_edge). line adds objects, those of one line as the job does them: left_out have nothing of their own to do, and with mixed some are made in parts, in turns.
 arguments: check, line
 annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
 schema sha256: 05cb47a892a55d35
 
 ## set_run_order
-Choose how the order of the work is made: automatic puts cuts last, then takes the fewest stops, then follows the layer list; manual keeps the present order until lines are moved. With line, it is about the objects inside that line: planned, or in the order they have. One undoable edit.
+Choose how the order of the work is made: automatic puts cuts last, then takes the fewest stops, then cuts what is inside before what is around it, then follows the layer list; manual keeps the present order until lines are moved; inner_cuts_first keeps it too, except that what is inside goes before what is around it, even if that adds a stop. With line, it is about the objects inside that line: planned, or in the order they have. One undoable edit.
 arguments: mode*, line
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 1c1f93c55f204dbe
+schema sha256: c335cc92c8346f9d
 
 ## move_run_order_line
 Move a line of run_order to another place. The order is manual from then on, and the app never changes it by itself. With object, move that object inside its line, whose objects keep the order given from then on; an object can't leave its line. One undoable edit.

@@ -1778,6 +1778,10 @@ pub struct Document {
     /// The lines of the run order whose objects a person put in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub object_orders: Vec<crate::run_order::ObjectOrder>,
+    /// In a manual order, blades still cut what is inside first within a line.
+    /// Left out by projects ordered before blades did, which keep their job.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blades_inside_first: bool,
     /// The air assist chosen for the images, which are on no layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_air: Option<crate::air::AirAssist>,
@@ -1851,6 +1855,7 @@ impl Default for Document {
             several_operations: false,
             run_order: None,
             object_orders: Vec::new(),
+            blades_inside_first: false,
             image_air: None,
             bed_photo: None,
             construction: Default::default(),
@@ -2787,6 +2792,7 @@ mod tests {
             several_operations: false,
             run_order: None,
             object_orders: Vec::new(),
+            blades_inside_first: false,
             image_air: None,
             bed_photo: None,
             construction: Default::default(),

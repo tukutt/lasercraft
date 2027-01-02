@@ -12880,6 +12880,56 @@ fn the_objects_of_a_line_are_listed_and_moved(cx: &mut TestAppContext) {
     });
 }
 
+/// A hole on another layer goes before its outline, Run order says why, and an
+/// order by hand has a warning with a button.
+#[gpui::test]
+fn run_order_cuts_what_is_inside_first(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let act = |action: &str, arguments: serde_json::Value| {
+        let reply = handle.action(action, arguments, false);
+        assert!(reply.ok, "{action}: {reply:?}");
+    };
+    for (at, size) in [(20., 100.), (50., 20.)] {
+        act(
+            "add_rectangle",
+            json!({"x":at,"y":at,"width":size,"height":size}),
+        );
+    }
+    act("set_layer", json!({"layer":1,"operation":"cut"}));
+    act(
+        "set_targets_layer",
+        json!({"targets":[{"kind":"shape","id":2}],"layer":2}),
+    );
+    click(cx, "panel-tab-run_order");
+    let layers = |studio: &Studio| -> Vec<u8> {
+        (studio.run_order.plan.iter())
+            .flat_map(|(_, plan)| plan.lines.iter().map(|line| line.key.layer))
+            .collect()
+    };
+    settle(cx, &view, "hole first", |studio| layers(studio) == [2, 1]);
+    // Preview plays the same order.
+    let drawn: Vec<u64> = view.read_with(cx, |studio, _| {
+        (crate::geometry::Geometry::compiled(&studio.document)
+            .outlines
+            .iter())
+        .map(|outline| outline.id)
+        .collect()
+    });
+    assert_eq!(drawn, [2, 1]);
+    bounds(cx, "run-order-reason-1");
+    assert!(cx.debug_bounds("run-order-inner-first").is_none());
+    click(cx, "run-order-down-1");
+    settle(cx, &view, "outline first", |studio| {
+        layers(studio) == [1, 2]
+    });
+    bounds(cx, "run-order-late-2");
+    click(cx, "run-order-inner-first");
+    settle(cx, &view, "put right", |studio| layers(studio) == [2, 1]);
+    assert!(cx.debug_bounds("run-order-late-2").is_none());
+    assert!(cx.debug_bounds("run-order-inner-first").is_none());
+}
+
 /// "+ New layer" with nothing selected: the empty layer is chosen, edited in
 /// the Layer tab, drawn on, and takes what is dropped on it.
 #[gpui::test]
