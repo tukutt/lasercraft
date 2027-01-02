@@ -179,6 +179,201 @@ fn finish(mut harness: Harness, owner: &lasercraft::session::SessionOwner) {
     harness.shutdown().unwrap();
 }
 
+/// Marking is paused to move the head: the machine leaves its marking before
+/// the first move, a move is refused outside the pause, and the points marked
+/// before it make one area with those marked after it.
+#[test]
+fn marking_pauses_for_a_move_and_goes_on_with_its_points() {
+    let (harness, handle, _, owner) = fixture();
+    let epoch = handle.device_connection_snapshot().epoch;
+    let head =
+        || harness.operator(json!({"action":"query"})).unwrap()["state"]["position_mm"].clone();
+    let jog = |dx: f64| {
+        let preparation = action(&handle, "automatic_distance_status", json!({}));
+        handle.action(
+            "jog_device",
+            json!({"expected_connection_epoch":epoch,
+                "expected_preparation_revision":preparation["preparation"]["revision"],
+                "dx_mm":dx,"dy_mm":0.}),
+            false,
+        )
+    };
+    let moved = || {
+        let mut done = Value::Null;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while done.is_null() {
+            assert!(Instant::now() < deadline, "the move ends");
+            let attempt =
+                action(&handle, "automatic_distance_status", json!({}))["preparation"]["attempt"]
+                    .clone();
+            if ["complete", "failed"].contains(&attempt["phase"].as_str().unwrap_or("")) {
+                done = attempt;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        released(&handle);
+        done
+    };
+    let pause = || {
+        issue(&handle, "mark_area_pause", json!({}));
+        let paused = wait_status(&handle, "paused", |s| {
+            s["marking"]["draft"]["phase"] == "paused"
+        });
+        released(&handle);
+        assert!(
+            model(&harness)["marking"].is_null(),
+            "the machine left its marking"
+        );
+        paused
+    };
+    let go_on = |phase: &str| {
+        issue(&handle, "mark_area_resume", json!({}));
+        wait_status(&handle, phase, |s| s["marking"]["draft"]["phase"] == phase)
+    };
+    open(&handle, epoch);
+    // Before the start too, the machine already waits for points.
+    assert_eq!(jog(10.).code.as_deref(), Some("device_busy"));
+    pause();
+    go_on("guide");
+    start(&handle);
+    point(&harness, &handle, 10., 20., 1);
+    let before = head();
+    assert_eq!(jog(10.).code.as_deref(), Some("device_busy"));
+    assert_eq!(head(), before);
+
+    let paused = pause();
+    let one = json!([{"x_mm":10.,"y_mm":20.}]);
+    assert_eq!(paused["marking"]["draft"]["temporary"], one);
+    // Nothing else is let through: a measure still waits for the end.
+    let measure = handle.action(
+        "automatic_distance_begin",
+        json!({"expected_connection_epoch":epoch,"expected_preparation_revision":
+            action(&handle, "automatic_distance_status", json!({}))["preparation"]["revision"]}),
+        false,
+    );
+    assert_eq!(measure.code.as_deref(), Some("device_busy"));
+    assert!(jog(10.).ok);
+    assert_eq!(moved()["phase"], "complete");
+    assert_ne!(head(), before);
+    // The cover opened: the move is refused, the points stay.
+    let cover = |closed: bool| {
+        harness
+            .operator(json!({"action":"process_accessories","gap_closed":closed,
+                "drawer_closed":true,"heighten_present":false,"heighten_door_closed":true,
+                "smoking_fan_present":true}))
+            .unwrap();
+    };
+    cover(false);
+    let at = head();
+    assert!(jog(10.).ok);
+    assert_eq!(moved()["error"], "gap_unavailable");
+    assert_eq!(head(), at);
+    cover(true);
+
+    let back = go_on("collecting");
+    assert_eq!(back["marking"]["draft"]["temporary"], one);
+    point(&harness, &handle, 50., 60., 2);
+    issue(&handle, "mark_area_done", json!({}));
+    let done = wait_status(&handle, "done", |s| s["marking"]["draft"].is_null());
+    assert_eq!(
+        done["marking"]["overlays"][0]["points"],
+        json!([{"x_mm":10.,"y_mm":20.},{"x_mm":50.,"y_mm":60.}])
+    );
+    retained_next_read(&handle, epoch);
+    finish(harness, &owner);
+}
+
+/// A machine that is not ready keeps the pause and its points, cancelling a
+/// pause sends nothing, and a connection lost in it says so.
+#[test]
+fn a_paused_marking_survives_a_refusal_and_fails_with_the_connection() {
+    let (harness, handle, _, owner) = fixture();
+    let epoch = handle.device_connection_snapshot().epoch;
+    let pause = || {
+        issue(&handle, "mark_area_pause", json!({}));
+        wait_status(&handle, "paused", |s| {
+            s["marking"]["draft"]["phase"] == "paused"
+        });
+        released(&handle);
+    };
+    open(&handle, epoch);
+    start(&handle);
+    point(&harness, &handle, 10., 20., 1);
+    pause();
+    let homing = |interrupted: bool| {
+        harness
+            .operator(json!({"action":"startup_homing","interrupted":interrupted,"active":false}))
+            .unwrap();
+    };
+    homing(true);
+    issue(&handle, "mark_area_resume", json!({}));
+    let refused = wait_status(&handle, "refused", |s| {
+        s["wire"]["error"] == "HomingInterrupted" && s["marking"]["draft"]["phase"] == "paused"
+    });
+    assert_eq!(
+        refused["marking"]["draft"]["temporary"],
+        json!([{"x_mm":10.,"y_mm":20.}])
+    );
+    homing(false);
+    issue(&handle, "mark_area_resume", json!({}));
+    wait_status(&handle, "collecting", |s| {
+        s["marking"]["draft"]["phase"] == "collecting"
+    });
+    pause();
+    let current = status(&handle);
+    let cancel = |discard: bool| {
+        handle.action(
+            "mark_area_cancel",
+            json!({"marking_id":current["marking"]["draft"]["id"],
+                "expected_marking_revision":current["marking"]["marking_revision"],"discard":discard}),
+            false,
+        )
+    };
+    assert_eq!(
+        cancel(false).code.as_deref(),
+        Some("discard_confirmation_required")
+    );
+    assert!(cancel(true).ok);
+    assert!(status(&handle)["marking"]["draft"].is_null());
+
+    open(&handle, epoch);
+    start(&handle);
+    point(&harness, &handle, 30., 40., 1);
+    pause();
+    action(&handle, "disconnect_device", json!({}));
+    let lost = wait_status(&handle, "lost", |s| {
+        s["marking"]["draft"]["phase"] == "failed"
+    });
+    assert_eq!(lost["marking"]["draft"]["can_retire"], true);
+    assert_eq!(
+        lost["marking"]["draft"]["temporary"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let resume = handle.action(
+        "mark_area_resume",
+        json!({"marking_id":lost["marking"]["draft"]["id"],
+            "expected_marking_revision":lost["marking"]["marking_revision"]}),
+        false,
+    );
+    assert_eq!(resume.code.as_deref(), Some("marking_phase"));
+    drop((harness, owner));
+}
+
+fn model(harness: &Harness) -> Value {
+    harness.operator(json!({"action":"query"})).unwrap()["state"].clone()
+}
+fn released(handle: &SessionHandle) {
+    wait(handle, "the device is free", || {
+        handle
+            .device_connection_snapshot()
+            .pending_operation
+            .is_none()
+    });
+}
+
 fn known_material(handle: &SessionHandle, output: &std::path::Path) {
     use lasercraft::material_catalogue::{Catalogue, CatalogueCache};
     let mut catalogue: Catalogue = serde_json::from_str(include_str!(

@@ -425,7 +425,13 @@ impl Studio {
             self.jog_queue = (clamp(self.jog_queue.0 + dx), clamp(self.jog_queue.1 + dy));
             return;
         }
-        if let Some(reason) = self.automatic_distance_blocker() {
+        let blocker = match action {
+            HeadAction::Jog(..) | HeadAction::Home | HeadAction::HomeOverClearBed => {
+                self.head_move_blocker()
+            }
+            HeadAction::Measure | HeadAction::InkTest => self.automatic_distance_blocker(),
+        };
+        if let Some(reason) = blocker {
             self.message = Notice::info(reason);
             return;
         }
@@ -534,9 +540,18 @@ impl Studio {
         .detach();
     }
 
+    /// Why Home and the arrows can't move the head now. They work while
+    /// marking is paused, and only then while an area is being marked.
+    pub(super) fn head_move_blocker(&self) -> Option<&'static str> {
+        self.device_action_blocker(true)
+    }
     pub(super) fn automatic_distance_blocker(&self) -> Option<&'static str> {
-        use lasercraft::device::ConnectionState;
-        let connected = self.handle.device().connection.state == ConnectionState::Connected;
+        self.device_action_blocker(false)
+    }
+    fn device_action_blocker(&self, moves_head: bool) -> Option<&'static str> {
+        use lasercraft::device::{ConnectionState, PendingOperation};
+        let connection = &self.handle.device().connection;
+        let connected = connection.state == ConnectionState::Connected;
         if self.upload.mode != PreparationMode::Offline {
             return Some("Return to flat-surface setup first");
         }
@@ -545,6 +560,11 @@ impl Studio {
         }
         if self.automatic_distance.status_uncertain {
             return Some("Wait for the current Distance status");
+        }
+        if moves_head && self.marking.can_pause() {
+            return Some(
+                "The machine is waiting for a point. Choose Pause and move the head in the marking window first.",
+            );
         }
         if self.file_busy
             || self.pending_replacement.is_some()
@@ -555,7 +575,8 @@ impl Studio {
             || self.framing.attempt.as_ref().is_some_and(|attempt| {
                 attempt.stage != lasercraft::frame_attempt::FrameAttemptStage::Terminal
             })
-            || self.marking.draft.is_some()
+            || (self.marking.draft.is_some() && !(moves_head && self.marking.paused()))
+            || connection.pending_operation == Some(PendingOperation::Marking)
             || self.marking.pending.is_some()
             || self.automatic_distance.pending.is_some()
             || self

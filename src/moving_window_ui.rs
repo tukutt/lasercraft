@@ -89,6 +89,75 @@ pub(super) struct MovedWindow {
     window: AnyElement,
 }
 
+/// A part of the page drawn over the shade of an open window, in its own place
+/// and cut off where it always is. Draw the window itself with [`over_raised`].
+pub(super) struct Raised(Option<AnyElement>);
+
+impl Raised {
+    pub(super) fn new(part: impl IntoElement) -> Self {
+        Self(Some(part.into_any_element()))
+    }
+}
+
+/// `window`, over every [`Raised`] part.
+pub(super) fn over_raised(window: impl IntoElement) -> impl IntoElement {
+    deferred(window).with_priority(1)
+}
+
+impl Element for Raised {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let part = self.0.as_mut().expect("drawn once");
+        (part.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) {
+        let part = self.0.take().expect("drawn once");
+        window.defer_draw(
+            part,
+            window.element_offset(),
+            0,
+            Some(window.content_mask()),
+        );
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
+}
+
 /// `offset` changed as little as needed to keep the top of `window` in `space`.
 fn kept_in_view(
     offset: Point<Pixels>,

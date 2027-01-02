@@ -185,7 +185,7 @@ use marking_ui::{MarkingUi, Modal as MarkingModal, Shape as MarkingShape};
 #[cfg(test)]
 use material_ui::attribution_lines;
 use material_ui::{MaterialUi, OriginRequest, RequestKind, material_label};
-use moving_window_ui::MovingWindow;
+use moving_window_ui::{MovingWindow, Raised, over_raised};
 use notice_ui::Notice;
 use ordinary_process_estimate_ui::{
     ViewBinding, matches_current_connection, matches_current_distance,
@@ -1781,7 +1781,7 @@ struct Studio {
     jog_queue_for: Option<(String, u64, u64)>,
     /// The red cross's travel during the running jog.
     jog_cross: Option<JogCross>,
-    marking_focus: Option<[FocusHandle; 15]>,
+    marking_focus: Option<[FocusHandle; 16]>,
     framing_focus: Option<[FocusHandle; 8]>,
     upload_focus: Option<[FocusHandle; 5]>,
     upload_preparation_navigation: Option<upload_details_ui::PreparationNavigation>,
@@ -4398,6 +4398,7 @@ impl Render for Studio {
         if self.marking.modal != MarkingModal::Closed {
             let targets = self.marking_modal_focus();
             if !targets.iter().any(|target| target.is_focused(window))
+                && !self.head_section_focused(window, cx)
                 && let Some(first) = targets.first()
             {
                 first.focus(window, cx);

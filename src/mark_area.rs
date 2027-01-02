@@ -73,6 +73,10 @@ pub enum MarkAreaPhase {
     Confirming,
     Resuming,
     Exiting,
+    /// Leaving the machine's marking, to move the head.
+    Pausing,
+    /// The machine no longer marks; the points are kept.
+    Paused,
     Confirmed,
     Failed,
 }
@@ -154,6 +158,12 @@ pub struct MarkAreaStore {
     pub overlay_revision: u64,
     #[serde(skip)]
     draft_includes_existing: bool,
+    /// The pause came while points were being marked, not before the start.
+    #[serde(skip)]
+    paused_capture: bool,
+    /// Entering the machine's marking again, which it can still refuse.
+    #[serde(skip)]
+    resuming: bool,
 }
 
 impl MarkAreaStore {
@@ -247,6 +257,8 @@ impl MarkAreaStore {
             return Err(Refused("marking_region_limit"));
         }
         self.draft_includes_existing = include_existing;
+        self.paused_capture = false;
+        self.resuming = false;
         draft.regions = if include_existing {
             self.overlays.clone()
         } else {
@@ -280,14 +292,107 @@ impl MarkAreaStore {
     }
 
     pub fn guide(&mut self, id: &str) -> Result<(), DeviceError> {
+        let goes_on = self.resuming && self.paused_capture;
         let draft = self.current_mut(id)?;
         if draft.phase != MarkAreaPhase::Starting {
             return Err(Refused("marking_phase"));
         }
-        draft.phase = MarkAreaPhase::Guide;
+        // Marking goes on by itself: no Start is offered, which would clear
+        // the points.
+        if !goes_on {
+            draft.phase = MarkAreaPhase::Guide;
+            draft.refresh();
+        }
+        self.resuming = false;
+        self.marking_revision += 1;
+        Ok(())
+    }
+
+    /// Leave the machine's marking to move the head. The points stay.
+    pub fn begin_pause(&mut self, id: &str) -> Result<(), DeviceError> {
+        let draft = self.current_mut(id)?;
+        let capture = match draft.phase {
+            MarkAreaPhase::Guide => false,
+            MarkAreaPhase::Collecting => true,
+            _ => return Err(Refused("marking_phase")),
+        };
+        draft.phase = MarkAreaPhase::Pausing;
+        draft.refresh();
+        self.paused_capture = capture;
+        self.marking_revision += 1;
+        Ok(())
+    }
+
+    /// The machine has confirmed that it no longer marks.
+    pub fn finish_pause(&mut self, id: &str) -> Result<(), DeviceError> {
+        let draft = self.current_mut(id)?;
+        if draft.phase != MarkAreaPhase::Pausing {
+            return Err(Refused("marking_phase"));
+        }
+        draft.phase = MarkAreaPhase::Paused;
         draft.refresh();
         self.marking_revision += 1;
         Ok(())
+    }
+
+    /// Ask the machine to mark again. Returns whether points were being
+    /// marked when it was paused.
+    pub fn begin_resume(
+        &mut self,
+        id: &str,
+        document_revision: u64,
+        connection_epoch: u64,
+    ) -> Result<bool, DeviceError> {
+        let draft = self.current_mut(id)?;
+        if draft.phase != MarkAreaPhase::Paused {
+            return Err(Refused("marking_phase"));
+        }
+        draft.phase = MarkAreaPhase::Starting;
+        draft.document_revision = document_revision;
+        draft.connection_epoch = connection_epoch;
+        // The machine's own count starts again with each marking.
+        draft.last_sequence = 0;
+        draft.refresh();
+        self.resuming = true;
+        self.marking_revision += 1;
+        Ok(self.paused_capture)
+    }
+
+    /// The machine was not ready and nothing was sent: still paused.
+    pub fn resume_refused(&mut self, id: &str) -> bool {
+        if !self.resuming {
+            return false;
+        }
+        let Ok(draft) = self.current_mut(id) else {
+            return false;
+        };
+        draft.phase = MarkAreaPhase::Paused;
+        draft.refresh();
+        self.resuming = false;
+        self.marking_revision += 1;
+        true
+    }
+
+    /// Give up a paused draft. The machine is not marking, so nothing is sent.
+    pub fn leave_paused(&mut self, id: &str, discard: bool) -> Result<(), DeviceError> {
+        let draft = self.current_mut(id)?;
+        if draft.phase != MarkAreaPhase::Paused {
+            return Err(Refused("marking_phase"));
+        }
+        if !discard && (!draft.temporary.is_empty() || !draft.regions.is_empty()) {
+            return Err(Refused("discard_confirmation_required"));
+        }
+        self.draft = None;
+        self.draft_includes_existing = false;
+        self.marking_revision += 1;
+        Ok(())
+    }
+
+    /// The machine is known not to be marking, whatever draft is open.
+    pub fn allows_head_moves(&self) -> bool {
+        self.draft
+            .as_ref()
+            .is_none_or(|draft| draft.phase == MarkAreaPhase::Paused)
     }
 
     pub fn start(&mut self, id: &str, shape: MarkingShape) -> Result<(), DeviceError> {
@@ -344,7 +449,10 @@ impl MarkAreaStore {
         let draft = self.current_mut(id)?;
         if !matches!(
             draft.phase,
-            MarkAreaPhase::Collecting | MarkAreaPhase::Ending | MarkAreaPhase::Confirming
+            MarkAreaPhase::Collecting
+                | MarkAreaPhase::Ending
+                | MarkAreaPhase::Confirming
+                | MarkAreaPhase::Pausing
         ) {
             return Err(Refused("marking_phase"));
         }

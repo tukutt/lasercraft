@@ -14,6 +14,29 @@ Start and End remain pending until the worker publishes their capture barriers; 
 
 Publishing after acknowledgement is an intentional local recovery rule. It is not a claim that Studio stores its data at that same boundary.
 
+## Moving the head while marking
+
+What the machine does with a head move while it waits for a point (between
+`calibrate_area` enter and exit) is **not known**. The protocol notes hold no
+capture of it, and the source describes only enter, exit and the point
+notification. The simulator proves nothing here: its operator can move the model
+head while it marks, which stands for a hand on the head, and its own refusal of a
+move request in that state is a rule of the model.
+
+So the app keeps refusing Home and moves while the machine waits for a point, in
+Guide as well as in Collecting, because the machine is in its marking mode in both.
+`mark_area_pause` leaves that mode with the same acknowledged exit as Cancel, after
+draining the points already sent, and keeps the draft in the `paused` phase. Only
+then are `jog_device` and `home_device` admitted, with every check they have
+elsewhere; measuring the distance and the ink test stay refused.
+`mark_area_resume` runs the normal exit and enter again under the same draft, with
+the readiness checks of opening, and starts by itself when points were being marked.
+A machine that is not ready leaves the draft paused. Losing the connection fails
+the draft, as during a capture: the points are shown but can't be continued.
+
+In the window, Move head is drawn over the shade beside the marking window, in all
+its states, and nothing else behind it answers.
+
 ## Geometry and presentation
 
 Rectangle captures two opposite corners. Polygon captures discrete points and closes on End. Line captures two points and remains open. Points use the source-derived one-decimal normalization. Coordinate/resource budgets remain enforced; source descriptor admission and finite projection are distinct.

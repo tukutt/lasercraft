@@ -1309,6 +1309,8 @@ pub(crate) struct MarkAreaSourceGuard {
     marking_id: String,
     cancelled: Arc<AtomicBool>,
     time: Arc<dyn crate::transport::time::TransportTime>,
+    /// Goes on with the points marked before a pause.
+    pub(crate) resumes_capture: bool,
 }
 
 impl MarkAreaSourceGuard {
@@ -1506,10 +1508,19 @@ impl MarkAreaSourceGuard {
                             .pending_operation
                             .is_some_and(|op| op.id == operation_id) => {}
                 VendorCommand::Cancel if !owner.exit_for_done => {}
+                VendorCommand::Pause => {}
                 _ => return Err(Refused("marking_changed")),
             }
             let mut staged = state.job.mark_area.clone();
-            staged.finish_exit(&self.marking_id)?;
+            if outcome == VendorCommand::Pause {
+                let points = state.job.mark_area_rx.iter().flat_map(Receiver::try_iter);
+                for point in points.take(crate::marking::MAX_POINT_MAILBOX) {
+                    staged.point(&point.marking_id, point.sequence, point.x_mm, point.y_mm)?;
+                }
+                staged.finish_pause(&self.marking_id)?;
+            } else {
+                staged.finish_exit(&self.marking_id)?;
+            }
             identity.with_vendor_mark_area_completion(&owner, deadline, |wire| {
                 if wire.phase != VendorMarkingPhase::Exiting
                     || self.cancelled.load(Ordering::Acquire)
@@ -2578,6 +2589,8 @@ impl SessionHandle {
                 | Command::MarkAreaEnd(_)
                 | Command::MarkAreaDone(_)
                 | Command::MarkAreaCancel(_)
+                | Command::MarkAreaPause(_)
+                | Command::MarkAreaResume(_)
                 | Command::MarkAreaSelectRegion(_)
                 | Command::MarkAreaDeleteRegion(_)
                 | Command::MarkAreaPreview(_)
