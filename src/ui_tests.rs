@@ -457,51 +457,65 @@ fn objects_rows_switch_output_without_changing_the_selection(cx: &mut TestAppCon
     settle(cx, &view, "output on", output);
 }
 
+/// Every way to Move head leads to its section in the machine's settings,
+/// whichever panel holds them, and scrolls it into view.
 #[gpui::test]
-fn jog_controls_stay_folded_until_move_head_is_opened(cx: &mut TestAppContext) {
+fn move_head_openers_lead_to_its_section(cx: &mut TestAppContext) {
+    use lasercraft::panels::{Panel, Workspace};
     let (view, cx) = open(cx, Studio::new());
-    assert!(cx.debug_bounds("jog-left").is_none());
-    assert!(cx.debug_bounds("jog-toggle").is_none());
-    click(cx, "menubar-device");
-    click(cx, "editor-menu-device.move_head");
-    bounds(cx, "jog-left");
-    bounds(cx, "home-device");
+    draw_rectangle(cx, &view);
+    let shown = |cx: &mut VisualTestContext, panel: &'static str| {
+        cx.run_until_parked();
+        let panel = cx.debug_bounds(panel).expect("the panel is open");
+        for id in ["jog-up", "jog-left", "home-device", "jog-down", "jog-note"] {
+            let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id}"));
+            assert!(
+                at.top() >= panel.top() && at.bottom() <= panel.bottom(),
+                "{id}: {at:?} in {panel:?}"
+            );
+        }
+    };
+    for height in [740., 560.] {
+        cx.simulate_resize(size(px(800.), px(height)));
+        // Another tab, the Machine tab scrolled away, then no panel at all.
+        click(cx, "properties-tab-object");
+        assert!(cx.debug_bounds("jog-left").is_none());
+        click(cx, "jog-button");
+        shown(cx, "properties-panel");
+        view.update(cx, |studio, cx| {
+            studio
+                .inspector_scroll
+                .set_offset(point(px(0.), px(-10_000.)));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        click(cx, "menubar-device");
+        click(cx, "editor-menu-device.move_head");
+        shown(cx, "properties-panel");
+        view.update(cx, |studio, cx| {
+            studio.set_panel_open(Panel::Properties, false, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("jog-left").is_none());
+        click(cx, "jog-button");
+        shown(cx, "properties-panel");
+    }
     click(cx, "jog-step-50");
     assert_eq!(view.read_with(cx, |studio, _| studio.jog_step_mm), 50.);
-    // The panel floats over the canvas; dragging its title bar moves it.
-    let before = bounds(cx, "jog-panel");
-    let from = center(cx, "jog-panel-title");
-    let to = point(from.x - px(120.), from.y - px(80.));
-    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(
-        point(from.x - px(10.), from.y - px(10.)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-    let after = bounds(cx, "jog-panel");
-    assert!(
-        after.origin.x < before.origin.x - px(50.),
-        "{before:?} -> {after:?}"
-    );
-    assert!(
-        after.origin.y < before.origin.y - px(30.),
-        "{before:?} -> {after:?}"
-    );
-    click(cx, "jog-toggle");
-    assert!(cx.debug_bounds("jog-left").is_none());
-    // Reopened, it is back in its corner.
-    click(cx, "menubar-device");
-    click(cx, "editor-menu-device.move_head");
-    assert_eq!(bounds(cx, "jog-panel"), before);
-    click(cx, "jog-toggle");
-    assert!(cx.debug_bounds("jog-left").is_none());
-    // The canvas control bar's button opens and closes it too.
-    click(cx, "jog-button");
-    assert_eq!(bounds(cx, "jog-panel"), before);
-    click(cx, "jog-button");
-    assert!(cx.debug_bounds("jog-left").is_none());
+
+    // In the Run workspace it is in the Run panel, even when that was closed.
+    view.update(cx, |studio, cx| studio.set_workspace(Workspace::Run, cx));
+    cx.run_until_parked();
+    for open in [true, false] {
+        view.update(cx, |studio, cx| {
+            studio.set_panel_open(Panel::Run, open, cx);
+            cx.notify();
+        });
+        click(cx, "jog-button");
+        shown(cx, "run-panel");
+        assert!(cx.debug_bounds("properties-panel").is_none());
+    }
 }
 
 #[gpui::test]
@@ -1108,6 +1122,53 @@ fn status_read_is_not_starved_by_the_position_poll(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// Opening Move head moves nothing. Tab then reaches the arrows and Enter
+/// presses one; a refused move says why in the section, not under Distance.
+#[gpui::test]
+fn move_head_works_from_the_keyboard_and_explains_a_refusal(cx: &mut TestAppContext) {
+    let (simulator, owner, output) = connected_simulator(HarnessOptions::default());
+    let x = || {
+        simulator.operator(json!({"action":"query"})).unwrap()["state"]["position_mm"]["X"]
+            .as_f64()
+            .unwrap()
+    };
+    let start = x();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    settle(cx, &view, "free", |studio| {
+        studio.automatic_distance_blocker().is_none()
+    });
+    click(cx, "jog-button");
+    press(cx, "enter");
+    assert!(view.read_with(cx, |studio, _| !studio.jog_running()));
+    assert_eq!(x(), start);
+    // Up, down, left, then right.
+    cx.update(|window, cx| (0..4).for_each(|_| window.focus_next(cx)));
+    press(cx, "enter");
+    settle(cx, &view, "moved", |studio| {
+        !studio.jog_running() && (x() - start - 10.).abs() < 0.01
+    });
+    simulator
+        .operator(json!({"action":"process_accessories","gap_closed":false,
+            "drawer_closed":true,"heighten_present":false,"heighten_door_closed":true,
+            "smoking_fan_present":true}))
+        .unwrap();
+    click(cx, "jog-right");
+    settle(cx, &view, "refused", |studio| {
+        studio.automatic_distance.head_failure().is_some()
+    });
+    view.read_with(cx, |studio, _| {
+        assert_eq!(
+            studio.automatic_distance.head_failure(),
+            Some("Close the cover before moving the head.")
+        );
+        assert_eq!(studio.automatic_distance.measure_failure(), None);
+    });
+    assert!((x() - start - 10.).abs() < 0.01);
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// Rapid jog clicks queue: five 10 mm clicks move the head 50 mm in total,
 /// with no "finish first" refusal and no shift of the panel.
 #[gpui::test]
@@ -1685,7 +1746,6 @@ fn an_empty_or_unknown_head_is_named_and_refuses_work(cx: &mut TestAppContext) {
         settle(cx, &view, "Home refused", |studio| {
             studio.message.contains(words)
         });
-        click(cx, "jog-toggle");
         view.update(cx, |studio, _| {
             studio.message = super::Notice::info("cleared")
         });
@@ -5639,9 +5699,14 @@ fn mark_area_refused_for_homing_offers_home_and_home_runs(cx: &mut TestAppContex
     assert!(view.read_with(cx, |studio, _| studio.marking.draft.is_none()));
     assert!(cx.debug_bounds("marking-retire").is_none());
     click(cx, "marking-home");
-    settle(cx, &view, "dialog closed and Move head open", |studio| {
-        studio.marking.modal == super::MarkingModal::Closed && studio.jog_open
+    settle(cx, &view, "dialog closed", |studio| {
+        studio.marking.modal == super::MarkingModal::Closed
     });
+    let (panel, section) = (
+        cx.debug_bounds("properties-panel").unwrap(),
+        cx.debug_bounds("head-section").expect("Move head shown"),
+    );
+    assert!(section.top() >= panel.top() && section.bottom() <= panel.bottom());
     // The simulated machine homes on its own clock.
     let homed = || {
         simulator

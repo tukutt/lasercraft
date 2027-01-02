@@ -508,6 +508,20 @@ impl AutomaticDistanceUi {
             .map_or_else(String::new, |v| v.to_string())
     }
 
+    /// Why Home or a move failed: the Move head section shows it.
+    pub fn head_failure(&self) -> Option<&'static str> {
+        self.failure_label().filter(|_| self.moved_head())
+    }
+
+    /// Why a measurement failed: the Distance row shows it.
+    pub fn measure_failure(&self) -> Option<&'static str> {
+        self.failure_label().filter(|_| !self.moved_head())
+    }
+
+    fn moved_head(&self) -> bool {
+        self.current.as_ref().is_some_and(|v| v.jog || v.home_only)
+    }
+
     pub fn failure_label(&self) -> Option<&'static str> {
         let current = self.current.as_ref()?;
         if current.attempt_phase.as_deref() != Some("failed") {

@@ -325,12 +325,11 @@ impl Studio {
     /// The preview for a resize drag: nothing, the dock itself moves.
     fn resize_drag_view<T>(
         &self,
-    ) -> impl Fn(&T, Point<Pixels>, &mut Window, &mut App) -> Entity<jog_ui::NoGhost> + 'static
-    {
+    ) -> impl Fn(&T, Point<Pixels>, &mut Window, &mut App) -> Entity<NoGhost> + 'static {
         let kind = self.drag_kind.clone();
         move |_, _, _, cx| {
             kind.set(toolbars_ui::DragKind::Other);
-            cx.new(|_| jog_ui::NoGhost)
+            cx.new(|_| NoGhost)
         }
     }
 
@@ -811,6 +810,14 @@ impl Studio {
         self.canvas_marquee = None;
         self.refresh_history_panel();
         self.sync_panel_windows(cx);
+    }
+}
+
+/// Nothing follows the pointer: the dock itself moves.
+struct NoGhost;
+impl Render for NoGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
     }
 }
 
