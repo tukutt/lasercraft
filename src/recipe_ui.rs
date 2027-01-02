@@ -1249,6 +1249,7 @@ impl Studio {
                 .cursor_pointer()
                 .child(tr(label))
         };
+        let moving = MovingWindow::new("recipe-form");
         let panel = div()
             .w(px(470.))
             .p(px(18.))
@@ -1270,7 +1271,8 @@ impl Studio {
                         "Add material"
                     } else {
                         "Save as material"
-                    })),
+                    }))
+                    .map(|title| moving.title(18., title)),
             )
             .when(form.rows.is_empty(), |panel| {
                 panel.child(self.recipe_destination(form, cx))
@@ -1322,7 +1324,7 @@ impl Studio {
                     cx.notify();
                 }
             }))
-            .child(panel)
+            .child(moving.window(panel))
     }
 }
 

@@ -1313,7 +1313,9 @@ impl Studio {
                             .when_some(status.error.as_ref(), |panel, error| panel.child(div().text_color(rgb(palette().danger)).child(tr(processing_error_text(error)))))))
                     .child(actions)))
             .when(processing_camera_hint(self.hover_hint).is_some(), |page| page.children(self.hover_hint_tooltip(size)))
-            .when(self.processing_cancel == Some((status.attempt_id, status.connection_epoch)), |page| page.child(
+            .when(self.processing_cancel == Some((status.attempt_id, status.connection_epoch)), |page| {
+                let moving = MovingWindow::new("processing-cancel");
+                page.child(
                 div().absolute().inset_0().occlude().bg(rgba(0x11182766)).flex().items_center().justify_center()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -1340,7 +1342,7 @@ impl Studio {
                         }
                     }))
                     .child(div().w(px(420.)).p(px(24.)).rounded(px(10.)).bg(rgb(palette().panel)).flex().flex_col().gap(px(20.))
-                        .child(div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(tr(if self.processing_close == Some((status.attempt_id,status.connection_epoch)) { "Stop and close Lasercraft" } else { "Cancel processing" })))
+                        .child(moving.title(24., div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(tr(if self.processing_close == Some((status.attempt_id,status.connection_epoch)) { "Stop and close Lasercraft" } else { "Cancel processing" }))))
                         .child(tr(if self.processing_close == Some((status.attempt_id,status.connection_epoch)) { "Stop the task before closing. You can save unsaved changes next." } else { "Confirm to cancel the task" }))
                         .child(div().flex().justify_end().gap(px(12.))
                             .child(div().id("processing-cancel-dismiss").track_focus(&focus[2]).focus_visible(|s| s.bg(rgb(palette().accent_soft))).p(px(10.)).cursor_pointer().child(tr("Back"))
@@ -1348,7 +1350,8 @@ impl Studio {
                             .child(div().id("processing-cancel-confirm").track_focus(&focus[3]).focus_visible(|s| s.border_2().border_color(rgb(palette().accent))).px(px(20.)).py(px(10.)).rounded(px(5.)).bg(rgb(palette().primary)).text_color(rgb(palette().on_accent)).cursor_pointer().child(tr("Confirm"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.confirm_processing_cancel(cx);
-                                })))))))
+                                })))).map(|window| moving.window(window))))
+            })
     }
     /// Whether the Process page's Start can send the reviewed job now, and
     /// what Start's hint says. `phase` is the shown processing state.
@@ -3179,27 +3182,28 @@ impl Studio {
             }))
     }
     pub(super) fn discard_overlay(&self, cx: &mut Context<Self>) -> Div {
+        let moving = MovingWindow::new("discard-changes");
         div().absolute().inset_0().occlude().flex().items_center().justify_center().bg(rgba(0x11182799))
             .child(div().w(px(430.)).p(px(25.)).flex().flex_col().gap(px(18.)).bg(rgb(palette().panel)).rounded(px(10.))
-                .child(tr("Discard unsaved changes?"))
+                .child(moving.title(25., div().child(tr("Discard unsaved changes?"))))
                 .child(tr("The current document has unsaved changes. Continue with the selected file action?"))
                 .child(div().flex().gap(px(12.))
                     .child(div().px(px(14.)).py(px(9.)).border_1().cursor_pointer().id("discard-cancel").child(tr("Keep document")).on_click(cx.listener(|this, _, _, cx| { this.cancel_replacement(); cx.notify(); })))
-                    .child(div().px(px(14.)).py(px(9.)).bg(rgb(palette().primary)).text_color(rgb(palette().on_accent)).cursor_pointer().id("discard-confirm").child(tr("Discard and continue")).on_click(cx.listener(|this, _, _, cx| { this.confirm_discard(cx); cx.notify(); }))))
-            )
+                    .child(div().px(px(14.)).py(px(9.)).bg(rgb(palette().primary)).text_color(rgb(palette().on_accent)).cursor_pointer().id("discard-confirm").child(tr("Discard and continue")).on_click(cx.listener(|this, _, _, cx| { this.confirm_discard(cx); cx.notify(); })))).map(|window| moving.window(window)))
     }
     pub(super) fn process_tip_overlay(&self, cx: &mut Context<Self>) -> Div {
+        let moving = MovingWindow::new("process-tip");
         div().absolute().inset_0().occlude().flex().items_center().justify_center().bg(rgba(0x11182766))
             .child(div().id("process-tip").w(px(560.)).p(px(24.)).flex().flex_col().gap(px(18.))
                 .bg(rgb(palette().panel)).rounded(px(11.))
                 .child(div().flex().items_center().justify_between()
                     .child(div().text_size(px(17.)).child(tr("ⓘ  Tips")))
-                    .child(div().id("process-tip-close").cursor_pointer().text_size(px(20.)).child("×")
+                    .child(div().id("process-tip-close").on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).cursor_pointer().text_size(px(20.)).child("×")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cancel_process_intent();
                             this.process_tip_open = None;
                             cx.notify();
-                        }))))
+                        }))).map(|title| moving.title(24., title)))
                 .when(self.mat_warning_required(), |tip| tip.child(
                     div().debug_selector(|| "process-tip-mat".into()).text_size(px(13.)).p(px(10.)).rounded(px(5.)).bg(rgb(palette().warning_soft))
                         .child(tr(lasercraft::session::LASER_OVER_MAT_TEXT))))
@@ -3219,6 +3223,6 @@ impl Studio {
                             this.cancel_process_intent();
                             this.process_tip_open = None;
                             cx.notify();
-                        })))))
+                        })))).map(|window| moving.window(window)))
     }
 }

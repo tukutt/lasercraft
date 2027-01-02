@@ -639,6 +639,7 @@ impl Studio {
                     ),
             );
         }
+        let moving = MovingWindow::new("generator-panel");
         let panel = div()
             .w(px(420.))
             .p(px(18.))
@@ -649,9 +650,17 @@ impl Studio {
             .gap(px(12.))
             .text_size(px(12.))
             .id("generator-panel")
+            // Its buttons can be reached in a small window too.
+            .max_h_full()
+            .overflow_y_scroll()
             .track_focus(&dialog.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child(tr(dialog.generator.title())))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .child(tr(dialog.generator.title()))
+                    .map(|title| moving.title(18., title)),
+            )
             .child(grid)
             .when_some(
                 lid_mut(&mut dialog.generator.clone()).copied(),
@@ -785,6 +794,6 @@ impl Studio {
                     close(this, cx);
                 }
             }))
-            .child(panel)
+            .child(moving.window(panel))
     }
 }

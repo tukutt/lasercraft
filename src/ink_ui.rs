@@ -289,6 +289,7 @@ impl Studio {
                     .collect(),
             ),
         };
+        let moving = MovingWindow::new("ink-test-window");
         Some(
             div()
                 .absolute()
@@ -318,7 +319,8 @@ impl Studio {
                                     "Home the laser head"
                                 } else {
                                     "Ink test"
-                                })),
+                                }))
+                                .map(|title| moving.title(24., title)),
                         )
                         .child(SharedString::from(text))
                         .children(more.into_iter().enumerate().map(|(index, text)| {
@@ -326,7 +328,8 @@ impl Studio {
                                 .debug_selector(move || format!("ink-test-step-{index}"))
                                 .child(text)
                         }))
-                        .child(div().flex().justify_end().gap(px(12.)).children(buttons)),
+                        .child(div().flex().justify_end().gap(px(12.)).children(buttons))
+                        .map(|window| moving.window(window)),
                 ),
         )
     }
@@ -398,6 +401,7 @@ impl Studio {
     }
 
     pub(super) fn cap_question_overlay(&self, cx: &mut Context<Self>) -> Div {
+        let moving = MovingWindow::new("ink-cap-question");
         div()
             .absolute()
             .inset_0()
@@ -422,7 +426,8 @@ impl Studio {
                         div()
                             .text_size(px(17.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr("Take the cap off the print head")),
+                            .child(tr("Take the cap off the print head"))
+                            .map(|title| moving.title(24., title)),
                     )
                     .child(tr(lasercraft::session::CAP_OFF_TEXT))
                     .child(
@@ -456,7 +461,8 @@ impl Studio {
                                     }),
                                 ),
                             ),
-                    ),
+                    )
+                    .map(|window| moving.window(window)),
             )
     }
 

@@ -241,6 +241,7 @@ impl Studio {
             ..Warp::default()
         };
         let preset = matches!(warp, ShapeWarp::Bend(w) if w.style != WarpStyle::Custom);
+        let moving = MovingWindow::new("warp-panel");
         let mut body = div()
             .id("warp-panel")
             .debug_selector(|| "warp-panel".into())
@@ -259,7 +260,7 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(tr("Warp"));
+            .child(moving.title(8., div().child(tr("Warp"))));
         let perspective = matches!(warp, ShapeWarp::Perspective(_));
         body = body.child(
             row()
@@ -381,7 +382,8 @@ impl Studio {
                             }))
                         }),
                     ),
-            ),
+            )
+            .map(|window| moving.window(window)),
         )
     }
 }

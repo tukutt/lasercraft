@@ -66,6 +66,7 @@ mod material_ui;
 mod measure_ui;
 mod menubar_ui;
 mod mirror_ui;
+mod moving_window_ui;
 mod my_machine_ui;
 mod nesting_ui;
 mod node_corner_ui;
@@ -184,6 +185,7 @@ use marking_ui::{MarkingUi, Modal as MarkingModal, Shape as MarkingShape};
 #[cfg(test)]
 use material_ui::attribution_lines;
 use material_ui::{MaterialUi, OriginRequest, RequestKind, material_label};
+use moving_window_ui::MovingWindow;
 use notice_ui::Notice;
 use ordinary_process_estimate_ui::{
     ViewBinding, matches_current_connection, matches_current_distance,
@@ -3901,28 +3903,6 @@ impl Studio {
             )
             .child(top)
             .child(left)
-            .children(self.slots_panel(cx))
-            .children(self.shape_warp_panel(cx))
-            .when(self.array_dialog.is_some(), |el| {
-                el.child(self.array_panel(cx))
-            })
-            .when(self.crop_dialog.is_some(), |el| {
-                el.child(self.crop_panel(cx))
-            })
-            .when(self.export_dialog.is_some(), |el| {
-                el.child(self.export_panel(cx))
-            })
-            .when(self.print_cut.is_some(), |el| {
-                el.child(self.print_cut_panel(cx))
-            })
-            .when(self.construction_panel.is_some(), |el| {
-                el.child(self.construction_panel(cx))
-            })
-            .when(self.bed_photo.panel_open, |el| {
-                el.child(self.bed_photo_panel(cx))
-            })
-            .children(self.bed_photo_marker(cx))
-            .children(self.message_area(cx))
             // The bed size and head position go above the zoom bar where they
             // don't fit beside it.
             .child(
@@ -4138,6 +4118,25 @@ impl Studio {
                             ),
                     ),
             )
+            // Over the bars, which would hide the buttons of a window moved there.
+            .children(self.slots_panel(cx))
+            .children(self.shape_warp_panel(cx))
+            .when(self.array_dialog.is_some(), |el| {
+                el.child(self.array_panel(cx))
+            })
+            .when(self.crop_dialog.is_some(), |el| {
+                el.child(self.crop_panel(cx))
+            })
+            .when(self.export_dialog.is_some(), |el| {
+                el.child(self.export_panel(cx))
+            })
+            .children(self.print_cut_panel(cx))
+            .children(self.construction_panel(cx))
+            .when(self.bed_photo.panel_open, |el| {
+                el.child(self.bed_photo_panel(cx))
+            })
+            .children(self.bed_photo_marker(cx))
+            .children(self.message_area(cx))
     }
 }
 // The custom frame must forward edge drags to the desktop window manager.

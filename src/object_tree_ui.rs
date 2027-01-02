@@ -966,6 +966,7 @@ impl Studio {
             return div();
         };
         let focus_input = input.clone();
+        let moving = MovingWindow::new("object-rename");
         let panel = div()
             .absolute()
             .left(px(60.))
@@ -979,7 +980,7 @@ impl Studio {
             .shadow_lg()
             .text_size(px(12.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().mb(px(6.)).child(tr("Rename object")))
+            .child(moving.title(10., div().mb(px(6.)).child(tr("Rename object"))))
             .child(
                 div()
                     .h(px(32.))
@@ -1029,7 +1030,7 @@ impl Studio {
                         cx.stop_propagation();
                     }),
                 )
-                .child(panel),
+                .child(moving.window(panel)),
         )
     }
     pub(super) fn object_tree_menu(&self, window: &Window, cx: &mut Context<Self>) -> Div {

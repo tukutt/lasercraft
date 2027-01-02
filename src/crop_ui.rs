@@ -261,6 +261,7 @@ impl Studio {
                 })
                 .child(tr(label))
         };
+        let moving = MovingWindow::new("crop-panel");
         let mut panel = div()
             .id("crop-panel")
             .debug_selector(|| "crop-panel".into())
@@ -279,7 +280,7 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(tr("Crop image"))
+            .child(moving.title(8., div().child(tr("Crop image"))))
             .child(div().text_color(rgb(palette().text_muted)).child(tr(
                 "Keeps the outlined part of the image. Undo brings back the rest.",
             )));
@@ -354,5 +355,6 @@ impl Studio {
                         ),
                     ),
             )
+            .map(|window| moving.window(window))
     }
 }

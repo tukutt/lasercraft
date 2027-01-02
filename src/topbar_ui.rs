@@ -1419,6 +1419,7 @@ impl Studio {
     }
     pub(super) fn rename_overlay(&self, cx: &mut Context<Self>) -> Div {
         let draft = self.rename.as_ref().unwrap();
+        let moving = MovingWindow::new("rename-project");
         div()
             .absolute()
             .top(px(self.topbar_height()))
@@ -1426,6 +1427,8 @@ impl Studio {
             .left_0()
             .right_0()
             .occlude()
+            // The bar above is not covered: the window stays below it.
+            .overflow_hidden()
             .bg(rgba(0x1a1a1e66))
             .flex()
             .items_center()
@@ -1483,7 +1486,8 @@ impl Studio {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.cancel_rename(window, cx)
                                     })),
-                            ),
+                            )
+                            .map(|title| moving.title(24., title)),
                     )
                     .child(
                         div()
@@ -1597,7 +1601,8 @@ impl Studio {
                                             ))
                                     }),
                             ),
-                    ),
+                    )
+                    .map(|window| moving.window(window)),
             )
     }
 }

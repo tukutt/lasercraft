@@ -340,7 +340,9 @@ impl Studio {
             .inset_0()
             .occlude()
             .cursor_crosshair()
-            .id("nesting-pick")
+            // The window's own id, so that it comes back where it was moved.
+            .id("nesting-backdrop")
+            .child(MovingWindow::new("nesting-panel").window(div()))
             .debug_selector(|| "nesting-pick".into())
             .track_focus(&dialog.focus)
             .on_mouse_down(
@@ -538,6 +540,7 @@ impl Studio {
                 },
             )),
         );
+        let moving = MovingWindow::new("nesting-panel");
         let panel = div()
             .w(px(340.))
             .p(px(18.))
@@ -548,9 +551,12 @@ impl Studio {
             .gap(px(12.))
             .text_size(px(12.))
             .id("nesting-panel")
+            // Its buttons can be reached in a small window too.
+            .max_h_full()
+            .overflow_y_scroll()
             .track_focus(&dialog.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child(tr("Smart nesting")))
+            .child(moving.title(18., div().text_size(px(14.)).child(tr("Smart nesting"))))
             .child(
                 div()
                     .text_color(rgb(palette().text_muted))
@@ -609,7 +615,7 @@ impl Studio {
             }))
             .children(self.nesting_area_outline(self.nesting_area(cx).filter(|_| !in_shape)))
             .children(self.sheet_preview_overlay())
-            .child(panel)
+            .child(moving.window(panel))
             .into_any_element()
     }
 }

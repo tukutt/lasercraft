@@ -192,10 +192,11 @@ impl Studio {
         });
     }
 
-    pub(super) fn print_cut_panel(&self, cx: &mut Context<Self>) -> Div {
-        let Some(print_cut) = self.print_cut.as_ref() else {
-            return div();
-        };
+    pub(super) fn print_cut_panel(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let print_cut = self.print_cut.as_ref()?;
         let units = self.display_units;
         let length = |mm: f64| units.format_length((mm * 100.).round() / 100.);
         let place = |p: Point| format!("X {} Y {}", length(p.x), length(p.y));
@@ -274,6 +275,7 @@ impl Studio {
         });
         let scale = print_cut.scale;
         let both = measured.is_some();
+        let moving = MovingWindow::new("print-cut-panel");
         div()
             .debug_selector(|| "print-cut-panel".into())
             .absolute()
@@ -291,7 +293,7 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(tr("Print and cut"))
+            .child(moving.title(8., div().child(tr("Print and cut"))))
             .child(muted(
                 "1. Click two marks of the design, far apart. Small crosses are the registration marks an export prints. Scroll to move the bed from under this panel."
                     .into(),
@@ -363,5 +365,6 @@ impl Studio {
                         }),
                     ),
             )
+            .map(|window| Some(moving.window(window)))
     }
 }

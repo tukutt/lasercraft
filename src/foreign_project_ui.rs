@@ -272,6 +272,7 @@ impl Studio {
             let lines = project.warnings.iter().cloned().map(tr).collect();
             body = body.child(section("Other notes", None, lines));
         }
+        let moving = MovingWindow::new("foreign-project");
         let panel = div()
             .id("foreign-project")
             .debug_selector(|| "foreign-project".into())
@@ -296,7 +297,8 @@ impl Studio {
                 div()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
+                    .child(title)
+                    .map(|title| moving.title(22., title)),
             )
             .child(body)
             .child(
@@ -323,7 +325,7 @@ impl Studio {
                 .items_center()
                 .justify_center()
                 .bg(rgba(0x11182766))
-                .child(panel),
+                .child(moving.window(panel)),
         )
     }
 

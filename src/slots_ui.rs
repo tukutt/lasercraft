@@ -191,6 +191,7 @@ impl Studio {
                 .cursor_pointer()
                 .child(tr_in("slot", label))
         };
+        let moving = MovingWindow::new("slots-panel");
         let mut panel = div()
             .id("slots-panel")
             .debug_selector(|| "slots-panel".into())
@@ -209,7 +210,7 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(tr("Resize slots"));
+            .child(moving.title(8., div().child(tr("Resize slots"))));
         for ((label, name), field) in FIELDS.into_iter().zip(&dialog.fields) {
             panel = panel.child(
                 div()
@@ -293,7 +294,8 @@ impl Studio {
                                 cx.notify();
                             }))
                         })),
-                ),
+                )
+                .map(|window| moving.window(window)),
         )
     }
 }

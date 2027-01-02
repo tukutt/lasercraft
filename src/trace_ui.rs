@@ -137,6 +137,7 @@ impl Studio {
                     .child(tr(label)),
             )
         };
+        let moving = MovingWindow::new("trace-dialog");
         div()
             .absolute()
             .inset_0()
@@ -156,7 +157,7 @@ impl Studio {
                     .bg(rgb(palette().panel))
                     .rounded(px(10.))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(div().text_size(px(17.)).child(tr("Trace image")))
+                    .child(moving.title(22., div().text_size(px(17.)).child(tr("Trace image"))))
                     .child(div().text_size(px(12.)).text_color(rgb(palette().text_muted)).child(
                         tr("Adds a path over the image. The image stays; Undo removes the path."),
                     ))
@@ -236,7 +237,8 @@ impl Studio {
                                         cx.notify();
                                     })),
                             ),
-                    ),
+                    )
+                    .map(|window| moving.window(window)),
             )
     }
 }

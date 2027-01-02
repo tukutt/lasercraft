@@ -409,6 +409,7 @@ impl Studio {
                 .cursor_pointer()
                 .child(tr(label))
         };
+        let moving = MovingWindow::new("material-test-panel");
         let panel = div()
             .w(px(420.))
             .p(px(18.))
@@ -419,9 +420,12 @@ impl Studio {
             .gap(px(12.))
             .text_size(px(12.))
             .id("material-test-panel")
+            // Its buttons can be reached in a small window too.
+            .max_h_full()
+            .overflow_y_scroll()
             .track_focus(&dialog.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child(tr("Material test")))
+            .child(moving.title(18., div().text_size(px(14.)).child(tr("Material test"))))
             .child(kinds)
             .children(options)
             .when_some(dialog.error.clone(), |panel, error| {
@@ -472,6 +476,6 @@ impl Studio {
                     cx.notify();
                 }
             }))
-            .child(panel)
+            .child(moving.window(panel))
     }
 }

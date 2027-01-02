@@ -572,6 +572,7 @@ impl Studio {
                     })),
             );
         }
+        let moving = MovingWindow::new("upload-review");
         div().absolute().inset_0().child(
             div()
                 .id("upload-review-overlay")
@@ -622,7 +623,8 @@ impl Studio {
                                 .items_center()
                                 .border_b_1()
                                 .border_color(rgb(palette().divider))
-                                .child(div().text_size(px(18.)).child(tr("Process details"))),
+                                .child(div().text_size(px(18.)).child(tr("Process details")))
+                                .map(|title| moving.title(0., title)),
                         )
                         .child(
                             div().flex_1().min_h(px(0.)).flex().child(navigation).child(
@@ -687,7 +689,8 @@ impl Studio {
                                             cx.notify();
                                         })),
                                 ),
-                        ),
+                        )
+                        .map(|window| moving.window(window)),
                 ),
         )
     }

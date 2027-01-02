@@ -356,6 +356,7 @@ impl Studio {
             }
             None => String::new(),
         };
+        let moving = MovingWindow::new("shortcuts-panel");
         let content = div()
             .w(px(520.))
             .p(px(18.))
@@ -366,9 +367,12 @@ impl Studio {
             .gap(px(10.))
             .text_size(px(12.))
             .id("shortcuts-panel")
+            // Its buttons can be reached in a small window too.
+            .max_h_full()
+            .overflow_y_scroll()
             .track_focus(&panel.focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_size(px(14.)).child(tr("Keyboard shortcuts")))
+            .child(moving.title(18., div().text_size(px(14.)).child(tr("Keyboard shortcuts"))))
             .child(div().text_color(rgb(palette().text_muted)).child(
                 tr("Click a shortcut and press the new keys. Arrow keys nudge (Shift ×10, Ctrl ×0.1) and Escape cancels; those stay fixed."),
             ))
@@ -422,7 +426,7 @@ impl Studio {
                     cx.notify();
                 }
             }))
-            .child(content)
+            .child(moving.window(content))
     }
 
     fn shortcut_row(

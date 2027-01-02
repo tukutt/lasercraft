@@ -1015,6 +1015,7 @@ impl Studio {
             }
             columns = columns.child(column);
         }
+        let moving = MovingWindow::new("cheat-sheet");
         div()
             .absolute()
             .inset_0()
@@ -1036,8 +1037,9 @@ impl Studio {
                     .bg(rgb(palette().panel))
                     .rounded(px(10.))
                     .text_size(px(12.))
+                    .max_w_full()
+                    .h_full()
                     .max_h(px(640.))
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap(px(12.))
@@ -1051,9 +1053,17 @@ impl Studio {
                                 "{a} all commands · {b} to change keys · Esc closes",
                                 a = self.action_chord(Action::CommandPalette),
                                 b = self.action_chord(Action::EditShortcuts)
-                            ))),
+                            )))
+                            .map(|title| moving.title(20., title)),
                     )
-                    .child(columns),
+                    .child(
+                        div()
+                            .id("cheat-sheet-commands")
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(columns),
+                    )
+                    .map(|window| moving.window(window)),
             )
     }
 }

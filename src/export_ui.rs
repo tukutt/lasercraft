@@ -195,6 +195,7 @@ impl Studio {
             );
         }
         let ready = self.read_export_choice(cx).is_some();
+        let moving = MovingWindow::new("export-panel");
         div()
             .id("export-panel")
             .debug_selector(|| "export-panel".into())
@@ -213,7 +214,7 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(tr("Export"))
+            .child(moving.title(8., div().child(tr("Export"))))
             .child(row("Format").child(formats))
             .child(row("Export").child(scopes))
             .when(choice.format == ExportFormat::Png, |panel| {
@@ -280,5 +281,6 @@ impl Studio {
                         ),
                     ),
             )
+            .map(|window| moving.window(window))
     }
 }

@@ -962,6 +962,7 @@ impl Studio {
             )
             .w(px(PRIMARY_WIDTH))
         });
+        let moving = MovingWindow::new("framing-review");
         div()
             .absolute()
             .inset_0()
@@ -1009,10 +1010,12 @@ impl Studio {
                             .flex()
                             .items_center()
                             .text_size(px(16.))
-                            .child(tr(view.title)),
+                            .child(tr(view.title))
+                            .map(|title| moving.title(0., title)),
                     )
                     .child(body)
-                    .child(footer),
+                    .child(footer)
+                    .map(|window| moving.window(window)),
             )
     }
 
