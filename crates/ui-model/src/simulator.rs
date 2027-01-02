@@ -9,6 +9,16 @@ pub const SPEEDS: [f64; 4] = [0.5, 1.0, 2.0, 4.0];
 /// At normal speed a whole path takes this long to trace, whatever its length.
 const NORMAL_SECONDS: f64 = 8.0;
 
+/// What a line of the path belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineOf {
+    Outline,
+    /// An engraved picture, by its object.
+    TracedPicture(u64),
+    /// A picture shown instead of its lines, by its place among those.
+    ShownPicture(usize),
+}
+
 /// One straight piece of the path. `travel` marks a move between contours
 /// with the laser off.
 #[derive(Clone, Debug, PartialEq)]
@@ -16,8 +26,23 @@ pub struct Segment {
     pub from: Point,
     pub to: Point,
     pub travel: bool,
+    /// Whose line this is, or whose lines this moves between.
+    pub of: LineOf,
     /// Path distance at the end of this segment, from the start of the path.
     pub end_mm: f64,
+}
+
+impl Segment {
+    /// A line to draw with the laser on.
+    pub fn is_line(&self) -> bool {
+        !self.travel && !matches!(self.of, LineOf::ShownPicture(_))
+    }
+
+    /// A move to draw. Those between the lines of one picture are as many as
+    /// the lines, and would hide them.
+    pub fn is_move(&self) -> bool {
+        self.travel && self.of == LineOf::Outline
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -35,10 +60,19 @@ pub struct Playback {
 impl Playback {
     /// Trace contours in the order given (the compiled processing order).
     pub fn new<'a>(contours: impl IntoIterator<Item = &'a Vec<Point>>) -> Self {
+        Self::with_pictures(
+            contours
+                .into_iter()
+                .map(|contour| (contour, LineOf::Outline)),
+        )
+    }
+
+    /// The same, where some contours are the lines of pictures.
+    pub fn with_pictures<'a>(contours: impl IntoIterator<Item = (&'a Vec<Point>, LineOf)>) -> Self {
         let mut segments = Vec::new();
         let (mut total, mut travel) = (0.0, 0.0);
-        let mut last: Option<Point> = None;
-        let mut push = |from: Point, to: Point, is_travel: bool| {
+        let mut last: Option<(Point, LineOf)> = None;
+        let mut push = |from: Point, to: Point, is_travel: bool, of: LineOf| {
             let length = (to.x - from.x).hypot(to.y - from.y);
             if !length.is_finite() || length <= 0.0 {
                 return;
@@ -51,20 +85,22 @@ impl Playback {
                 from,
                 to,
                 travel: is_travel,
+                of,
                 end_mm: total,
             });
         };
-        for contour in contours {
+        for (contour, of) in contours {
             let Some(first) = contour.first().copied() else {
                 continue;
             };
-            if let Some(previous) = last {
-                push(previous, first, true);
+            if let Some((previous, from)) = last {
+                let between = if from == of { of } else { LineOf::Outline };
+                push(previous, first, true, between);
             }
             for pair in contour.windows(2) {
-                push(pair[0], pair[1], false);
+                push(pair[0], pair[1], false, of);
             }
-            last = contour.last().copied();
+            last = contour.last().map(|&end| (end, of));
         }
         Self {
             segments: segments.into(),
@@ -137,6 +173,30 @@ impl Playback {
             start = segment.end_mm;
         }
         Some((done / work).clamp(0.0, 1.0))
+    }
+
+    /// How much of each of `count` pictures shown instead of their lines is
+    /// done, from 0 to 1.
+    pub fn picture_shares(&self, count: usize) -> Vec<f64> {
+        let mut spans = vec![None; count];
+        let mut start = 0.0;
+        for segment in self.segments.iter() {
+            if let LineOf::ShownPicture(picture) = segment.of
+                && let Some(span) = spans.get_mut(picture)
+            {
+                let (_, end) = span.get_or_insert((start, start));
+                *end = segment.end_mm;
+            }
+            start = segment.end_mm;
+        }
+        (spans.into_iter())
+            .map(|span| match span {
+                Some((start, end)) if end > start => {
+                    ((self.distance_mm - start) / (end - start)).clamp(0.0, 1.0)
+                }
+                _ => 1.0,
+            })
+            .collect()
     }
 
     /// Move to where `share` of the work is done. Nothing moves when that is
@@ -317,6 +377,26 @@ mod tests {
         playback.seek_work(f64::NAN);
         assert_eq!(playback.distance_mm, 30.0);
         assert_eq!(Playback::new(&Vec::new()).work_share(), None);
+    }
+
+    #[test]
+    fn a_picture_shows_as_its_lines_are_done() {
+        let points = |x: [f64; 2]| x.map(|x| Point { x, y: 0.0 }).to_vec();
+        let (line, row) = (points([0.0, 10.0]), points([10.0, 20.0]));
+        for share in 0..=4 {
+            let share = f64::from(share) / 4.0;
+            let mut playback = Playback::with_pictures([
+                (&line, LineOf::Outline),
+                (&row, LineOf::ShownPicture(0)),
+            ]);
+            playback.seek_work(share);
+            // Half of the work is the line; the picture is the other half.
+            assert_eq!(playback.picture_shares(1), [(share * 2.0 - 1.0).max(0.0)]);
+        }
+        // A print has no lines: it is there from the start.
+        let mut playback = Playback::with_pictures([(&line, LineOf::Outline)]);
+        playback.seek(0.0);
+        assert_eq!(playback.picture_shares(1), [1.0]);
     }
 
     #[test]

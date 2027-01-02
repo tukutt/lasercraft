@@ -112,9 +112,16 @@ pub struct CutPreview {
 pub fn cut_preview(
     document: &ProcessingDocumentPreview,
 ) -> Result<Vec<CutPreview>, PlanarJobError> {
-    let outlines: Vec<Outline> = document.items.iter().flat_map(item_outlines).collect();
-    let engraved: Vec<_> = document
-        .fill_items
+    cut_lines(&document.items, &document.fill_items)
+}
+
+/// The same for the vector objects of a job that engraves pictures too.
+pub fn cut_lines(
+    items: &[ProcessingItem],
+    fills: &[crate::vector_fill::FillItem],
+) -> Result<Vec<CutPreview>, PlanarJobError> {
+    let outlines: Vec<Outline> = items.iter().flat_map(item_outlines).collect();
+    let engraved: Vec<_> = fills
         .iter()
         .filter_map(|fill| {
             let powered = |m: &&crate::vector_fill::FillMove| {
@@ -128,8 +135,8 @@ pub fn cut_preview(
         .into_iter()
         .zip(&outlines)
         .peekable();
-    let mut previews = Vec::with_capacity(document.items.len());
-    for item in &document.items {
+    let mut previews = Vec::with_capacity(items.len());
+    for item in items {
         let mut preview = CutPreview {
             object_id: item.source.id(),
             cut: Vec::new(),

@@ -732,6 +732,76 @@ fn every_mode_keeps_its_tone_when_its_lines_are_turned() {
 }
 
 #[test]
+fn what_is_shown_has_every_pass_of_turned_lines() {
+    let settings = EngraveSettings {
+        mode: raster::BitmapMode::Floyd,
+        power_percent: 100.0,
+        density_lines_cm: 50,
+        passes: 3,
+        scan_angle_degrees: 20.0,
+        pass_turn_degrees: 60.0,
+        ..Default::default()
+    };
+    let shown = |d: &Document| {
+        let Shape::Bitmap {
+            asset,
+            transform,
+            engrave,
+            ..
+        } = &d.shapes[0]
+        else {
+            unreachable!()
+        };
+        lasercraft::raster_preprocess::preprocess_shown(asset, *transform, *engrave).unwrap()
+    };
+    let grey = [170_u8; 24 * 16];
+    let d = picture(24, &grey, 0.5, settings);
+    let all = shown(&d);
+    // Each pass alone is a part of it.
+    let passes: Vec<_> = [20.0, 80.0, 140.0]
+        .map(|scan_angle_degrees| {
+            shown(&picture(
+                24,
+                &grey,
+                0.5,
+                EngraveSettings {
+                    passes: 1,
+                    scan_angle_degrees,
+                    ..settings
+                },
+            ))
+        })
+        .into();
+    for (index, &v) in all.pixels().iter().enumerate() {
+        assert_eq!(v, passes.iter().map(|p| p.pixels()[index]).min().unwrap());
+    }
+    let ink = |p: &lasercraft::raster_preprocess::ProcessedGrayscale| {
+        p.pixels().iter().filter(|&&v| v == 0).count()
+    };
+    assert!(ink(&all) > ink(&passes[0]) * 3 / 2);
+    // Passes that don't turn burn the same dots again.
+    let again = EngraveSettings {
+        pass_turn_degrees: 0.0,
+        ..settings
+    };
+    assert_eq!(
+        shown(&picture(24, &grey, 0.5, again)).pixels(),
+        passes[0].pixels()
+    );
+
+    // A large picture with many passes is shown with fewer lines.
+    let many = EngraveSettings {
+        density_lines_cm: 300,
+        passes: 10,
+        pass_turn_degrees: 17.0,
+        ..settings
+    };
+    let large = shown(&picture(24, &grey, 8.0, many));
+    assert!(large.pixels().len() * 10 <= 6_200_000);
+    assert!(large.pixels().len() * 10 > 5_500_000);
+}
+
+#[test]
 fn each_pass_can_turn_the_lines_further() {
     let settings = EngraveSettings {
         mode: raster::BitmapMode::Threshold,

@@ -5,7 +5,7 @@
 use crate::engraving_geometry::{contains_point, point_bounds};
 use crate::job::{JobStep, PlanarJobError, checked_cuts, job_steps};
 use crate::model::{Document, Point, ProcessingDocumentOrdering, ProcessingMode};
-use crate::prepared_processing::PreparedItem;
+use crate::prepared_processing::{PreparedItem, PreparedRasterItem};
 use crate::processing::ProcessingError;
 use crate::raster_scan::{RasterScanPhase, RasterScanRecord};
 use crate::score::PlanarTranslation;
@@ -237,7 +237,7 @@ impl FinishedPiece {
                 at += distance(edge[0], edge[1]);
             }
         }
-        let surface = Surface::new(&work.marks, work.total, cancel);
+        let surface = Surface::new(&work.marks, work.total, MAX_PIXELS, cancel);
         go_on()?;
         Ok(Self {
             sheet: sheet.to_vec(),
@@ -456,50 +456,52 @@ fn laser_work(document: &Document, work: &mut Work) -> Result<(), FinishedPieceE
                     work.total += distance(from, to);
                 }
             }
-            PreparedItem::Raster(raster) => {
-                let (mut at, mut power, before) = (None, 0_u16, work.total);
-                // Each pass shows where its lines are its own.
-                let scans = std::iter::once(&raster.scan).chain(&raster.turned);
-                for record in scans.flat_map(|scan| scan.records()) {
-                    let RasterScanRecord::Move {
-                        destination_mm: to,
-                        power_s,
-                        phase,
-                        ..
-                    } = record
-                    else {
-                        continue;
-                    };
-                    power = power_s.unwrap_or(power);
-                    if let Some(from) = at
-                        && *phase == RasterScanPhase::GrayRun
-                    {
-                        if power > 0 {
-                            let share = f64::from(power) / (raster.settings.power_percent * 10.0);
-                            work.marks.push(Mark {
-                                from,
-                                to: *to,
-                                width: raster.scan.pitch_mm(),
-                                ink: (share * 215.0).clamp(1.0, 215.0) as u8,
-                                kind: MarkKind::Image,
-                                starts: work.total,
-                            });
-                        }
-                        work.total += distance(from, *to);
-                    }
-                    at = Some(*to);
-                }
-                // Otherwise the marks show on the first pass.
-                let more = if raster.turned.is_empty() {
-                    f64::from(raster.settings.passes.max(1) - 1)
-                } else {
-                    0.0
-                };
-                work.total += (work.total - before) * more;
-            }
+            PreparedItem::Raster(raster) => raster_work(raster, work),
         }
     }
     Ok(())
+}
+
+fn raster_work(raster: &PreparedRasterItem, work: &mut Work) {
+    let (mut at, mut power, before) = (None, 0_u16, work.total);
+    // Each pass shows where its lines are its own.
+    let scans = std::iter::once(&raster.scan).chain(&raster.turned);
+    for record in scans.flat_map(|scan| scan.records()) {
+        let RasterScanRecord::Move {
+            destination_mm: to,
+            power_s,
+            phase,
+            ..
+        } = record
+        else {
+            continue;
+        };
+        power = power_s.unwrap_or(power);
+        if let Some(from) = at
+            && *phase == RasterScanPhase::GrayRun
+        {
+            if power > 0 {
+                let share = f64::from(power) / (raster.settings.power_percent * 10.0);
+                work.marks.push(Mark {
+                    from,
+                    to: *to,
+                    width: raster.scan.pitch_mm(),
+                    ink: (share * 215.0).clamp(1.0, 215.0) as u8,
+                    kind: MarkKind::Image,
+                    starts: work.total,
+                });
+            }
+            work.total += distance(from, *to);
+        }
+        at = Some(*to);
+    }
+    // Otherwise the marks show on the first pass.
+    let more = if raster.turned.is_empty() {
+        f64::from(raster.settings.passes.max(1) - 1)
+    } else {
+        0.0
+    };
+    work.total += (work.total - before) * more;
 }
 
 type Ring = Vec<[f64; 2]>;
@@ -827,7 +829,15 @@ impl Cuts {
 }
 
 impl Surface {
-    fn new(marks: &[Mark], total: f64, cancel: &AtomicBool) -> Self {
+    /// What every pass of one engraved picture leaves, at most `max_pixels`
+    /// wide and high.
+    pub fn of_picture(raster: &PreparedRasterItem, max_pixels: f64) -> Self {
+        let mut work = Work::default();
+        raster_work(raster, &mut work);
+        Self::new(&work.marks, work.total, max_pixels, &AtomicBool::new(false))
+    }
+
+    fn new(marks: &[Mark], total: f64, max_pixels: f64, cancel: &AtomicBool) -> Self {
         let ends: Vec<Point> = marks.iter().flat_map(|m| [m.from, m.to]).collect();
         if ends.is_empty() {
             return Self::default();
@@ -836,7 +846,7 @@ impl Surface {
         let [left, top, right, bottom] = point_bounds(&ends);
         let origin = [left - widest, top - widest];
         let (wide, high) = (right + widest - origin[0], bottom + widest - origin[1]);
-        let pixels_per_mm = PIXELS_PER_MM.min(MAX_PIXELS / wide.max(high));
+        let pixels_per_mm = PIXELS_PER_MM.min(max_pixels / wide.max(high));
         let width = (wide * pixels_per_mm).ceil() as usize + 1;
         let height = (high * pixels_per_mm).ceil() as usize + 1;
         let mut surface = Self {

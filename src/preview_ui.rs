@@ -175,12 +175,24 @@ impl Studio {
                     })),
             );
         let drawing = playback.clone();
-        let prints: Vec<_> = (self.preview_geometry.iter())
-            .flat_map(|geometry| &geometry.outlines)
-            .filter_map(|outline| Some((outline.image.clone()?, outline.bounds)))
+        let pictures: Vec<_> = (self.preview_geometry.iter())
+            .flat_map(|geometry| geometry.shown_pictures())
+            .map(|(image, bounds)| (image.clone(), bounds))
             .collect();
-        let laser_missing =
-            (self.preview_geometry.as_ref()).is_some_and(|geometry| geometry.error.is_some());
+        let pictures_note = (self.preview_geometry.as_ref())
+            .and_then(|geometry| geometry.pictures_traced())
+            .filter(|_| !self.piece_view.shown)
+            .map(|traced| {
+                div()
+                    .debug_selector(|| "preview-pictures-note".into())
+                    .text_size(px(12.))
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr(if traced {
+                        "Images are traced with their real lines."
+                    } else {
+                        "Images have too many lines to trace here: a picture of the lines is shown, as all the passes leave it."
+                    }))
+            });
         let print_note = self.prints_something().then(|| {
             let note = div()
                 .debug_selector(|| "preview-print-note".into())
@@ -190,13 +202,6 @@ impl Studio {
                 return note.child(tr("What is printed is not shown in 3D."));
             }
             note.child(tr("Printed colours are approximate: the material changes them. White is not printed, and black is a dark mix of the three inks."))
-                .when(laser_missing, |note| {
-                    note.child(
-                        div()
-                            .debug_selector(|| "preview-laser-missing".into())
-                            .child(tr("A layer the laser engraves with a picture is not shown here. Choose 3D to see it.")),
-                    )
-                })
         });
         let picture = canvas(
             |_, _, _| {},
@@ -233,7 +238,9 @@ impl Studio {
                     rgb(palette().bed_border),
                     BorderStyle::default(),
                 ));
-                for (image, (x, y, w, h)) in &prints {
+                // A picture comes out of the bed as its lines are done.
+                let shares = playback.picture_shares(pictures.len());
+                for ((image, (x, y, w, h)), share) in pictures.iter().zip(shares) {
                     let place = Bounds::new(
                         at(lasercraft::model::Point { x: *x, y: *y }),
                         size(px(*w as f32 * scale), px(*h as f32 * scale)),
@@ -246,6 +253,13 @@ impl Studio {
                         0,
                         false,
                     );
+                    if share < 1.0 {
+                        let veil = Rgba {
+                            a: (1.0 - share as f32) * 0.8,
+                            ..rgb(palette().bed)
+                        };
+                        window.paint_quad(fill(place, veil));
+                    }
                 }
                 let (done, head) = playback.progress();
                 let mut stroke = |color: u32,
@@ -270,7 +284,7 @@ impl Studio {
                     1.0,
                     &mut segments[done..]
                         .iter()
-                        .filter(|s| !s.travel)
+                        .filter(|s| s.is_line())
                         .map(|s| (s.from, s.to)),
                 );
                 stroke(
@@ -278,12 +292,12 @@ impl Studio {
                     1.5,
                     &mut segments[..done]
                         .iter()
-                        .filter(|s| !s.travel)
+                        .filter(|s| s.is_line())
                         .map(|s| (s.from, s.to))
                         .chain(
                             segments
                                 .get(done)
-                                .filter(|s| !s.travel)
+                                .filter(|s| s.is_line())
                                 .zip(head)
                                 .map(|(s, head)| (s.from, head)),
                         ),
@@ -294,12 +308,12 @@ impl Studio {
                         1.0,
                         &mut segments[..done]
                             .iter()
-                            .filter(|s| s.travel)
+                            .filter(|s| s.is_move())
                             .map(|s| (s.from, s.to))
                             .chain(
                                 segments
                                     .get(done)
-                                    .filter(|s| s.travel)
+                                    .filter(|s| s.is_move())
                                     .zip(head)
                                     .map(|(s, head)| (s.from, head)),
                             ),
@@ -362,6 +376,7 @@ impl Studio {
                     .map(|note| note.mx(px(20.)).my(px(8.))),
             )
             .children(print_note.map(|note| note.mx(px(20.)).my(px(8.))))
+            .children(pictures_note.map(|note| note.mx(px(20.)).my(px(8.))))
             .when(self.piece_view.shown, |page| {
                 page.child(self.piece_page(cx))
             })

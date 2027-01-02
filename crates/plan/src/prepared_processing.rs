@@ -86,6 +86,52 @@ impl PreparedRasterItem {
     pub fn expanded_record_count(&self) -> usize {
         self.passes().map(|scan| scan.records().len()).sum()
     }
+    /// The lines burned with the laser on, in their order: once for all the
+    /// passes, or pass by pass when they turn. With `whole_rows`, one from the
+    /// first burned point of each row to its last. `None` above `limit` lines.
+    pub fn burned_lines(
+        &self,
+        whole_rows: bool,
+        limit: usize,
+    ) -> Option<Vec<Vec<crate::model::Point>>> {
+        let mut lines: Vec<Vec<crate::model::Point>> = Vec::new();
+        for scan in std::iter::once(&self.scan).chain(&self.turned) {
+            let (mut at, mut power) = (None, 0);
+            // The row of the last line, and whether the laser is still on.
+            let mut last = None;
+            for record in scan.records() {
+                let RasterScanRecord::Move {
+                    destination_mm: to,
+                    power_s,
+                    phase,
+                    row_index,
+                    ..
+                } = record
+                else {
+                    continue;
+                };
+                power = power_s.unwrap_or(power);
+                let burns = *phase == RasterScanPhase::GrayRun && power > 0;
+                if burns && let Some(from) = at {
+                    let goes_on = last.is_some_and(|(row, on): (u32, bool)| {
+                        row == *row_index && (on || whole_rows)
+                    });
+                    if goes_on && let Some(line) = lines.last_mut() {
+                        line[1] = *to;
+                    } else if lines.len() == limit {
+                        return None;
+                    } else {
+                        lines.push(vec![from, *to]);
+                    }
+                    last = Some((*row_index, true));
+                } else if let Some((_, on)) = &mut last {
+                    *on = false;
+                }
+                at = Some(*to);
+            }
+        }
+        Some(lines)
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreparedRasterMetadata {
