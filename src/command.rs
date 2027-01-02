@@ -950,6 +950,9 @@ commands! {
     /// only decides where neither cuts nor stops do; in a manual one it changes nothing of the
     /// job. One undoable edit.
     MoveLayer(MoveLayerArgs) = SET.guarded(),
+    /// Choose the air assist of the images, which are on no layer; set_layer does it for a layer's
+    /// operations. One undoable edit.
+    SetImageAir(SetImageAirArgs) = SET.guarded(),
     /// The order the job does the work in: one line for each operation of each layer, with its
     /// tool, whether it lies on the electrostatic mat, its step, why the automatic order has it
     /// there (reason) and, for a cut that runs before other work, the first such line
@@ -2999,6 +3002,12 @@ pub struct MoveLayerArgs {
 pub enum RunOrderChoice {
     Automatic,
     Manual,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetImageAirArgs {
+    /// "as_in_job" or {"level":0-4}, for the first pump model. The second has a fixed flow here.
+    pub air: crate::air::AirChoice,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

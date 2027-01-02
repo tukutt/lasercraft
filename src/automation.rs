@@ -1834,6 +1834,10 @@ fn run_labelled_command(
             }
             Ok(reply)
         }
+        Command::SetImageAir(args) => {
+            let changed = controller.set_image_air(args.air)?;
+            Ok(json!({"changed":changed,"document":controller.document()}))
+        }
         Command::SetRunOrder(args) => {
             let automatic = args.mode == crate::command::RunOrderChoice::Automatic;
             let changed = controller.set_run_order(automatic)?;

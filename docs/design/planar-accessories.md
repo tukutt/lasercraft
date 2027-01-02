@@ -48,10 +48,34 @@ M15 command occurs before M4010/M204.
 later V2 slot, after `M204 V0`: `M15 S3900` for Cut and `M15 S500` for Score, Fill
 and images. These are Studio 1.9.11's values for its default V2 settings (cut flow
 100% × 3900, score flow 500), read from the M1 Ultra extension 1.9.36. Studio
-keeps the cut flow in client-local storage and lets the user lower it; Lasercraft
-has no setting for that yet. The original level line is independent of the V2
+keeps the cut flow in client-local storage and lets the user lower it; a layer's
+own flow in percent does that here, see below. The original level line is independent of the V2
 slot and is still written when head air is on.
 The shared serializer alone owns command composition.
+
+### Air of each operation
+
+Every operation of a laser layer can have its own air (`Layer::air`,
+`LayerOperation::air`), and the images of a sheet share one (`image_air`). Left
+out, it is as in the job, and a job in which nothing chose its air is unchanged.
+The two pump models count in units that are kept apart and never converted:
+
+- `{"level": 0-4}`, first model: the `M15 S<level>` line of that element's head.
+  The level stays on until the next one, so when one element has a level and the
+  job has the air off, every other element says `M15 S0`.
+- `{"flow_percent": 1-100}`, second model, cuts only: 39 for each percent in the
+  V2 slot, 100% by default (`M15 S3900`). No other value than 500 is known for
+  Score, Fill and images, so those stay fixed. These numbers were read, not
+  measured on a machine.
+
+Preparing for a connected machine is refused (`air_for_other_pump`) when a laser
+cut that goes out has the unit of the other pump; a level on other work has no
+effect on the second model. With no pump detected, levels are offered. A cut at
+level 0 has a warning in the Layer tab and the run order, where each laser line
+says its air. Objects with their own settings take their layer's air.
+
+`set_layer {layer, number?, air}` and `set_image_air {air}` take a value or
+`"as_in_job"`; `run_order` gives `air` and `air_off` for each line.
 
 ## Material policy and current state
 

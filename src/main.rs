@@ -1,6 +1,7 @@
 //! Native GPUI Studio shell attached to the offline document session.
 mod accessories_ui;
 mod actions_ui;
+mod air_ui;
 mod arc_ui;
 mod array_ui;
 mod automatic_distance_ui;

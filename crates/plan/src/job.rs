@@ -6,6 +6,7 @@ use crate::model::{Document, ProcessingMode};
 use crate::processing::{ProcessingError, ProcessingItem};
 use crate::score::{PlanarTranslation, TranslationProvenance, plain_decimal, push_plain_decimal};
 use crate::shared_edges::{Outline, cut_paths, item_outlines};
+use lasercraft_model::air::AirAssist;
 use lasercraft_model::layer_operations::source_id;
 use serde::{Deserialize, Serialize};
 
@@ -51,8 +52,9 @@ pub struct PlanarAccessories {
     pub purifier_later: u8,
     pub head_air_assist: HeadAirAssist,
     /// The laser reports Studio's V2 air pump. Like Studio, every head then
-    /// also sets the pump flow: `M15 S3900` for Cut (Studio's default 100%
-    /// cut flow), `M15 S500` for everything else.
+    /// also sets the pump flow: 39 for each percent of the cut flow, so
+    /// `M15 S3900` for a Cut with no choice of its own (Studio's default), and
+    /// `M15 S500` for everything else.
     #[serde(default)]
     pub air_pump_v2: bool,
     /// The laser's passive-head calibration for hot foil pen jobs, read
@@ -362,7 +364,7 @@ fn element_head(
     power: f64,
     offset: PlanarTranslation,
     vector: [u16; 6],
-    accessories: PlanarAccessories,
+    (accessories, cut_flow): (PlanarAccessories, u8),
     cut: bool,
 ) -> String {
     // Preserve the characterized JS operation order and positive half-up rule.
@@ -374,9 +376,9 @@ fn element_head(
         }
     };
     let v2 = match (accessories.air_pump_v2, cut) {
-        (false, _) => "",
-        (true, true) => "M15 S3900",
-        (true, false) => "M15 S500",
+        (false, _) => String::new(),
+        (true, true) => format!("M15 S{}", 39 * u16::from(cut_flow)),
+        (true, false) => "M15 S500".into(),
     };
     format!(
         "# M1 LITE LASER VECTOR START\n# gc={{}}\nG198 P84 \"M9033 V{}\"\nG198 P85 \"M9401 D2 V{}\"\nM9064 B{}\nG198 P70 \"M9064 B{}\"\nG198 P78 \"M9064 B{}\"\nM9039 C{}\nG198 P69 \"M9039 C{}\"\nG198 P76 \"M9039 V{}\"\nG198 P76 \"M9043 H{} I{} J{} K{} L{} M{}\"\n\n{}\nM4010 S1\nM204 V0\n\n{}\n# blockConfig={{\"powerFactor\":{},\"offset\":{{\"x\":{},\"y\":{}}},\"useOffset\":true}}\n",
@@ -614,7 +616,7 @@ fn prepare_one_tool(
     document
         .check_job_laser_speeds(&expanded)
         .map_err(|error| PlanarJobError::SlowLaser(error.to_string()))?;
-    prepare_expanded_job(&expanded, context, ordinary, automatic)
+    prepare_expanded_job(document, &expanded, context, ordinary, automatic)
         .map_err(PlanarJobError::for_object)
 }
 
@@ -705,6 +707,7 @@ pub(crate) fn checked_cuts(
 }
 
 fn prepare_expanded_job(
+    source: &Document,
     document: &Document,
     context: PlanarJobContext,
     ordinary: bool,
@@ -833,12 +836,37 @@ fn prepare_expanded_job(
             *out = (*out).max(value);
         }
     }
+    // The level stays on until the next one: beside an item with a level of
+    // its own, a job with the air off says so in every head.
+    let chosen = |id: u64| source.prepared_air(document, id);
+    let any_level = !accessories.air_pump_v2
+        && (processing.items.iter())
+            .any(|item| matches!(chosen(item.id()), Some(AirAssist::Level(_))));
+    let air = |id: u64| {
+        let mut accessories = accessories;
+        let mut cut_flow = 100;
+        match chosen(id) {
+            Some(AirAssist::Level(level)) if !accessories.air_pump_v2 => {
+                accessories.head_air_assist = HeadAirAssist::Levels(HeadAirAssistLevels {
+                    cut: level,
+                    score: level,
+                });
+            }
+            Some(AirAssist::FlowPercent(percent)) => cut_flow = percent,
+            _ if any_level && accessories.head_air_assist == HeadAirAssist::Off => {
+                accessories.head_air_assist =
+                    HeadAirAssist::Levels(HeadAirAssistLevels { cut: 0, score: 0 });
+            }
+            _ => {}
+        }
+        (accessories, cut_flow)
+    };
     let vector_head = |item: &ProcessingItem| {
         element_head(
             item.normalized_power_s,
             offset,
             vector,
-            accessories,
+            air(item.source.id()),
             item.mode == ProcessingMode::Cut,
         )
     };
@@ -909,6 +937,7 @@ fn prepare_expanded_job(
                 continue;
             }
         };
+        let id = item.id();
         match item {
             crate::prepared_processing::PreparedItem::Vector(item) => {
                 let paths = next_paths()?;
@@ -929,7 +958,7 @@ fn prepare_expanded_job(
                     item.settings.power_percent * 10.,
                     offset,
                     vector,
-                    accessories,
+                    air(id),
                     false,
                 );
                 // Studio writes Offset Fill as a vector element, Standard Fill as a bitmap.
@@ -974,7 +1003,7 @@ fn prepare_expanded_job(
                         item.settings.power_percent * 10.0,
                         offset,
                         vector,
-                        accessories,
+                        air(id),
                         false,
                     )
                     .replace("LASER VECTOR START", "BITMAP START");

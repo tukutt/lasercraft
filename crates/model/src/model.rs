@@ -1775,6 +1775,9 @@ pub struct Document {
     /// there was a choice, which keep the order they had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_order: Option<crate::run_order::RunOrder>,
+    /// The air assist chosen for the images, which are on no layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_air: Option<crate::air::AirAssist>,
     /// The cut list: the layers in their order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<crate::layers::Layer>,
@@ -1844,6 +1847,7 @@ impl Default for Document {
             layers: Vec::new(),
             several_operations: false,
             run_order: None,
+            image_air: None,
             bed_photo: None,
             construction: Default::default(),
         }
@@ -1885,6 +1889,7 @@ impl Document {
         self.validate_arrays()?;
         self.validate_layers()?;
         self.validate_run_order()?;
+        self.validate_air()?;
         if let Some(photo) = &self.bed_photo {
             photo.validate()?;
         }
@@ -2777,6 +2782,7 @@ mod tests {
             layers: Vec::new(),
             several_operations: false,
             run_order: None,
+            image_air: None,
             bed_photo: None,
             construction: Default::default(),
         }

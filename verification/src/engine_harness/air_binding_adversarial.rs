@@ -312,6 +312,58 @@ fn a_v2_air_pump_gets_studio_flow_beside_the_original_level() {
     finish(harness, &owner);
 }
 
+/// A cut with its own air, on each pump model: the job asks for it in the
+/// pump's unit, and a value of the other pump is refused, never converted.
+#[test]
+fn a_layers_own_air_reaches_the_pump_it_is_for() {
+    let (harness, handle, output, owner) = fixture("cut");
+    let choose = |air: serde_json::Value| {
+        let reply = handle.action("set_layer", json!({"layer":1,"air":air}), false);
+        assert!(reply.ok, "{reply:?}");
+    };
+    let refusal = || {
+        let meta = handle.metadata();
+        let status = handle.ordinary_process_context_status();
+        let selection = status.selection_revision;
+        let distance = status.preparation_distance.revision;
+        handle
+            .prepare_ordinary_process(&meta.document_id, meta.revision, selection, distance)
+            .unwrap_err()
+    };
+    harness
+        .operator(json!({"action":"air_assist","state":"on","cut":4,"score":1}))
+        .unwrap();
+    refresh(&handle);
+    prepare(&handle);
+    choose(json!({"flow_percent":50}));
+    assert_eq!(refusal().code, "air_for_other_pump");
+    choose(json!({"level":2}));
+    let prepared = prepare(&handle);
+    let preview = upload_preview(&handle, &output, &prepared);
+    assert!(!preview.air_assist_blocks.is_empty());
+    assert!(
+        (preview.air_assist_blocks.iter())
+            .all(|b| b.requested_legacy_level == Some(2) && b.requested_v2_flow.is_none())
+    );
+    finish(harness, &owner);
+
+    let (harness, handle, output, owner) = fixture("cut");
+    let choose = |air: serde_json::Value| {
+        let reply = handle.action("set_layer", json!({"layer":1,"air":air}), false);
+        assert!(reply.ok, "{reply:?}");
+    };
+    harness
+        .operator(json!({"action":"air_pump_v2","firmware":"V1.0.4"}))
+        .unwrap();
+    refresh(&handle);
+    choose(json!({"flow_percent":50}));
+    let prepared = prepare(&handle);
+    let preview = upload_preview(&handle, &output, &prepared);
+    assert!(!preview.air_assist_blocks.is_empty());
+    assert!((preview.air_assist_blocks.iter()).all(|b| b.requested_v2_flow == Some(1950)));
+    finish(harness, &owner);
+}
+
 #[test]
 fn observed_off_and_explicit_zero_stay_distinct_through_public_prepare_and_upload() {
     let (harness, handle, output, owner) = fixture("cut");

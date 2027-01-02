@@ -11742,6 +11742,63 @@ fn layers_are_renamed_in_the_list_and_the_layer_tab(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("preview-layers-2").is_some());
 }
 
+/// The air of each operation in the Layer tab, with no machine: levels can be
+/// chosen, a cut without air is warned about, and only laser layers have it.
+#[gpui::test]
+fn the_layer_tab_sets_the_air_of_each_operation(cx: &mut TestAppContext) {
+    use lasercraft::air::AirAssist::{FlowPercent, Level};
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let act = |action: &str, arguments: serde_json::Value| {
+        let reply = handle.action(action, arguments, false);
+        assert!(reply.ok, "{action}: {reply:?}");
+    };
+    act(
+        "add_rectangle",
+        json!({"x":20.,"y":30.,"width":40.,"height":20.}),
+    );
+    act("add_layer_operation", json!({"layer":1,"operation":"cut"}));
+    settle(cx, &view, "drawn", |studio| {
+        studio
+            .document
+            .layers
+            .first()
+            .is_some_and(|entry| entry.more.len() == 1)
+    });
+    click(cx, "layer-row-1");
+    settle(cx, &view, "layer 1 selected", |studio| {
+        studio.selection_layer() == Some(1)
+    });
+    bounds(cx, "layer-air-pump");
+    click(cx, "layer-air-0-1");
+    settle(cx, &view, "score at 1", |studio| {
+        studio.document.layers[0].air.score == Some(Level(1))
+    });
+    assert!(cx.debug_bounds("layer-air-off-1").is_none());
+    click(cx, "layer-air-1-0");
+    settle(cx, &view, "cut without air", |studio| {
+        studio.document.layers[0].more[0].air.cut == Some(Level(0))
+    });
+    bounds(cx, "layer-air-off-1");
+    act(
+        "set_layer",
+        json!({"layer":1,"number":2,"air":{"flow_percent":60}}),
+    );
+    settle(cx, &view, "percent kept and said", |studio| {
+        studio.document.layers[0].more[0].air.cut == Some(FlowPercent(60))
+    });
+    bounds(cx, "layer-air-other-1");
+    click(cx, "layer-air-1-job");
+    settle(cx, &view, "as in the job", |studio| {
+        studio.document.layers[0].more[0].air.is_default()
+    });
+    act("set_tool", json!({"layer":1,"tool":"pen"}));
+    settle(cx, &view, "a pen", |studio| {
+        !studio.document.layer_tool(1).is_laser()
+    });
+    assert!(cx.debug_bounds("layer-air").is_none());
+}
+
 /// The order of the work with no machine, from the main window: the lines and
 /// stops, a line moved, back to automatic, what stands in the way of a line.
 #[gpui::test]

@@ -142,11 +142,13 @@ impl Controller {
                 });
             }
         }
-        let mut link = None;
+        let (mut link, mut air) = (None, None);
         for a in &mut next.processing_settings {
             if ids.contains(&a.shape_id) {
                 if settings.is_none() && a.follow_layer {
-                    link = (self.document().layer(a.layer)).and_then(|from| from.material.clone());
+                    let from = self.document().layer(a.layer);
+                    link = from.and_then(|from| from.material.clone());
+                    air = from.map(|from| from.air);
                 }
                 let settings = settings.get_or_insert_with(|| a.clone());
                 a.layer = layer;
@@ -166,11 +168,12 @@ impl Controller {
         } else if !shapes {
             return Err(CompositionError::validation("Select vector objects"));
         }
-        // A new colour that keeps the object's settings keeps their material.
-        if link.is_some() {
+        // A new colour that keeps the object's settings keeps their material and air.
+        if link.is_some() || air.is_some() {
             next.list_layers();
             for entry in &mut next.layers {
                 if entry.layer == layer {
+                    entry.air = air.take().unwrap_or(entry.air);
                     entry.material = link.take();
                 }
             }
@@ -259,6 +262,14 @@ impl Controller {
         let mut next = self.document().clone();
         next.list_layers();
         crate::layers::move_layer(&mut next, layer, position)?;
+        self.commit_layers(next)
+    }
+
+    /// Choose the air assist of the images, which are on no layer.
+    pub fn set_image_air(&mut self, air: crate::air::AirChoice) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        next.image_air = air.into();
         self.commit_layers(next)
     }
 

@@ -53,6 +53,12 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "layer",
+        "set-image-air",
+        "set_image_air",
+        "Choose the air assist of the images",
+    ),
+    (
+        "layer",
         "run-order",
         "run_order",
         "Show the order the work is done in, with its stops and warnings",

@@ -289,6 +289,16 @@ fn first_blade(document: &Document) -> Option<CarriageBlade> {
     CarriageBlade::of(document.tool_steps().first()?.carriage_tool()?)
 }
 
+/// Refuse a job whose cuts have their air in the unit of the other pump.
+fn check_air(
+    design: &Document,
+    profile: crate::job::PlanarSetupProfile,
+) -> Result<(), ActionError> {
+    let second_model = (profile.resolved_accessories()).is_ok_and(|a| a.air_pump_v2);
+    (design.check_air_for_pump(second_model))
+        .map_err(|error| ActionError::new("air_for_other_pump", error.to_string()))
+}
+
 /// Compile each step of `design` and keep nothing: a limit, a setting or the
 /// bed must not stop a later step once the material is worked on.
 fn check_every_step(
@@ -592,6 +602,7 @@ impl SessionHandle {
             profile,
             material,
             |document, context, setup, distance_binding| {
+                check_air(document, context.profile)?;
                 let job = prepare_planar_job(document, context)?;
                 let candidate_id = random_id().map_err(internal_error)?;
                 PreparedUpload::new(
@@ -816,6 +827,7 @@ impl SessionHandle {
             revision,
             context,
             |document, distance_binding| {
+                check_air(document, context.profile)?;
                 let job = prepare_planar_job(document, context)?;
                 let id = random_id().map_err(internal_error)?;
                 PreparedUpload::new(
@@ -2033,6 +2045,7 @@ impl SessionHandle {
         let mut resolved = selection.resolve(&source, distance_binding.value_mm)?;
         if let Some(air) = observed_head_air.as_ref() {
             air.apply(&mut resolved)?;
+            check_air(&design, resolved.context.profile)?;
         }
         // Every step has to be possible before the first one is made.
         if step_runs.is_some() {
