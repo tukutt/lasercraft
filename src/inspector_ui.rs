@@ -321,7 +321,8 @@ impl Studio {
                             .child(tr(note)),
                     )
                 },
-            );
+            )
+            .children(self.machine_ink_test(cx));
         vec![
             device.into_any_element(),
             self.head_section(cx).into_any_element(),
@@ -337,7 +338,6 @@ impl Studio {
             .flex_col()
             .children(self.connected_accessories())
             .children(self.machine_blade(cx))
-            .children(self.machine_ink_test(cx))
             .child(self.my_machine_row(cx));
         p = p.child(
             div()
