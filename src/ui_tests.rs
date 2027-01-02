@@ -11794,6 +11794,70 @@ fn layers_are_renamed_in_the_list_and_the_layer_tab(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("preview-layers-2").is_some());
 }
 
+/// The objects of a line: opened, moved with the arrows and the pointer,
+/// selected, and given back to the automatic order.
+#[gpui::test]
+fn the_objects_of_a_line_are_listed_and_moved(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let act = |action: &str, arguments: serde_json::Value| {
+        let reply = handle.action(action, arguments, false);
+        assert!(reply.ok, "{action}: {reply:?}");
+    };
+    for x in [20., 100., 180.] {
+        act(
+            "add_rectangle",
+            json!({"x":x,"y":30.,"width":40.,"height":20.}),
+        );
+    }
+    act("add_layer_operation", json!({"layer":1,"operation":"cut"}));
+    click(cx, "activity-run_order");
+    settle(cx, &view, "two lines", |studio| {
+        (studio.run_order.plan.as_ref()).is_some_and(|(_, plan)| plan.lines.len() == 2)
+    });
+    let order = |studio: &Studio| studio.run_order.objects(1);
+    click(cx, "run-order-open-2");
+    settle(cx, &view, "objects known", |studio| {
+        order(studio).len() == 3
+    });
+    let start = view.read_with(cx, |studio, _| order(studio));
+    click(cx, "run-order-object-down-2-1");
+    let moved = [start[1], start[0], start[2]];
+    settle(cx, &view, "moved down", |studio| order(studio) == moved);
+    // Dragged to the first place.
+    let (from, to) = (
+        bounds(cx, "run-order-object-2-3").center(),
+        bounds(cx, "run-order-object-2-1").center(),
+    );
+    panel_drag(cx, from, to);
+    let dragged = [start[2], start[1], start[0]];
+    settle(cx, &view, "dragged up", |studio| order(studio) == dragged);
+    click(cx, "run-order-object-2-2");
+    settle(cx, &view, "selected", |studio| studio.selected == start[1]);
+    // An object is not taken by another line, which says why.
+    let (from, to) = (
+        bounds(cx, "run-order-object-2-1").center(),
+        bounds(cx, "run-order-line-1").center(),
+    );
+    panel_drag(cx, from, to);
+    assert!(view.read_with(cx, |studio, _| {
+        studio.message.to_string().contains("stays in its line") && order(studio) == dragged
+    }));
+    click(cx, "run-order-objects-automatic-2");
+    settle(cx, &view, "automatic", |studio| {
+        studio.document.object_orders.is_empty() && order(studio) == start
+    });
+    // A line is dragged onto another.
+    let (from, to) = (
+        bounds(cx, "run-order-title-2").center(),
+        bounds(cx, "run-order-line-1").center(),
+    );
+    panel_drag(cx, from, to);
+    settle(cx, &view, "cut first", |studio| {
+        (studio.run_order.plan.as_ref()).is_some_and(|(_, plan)| plan.lines[0].cuts())
+    });
+}
+
 /// The air of each operation in the Layer tab, with no machine: levels can be
 /// chosen, a cut without air is warned about, and only laser layers have it.
 #[gpui::test]

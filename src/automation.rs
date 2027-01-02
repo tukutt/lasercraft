@@ -1846,6 +1846,21 @@ fn run_labelled_command(
                     line["past_edge"] = json!(check.past_edge);
                 }
             }
+            if let Some(number) = args.line {
+                let document = controller.document();
+                let check =
+                    crate::job::check_run_order_line(document, number).ok_or_else(|| {
+                        ActionError::new(
+                            "validation_error",
+                            "The run order has no line with that number",
+                        )
+                    })?;
+                let objects: Vec<_> = (check.objects.iter())
+                    .map(|id| json!({"id":id,"name":document.object_name(crate::model::GroupMember::Shape { id: *id })}))
+                    .collect();
+                reply["objects"] = json!({"line":number,"order":objects,"left_out":check.left_out,
+                    "mixed":check.mixed,"cut_loose":check.cut_loose,"problem":check.problem});
+            }
             Ok(reply)
         }
         Command::SetImageAir(args) => {
@@ -1854,13 +1869,19 @@ fn run_labelled_command(
         }
         Command::SetRunOrder(args) => {
             let automatic = args.mode == crate::command::RunOrderChoice::Automatic;
-            let changed = controller.set_run_order(automatic)?;
+            let changed = match args.line {
+                Some(line) => controller.set_line_order(line, automatic)?,
+                None => controller.set_run_order(automatic)?,
+            };
             Ok(
                 json!({"changed":changed,"run_order":run_order(controller.document()),"document":controller.document()}),
             )
         }
         Command::MoveRunOrderLine(args) => {
-            let changed = controller.move_run_order_line(args.line, args.to)?;
+            let changed = match args.object {
+                Some(object) => controller.move_run_order_object(args.line, object, args.to)?,
+                None => controller.move_run_order_line(args.line, args.to)?,
+            };
             Ok(
                 json!({"changed":changed,"run_order":run_order(controller.document()),"document":controller.document()}),
             )

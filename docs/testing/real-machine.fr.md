@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 74 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 76 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **88** |
+| **Total** | | **90** |
 
 ## A. Sans la machine
 
@@ -48,6 +48,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A26 | Onglet **Objet**, **Personnaliser l'outil** : désactivé, il montre les réglages du calque. Activé, un changement ne touche que cet objet. Désactivé à nouveau, l'objet reprend les réglages du calque. L'onglet **Calque** change toujours tout le calque. | ⬜ À essayer |  |
 | A27 | Machine éteinte : dans l'onglet **Calque**, donner au marquage et à la découpe d'un même calque un niveau d'**Assistance d'air** différent. **Ordre de passage** montre chaque niveau, et une découpe à 0 a un avertissement. | ⬜ À essayer | [#230](https://github.com/tukutt/lasercraft/issues/230) |
 | A28 | Machine éteinte : donner à un texte avec une liste de noms la mise en page **Largeur maximale**, puis passer les exemplaires. Seuls les noms trop longs rétrécissent, et le panneau le dit. | ⬜ À essayer | [#231](https://github.com/tukutt/lasercraft/issues/231) |
+| A29 | Machine éteinte : dans **Ordre de passage**, ouvrir une ligne qui découpe deux objets et monter le deuxième. **Aperçu** les joue dans le nouvel ordre, et seule cette ligne dit que l'ordre est le vôtre. | ⬜ À essayer | [#237](https://github.com/tukutt/lasercraft/issues/237) |
 
 ## B. Connexion et déplacements
 
@@ -134,6 +135,7 @@ Le laser peut brûler un tapis de coupe, et certains tapis dégagent des fumées
 | F3 | Changement de tapis entre deux calques : la machine s'arrête, l'application demande de mettre ou de retirer le tapis, et ne continue pas tant que le tapis ne correspond pas. Remettre le matériau exactement à la même place, puis mesurer l'écart entre les deux calques. Un calque au laser qui suit redemande la **Distance**. | ⬜ À essayer | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 | F4 | Deux calques marqués puis découpés, et un troisième pour une lame, sur une chute à faible puissance : la machine marque les deux, découpe les deux, puis s'arrête pour la lame, comme l'**Ordre de passage** l'a montré. | ⬜ À essayer | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 | F5 | Sur une chute de bois, avec le premier modèle de pompe : un calque qui marque avec l'air à 0 et découpe à 4. L'air est coupé pendant le marquage et fort pendant la découpe. | ⬜ À essayer | [#230](https://github.com/tukutt/lasercraft/issues/230) |
+| F6 | Sur une chute, deux formes séparées dans une même ligne, déplacées à la main dans **Ordre de passage** : la machine les découpe dans l'ordre affiché. | ⬜ À essayer | [#237](https://github.com/tukutt/lasercraft/issues/237) |
 
 ## G. Impression en couleur
 

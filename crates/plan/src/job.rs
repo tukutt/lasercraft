@@ -627,36 +627,113 @@ pub struct LineCheck {
     pub problem: Option<String>,
     /// Objects that are made only up to the edge of the bed.
     pub past_edge: usize,
+    /// Its objects as the job does them, each where it is begun.
+    pub objects: Vec<u64>,
+    /// Objects with nothing of their own to do: off the bed, or cut whole with
+    /// their neighbours. Without an order from the job, this is empty.
+    pub left_out: Vec<u64>,
+    /// Some objects are made in parts, with others in between.
+    pub mixed: bool,
+    /// An object cut after the one around it, by a person's order: it could
+    /// have moved by then.
+    pub cut_loose: Option<u64>,
+}
+
+/// The objects of a line in the order of its job, those left out of it, and
+/// whether some alternate.
+fn job_objects(all: &[u64], job: &PreparedPlanarJob) -> (Vec<u64>, Vec<u64>, bool) {
+    let mut objects = Vec::new();
+    let mut begun = std::collections::HashSet::new();
+    let (mut last, mut mixed) = (None, false);
+    for line in &job.motion_line_metadata {
+        let id = source_id(line.object_id);
+        if last == Some(id) {
+            continue;
+        }
+        last = Some(id);
+        if begun.insert(id) {
+            objects.push(id);
+        } else {
+            mixed = true;
+        }
+    }
+    let left_out = (all.iter().copied())
+        .filter(|id| !begun.contains(id))
+        .collect();
+    (objects, left_out, mixed)
+}
+
+/// The first of `objects` that lies within an earlier one, by their bounds.
+fn cut_loose(document: &Document, objects: &[u64]) -> Option<u64> {
+    let bounds: std::collections::HashMap<u64, _> = (document.shapes.iter())
+        .map(|shape| (shape.id(), shape.bounds()))
+        .collect();
+    let mut before: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for id in objects {
+        let &(x, y, w, h) = bounds.get(id)?;
+        let within = |&(bx, by, bw, bh): &(f64, f64, f64, f64)| {
+            x > bx && y > by && x + w < bx + bw && y + h < by + bh
+        };
+        if before.iter().any(within) {
+            return Some(*id);
+        }
+        // One inside another already cut tells nothing more.
+        before.push((x, y, w, h));
+    }
+    None
 }
 
 /// Compile each line of [`Document::work_plan`] on its own, with no machine: a
 /// Distance that is not measured yet is no problem of a line.
 pub fn check_lines(document: &Document) -> Vec<LineCheck> {
+    (document.work_plan().lines.iter())
+        .map(|line| check_line(document, line))
+        .collect()
+}
+
+/// One line of [`check_lines`], 1 first.
+pub fn check_run_order_line(document: &Document, line: usize) -> Option<LineCheck> {
+    let plan = document.work_plan();
+    let line = plan.lines.get(line.checked_sub(1)?)?;
+    Some(check_line(document, line))
+}
+
+fn check_line(document: &Document, line: &lasercraft_model::run_order::WorkLine) -> LineCheck {
     let context = PlanarJobContext {
         profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
         material_category: MaterialCategory::default(),
         translation: PlanarTranslation::explicit_offline(0., 0.),
         manual_distance_mm: Some(10.),
     };
-    (document.work_plan().lines.iter())
-        .map(|line| {
-            let only = document.for_runs(&[crate::tool::ToolRun {
-                tool: line.tool,
-                electrostatic_mat: line.electrostatic_mat,
-                images: line.key.is_images(),
-                layers: (!line.key.is_images())
-                    .then_some(line.key.layer)
-                    .into_iter()
-                    .collect(),
-                work: vec![line.key],
-            }]);
-            LineCheck {
-                problem: (prepare_ordinary_planar_job(&only, context).err())
-                    .map(|error| error.to_string()),
-                past_edge: only.output_past_edge().len(),
-            }
-        })
-        .collect()
+    let only = document.for_runs(&[crate::tool::ToolRun {
+        tool: line.tool,
+        electrostatic_mat: line.electrostatic_mat,
+        images: line.key.is_images(),
+        layers: (!line.key.is_images())
+            .then_some(line.key.layer)
+            .into_iter()
+            .collect(),
+        work: vec![line.key],
+    }]);
+    let mut check = LineCheck {
+        past_edge: only.output_past_edge().len(),
+        ..LineCheck::default()
+    };
+    let job = match prepare_ordinary_planar_job(&only, context) {
+        Ok(job) => job,
+        Err(error) => {
+            check.problem = Some(error.to_string());
+            return check;
+        }
+    };
+    if line.orders_objects() {
+        let all = document.line_objects(&line.key);
+        (check.objects, check.left_out, check.mixed) = job_objects(&all, &job);
+    }
+    if line.objects_by_hand && line.cuts() {
+        check.cut_loose = cut_loose(document, &check.objects);
+    }
+    check
 }
 
 /// What the job writes next: a whole object, or one planned outline.

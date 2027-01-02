@@ -5061,6 +5061,7 @@ mod tests {
             tool: Default::default(),
             several_operations: false,
             run_order: None,
+            object_orders: Vec::new(),
             image_air: None,
             electrostatic_mat: false,
             output_scopes: Vec::new(),
