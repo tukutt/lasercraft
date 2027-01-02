@@ -1614,6 +1614,7 @@ impl Studio {
                                     )
                                     .children(self.cap_reminder(cx))
                                     .children(steps_after)
+                                    .children(self.run_order_card(cx))
                                     .children(self.job_layers("process-layers").map(|layers| {
                                         div()
                                             .flex()

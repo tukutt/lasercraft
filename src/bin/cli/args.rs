@@ -47,6 +47,24 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "layer",
+        "run-order",
+        "run_order",
+        "Show the order the work is done in, with its stops and warnings",
+    ),
+    (
+        "layer",
+        "set-run-order",
+        "set_run_order",
+        "Choose the automatic run order, or keep the present one by hand",
+    ),
+    (
+        "layer",
+        "move-line",
+        "move_run_order_line",
+        "Move a line of the run order to another place",
+    ),
+    (
+        "layer",
         "add-operation",
         "add_layer_operation",
         "Run another laser operation on a layer after the ones it has",

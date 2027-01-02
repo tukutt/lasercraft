@@ -305,7 +305,17 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
                 "combine_targets",
                 json!({"targets":targets,"operation":"subtract"}),
             ),
-            _ => ("move_layer", json!({"layer":layer(d),"position":0})),
+            _ => match d.roll(4) {
+                0 => (
+                    "set_run_order",
+                    json!({"mode":d.one(&["automatic", "manual"])}),
+                ),
+                1 | 2 => (
+                    "move_run_order_line",
+                    json!({"line":1 + d.roll(4),"to":1 + d.roll(4)}),
+                ),
+                _ => ("move_layer", json!({"layer":layer(d),"position":0})),
+            },
         },
     }
 }
@@ -464,6 +474,16 @@ fn expected(document: &Document) -> Burned {
 /// tool follows only its own.
 fn check_tools(document: &Document) {
     let runs = document.tool_runs();
+    // What is shown is what the runs do, and the automatic order cuts last.
+    let plan = document.work_plan();
+    if document.follows_run_order() {
+        let shown: Vec<_> = plan.lines.iter().map(|line| line.key).collect();
+        let done: Vec<_> = runs.iter().flat_map(|run| run.work.clone()).collect();
+        assert_eq!(shown, done);
+    }
+    if plan.mode == lasercraft::run_order::RunOrderMode::Automatic {
+        assert!(plan.lines.iter().is_sorted_by_key(|line| line.cuts()));
+    }
     let laser: Vec<_> = (runs.iter().filter(|run| run.tool.is_laser()))
         .cloned()
         .collect();

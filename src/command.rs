@@ -927,7 +927,7 @@ commands! {
     /// Read this application's processing clipboard availability, operation and generation; no raw
     /// payload.
     ProcessingClipboardStatus(NoArgs) = NONE,
-    /// The cut list: the layers (colours 1-16) in use, in the order the job runs them, each with
+    /// The cut list: the layers (colours 1-16) in use, in the order of the layer list, each with
     /// its colour, Output switch, settings, object count and how many objects have their own
     /// settings (per-object overrides).
     ListLayers(NoArgs) = READ,
@@ -940,12 +940,30 @@ commands! {
     /// cut or fill settings patches. Objects following the layer take the new settings; objects
     /// with their own settings keep them. One undoable edit.
     SetLayer(crate::layers::LayerEdit) = SET.guarded(),
-    /// Move a layer to a position in the cut list (0 runs first). One undoable edit.
+    /// Move a layer to a position in the cut list (0 is first). In the automatic run order this
+    /// only decides where neither cuts nor stops do; in a manual one it changes nothing of the
+    /// job. One undoable edit.
     MoveLayer(MoveLayerArgs) = SET.guarded(),
+    /// The order the job does the work in: one line for each operation of each layer, with its
+    /// tool, whether it lies on the electrostatic mat, its step, why the automatic order has it
+    /// there (reason) and, for a cut that runs before other work, the first such line
+    /// (cuts_before). A person starts every step; steps say what to fit before them. mode is
+    /// automatic, manual, or earlier for a project that keeps the order of an older version.
+    /// It needs no machine, Distance or prepared job. check also compiles every line and says
+    /// why one can't be made (problem) and how many of its objects pass the edge of the bed
+    /// (past_edge).
+    RunOrder(RunOrderArgs) = READ,
+    /// Choose how the order of the work is made: automatic puts cuts last, then takes the fewest
+    /// stops, then follows the layer list; manual keeps the present order until lines are moved.
+    /// One undoable edit.
+    SetRunOrder(SetRunOrderArgs) = SET.guarded(),
+    /// Move a line of run_order to another place. The order is manual from then on, and the app
+    /// never changes it by itself. One undoable edit.
+    MoveRunOrderLine(MoveRunOrderLineArgs) = EDIT.guarded(),
     /// Run another laser operation (score, fill or cut) on a layer's objects, after the ones the
     /// layer has: engrave a shape, then cut its outline. It starts with the settings the layer
-    /// keeps for that operation; change them with set_layer and `number`. The job then follows
-    /// the cut list strictly, operation by operation. Objects with their own settings run those
+    /// keeps for that operation; change them with set_layer and `number`. run_order says when
+    /// each operation runs. Objects with their own settings run those
     /// only. Up to 8 operations. One undoable edit.
     AddLayerOperation(AddLayerOperationArgs) = EDIT.guarded(),
     /// Remove one operation of a layer that runs several. One undoable edit.
@@ -1293,14 +1311,14 @@ commands! {
     /// project and a running job do not change. Saved as an application preference. No document
     /// guards.
     SetWorkspace(WorkspaceArgs) = SET.attached(),
-    /// Arrange the editor's panels ("objects", "history", "properties", "run"): `left`, `right` and
+    /// Arrange the editor's panels ("objects", "history", "properties", "run_order", "run"): `left`, `right` and
     /// `bottom` docks each hold `groups` of tabbed panels split along the dock plus a `size` in
     /// pixels, `floating` panels sit over the canvas and `hidden` lists closed panels. Replaces the
     /// whole layout; parts left out take their defaults ({} is the default layout). Saved as an
     /// application preference; read it back as application_preferences' panel_layout. No
     /// document guards.
     SetPanelLayout(PanelLayoutArgs) = SET.attached(),
-    /// Show an editor panel ("objects", "history", "properties" or "run") where it last sat, in front
+    /// Show an editor panel ("objects", "history", "properties", "run_order" or "run") where it last sat, in front
     /// of its tab group, expanding its dock. Saved like set_panel_layout. No document guards.
     OpenPanel(PanelArgs) = SET.attached(),
     /// Close an editor panel; it keeps its place for when it opens again. No document guards.
@@ -2952,6 +2970,34 @@ pub struct MoveLayerArgs {
     pub layer: u8,
     /// New place in the cut list, 0 first.
     pub position: usize,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunOrderChoice {
+    Automatic,
+    Manual,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunOrderArgs {
+    /// Look for what would stop each line; slower on a large design.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetRunOrderArgs {
+    pub mode: RunOrderChoice,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MoveRunOrderLineArgs {
+    /// The line to move, as run_order counts them, 1 first.
+    #[schemars(range(min = 1))]
+    pub line: usize,
+    /// Its new place, 1 first.
+    #[schemars(range(min = 1))]
+    pub to: usize,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

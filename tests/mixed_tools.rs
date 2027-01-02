@@ -79,8 +79,9 @@ fn prepare(h: &SessionHandle) -> Result<OrdinaryProcessPrepared, ActionError> {
     )
 }
 
-/// A 20 mm square on its own layer for each of `tools`.
+/// A 20 mm square on its own layer for each of `tools`, worked in that order.
 fn draw(h: &SessionHandle, tools: &[&str]) {
+    edit(h, "set_run_order", json!({"mode":"manual"}));
     for (index, tool) in tools.iter().enumerate() {
         let layer = index + 1;
         let x = 60.0 + 40.0 * index as f64;
@@ -322,6 +323,83 @@ fn laser_then_cutting_blade_needs_the_module_locked_and_a_new_connection() {
     bench.prepare_and_send();
     bench.press_start_and_finish();
     assert_eq!(bench.at(), ("finished".into(), 3));
+}
+
+/// Run order needs no machine: it is the same before a connection, with one,
+/// and after it is lost, and the jobs the machine gets follow it.
+#[test]
+fn run_order_is_the_same_with_the_machine_off_and_the_jobs_follow_it() {
+    let (peer, port, out) = simulator("run-order");
+    calibrate(port);
+    head(port, 3, 43);
+    let bridge = unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = lasercraft::session::SessionOwner::new().unwrap();
+    let h = owner.client();
+    let order = || edit(&h, "run_order", json!({"check":true}));
+    assert_eq!(order()["lines"], json!([]));
+
+    // Never connected, with no Distance and nothing prepared.
+    draw(&h, &["fine_blade", "pen", "laser"]);
+    edit(&h, "set_run_order", json!({"mode":"automatic"}));
+    let offline = order();
+    let tools = |order: &Value| -> Vec<(String, u64)> {
+        (order["lines"].as_array().unwrap().iter())
+            .map(|line| {
+                assert_eq!(line["problem"], Value::Null, "{line}");
+                let tool = line["tool"].as_str().unwrap().to_owned();
+                (tool, line["step"].as_u64().unwrap())
+            })
+            .collect()
+    };
+    let line = |tool: &str, step| (tool.to_owned(), step);
+    assert_eq!(
+        tools(&offline),
+        [line("pen", 1), line("laser", 1), line("fine_blade", 2)]
+    );
+    edit(&h, "move_run_order_line", json!({"line":1,"to":2}));
+    let offline = order();
+    assert_eq!(offline["mode"], "manual");
+    assert_eq!(
+        tools(&offline),
+        [line("laser", 1), line("pen", 1), line("fine_blade", 2)]
+    );
+
+    head(port, 3, 42);
+    connect(&h);
+    idle(&h);
+    assert_eq!(order(), offline);
+    let bench = Bench {
+        h: h.clone(),
+        port,
+        out,
+        _owner: owner,
+        _bridge: bridge,
+        _peer: peer,
+    };
+    bench.measure();
+    edit(&h, "confirm_laser_over_mat", json!({}));
+    // Step by step, the machine gets the tools of the lines in their order.
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.sent_tools(), ["Laser", "Brush"]);
+    assert!(h.action("disconnect_device", json!({}), false).ok);
+    wait("disconnect", || {
+        h.device_connection_snapshot().state == ConnectionState::Disconnected
+    });
+    assert_eq!(order(), offline);
+
+    // A sequence that has begun does not go on in another order.
+    edit(&h, "move_run_order_line", json!({"line":1,"to":2}));
+    assert_eq!(bench.at().0, "design_changed");
+    edit(&h, "undo", json!({}));
+    assert_eq!(bench.at(), ("change_tool".into(), 2));
+    head(port, 3, 43);
+    connect(&h);
+    idle(&h);
+    bench.confirm(2).unwrap();
+    bench.prepare_and_send();
+    bench.press_start_and_finish();
+    assert_eq!(bench.sent_tools(), ["Knife_Drived"]);
 }
 
 #[test]

@@ -337,6 +337,7 @@ expression: snapshot
   "processing_ordering": "document_order",
   "planning_assignments": [],
   "output_scopes": [],
+  "run_order": {"mode":"automatic"},
   "layers": [
     {
       "layer": 1,

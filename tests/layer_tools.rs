@@ -14,9 +14,11 @@ fn run(c: &mut Controller, action: &str, arguments: Value) -> Value {
     run_action(c, action, arguments).unwrap_or_else(|e| panic!("{action}: {}", e.message))
 }
 
-/// A 10 mm square at x = 50 × n on layer n for each of `tools`.
+/// A 10 mm square at x = 50 × n on layer n for each of `tools`, worked in that
+/// order.
 fn design(tools: &[&str]) -> Controller {
     let mut c = Controller::new();
+    run(&mut c, "set_run_order", json!({"mode":"manual"}));
     for (index, tool) in tools.iter().enumerate() {
         let layer = index + 1;
         let x = 50. * layer as f64;

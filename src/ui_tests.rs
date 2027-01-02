@@ -2513,6 +2513,7 @@ fn the_window_stops_between_steps_and_goes_on_only_with_the_right_tool(cx: &mut 
         "set_preparation_distance",
         json!({"value_mm":10.,"expected_preparation_revision":0}),
     );
+    action(&handle, "set_run_order", json!({"mode":"manual"}));
     for (layer, tool) in [(1, "fine_blade"), (2, "pen")] {
         let id = handle
             .add_rectangle(20. + 40. * layer as f64, 20., 20., 20.)
@@ -2686,6 +2687,7 @@ fn reopening_a_project_shows_its_finished_steps_and_starts_nothing(cx: &mut Test
     {
         let (simulator, owner, output) = start(43);
         let handle = owner.client();
+        action(&handle, "set_run_order", json!({"mode":"manual"}));
         for (layer, tool) in [(1, "fine_blade"), (2, "pen")] {
             let id = handle
                 .add_rectangle(20. + 40. * layer as f64, 20., 20., 20.)
@@ -11736,6 +11738,89 @@ fn layers_are_renamed_in_the_list_and_the_layer_tab(cx: &mut TestAppContext) {
     });
     assert!(cx.debug_bounds("preview-layers-1").is_none());
     assert!(cx.debug_bounds("preview-layers-2").is_some());
+}
+
+/// The order of the work with no machine, from the main window: the lines and
+/// stops, a line moved, back to automatic, what stands in the way of a line.
+#[gpui::test]
+fn run_order_works_with_the_machine_off(cx: &mut TestAppContext) {
+    use lasercraft::panels::Panel;
+    use lasercraft::run_order::RunOrderMode;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    click(cx, "activity-run_order");
+    settle(cx, &view, "an empty design says so", |studio| {
+        studio.run_order.plan.is_some()
+    });
+    bounds(cx, "run-order-empty");
+
+    let act = |action: &str, arguments: serde_json::Value| {
+        let reply = handle.action(action, arguments, false);
+        assert!(reply.ok, "{action}: {reply:?}");
+        reply.result.unwrap_or_default()
+    };
+    for (layer, x) in [(1, 20.), (2, 280.), (3, 120.)] {
+        let shape = json!({"x":x,"y":30.,"width":40.,"height":20.});
+        let id = act("add_rectangle", shape)["id"].clone();
+        let targets = json!([{"kind":"shape","id":id}]);
+        act(
+            "set_targets_layer",
+            json!({"targets":targets,"layer":layer}),
+        );
+    }
+    act("set_layer", json!({"layer":1,"operation":"cut"}));
+    act("set_tool", json!({"layer":3,"tool":"cutting_blade"}));
+    // The link above Process opens it too.
+    click(cx, "activity-run_order");
+    settle(cx, &view, "closed", |studio| {
+        !studio.panels.is_visible(Panel::RunOrder)
+    });
+    click(cx, "run-order-open");
+    let order = |studio: &Studio| -> Vec<u8> {
+        (studio.run_order.plan.iter())
+            .flat_map(|(_, plan)| plan.lines.iter().map(|line| line.key.layer))
+            .collect()
+    };
+    settle(cx, &view, "cuts last", |studio| order(studio) == [2, 1, 3]);
+    bounds(cx, "run-order-offline");
+    bounds(cx, "run-order-stop-1");
+    bounds(cx, "run-order-stop-2");
+    assert!(cx.debug_bounds("run-order-automatic").is_none());
+    // Over the edge of the bed: said beside the line, and the order stays.
+    settle(cx, &view, "the lines are checked", |_| true);
+    cx.run_until_parked();
+    bounds(cx, "run-order-edge-1");
+
+    click(cx, "run-order-up-2");
+    settle(cx, &view, "manual", |studio| {
+        order(studio) == [1, 2, 3] && studio.document.run_order_mode() == RunOrderMode::Manual
+    });
+    bounds(cx, "run-order-early-cut-1");
+    // The arrows of the layer list leave it alone.
+    act("move_layer", json!({"layer":2,"position":0}));
+    settle(cx, &view, "still manual", |studio| {
+        studio.document.layers[0].layer == 2 && order(studio) == [1, 2, 3]
+    });
+    click(cx, "run-order-automatic");
+    settle(cx, &view, "automatic", |studio| {
+        order(studio) == [2, 1, 3] && studio.document.run_order_mode() == RunOrderMode::Automatic
+    });
+    act("undo", json!({}));
+    settle(cx, &view, "undone", |studio| order(studio) == [1, 2, 3]);
+
+    // A line that can't be made keeps its place, with the reason.
+    let shape = json!({"x":20.,"y":80.,"width":1.,"height":1.});
+    let id = act("add_rectangle", shape)["id"].clone();
+    let targets = json!([{"kind":"shape","id":id}]);
+    act("set_targets_layer", json!({"targets":targets,"layer":1}));
+    let kerf = json!({"kerf_enabled":true,"kerf_distance_mm":-1.0});
+    act("set_layer", json!({"layer":1,"cut":kerf}));
+    settle(cx, &view, "the reason is shown", |studio| {
+        order(studio) == [1, 2, 3]
+            && studio.run_order.plan.as_ref().unwrap().0.2 == studio.metadata.revision
+    });
+    cx.run_until_parked();
+    bounds(cx, "run-order-problem-1");
 }
 
 #[gpui::test]

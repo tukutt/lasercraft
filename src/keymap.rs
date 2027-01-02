@@ -194,6 +194,7 @@ actions! {
     ObjectsPanel "view.objects_panel" [] "Objects panel" View Editor ["ctrl-b"],
     PropertiesPanel "view.properties_panel" [] "Properties panel" View Editor ["ctrl-alt-b"],
     HistoryPanel "view.history_panel" [] "History panel" View Editor [],
+    RunOrderPanel "view.run_order_panel" ["run_order"] "Run order" View Editor [],
     RunPanel "view.run_panel" [] "Run panel" View Editor [],
     DesignWorkspace "view.design_workspace" [] "Design workspace" View Editor ["ctrl-alt-1"],
     RunWorkspace "view.run_workspace" [] "Run workspace" View Editor ["ctrl-alt-2"],

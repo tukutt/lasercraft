@@ -165,6 +165,7 @@ pub(super) fn menu_id(action: Action) -> Option<&'static str> {
         | A::ObjectsPanel
         | A::PropertiesPanel
         | A::HistoryPanel
+        | A::RunOrderPanel
         | A::RunPanel
         | A::DesignWorkspace
         | A::RunWorkspace
@@ -257,6 +258,7 @@ impl Studio {
             A::ObjectsPanel => Some(self.panels.is_visible(Panel::Objects)),
             A::PropertiesPanel => Some(self.panels.is_visible(Panel::Properties)),
             A::HistoryPanel => Some(self.panels.is_visible(Panel::History)),
+            A::RunOrderPanel => Some(self.panels.is_visible(Panel::RunOrder)),
             A::RunPanel => Some(self.panels.is_visible(Panel::Run)),
             A::DesignWorkspace => Some(self.workspace == Workspace::Design),
             A::RunWorkspace => Some(self.workspace == Workspace::Run),
@@ -291,6 +293,7 @@ impl Studio {
             A::ObjectsPanel
             | A::PropertiesPanel
             | A::HistoryPanel
+            | A::RunOrderPanel
             | A::RunPanel
             | A::DesignWorkspace
             | A::RunWorkspace
@@ -539,6 +542,7 @@ impl Studio {
             A::ObjectsPanel => self.toggle_panel(Panel::Objects, window, cx),
             A::PropertiesPanel => self.toggle_panel(Panel::Properties, window, cx),
             A::HistoryPanel => self.toggle_panel(Panel::History, window, cx),
+            A::RunOrderPanel => self.toggle_panel(Panel::RunOrder, window, cx),
             A::RunPanel => self.toggle_panel(Panel::Run, window, cx),
             A::DesignWorkspace => self.set_workspace(Workspace::Design, cx),
             A::RunWorkspace => self.set_workspace(Workspace::Run, cx),

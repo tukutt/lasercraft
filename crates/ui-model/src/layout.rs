@@ -785,12 +785,13 @@ mod tests {
         );
         assert_eq!(
             panels(&layout, Dock::Right),
-            [vec![Panel::Properties, Panel::Run]]
+            [vec![Panel::Properties, Panel::RunOrder, Panel::Run]]
         );
         assert_eq!(layout.extent(Dock::Bottom), 0.);
         assert_eq!(layout.extent(Dock::Right), 283.);
         for panel in Panel::all() {
-            assert_eq!(layout.is_visible(panel), panel != Panel::Run, "{panel:?}");
+            let closed = matches!(panel, Panel::Run | Panel::RunOrder);
+            assert_eq!(layout.is_visible(panel), !closed, "{panel:?}");
         }
     }
 
@@ -887,7 +888,7 @@ mod tests {
         // where Run waits as a closed tab.
         assert_eq!(
             panels(&layout, Dock::Right),
-            [vec![Panel::Properties, Panel::Run]]
+            [vec![Panel::Properties, Panel::RunOrder, Panel::Run]]
         );
         assert_eq!(layout.right.size, MAX_DOCK_SIZE);
         assert!(panels(&layout, Dock::Bottom).is_empty());

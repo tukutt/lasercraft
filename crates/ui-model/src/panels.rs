@@ -27,6 +27,8 @@ pub enum Panel {
     History,
     /// The selected object, its layer settings, and the machine, in tabs.
     Properties,
+    /// Every line of the work in the order the job does it, with the stops.
+    RunOrder,
     /// Running a job: the machine, distance, framing, preview and progress.
     Run,
 }
@@ -75,6 +77,7 @@ pub enum PanelIcon {
     Layers,
     History,
     Settings,
+    Order,
     Run,
 }
 
@@ -133,6 +136,16 @@ pub const REGISTRY: &[PanelSpec] = &[
         open_by_default: true,
     },
     PanelSpec {
+        panel: Panel::RunOrder,
+        title: "Run order",
+        icon: PanelIcon::Order,
+        docks: SIDE_DOCKS,
+        default_dock: Dock::Right,
+        min_size: 260.,
+        default_size: 283.,
+        open_by_default: false,
+    },
+    PanelSpec {
         panel: Panel::Run,
         title: "Run",
         icon: PanelIcon::Run,
@@ -167,6 +180,7 @@ impl Panel {
             Panel::Objects => "objects",
             Panel::History => "history",
             Panel::Properties => "properties",
+            Panel::RunOrder => "run_order",
             Panel::Run => "run",
         }
     }

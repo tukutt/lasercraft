@@ -140,12 +140,15 @@ fn workspaces_keep_their_panels_across_a_restart_and_leave_the_project_alone() {
     assert_eq!(run["workspace"], "run");
     assert_eq!(
         run["panel_layout"]["hidden"],
-        json!(["objects", "history", "properties"])
+        json!(["objects", "history", "properties", "run_order"])
     );
     // The panel commands act on the workspace shown.
     ok("open_panel", json!({"panel": "objects"}));
     let design = ok("set_workspace", json!({"workspace": "design"}));
-    assert_eq!(design["panel_layout"]["hidden"], json!(["history", "run"]));
+    assert_eq!(
+        design["panel_layout"]["hidden"],
+        json!(["history", "run_order", "run"])
+    );
     assert_eq!(ok("set_workspace", json!({"workspace": "design"})), design);
     ok("set_workspace", json!({"workspace": "run"}));
     assert_eq!(handle.document(), document);
@@ -162,7 +165,7 @@ fn workspaces_keep_their_panels_across_a_restart_and_leave_the_project_alone() {
     assert_eq!(read["workspace"], "run");
     assert_eq!(
         read["panel_layout"]["hidden"],
-        json!(["history", "properties"])
+        json!(["history", "properties", "run_order"])
     );
     assert_eq!(read["other_layout"], design["panel_layout"]);
     let _ = std::fs::remove_file(&path);

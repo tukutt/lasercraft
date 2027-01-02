@@ -1771,11 +1771,16 @@ pub struct Document {
     pub processing_ordering: ProcessingDocumentOrdering,
     pub planning_assignments: Vec<PlanningAssignment>,
     pub output_scopes: Vec<crate::output::OutputScopeState>,
-    /// The cut list: layers in the order the job runs them.
+    /// How the order of the work is chosen. Left out of projects saved before
+    /// there was a choice, which keep the order they had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_order: Option<crate::run_order::RunOrder>,
+    /// The cut list: the layers in their order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<crate::layers::Layer>,
-    /// Set only while a job is prepared, by [`Document::for_output`]: the job
-    /// then follows the cut list strictly, operation by operation.
+    /// Set only while a job is prepared, by [`Document::for_output`]: in the
+    /// earlier order, the job then follows the cut list strictly, operation by
+    /// operation.
     #[serde(skip)]
     pub several_operations: bool,
     /// A photo of the bed shown under the artwork; never part of a job.
@@ -1838,6 +1843,7 @@ impl Default for Document {
             arrays: Vec::new(),
             layers: Vec::new(),
             several_operations: false,
+            run_order: None,
             bed_photo: None,
             construction: Default::default(),
         }
@@ -1878,6 +1884,7 @@ impl Document {
         self.validate_warps()?;
         self.validate_arrays()?;
         self.validate_layers()?;
+        self.validate_run_order()?;
         if let Some(photo) = &self.bed_photo {
             photo.validate()?;
         }
@@ -2769,6 +2776,7 @@ mod tests {
             arrays: Vec::new(),
             layers: Vec::new(),
             several_operations: false,
+            run_order: None,
             bed_photo: None,
             construction: Default::default(),
         }

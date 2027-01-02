@@ -2,7 +2,7 @@
 
 [English version](real-machine.md)
 
-Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son propriétaire a vu sur la machine compte comme marchant.** Les tests automatiques et le simulateur ne comptent pas. Mis à jour le 1er janvier 2027.
+Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son propriétaire a vu sur la machine compte comme marchant.** Les tests automatiques et le simulateur ne comptent pas. Mis à jour le 2 janvier 2027.
 
 ## Bilan
 
@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 64 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 70 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **78** |
+| **Total** | | **84** |
 
 ## A. Sans la machine
 
@@ -41,6 +41,10 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A19 | Utiliser l'application dans un navigateur depuis son conteneur, avec Docker. Ne jamais l'ouvrir sur Internet. | ⬜ À essayer |  |
 | A20 | Ouvrir une copie d'un projet enregistré avec le tapis électrostatique activé pour toute la feuille : chaque calque avec la lame à pointe fine ou la lame de coupe a **Tapis électrostatique** activé, et l'**Aperçu** est le même. | ⬜ À essayer | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 | A21 | Panneau **Objets** : chaque calque a ses objets sous lui. La flèche ne fait que replier la liste. L'œil masque le calque sur le plan de travail, sa ligne le dit, et l'**Aperçu** ne le contient pas. | ⬜ À essayer |  |
+| A22 | Machine éteinte : dessiner une forme à marquer, une à découper et une avec une lame, puis ouvrir **Ordre de passage** au-dessus de **Traiter**. Chaque ligne y est, les découpes en dernier, avec les arrêts pour changer d'outil et ce qu'il faut installer, et il est dit que les outils en place ne sont pas connus. | ⬜ À essayer | [#218](https://github.com/tukutt/lasercraft/issues/218) |
+| A23 | Machine éteinte : monter une découpe tout en haut avec sa flèche. L'ordre devient manuel et un avertissement dit que la pièce pourrait bouger. **Utiliser l'ordre automatique** remet les découpes en dernier, et annuler ramène chaque ordre. | ⬜ À essayer | [#218](https://github.com/tukutt/lasercraft/issues/218) |
+| A24 | Ouvrir une copie d'un ancien projet : **Ordre de passage** affiche **Ordre d'origine**, et l'**Aperçu** est le même qu'avant. | ⬜ À essayer | [#218](https://github.com/tukutt/lasercraft/issues/218) |
+| A25 | Ouvrir une copie d'un projet `.xs` qui marque et découpe : dans **Ordre de passage**, tous les marquages sont avant les découpes, sauf si le projet va calque par calque, ce qui est gardé. | ⬜ À essayer | [#219](https://github.com/tukutt/lasercraft/issues/219) |
 
 ## B. Connexion et déplacements
 
@@ -125,6 +129,7 @@ Le laser peut brûler un tapis de coupe, et certains tapis dégagent des fumées
 | F1 | Laser et lame à pointe fine dans un même dessin : encadrer d'abord, puis un trait laser très faible et une coupe légère. Mesurer l'écart ; au-delà de 0,3 mm, s'arrêter et le signaler. | ⬜ À essayer |  |
 | F2 | Changement d'outil : la machine s'arrête, l'application demande l'outil suivant et refuse un mauvais outil ou un module mal verrouillé. | ⬜ À essayer |  |
 | F3 | Changement de tapis entre deux calques : la machine s'arrête, l'application demande de mettre ou de retirer le tapis, et ne continue pas tant que le tapis ne correspond pas. Remettre le matériau exactement à la même place, puis mesurer l'écart entre les deux calques. Un calque au laser qui suit redemande la **Distance**. | ⬜ À essayer | [#209](https://github.com/tukutt/lasercraft/issues/209) |
+| F4 | Deux calques marqués puis découpés, et un troisième pour une lame, sur une chute à faible puissance : la machine marque les deux, découpe les deux, puis s'arrête pour la lame, comme l'**Ordre de passage** l'a montré. | ⬜ À essayer | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 
 ## G. Impression en couleur
 

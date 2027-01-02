@@ -92,6 +92,8 @@ fn the_job_runs_the_list_in_order_whatever_it_is() {
         ["score", "cut", "fill"],
     ] {
         let mut c = square();
+        // Kept by hand, where the automatic order would cut last.
+        set(&mut c, "set_run_order", json!({"mode":"manual"}));
         list(&mut c, &order);
         let job = job(c.document());
         assert_eq!(powers(&job.gcode), order.map(power), "{order:?}");

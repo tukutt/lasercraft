@@ -197,6 +197,27 @@ impl Controller {
         self.commit_layers(next)
     }
 
+    /// Have the app order the work, or keep the present order by hand.
+    pub fn set_run_order(&mut self, automatic: bool) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        next.set_run_order(automatic);
+        self.commit_layers(next)
+    }
+
+    /// Move a line of the run order, 1 first; it is a person's from then on.
+    pub fn move_run_order_line(
+        &mut self,
+        line: usize,
+        to: usize,
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        next.list_layers();
+        next.move_work_line(line, to)?;
+        self.commit_layers(next)
+    }
+
     /// Run another operation on a layer, after the ones it has.
     pub fn add_layer_operation(
         &mut self,

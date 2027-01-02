@@ -34,17 +34,18 @@ A sheet that made one job before makes the same one.
 
 ## Runs and steps
 
-`Document::tool_runs` splits the layers that go out wherever the tool or the mat
-setting changes in the cut list. `Document::tool_steps` groups the runs that can
+`Document::tool_runs` splits the lines of the [run order](run-order.md) wherever
+the tool or the mat setting changes. `Document::tool_steps` groups the runs that can
 go in one job. The head holds one tool in the carriage (the laser, the multi-function module or the
 inkjet module) and
 one beside it (a pen or the fine-point blade), so a step has at most one run for
-each side, and all of it is on the mat or none of it. The order of the layers is
-the owner's and is never changed to save a change of tool or mat.
+each side, and all of it is on the mat or none of it. The automatic run order puts
+cuts last and then saves changes of tool and mat. An order made by hand, or kept
+from an earlier version, is never changed for that.
 
 A step with two runs is one task with two complete programs, in the order of the
 runs, each with its own head, tail, offset and height. `for_runs` gives each
-compiler a document with only its own layers. The laser compilers ask
+compiler a document with only its own lines. The laser compilers ask
 `require_laser` and refuse anything else.
 
 ## Changing the tool between steps
@@ -78,7 +79,8 @@ can't answer leaves it to the person, who is told to look. Once the material was
 lifted, the next step with the laser or the inkjet module needs its Distance
 measured again. A blade's height does not come from Distance.
 
-A changed design never continues a sequence. Undoing the change does, because
+A sequence that has begun is never put in another order: a changed run order is a
+changed design. A changed design never continues a sequence. Undoing the change does, because
 the designs are compared, not their revisions. A refusal, a cancel or a lost
 connection stops the sequence with the earlier steps still done. A step that was
 done or begun is only made again when the person asks for it.

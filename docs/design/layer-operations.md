@@ -19,7 +19,7 @@ One colour is one layer, and a layer holds an ordered list of laser operations. 
 
 `Document::for_output` runs just before planning. It gives each further operation its own copy of the layer's objects, under an id that holds the operation's place and the object's id. Everything after that (planning, the job, playback, the time estimate) reads those prepared objects, so they can't disagree. Replies, messages and line attribution name the object itself.
 
-A job normally writes every engraving first and then the lines. As soon as one layer has several operations, the whole job follows the cut list strictly: layer by layer, and in each layer operation by operation.
+When each operation runs is the [run order](run-order.md)'s choice: the operations of a layer can be apart, so two layers can both be scored before either is cut. In a project that keeps the order of an earlier version, a job writes every engraving first and then the lines. As soon as one layer has several operations, such a job follows the layer list strictly: layer by layer, and in each layer operation by operation.
 
 - Shared edges are only joined within one operation: a line asked for twice is burned twice.
 - Leads ignore the outlines other operations burn on the same object.

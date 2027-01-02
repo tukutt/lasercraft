@@ -86,7 +86,8 @@ expression: snapshot
   "groups": [],
   "processing_ordering": "document_order",
   "planning_assignments": [],
-  "output_scopes": []
+  "output_scopes": [],
+  "run_order": {"mode":"automatic"}
 }
 
 # Exported SVG

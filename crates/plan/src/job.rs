@@ -618,6 +618,45 @@ fn prepare_one_tool(
         .map_err(PlanarJobError::for_object)
 }
 
+/// What a line of the run order meets when it is compiled on its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LineCheck {
+    /// Why it can't be made.
+    pub problem: Option<String>,
+    /// Objects that are made only up to the edge of the bed.
+    pub past_edge: usize,
+}
+
+/// Compile each line of [`Document::work_plan`] on its own, with no machine: a
+/// Distance that is not measured yet is no problem of a line.
+pub fn check_lines(document: &Document) -> Vec<LineCheck> {
+    let context = PlanarJobContext {
+        profile: PlanarSetupProfile::M1Ultra20WNeutralOffline,
+        material_category: MaterialCategory::default(),
+        translation: PlanarTranslation::explicit_offline(0., 0.),
+        manual_distance_mm: Some(10.),
+    };
+    (document.work_plan().lines.iter())
+        .map(|line| {
+            let only = document.for_runs(&[crate::tool::ToolRun {
+                tool: line.tool,
+                electrostatic_mat: line.electrostatic_mat,
+                images: line.key.is_images(),
+                layers: (!line.key.is_images())
+                    .then_some(line.key.layer)
+                    .into_iter()
+                    .collect(),
+                work: vec![line.key],
+            }]);
+            LineCheck {
+                problem: (prepare_ordinary_planar_job(&only, context).err())
+                    .map(|error| error.to_string()),
+                past_edge: only.output_past_edge().len(),
+            }
+        })
+        .collect()
+}
+
 /// What the job writes next: a whole object, or one planned outline.
 pub(crate) enum JobStep<'a> {
     Item(&'a crate::prepared_processing::PreparedItem),
@@ -625,8 +664,8 @@ pub(crate) enum JobStep<'a> {
 }
 
 /// The job's objects and outlines, in the order it does them. Like Studio, a
-/// planned job writes Fills and images first, by layer, then the planned
-/// vector runs.
+/// planned job in the earlier order writes Fills and images first, by layer,
+/// then the planned vector runs.
 pub(crate) fn job_steps<'a>(
     document: &Document,
     processing: &'a crate::prepared_processing::PreparedDocument,
@@ -643,9 +682,9 @@ pub(crate) fn job_steps<'a>(
             let mut steps: Vec<_> = (others.into_iter().map(JobStep::Item))
                 .chain(plan.runs.iter().map(JobStep::Run))
                 .collect();
-            // A layer with several operations runs them as listed, so the
-            // whole job keeps the cut list's order.
-            if document.several_operations {
+            // Line by line in the run order. The earlier order did this only
+            // when a layer has several operations.
+            if document.several_operations || document.follows_run_order() {
                 steps.sort_by_key(|step| match step {
                     JobStep::Item(item) => (rank(item.id()), false),
                     JobStep::Run(run) => (rank(plan.records[run.record_index].source_id), true),

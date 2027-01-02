@@ -5,6 +5,7 @@
 use crate::material_context::{VectorAssignment, VectorOperation};
 use crate::model::{Document, DocumentError, Shape};
 use crate::output::OutputScope;
+use crate::run_order::WorkKey;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
@@ -115,7 +116,7 @@ impl Tool {
     }
 }
 
-/// Layers next to each other in the cut list that one tool makes, all on the
+/// Layers that one tool makes one after the other, all on the
 /// electrostatic mat or all without it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ToolRun {
@@ -127,6 +128,10 @@ pub struct ToolRun {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub images: bool,
     pub layers: Vec<u8>,
+    /// The lines of the run order it makes; empty for the earlier order, where
+    /// a layer's operations stay together.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub work: Vec<WorkKey>,
 }
 
 /// What the machine does from one press of its button to the next: one run, or
@@ -339,11 +344,14 @@ impl Document {
         }
     }
 
-    /// The layers that go out, in the order of the cut list, split wherever
-    /// the tool or the electrostatic mat changes. Images come before every layer.
+    /// The layers that go out, in the order of the work, split wherever the tool
+    /// or the electrostatic mat changes.
     pub fn tool_runs(&self) -> Vec<ToolRun> {
         // A mask's own shape is not output, whichever layer it is on.
         let masked = self.masked().unwrap_or(Cow::Borrowed(self));
+        if let Some(runs) = masked.line_runs() {
+            return runs;
+        }
         let layers = masked.shape_layers();
         let mut runs: Vec<ToolRun> = Vec::new();
         let output: Vec<&Shape> = masked.output_shapes(OutputScope::PRIMARY).collect();
@@ -353,6 +361,7 @@ impl Document {
                 electrostatic_mat: false,
                 images: true,
                 layers: Vec::new(),
+                work: Vec::new(),
             });
         }
         for layer in (output.iter()).filter_map(|shape| layers.get(&shape.id())) {
@@ -377,23 +386,21 @@ impl Document {
                     electrostatic_mat,
                     images: false,
                     layers: vec![*layer],
+                    work: Vec::new(),
                 }),
             }
         }
         runs
     }
-    /// The job as the machine can do it, without changing the layers' order.
+    /// The job as the machine can do it, in the order of the work.
     /// A step holds at most one run on each side of the head, a print is a step
     /// of its own, and the electrostatic mat is never moved within a step.
     pub fn tool_steps(&self) -> Vec<ToolStep> {
         let mut steps: Vec<ToolStep> = Vec::new();
         for run in self.tool_runs() {
             let joins = steps.last().is_some_and(|step| {
-                step.runs.len() == 1
-                    && !run.tool.prints()
-                    && !step.uses(Tool::Inkjet)
-                    && step.on_mat() == run.electrostatic_mat
-                    && step.runs[0].tool.beside_carriage() != run.tool.beside_carriage()
+                let made = |run: &ToolRun| (run.tool, run.electrostatic_mat);
+                step.runs.len() == 1 && share_step(made(&step.runs[0]), made(&run))
             });
             if joins {
                 steps.last_mut().expect("just seen").runs.push(run);
@@ -438,8 +445,13 @@ impl Document {
         let mut next = self.clone();
         next.adopt_sheet_tool();
         next.list_layers();
-        for entry in &mut next.layers {
-            entry.output &= runs.iter().any(|run| run.layers.contains(&entry.layer));
+        let lines: Vec<WorkKey> = runs.iter().flat_map(|run| &run.work).copied().collect();
+        if lines.is_empty() {
+            for entry in &mut next.layers {
+                entry.output &= runs.iter().any(|run| run.layers.contains(&entry.layer));
+            }
+        } else {
+            next.keep_lines(lines);
         }
         if !runs.iter().any(|run| run.images) {
             // Printed images follow their layer.
@@ -452,6 +464,15 @@ impl Document {
         }
         Cow::Owned(next)
     }
+}
+
+/// Whether the machine can hold both at once, each given with whether its
+/// material lies on the electrostatic mat: one in the carriage, one beside it.
+pub(crate) fn share_step((one, mat): (Tool, bool), (other, other_mat): (Tool, bool)) -> bool {
+    !one.prints()
+        && !other.prints()
+        && mat == other_mat
+        && one.beside_carriage() != other.beside_carriage()
 }
 
 fn not_laser(tool: Tool) -> DocumentError {

@@ -330,6 +330,7 @@ impl Controller {
         document: &mut Document,
     ) -> Result<(), DocumentError> {
         document.sync_layers(&self.document);
+        document.sync_run_order();
         document.keep_hand_tabs(&self.document);
         document.keep_warps(&self.document);
         self.settle_arrays(document)?;
@@ -610,7 +611,7 @@ impl Controller {
                 height_mm: source_document.height_mm,
                 material_contexts: source_document.material_contexts.clone(),
                 processing_ordering: source_document.processing_ordering,
-                ..Document::default()
+                ..Document::started()
             }
         };
         source_doc.name = None;

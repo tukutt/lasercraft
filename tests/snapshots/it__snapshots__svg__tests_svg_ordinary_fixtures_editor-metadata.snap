@@ -116,7 +116,8 @@ expression: snapshot
   "object_names": [{"target":{"kind":"group","id":2},"name":"Layer 1"}],
   "processing_ordering": "document_order",
   "planning_assignments": [],
-  "output_scopes": []
+  "output_scopes": [],
+  "run_order": {"mode":"automatic"}
 }
 
 # Exported SVG
