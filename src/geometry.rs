@@ -1,11 +1,15 @@
 use lasercraft::{
     curves,
+    finished_piece::Surface,
     model::{Document, Point, Shape},
+    prepared_processing::{PreparedItem, PreparedRasterItem, compile_prepared_document},
     primitives,
-    processing::compile_processing_document,
+    processing::{ProcessingItem, compile_processing_document},
     score::PlanarTranslation,
-    shared_edges::cut_preview,
+    shared_edges::cut_lines,
+    vector_fill::FillItem,
 };
+use lasercraft_ui_model::simulator::{LineOf, Playback};
 
 pub(crate) fn render_rgba(
     width: u32,
@@ -82,9 +86,11 @@ pub fn printed_line(
     path.build().ok()
 }
 
+pub type Picture = std::sync::Arc<gpui_kit::RenderImage>;
+
 #[derive(Clone, Debug)]
 pub struct Outline {
-    pub image: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+    pub image: Option<Picture>,
     pub id: u64,
     pub filled: bool,
     pub contours: Vec<Vec<Point>>,
@@ -103,6 +109,9 @@ pub struct Geometry {
     /// Objects the job cuts off at the edge of the bed. Only the editor's
     /// own geometry counts them.
     pub past_edge: usize,
+    /// The engraved pictures whose real lines are traced. Any other has its
+    /// picture in its outline, and a line for each row.
+    pub traced_pictures: Vec<u64>,
     pub error: Option<String>,
 }
 
@@ -369,6 +378,7 @@ impl Geometry {
             crossing_leads: Vec::new(),
             shortened_leads: 0,
             past_edge: document.output_past_edge().len(),
+            traced_pictures: Vec::new(),
             error,
         }
     }
@@ -395,6 +405,7 @@ impl Geometry {
                 crossing_leads: Vec::new(),
                 shortened_leads: 0,
                 past_edge: 0,
+                traced_pictures: Vec::new(),
                 error: None,
             },
             Err(error) => Self {
@@ -403,9 +414,40 @@ impl Geometry {
                 crossing_leads: Vec::new(),
                 shortened_leads: 0,
                 past_edge: 0,
+                traced_pictures: Vec::new(),
                 error: Some(preview_error(&error)),
             },
         }
+    }
+
+    /// The compiled path to play; its shown pictures are numbered as in
+    /// [`Self::shown_pictures`].
+    pub fn playback(&self) -> Playback {
+        let mut shown = 0..;
+        let contours = self.outlines.iter().flat_map(|outline| {
+            let of = if outline.image.is_some() {
+                LineOf::ShownPicture(shown.next().unwrap_or_default())
+            } else if self.traced_pictures.contains(&outline.id) {
+                LineOf::TracedPicture(outline.id)
+            } else {
+                LineOf::Outline
+            };
+            (outline.contours.iter()).map(move |contour| (contour, of))
+        });
+        Playback::with_pictures(contours)
+    }
+
+    /// Whether the pictures the job engraves are traced with their real
+    /// lines; `None` without any.
+    pub fn pictures_traced(&self) -> Option<bool> {
+        let shown = (self.outlines.iter())
+            .any(|outline| outline.image.is_some() && !outline.contours.is_empty());
+        (shown || !self.traced_pictures.is_empty()).then_some(!shown)
+    }
+
+    /// The pictures of a compiled path, printed or engraved.
+    pub fn shown_pictures(&self) -> impl Iterator<Item = (&Picture, (f64, f64, f64, f64))> {
+        (self.outlines.iter()).filter_map(|outline| Some((outline.image.as_ref()?, outline.bounds)))
     }
 
     /// What the job will burn: outlines with their Cut options applied, and
@@ -429,12 +471,8 @@ impl Geometry {
             all.shared_edges.extend(next.shared_edges);
             all.crossing_leads.extend(next.crossing_leads);
             all.shortened_leads += next.shortened_leads;
-            // Any other reason counts more than a picture the laser engraves.
-            let pictures = all.error.as_deref() == Some(PICTURES_ERROR);
-            all.error = match (all.error, next.error) {
-                (Some(_), Some(other)) if pictures => Some(other),
-                (one, other) => one.or(other),
-            };
+            all.traced_pictures.extend(next.traced_pictures);
+            all.error = all.error.or(next.error);
         }
         all
     }
@@ -463,30 +501,44 @@ impl Geometry {
             crossing_leads: Vec::new(),
             shortened_leads: 0,
             past_edge: 0,
+            traced_pictures: Vec::new(),
             error,
         }
     }
 
     fn laser_paths(document: &Document) -> Self {
-        let compiled =
+        let pictures_go_out = document
+            .output_shapes(lasercraft::output::OutputScope::PRIMARY)
+            .any(|shape| matches!(shape, Shape::Bitmap { .. }));
+        let compiled = if pictures_go_out {
+            LaserWork::with_pictures(document)
+        } else {
             compile_processing_document(document, PlanarTranslation::document_coordinates())
+                .map(|compiled| LaserWork {
+                    items: compiled.items,
+                    fills: compiled.fill_items,
+                    pictures: Vec::new(),
+                })
                 .map_err(|error| error.to_string())
-                .and_then(|compiled| {
-                    let cuts = cut_preview(&compiled).map_err(|error| error.to_string())?;
-                    Ok((compiled, cuts))
-                });
+        };
+        let compiled = compiled.and_then(|work| {
+            let cuts = cut_lines(&work.items, &work.fills).map_err(|error| error.to_string())?;
+            Ok((work, cuts))
+        });
         match compiled {
-            Ok((compiled, cuts)) => {
+            Ok((work, cuts)) => {
+                // By the operation each comes from, and whether it is a vector.
                 let mut outlines = Vec::with_capacity(cuts.len());
                 let mut shared_edges = Vec::new();
                 let mut crossing_leads = Vec::new();
                 let mut shortened_leads = 0;
                 for cut in cuts {
-                    let id = lasercraft::layer_operations::source_id(cut.object_id);
+                    let operation = cut.object_id;
+                    let id = lasercraft::layer_operations::source_id(operation);
                     shared_edges.extend(cut.shared);
                     crossing_leads.extend(cut.crossing_leads);
                     shortened_leads += cut.shortened_leads;
-                    outlines.push(Outline {
+                    let outline = Outline {
                         image: None,
                         id,
                         filled: false,
@@ -496,9 +548,10 @@ impl Geometry {
                             .iter()
                             .find(|shape| shape.id() == id)
                             .map_or((0., 0., 0., 0.), Shape::bounds),
-                    });
+                    };
+                    outlines.push((operation, true, outline));
                 }
-                for fill in compiled.fill_items {
+                for fill in work.fills {
                     // This editor Preview shows powered rows as separate paths;
                     // ordinary Process playback includes the full emitted motion.
                     let contours: Vec<Vec<Point>> = fill
@@ -507,30 +560,45 @@ impl Geometry {
                         .filter(|pair| pair[1].phase == lasercraft::vector_fill::FillPhase::Powered)
                         .map(|pair| vec![pair[0].destination_mm, pair[1].destination_mm])
                         .collect();
-                    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
-                        f64::INFINITY,
-                        f64::INFINITY,
-                        f64::NEG_INFINITY,
-                        f64::NEG_INFINITY,
-                    );
-                    for point in contours.iter().flatten() {
-                        min_x = min_x.min(point.x);
-                        min_y = min_y.min(point.y);
-                        max_x = max_x.max(point.x);
-                        max_y = max_y.max(point.y);
-                    }
                     if !contours.is_empty() {
-                        outlines.push(Outline {
+                        let outline = Outline {
                             image: None,
                             id: lasercraft::layer_operations::source_id(fill.source_id),
                             filled: false,
+                            bounds: lines_bounds(&contours),
                             contours,
-                            bounds: (min_x, min_y, max_x - min_x, max_y - min_y),
-                        });
+                        };
+                        outlines.push((fill.source_id, false, outline));
                     }
                 }
+                let traced = traced_pictures(&work.pictures);
+                let traced_ids = (traced.iter().flatten())
+                    .map(|outline| outline.id)
+                    .collect();
+                let pictures = traced.unwrap_or_else(|| shown_pictures(&work.pictures));
+                outlines.extend(
+                    pictures
+                        .into_iter()
+                        .map(|outline| (outline.id, false, outline)),
+                );
+                if pictures_go_out {
+                    // In the order of the job, as it mixes pictures and lines.
+                    let rank = document.output_rank();
+                    let mixes = document.several_operations || document.follows_run_order();
+                    outlines.sort_by_key(|(operation, vector, _)| {
+                        let rank = rank(*operation);
+                        if mixes {
+                            (rank, usize::from(*vector))
+                        } else {
+                            (usize::from(*vector), rank)
+                        }
+                    });
+                }
                 Self {
-                    outlines,
+                    outlines: (outlines.into_iter())
+                        .map(|(_, _, outline)| outline)
+                        .collect(),
+                    traced_pictures: traced_ids,
                     shared_edges,
                     crossing_leads,
                     shortened_leads,
@@ -544,22 +612,110 @@ impl Geometry {
                 crossing_leads: Vec::new(),
                 shortened_leads: 0,
                 past_edge: 0,
+                traced_pictures: Vec::new(),
                 error: Some(preview_error(&error)),
             },
         }
     }
 }
 
-/// A sheet with pictures has no laser path to trace here.
-pub const PICTURES_ERROR: &str =
-    "This view can't trace pictures. The 3D view shows them, and Process checks the whole job.";
+/// Above this many lines the pictures of a job are shown, not traced.
+const MAX_TRACED_LINES: usize = 20_000;
+/// The pictures shown together have about as many pixels as one of this width
+/// and height.
+const SHOWN_PIXELS: f64 = 1536.0;
+
+/// What the laser does in a job.
+struct LaserWork {
+    items: Vec<ProcessingItem>,
+    fills: Vec<FillItem>,
+    pictures: Vec<PreparedRasterItem>,
+}
+
+impl LaserWork {
+    fn with_pictures(document: &Document) -> Result<Self, String> {
+        let prepared =
+            compile_prepared_document(document, PlanarTranslation::document_coordinates())
+                .map_err(|error| error.to_string())?;
+        let mut work = Self {
+            items: Vec::new(),
+            fills: Vec::new(),
+            pictures: Vec::new(),
+        };
+        for item in prepared.items {
+            match item {
+                PreparedItem::Vector(item) => work.items.push(item),
+                PreparedItem::Fill(fill) => work.fills.push(fill),
+                PreparedItem::Raster(picture) => work.pictures.push(picture),
+            }
+        }
+        Ok(work)
+    }
+}
+
+fn lines_bounds(lines: &[Vec<Point>]) -> (f64, f64, f64, f64) {
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
+    for point in lines.iter().flatten() {
+        min_x = min_x.min(point.x);
+        min_y = min_y.min(point.y);
+        max_x = max_x.max(point.x);
+        max_y = max_y.max(point.y);
+    }
+    (min_x, min_y, max_x - min_x, max_y - min_y)
+}
+
+/// The lines the laser burns for the pictures, unless they are too many.
+fn traced_pictures(pictures: &[PreparedRasterItem]) -> Option<Vec<Outline>> {
+    let mut left = MAX_TRACED_LINES;
+    let mut outlines = Vec::with_capacity(pictures.len());
+    for picture in pictures {
+        let contours = picture.burned_lines(false, left)?;
+        left -= contours.len();
+        if !contours.is_empty() {
+            outlines.push(Outline {
+                image: None,
+                id: picture.source_id,
+                filled: false,
+                bounds: lines_bounds(&contours),
+                contours,
+            });
+        }
+    }
+    Some(outlines)
+}
+
+/// The pictures as all their passes leave them, each with one line per row for
+/// the time it takes and the place of the head.
+fn shown_pictures(pictures: &[PreparedRasterItem]) -> Vec<Outline> {
+    let pixels = SHOWN_PIXELS / (pictures.len().max(1) as f64).sqrt();
+    (pictures.iter())
+        .filter_map(|picture| {
+            let surface = Surface::of_picture(picture, pixels);
+            let rgba: Vec<u8> = (surface.ink.iter())
+                .flat_map(|&ink| [0, 0, 0, ink])
+                .collect();
+            let (width, height) = (surface.width as u32, surface.height as u32);
+            let size = |pixels: u32| f64::from(pixels) / surface.pixels_per_mm;
+            let [x, y] = surface.origin;
+            Some(Outline {
+                image: Some(render_rgba(width, height, &rgba).filter(|_| width > 0)?),
+                id: picture.source_id,
+                filled: false,
+                contours: picture.burned_lines(true, usize::MAX)?,
+                bounds: (x, y, size(width), size(height)),
+            })
+        })
+        .collect()
+}
 
 /// Why the outline preview is missing, without its bare codes.
 fn preview_error(error: &impl std::fmt::Display) -> String {
-    match error.to_string().as_str() {
-        "raster_processing_not_implemented" => PICTURES_ERROR.into(),
-        error => format!("Processing preview unavailable: {error}"),
-    }
+    format!("Processing preview unavailable: {error}")
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -671,6 +827,75 @@ mod fill_tests {
         assert!(refused.outlines.is_empty());
         let error = refused.error.unwrap();
         assert!(error.contains("Kerf offset is too large"), "{error}");
+    }
+
+    /// Pictures are traced with every pass of their lines, or shown when those
+    /// are too many, in their place in the job.
+    #[test]
+    fn the_preview_traces_pictures_or_shows_them() {
+        use lasercraft::raster::{BitmapMode, EngraveSettings, RasterAssetRef, decode_png};
+        let compiled = |side: u32, gray: fn(u32) -> u8, passes: u8, pixel_mm: f64| {
+            let mut png = Vec::new();
+            image::GrayImage::from_fn(side, side, |x, y| image::Luma([gray(x + y)]))
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            let mut c = lasercraft::Controller::new();
+            c.add_rectangle(10., 10., 10., 10.).unwrap();
+            let mut document = c.document().clone();
+            document.shapes.push(Shape::Bitmap {
+                id: 9,
+                asset: RasterAssetRef::new(decode_png(&png).unwrap()),
+                transform: curves::CurveTransform {
+                    scale_x: pixel_mm,
+                    scale_y: pixel_mm,
+                    translate_x: 40.,
+                    translate_y: 50.,
+                    ..Default::default()
+                },
+                engrave: EngraveSettings {
+                    mode: BitmapMode::Threshold,
+                    density_lines_cm: 50,
+                    passes,
+                    pass_turn_degrees: 90.,
+                    ..Default::default()
+                },
+            });
+            let compiled = Geometry::compiled(&document);
+            assert_eq!(compiled.error, None);
+            compiled
+        };
+        let length = |outline: &Outline| -> f64 {
+            (outline.contours.iter())
+                .map(|line| (line[1].x - line[0].x).hypot(line[1].y - line[0].y))
+                .sum()
+        };
+        // 10 mm of black: 50 rows of 10 mm, twice.
+        let once = compiled(10, |_| 0, 1, 1.);
+        assert_eq!(once.pictures_traced(), Some(true));
+        let picture = once.outlines.iter().find(|o| o.id == 9).unwrap();
+        assert!(picture.image.is_none());
+        assert_eq!(picture.contours.len(), 50);
+        assert!((length(picture) - 500.).abs() < 1.);
+        let twice = compiled(10, |_| 0, 2, 1.);
+        let picture = twice.outlines.iter().find(|o| o.id == 9).unwrap();
+        assert_eq!(picture.contours.len(), 100);
+        let upright = |line: &Vec<Point>| (line[1].x - line[0].x).abs() < 1e-6;
+        assert!(!picture.contours[..50].iter().any(upright));
+        assert!(picture.contours[50..].iter().all(upright));
+        assert_eq!(twice.outlines.len(), 2);
+
+        // Chequered: each row has hundreds of lines.
+        let many = compiled(500, |at| if at % 2 == 0 { 0 } else { 255 }, 1, 0.2);
+        assert_eq!(many.pictures_traced(), Some(false));
+        let (image, bounds) = many.shown_pictures().next().unwrap();
+        let size = image.size(0);
+        assert!(size.width.0 <= 1540 && size.height.0 <= 1540);
+        assert!((bounds.0 - 40.).abs() < 0.5 && (bounds.2 - 100.).abs() < 1.);
+        let picture = many.outlines.iter().find(|o| o.id == 9).unwrap();
+        assert_eq!(picture.contours.len(), 500);
+        let playback = many.playback();
+        assert_eq!(playback.picture_shares(1), [1.]);
+        assert!(playback.total_mm > 40_000.);
     }
 
     #[test]

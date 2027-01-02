@@ -238,14 +238,33 @@ pub fn preprocess_lines(
     settings: EngraveSettings,
     degrees: f64,
 ) -> Result<(ProcessedGrayscale, crate::model::Point), RasterPreprocessError> {
-    let (x, y, w, h) = asset
-        .bounds(transform)
-        .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
     if degrees == 0.0 || settings.mode == BitmapMode::PassThrough {
+        let (x, y, ..) = asset
+            .bounds(transform)
+            .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
         let processed = preprocess_affine(asset, transform, settings)?;
         return Ok((processed, crate::model::Point { x, y }));
     }
-    let (upright, covered) = tones(asset, transform, settings)?;
+    turned_lines(
+        asset,
+        transform,
+        settings,
+        degrees,
+        &tones(asset, transform, settings)?,
+    )
+}
+
+/// [`preprocess_lines`] from the [`tones`] of the picture.
+fn turned_lines(
+    asset: &crate::raster::RasterAssetRef,
+    transform: crate::curves::CurveTransform,
+    settings: EngraveSettings,
+    degrees: f64,
+    (upright, covered): &(ProcessedGrayscale, Vec<u8>),
+) -> Result<(ProcessedGrayscale, crate::model::Point), RasterPreprocessError> {
+    let (x, y, w, h) = asset
+        .bounds(transform)
+        .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
     let pitch = settings.pitch_mm();
     let to_bed = bed_from_lines(degrees);
     let corners: Vec<_> = (asset.corners(transform))
@@ -275,7 +294,7 @@ pub fn preprocess_lines(
             continue;
         }
         *value = between(&upright.pixels, upright.dimensions, at);
-        *cover = between(&covered, upright.dimensions, at);
+        *cover = between(covered, upright.dimensions, at);
     }
     dither(
         &mut pixels,
@@ -289,7 +308,8 @@ pub fn preprocess_lines(
         dimensions: (width, height),
         pixel_sha256: sha256(&pixels),
         pixels,
-        ..upright
+        source_asset_sha256: upright.source_asset_sha256.clone(),
+        source_rgba_sha256: upright.source_rgba_sha256.clone(),
     };
     let corner = crate::model::Point {
         x: area.x0,
@@ -298,47 +318,93 @@ pub fn preprocess_lines(
     Ok((processed, corner))
 }
 
-/// What the first pass burns, upright: each pixel has the value of the turned
-/// one under its centre.
+/// Most pixels worked out to show the passes of a picture together. Above
+/// that they are shown with fewer lines, so that the design stays quick to
+/// edit.
+const MAX_SHOWN_PIXELS: f64 = 6_000_000.0;
+/// Passes worked out at the same time, which also bounds their memory.
+const SHOWN_THREADS: usize = 4;
+
+/// What all the passes burn together, upright: each pixel has the darkest of
+/// the turned ones under its centre, pass by pass.
 pub fn preprocess_shown(
     asset: &crate::raster::RasterAssetRef,
     transform: crate::curves::CurveTransform,
-    settings: EngraveSettings,
+    mut settings: EngraveSettings,
 ) -> Result<ProcessedGrayscale, RasterPreprocessError> {
-    let degrees = settings.line_angle(0);
-    if degrees == 0.0 {
+    let mut angles: Vec<f64> = Vec::new();
+    for pass in 0..settings.passes {
+        let degrees = settings.line_angle(pass);
+        // Turned tones stay the same: only dots fall elsewhere.
+        if angles.is_empty()
+            || (settings.mode != BitmapMode::Grayscale && !angles.contains(&degrees))
+        {
+            angles.push(degrees);
+        }
+    }
+    if angles == [0.0] {
         return preprocess_affine(asset, transform, settings);
     }
     let (x, y, w, h) = asset
         .bounds(transform)
         .map_err(|_| RasterPreprocessError::InvalidDimensions)?;
     let (width, height) = target_dimensions(w, h, settings.density_lines_cm)?;
-    let (turned, corner) = preprocess_lines(asset, transform, settings, degrees)?;
-    let pitch = settings.pitch_mm();
-    let to_turned = kurbo::Affine::scale(1.0 / pitch)
-        * kurbo::Affine::translate((-corner.x, -corner.y))
-        * bed_from_lines(degrees).inverse()
-        * kurbo::Affine::translate((x, y))
+    let all = f64::from(width) * f64::from(height) * angles.len() as f64;
+    if angles.len() > 1 && all > MAX_SHOWN_PIXELS {
+        let fewer = f64::from(settings.density_lines_cm) * (MAX_SHOWN_PIXELS / all).sqrt();
+        settings.density_lines_cm = (fewer as u16).max(crate::raster::MIN_DENSITY_LINES_CM);
+    }
+    let (width, height) = target_dimensions(w, h, settings.density_lines_cm)?;
+    let from_shown = kurbo::Affine::translate((x, y))
         * kurbo::Affine::scale_non_uniform(w / f64::from(width), h / f64::from(height));
-    let (columns, rows) = turned.dimensions;
-    let pixels: Vec<u8> = (0..dimensions(width, height)? as u32)
-        .map(|i| {
-            let (column, row) = (i % width, i / width);
-            let at = to_turned * kurbo::Point::new(f64::from(column) + 0.5, f64::from(row) + 0.5);
-            let inside =
-                at.x >= 0.0 && at.y >= 0.0 && at.x < f64::from(columns) && at.y < f64::from(rows);
-            if inside {
-                turned.pixels[at.y as usize * columns as usize + at.x as usize]
-            } else {
-                255
+    let tones = tones(asset, transform, settings)?;
+    let count = dimensions(width, height)?;
+    // The darkest of some of the passes.
+    let darkest = |angles: &[f64]| -> Result<Vec<u8>, RasterPreprocessError> {
+        let mut pixels = vec![255_u8; count];
+        for &degrees in angles {
+            let (turned, corner) = turned_lines(asset, transform, settings, degrees, &tones)?;
+            let to_turned = kurbo::Affine::scale(1.0 / settings.pitch_mm())
+                * kurbo::Affine::translate((-corner.x, -corner.y))
+                * bed_from_lines(degrees).inverse()
+                * from_shown;
+            let (columns, rows) = turned.dimensions;
+            let (right, bottom) = (f64::from(columns), f64::from(rows));
+            for (i, shown) in pixels.iter_mut().enumerate() {
+                let (column, row) = (i as u32 % width, i as u32 / width);
+                let at =
+                    to_turned * kurbo::Point::new(f64::from(column) + 0.5, f64::from(row) + 0.5);
+                if at.x >= 0.0 && at.y >= 0.0 && at.x < right && at.y < bottom {
+                    let burned = turned.pixels[at.y as usize * columns as usize + at.x as usize];
+                    *shown = burned.min(*shown);
+                }
             }
-        })
-        .collect();
+        }
+        Ok(pixels)
+    };
+    let side_by_side = angles.len().div_ceil(SHOWN_THREADS);
+    let mut groups = angles.chunks(side_by_side);
+    let first = groups.next().unwrap_or_default();
+    let pixels = std::thread::scope(|scope| {
+        let others: Vec<_> = groups.map(|group| scope.spawn(|| darkest(group))).collect();
+        let mut pixels = darkest(first)?;
+        for other in others {
+            let other = other
+                .join()
+                .unwrap_or(Err(RasterPreprocessError::Arithmetic))?;
+            for (shown, burned) in pixels.iter_mut().zip(other) {
+                *shown = burned.min(*shown);
+            }
+        }
+        Ok(pixels)
+    })?;
+    let (source, _) = tones;
     Ok(ProcessedGrayscale {
+        policy: RasterPreprocessPolicy::TurnedLines,
         dimensions: (width, height),
         pixel_sha256: sha256(&pixels),
         pixels,
-        ..turned
+        ..source
     })
 }
 

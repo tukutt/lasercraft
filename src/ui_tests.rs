@@ -17370,6 +17370,16 @@ fn preview_shows_a_picture_and_pen_lines_in_3d_and_says_what_it_cannot_show(
         s.active_bitmap().is_some()
     });
     view.update(cx, |studio, cx| studio.start_preview(cx));
+    settle(cx, &view, "the path of a picture", |s| {
+        s.scene == Scene::Preview && !s.piece_view.shown
+    });
+    cx.run_until_parked();
+    bounds(cx, "preview-pictures-note");
+    view.read_with(cx, |studio, _| {
+        let playback = studio.preview_playback.as_ref().unwrap();
+        assert!(playback.total_mm > 0. && playback.ratio() == 1.);
+    });
+    click(cx, "preview-3d");
     settle(cx, &view, "3D", |s| s.piece_view.has_picture());
     view.read_with(cx, |studio, _| {
         let surface = &studio.piece_view.piece().unwrap().surface;
@@ -17395,7 +17405,8 @@ fn preview_shows_a_picture_and_pen_lines_in_3d_and_says_what_it_cannot_show(
             shows(MarkKind::Image) && shows(MarkKind::Scored)
         })
     });
-    // A print beside the engraved picture: each side says what it leaves out.
+    // A print beside the engraved picture: the path shows both, and 3D says
+    // what it leaves out.
     view.update(cx, |studio, _| studio.close_preview());
     action(&handle, "set_tool", json!({"tool":"inkjet"}));
     settle(cx, &view, "print", |s| s.prints_something());
@@ -17404,7 +17415,8 @@ fn preview_shows_a_picture_and_pen_lines_in_3d_and_says_what_it_cannot_show(
         s.scene == Scene::Preview && !s.piece_view.shown
     });
     cx.run_until_parked();
-    bounds(cx, "preview-laser-missing");
+    bounds(cx, "preview-pictures-note");
+    bounds(cx, "preview-print-note");
     view.read_with(cx, |studio, _| {
         let geometry = studio.preview_geometry.as_ref().unwrap();
         assert!(

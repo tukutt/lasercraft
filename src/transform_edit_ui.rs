@@ -848,26 +848,13 @@ impl Studio {
                 self.message = Notice::error(error);
             }
             Ok(geometry) => {
-                let pictures = geometry.error.as_deref() == Some(crate::geometry::PICTURES_ERROR);
                 let prints = self.prints_something();
-                if pictures && !prints {
-                    // The laser path can't be traced; the 3D side can be shown.
-                    self.message.clear();
-                    self.preview_revision = Some((guard.document_id, guard.revision));
-                    self.preview_geometry = Some(geometry);
-                    self.piece_view.shown = true;
-                    self.scene = Scene::Preview;
-                } else if let Some(error) = geometry.error.as_ref().filter(|_| !pictures) {
+                if let Some(error) = geometry.error.as_ref() {
                     self.message = Notice::error(error.clone());
                 } else {
                     self.message.clear();
                     self.preview_revision = Some((guard.document_id, guard.revision));
-                    self.preview_playback = Some(preview_ui::Playback::new(
-                        geometry
-                            .outlines
-                            .iter()
-                            .flat_map(|outline| &outline.contours),
-                    ));
+                    self.preview_playback = Some(geometry.playback());
                     self.preview_geometry = Some(geometry);
                     // The 3D side has no printed colours.
                     if prints {
