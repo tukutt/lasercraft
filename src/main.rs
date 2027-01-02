@@ -70,6 +70,7 @@ mod nesting_ui;
 mod node_corner_ui;
 mod notice_ui;
 mod number_step_ui;
+mod object_actions_ui;
 mod object_state_ui;
 mod object_tree_ui;
 mod objects_ui;
@@ -103,7 +104,6 @@ mod recipe_ui;
 mod recovery_ui;
 mod run_order_ui;
 mod run_panel_ui;
-mod selection_toolbar_ui;
 mod selection_ui;
 mod shape_options_ui;
 mod shape_warp_ui;
@@ -1577,6 +1577,8 @@ struct Studio {
     properties_tabs: lasercraft_ui_model::properties::PropertiesTabs,
     processing_slider_gesture: Option<(usize, Observed)>,
     processing_draft: Option<ProcessingDraft>,
+    /// An edit under way has its controls in the Object tab.
+    edit_revealed: bool,
     /// What the tool settings on screen belong to.
     tool_scope: tool_scope_ui::ToolScope,
     /// Why a settings draft was dropped when the user chose other objects,
@@ -1882,6 +1884,8 @@ struct Studio {
     recent_templates: Vec<String>,
     editor_menu: Option<EditorMenu>,
     editor_menu_focus: Option<FocusHandle>,
+    /// The menu was opened from Properties in its own window, and draws there.
+    editor_menu_detached: bool,
     editor_menu_index: usize,
     editor_submenu: Option<EditorMenu>,
     editor_submenu_index: usize,
@@ -2139,6 +2143,7 @@ impl Studio {
             properties_tabs: Default::default(),
             processing_slider_gesture: None,
             processing_draft: None,
+            edit_revealed: false,
             tool_scope: Default::default(),
             dropped_draft_notice: None,
             fill_draft: None,
@@ -2411,6 +2416,7 @@ impl Studio {
             recent_templates: preferences.recent_templates,
             editor_menu: None,
             editor_menu_focus: None,
+            editor_menu_detached: false,
             editor_menu_index: 0,
             editor_submenu: None,
             editor_submenu_index: 0,
@@ -3685,7 +3691,7 @@ impl Studio {
         let extent = bed_extent(
             available_width,
             f32::from(viewport.height) + 48. - self.topbar_height() + CANVAS_BED_TOP
-                - self.bed_top(),
+                - CANVAS_BED_TOP,
         );
         let camera = Viewport::new(&self.document, extent, self.zoom);
         let width = (available_width - 52.).max(1.);
@@ -3754,7 +3760,7 @@ impl Studio {
             );
         for (position, value) in editor_chrome::ruler_ticks(
             camera.scale,
-            self.bed_top() + self.pan_y as f32,
+            CANVAS_BED_TOP + self.pan_y as f32,
             height,
             units,
         ) {
@@ -3873,7 +3879,7 @@ impl Studio {
             .child(
                 div()
                     .absolute()
-                    .top(px(self.bed_top() + self.pan_y as f32))
+                    .top(px(CANVAS_BED_TOP + self.pan_y as f32))
                     .left(px(bed_x))
                     .child(self.bed(extent, cx))
                     .children(self.head_cross(extent)),
@@ -4225,6 +4231,7 @@ impl Render for Studio {
                 || self.text_creation.active
                 || self.tool_options_shown(),
         );
+        self.reveal_edit(cx);
         self.refresh_tool_scope();
         self.request_material_thumbnails(cx);
         window.set_window_title(&format!(
@@ -4907,7 +4914,7 @@ impl Render for Studio {
                     .relative()
                     .child(self.left_rail(cx))
                     .child({
-                        use lasercraft::panels::{Dock, ToolbarPlace};
+                        use lasercraft::panels::Dock;
                         let mut viewport = editor_canvas_viewport(window.viewport_size());
                         let [left, right, bottom] = self.panels.fitted_extents(
                             f32::from(viewport.width)
@@ -4924,7 +4931,6 @@ impl Render for Studio {
                             .min_h(px(0.))
                             .min_w(px(0.))
                             .children(self.dock_view(Dock::Left, left, cx))
-                            .children(self.side_toolbars(ToolbarPlace::Left, cx))
                             .child(
                                 div()
                                     .flex()
@@ -4933,8 +4939,6 @@ impl Render for Studio {
                                     .min_w_0()
                                     .min_h_0()
                                     .child(
-                                        // The selection toolbar floats over the top of
-                                        // the canvas, so selecting never re-fits the bed.
                                         div()
                                             .id("canvas-area")
                                             .debug_selector(|| "canvas-area".into())
@@ -4947,13 +4951,13 @@ impl Render for Studio {
                                             .on_drag_move(self.float_resize_listener(cx))
                                             .child(self.sheet_tabs(cx))
                                             .child(self.canvas(viewport, cx))
-                                            .children(self.floating_selection_toolbar(cx))
+                                            .children(self.text_keyboard(cx))
                                             .children(self.floating_tools(cx))
                                             .children(self.canvas_area_overlays(cx)),
                                     )
                                     .children(self.dock_view(Dock::Bottom, bottom, cx)),
                             )
-                            .children(self.side_toolbars(ToolbarPlace::Right, cx))
+                            .children(self.side_tools(cx))
                             .children(self.dock_view(Dock::Right, right, cx))
                     })
                     .children(self.toolbar_drop_zones(cx)),
@@ -4997,7 +5001,9 @@ impl Render for Studio {
                 |root| root.child(self.text_font_drawer(cx)),
             )
             .when(
-                self.editor_menu.is_some() && self.scene == Scene::Editor,
+                self.editor_menu.is_some()
+                    && !self.editor_menu_detached
+                    && self.scene == Scene::Editor,
                 |root| root.child(self.editor_menu_overlay(cx)),
             )
             .when(
@@ -5086,11 +5092,7 @@ impl Render for Studio {
 }
 // Fitted bed placement inside the canvas: its top edge sits below the ruler,
 // and the floating status bars are inset from the canvas bottom.
-// Leaves room for the floating selection toolbar between the ruler and bed.
-const CANVAS_BED_TOP: f32 = CANVAS_RULER
-    + selection_toolbar_ui::SELECTION_TOOLBAR_GAP
-    + selection_toolbar_ui::SELECTION_TOOLBAR_HEIGHT
-    + 6.;
+const CANVAS_BED_TOP: f32 = CANVAS_RULER + 6.;
 const CANVAS_STATUS_INSET: f32 = 10.;
 const CANVAS_STATUS_HEIGHT: f32 = 35.;
 // Clear space between the fitted bed's bottom edge and the status bars.

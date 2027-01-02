@@ -1,13 +1,11 @@
-//! Where the toolbars sit. The tools and the selection toolbar each dock in
-//! the strip along the top of the window, down the left or right edge, or
-//! float over the top of the canvas; dragging a toolbar's grip moves it.
+//! Where the tools sit: in the strip along the top of the window, down the
+//! left or right edge, or floating over the canvas; dragging their grip moves
+//! them.
 //! The left rail always keeps the activity bar at its foot.
 use super::*;
 use lasercraft::panels::{Toolbar, ToolbarPlace};
 use std::{collections::HashMap, rc::Rc};
 
-/// Width of a docked selection toolbar down the left or right edge.
-pub(super) const SIDE_SELECTION_WIDTH: f32 = 236.;
 /// Height of the top strip while it holds a toolbar on one row.
 pub(super) const TOP_STRIP_HEIGHT: f32 = 44.;
 /// Width of each drop band along an edge while a toolbar is dragged.
@@ -66,11 +64,9 @@ impl Studio {
         let kind = self.drag_kind.clone();
         let id = match toolbar {
             Toolbar::Tools => "grip-tools",
-            Toolbar::Selection => "grip-selection",
         };
         let hint = match toolbar {
             Toolbar::Tools => "Drag to move the tools",
-            Toolbar::Selection => "Drag to move the selection toolbar",
         };
         div()
             .id(id)
@@ -118,13 +114,9 @@ impl Studio {
             .child(self.activity_bar(cx))
     }
 
-    /// The strip along the top of the window holding the toolbars docked
-    /// there; nothing when none is. The selection toolbar keeps its place
-    /// with a hint while nothing is selected, so the canvas holds still.
+    /// The strip along the top of the window, when the tools are there.
     pub(super) fn top_strip(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let tools = self.place(Toolbar::Tools) == ToolbarPlace::Top;
-        let selection = self.place(Toolbar::Selection) == ToolbarPlace::Top;
-        if !tools && !selection {
+        if self.place(Toolbar::Tools) != ToolbarPlace::Top {
             return None;
         }
         let (measured, studio) = (self.top_strip_measured.clone(), cx.entity().downgrade());
@@ -165,111 +157,42 @@ impl Studio {
                     .absolute()
                     .size_full(),
                 )
-                .when(tools, |strip| {
-                    strip
-                        .child(self.toolbar_grip(Toolbar::Tools, cx))
-                        .child(self.tool_buttons(false, cx))
-                        .when(selection, |strip| {
-                            strip.child(div().w(px(1.)).h(px(28.)).bg(rgb(palette().border)))
-                        })
-                })
-                .when(selection, |strip| {
-                    strip
-                        .child(self.toolbar_grip(Toolbar::Selection, cx))
-                        .child(
-                            div()
-                                .id("selection-toolbar")
-                                .debug_selector(|| "selection-toolbar".into())
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    self.selection_toolbar_content(
-                                        selection_toolbar_ui::Flow::Wrap,
-                                        cx,
-                                    )
-                                    .unwrap_or_else(|| {
-                                        div()
-                                            .text_color(rgb(palette().text_muted))
-                                            .child(tr("Select something to edit it here"))
-                                    }),
-                                ),
-                        )
-                }),
+                .child(self.toolbar_grip(Toolbar::Tools, cx))
+                .child(self.tool_buttons(false, cx)),
         )
     }
 
-    /// A toolbar docked down the left or right edge of the canvas.
-    pub(super) fn side_toolbars(&self, side: ToolbarPlace, cx: &mut Context<Self>) -> Vec<Div> {
-        let mut out = Vec::new();
-        let border = |strip: Div| match side {
-            ToolbarPlace::Left => strip.border_r_1(),
-            _ => strip.border_l_1(),
-        };
-        if self.place(Toolbar::Selection) == side {
-            out.push(border(
-                div()
-                    .debug_selector(|| "selection-toolbar".into())
-                    .w(px(SIDE_SELECTION_WIDTH))
-                    .h_full()
-                    .flex_shrink_0()
-                    .p(px(6.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .bg(rgb(palette().panel))
-                    .border_color(rgb(palette().border))
-                    .text_size(px(11.))
-                    .text_color(rgb(palette().text))
-                    .occlude()
-                    .child(self.toolbar_grip(Toolbar::Selection, cx))
-                    .child(
-                        self.selection_toolbar_content(selection_toolbar_ui::Flow::Column, cx)
-                            .unwrap_or_else(|| {
-                                div()
-                                    .text_color(rgb(palette().text_muted))
-                                    .child(tr("Select something to edit it here"))
-                            }),
-                    ),
-            ));
-        }
-        // The tools on the left live in the rail.
-        if side == ToolbarPlace::Right && self.place(Toolbar::Tools) == side {
-            out.push(border(
-                div()
-                    .w(px(editor_chrome::TOOL_RAIL_WIDTH))
-                    .h_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .bg(rgb(palette().panel))
-                    .border_color(rgb(palette().border))
-                    .child(self.toolbar_grip(Toolbar::Tools, cx))
-                    .child(self.tool_buttons(true, cx)),
-            ));
-        }
-        out
+    /// The tools down the right edge of the canvas; those on the left are in
+    /// the rail.
+    pub(super) fn side_tools(&self, cx: &mut Context<Self>) -> Option<Div> {
+        (self.place(Toolbar::Tools) == ToolbarPlace::Right).then(|| {
+            div()
+                .w(px(editor_chrome::TOOL_RAIL_WIDTH))
+                .h_full()
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .bg(rgb(palette().panel))
+                .border_l_1()
+                .border_color(rgb(palette().border))
+                .child(self.toolbar_grip(Toolbar::Tools, cx))
+                .child(self.tool_buttons(true, cx))
+        })
     }
 
-    /// Width the docked side toolbars take from the canvas, beyond the rail.
+    /// Width the tools down the right edge take from the canvas.
     pub(super) fn side_toolbar_width(&self) -> f32 {
-        let mut width = 0.;
-        if matches!(
-            self.place(Toolbar::Selection),
-            ToolbarPlace::Left | ToolbarPlace::Right
-        ) {
-            width += SIDE_SELECTION_WIDTH;
-        }
         if self.place(Toolbar::Tools) == ToolbarPlace::Right {
-            width += editor_chrome::TOOL_RAIL_WIDTH;
+            editor_chrome::TOOL_RAIL_WIDTH
+        } else {
+            0.
         }
-        width
     }
 
     /// Height the top strip takes.
     pub(super) fn top_strip_height(&self) -> f32 {
-        let toolbars = &self.panels.toolbars;
-        if toolbars.at(ToolbarPlace::Top).next().is_some() {
+        if self.place(Toolbar::Tools) == ToolbarPlace::Top {
             self.top_strip_measured.get().max(TOP_STRIP_HEIGHT)
         } else {
             0.
@@ -395,16 +318,6 @@ impl Studio {
             ToolbarPlace::Left | ToolbarPlace::Float => {
                 menu.left(button.right() + px(1.)).top(button.top())
             }
-        }
-    }
-
-    /// Where the fitted bed's top edge sits in the canvas: below the ruler,
-    /// and below room for the selection toolbar while it floats there.
-    pub(super) fn bed_top(&self) -> f32 {
-        if self.place(Toolbar::Selection) == ToolbarPlace::Float {
-            CANVAS_BED_TOP
-        } else {
-            CANVAS_RULER + 6.
         }
     }
 }

@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 76 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 77 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **90** |
+| **Total** | | **91** |
 
 ## A. Without the machine
 
@@ -49,6 +49,7 @@ Work on copies of your projects: an older version may refuse a project saved by 
 | A27 | Machine off: in the **Layer** tab, give a score and a cut of one layer a different **Air assist** level. **Run order** shows each level, and a cut at 0 has a warning. | ⬜ To try | [#230](https://github.com/tukutt/lasercraft/issues/230) |
 | A28 | Machine off: give a text with a list of names the layout **Maximum width**, then go through the copies. Only the names that are too long shrink, and the panel says so. | ⬜ To try | [#231](https://github.com/tukutt/lasercraft/issues/231) |
 | A29 | Machine off: in **Run order**, open a line that cuts two objects and move the second one up. **Preview** plays them in the new order, and only that line says that the order is yours. | ⬜ To try | [#237](https://github.com/tukutt/lasercraft/issues/237) |
+| A30 | Machine off: select an object. No bar opens over the drawing, which does not move. The **Object** tab starts with order, align, reflect and offset, and with several objects selected, align is first. Edit a text and the nodes of a path from there. | ⬜ To try |  |
 
 ## B. Connection and moves
 

@@ -145,7 +145,8 @@ impl Studio {
         bar
     }
 
-    /// Shows a panel, or closes it when it is in view already.
+    /// Shows a panel, or closes it when it is in view already and the
+    /// workspace does without it.
     pub(super) fn toggle_panel(
         &mut self,
         panel: Panel,
@@ -156,7 +157,11 @@ impl Studio {
             self.tree_close(window, cx);
         }
         let mut layout = self.panels.clone();
-        layout.toggle(panel);
+        if self.workspace.keeps(panel) {
+            layout.set_open(panel, true);
+        } else {
+            layout.toggle(panel);
+        }
         self.set_panel_layout(layout, cx);
     }
 
@@ -504,7 +509,7 @@ impl Studio {
     }
 
     /// The buttons at the right of a panel's title: open it in a window of
-    /// its own, and close it.
+    /// its own, and close it unless the workspace keeps it.
     fn panel_title_buttons(&self, panel: Panel, cx: &mut Context<Self>) -> Div {
         let (window_hint, close_hint) = match panel {
             Panel::Objects => ("Open Objects in its own window", "Close Objects panel"),
@@ -537,19 +542,21 @@ impl Studio {
                 }),
                 cx,
             ))
-            .child(self.panel_title_button(
-                format!("panel-close-{a}", a = panel.id()),
-                Icon::Close,
-                close_hint,
-                cx.listener(move |this, _, window, cx| {
-                    if this.panels.is_visible(panel) {
-                        this.toggle_panel(panel, window, cx);
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-                cx,
-            ))
+            .when(!self.workspace.keeps(panel), |buttons| {
+                buttons.child(self.panel_title_button(
+                    format!("panel-close-{a}", a = panel.id()),
+                    Icon::Close,
+                    close_hint,
+                    cx.listener(move |this, _, window, cx| {
+                        if this.panels.is_visible(panel) {
+                            this.toggle_panel(panel, window, cx);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                    cx,
+                ))
+            })
     }
 
     fn panel_title_button(
@@ -796,7 +803,8 @@ impl Studio {
 
     /// Applies `layout` now and saves it. A panel change resizes the canvas,
     /// so any gesture in progress is dropped.
-    pub(super) fn set_panel_layout(&mut self, layout: PanelLayout, cx: &mut Context<Self>) {
+    pub(super) fn set_panel_layout(&mut self, mut layout: PanelLayout, cx: &mut Context<Self>) {
+        self.workspace.settle(&mut layout);
         if layout == self.panels {
             return;
         }
@@ -872,7 +880,7 @@ impl Render for PanelWindow {
         let panel = self.panel;
         let dark = self.studio.read(cx).appearance;
         theme::apply(theme::is_dark(dark, window.appearance()), cx);
-        // The Objects tree's menu and rename box open where the tree is.
+        // A menu and the Objects tree's rename box open where they were asked for.
         let (body, overlays) = self.studio.update(cx, |s, cx| {
             let mut overlays: Vec<AnyElement> = Vec::new();
             if panel == Panel::Objects {
@@ -882,6 +890,9 @@ impl Render for PanelWindow {
                 if s.object_tree.menu.is_some() {
                     overlays.push(s.object_tree_menu(window, cx).into_any_element());
                 }
+            }
+            if panel == Panel::Properties && s.editor_menu.is_some() && s.editor_menu_detached {
+                overlays.push(s.editor_menu_overlay(cx).into_any_element());
             }
             (s.panel_body(panel, cx), overlays)
         });

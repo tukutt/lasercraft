@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 76 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 77 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **90** |
+| **Total** | | **91** |
 
 ## A. Sans la machine
 
@@ -49,6 +49,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A27 | Machine éteinte : dans l'onglet **Calque**, donner au marquage et à la découpe d'un même calque un niveau d'**Assistance d'air** différent. **Ordre de passage** montre chaque niveau, et une découpe à 0 a un avertissement. | ⬜ À essayer | [#230](https://github.com/tukutt/lasercraft/issues/230) |
 | A28 | Machine éteinte : donner à un texte avec une liste de noms la mise en page **Largeur maximale**, puis passer les exemplaires. Seuls les noms trop longs rétrécissent, et le panneau le dit. | ⬜ À essayer | [#231](https://github.com/tukutt/lasercraft/issues/231) |
 | A29 | Machine éteinte : dans **Ordre de passage**, ouvrir une ligne qui découpe deux objets et monter le deuxième. **Aperçu** les joue dans le nouvel ordre, et seule cette ligne dit que l'ordre est le vôtre. | ⬜ À essayer | [#237](https://github.com/tukutt/lasercraft/issues/237) |
+| A30 | Machine éteinte : sélectionner un objet. Aucune barre ne s'ouvre au-dessus du dessin, qui ne bouge pas. L'onglet **Objet** commence par l'ordre, l'alignement, la symétrie et le décalage ; avec plusieurs objets, l'alignement est en premier. Modifier un texte et les nœuds d'un tracé depuis cet onglet. | ⬜ À essayer |  |
 
 ## B. Connexion et déplacements
 

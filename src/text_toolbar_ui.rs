@@ -1,4 +1,4 @@
-//! The text being edited in the toolbar, the warp controls, attaching text to
+//! The content of the text being edited, the warp controls, attaching text to
 //! a path and the font drawer. The other text options are in `text_options_ui`.
 use super::*;
 use crate::number_step_ui::{NumberStep, stepped_input};
@@ -10,6 +10,7 @@ impl Studio {
     /// while it is edited.
     pub(super) fn text_content_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.text_creation.active;
+        let detached = self.panel_in_window(Panel::Properties);
         let selected_spec = (!active).then(|| self.selected_standalone_text()).flatten();
         div()
             .id("text-content-toolbar")
@@ -22,10 +23,20 @@ impl Studio {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                div().flex().items_center().child(
+                div().w_full().flex().items_center().child(
                     div()
-                        .w(px(140.))
-                        .when(active, |field| field.child(self.text_creation_input(0, cx)))
+                        .flex_1()
+                        .min_w(px(0.))
+                        // One input drawn in two windows would redraw for ever; the main
+                        // window has it then.
+                        .when(active && detached, |field| {
+                            field
+                                .text_color(rgb(palette().text_muted))
+                                .child(tr("Type the text on the canvas"))
+                        })
+                        .when(active && !detached, |field| {
+                            field.child(self.text_creation_input(0, cx))
+                        })
                         .when(!active, |field| {
                             field.child(
                                 div()

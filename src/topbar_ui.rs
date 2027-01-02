@@ -165,6 +165,8 @@ impl Studio {
         cx: &mut Context<Self>,
     ) {
         self.hover_hint = None;
+        self.editor_menu_detached = (self.panel_windows.get(&Panel::Properties))
+            .is_some_and(|open| open.is_some_and(|open| open == window.window_handle()));
         if self.rename.is_some() {
             if let Some(input) = &self.rename_input {
                 input.read(cx).focus_handle(cx).focus(window, cx);

@@ -100,7 +100,7 @@ fn scrolled_bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds
         let Some(panel) = cx.debug_bounds("properties-panel") else {
             return found;
         };
-        let (at, below) = (found.center(), found.center().y > panel.bottom());
+        let (at, below) = (found.center(), found.center().y >= panel.bottom());
         if at.x < panel.left() || at.x > panel.right() || !(below || at.y < panel.top()) {
             return found;
         }
@@ -213,44 +213,27 @@ fn draw_rectangle(cx: &mut VisualTestContext, view: &Entity<Studio>) {
 }
 
 #[gpui::test]
-fn toolbars_dock_at_the_top_float_and_move_by_their_grips(cx: &mut TestAppContext) {
+fn the_tools_move_by_their_grip_and_selecting_never_moves_the_bed(cx: &mut TestAppContext) {
     use lasercraft::panels::{Toolbar, ToolbarPlace};
     let (view, cx) = open(cx, Studio::new());
     cx.simulate_resize(size(px(1600.), px(900.)));
     cx.run_until_parked();
-    // Docked at the top by default, the selection toolbar keeps its strip
-    // while nothing is selected, so selecting never moves the bed.
-    let strip = bounds(cx, "top-strip");
-    assert!(bounds(cx, "selection-toolbar").bottom() <= bounds(cx, "canvas-area").top());
+    // No strip over the canvas, whatever is selected.
+    assert!(cx.debug_bounds("top-strip").is_none());
+    let canvas = bounds(cx, "canvas-area");
     let bed_before = bed_point(cx, &view, (0., 0.));
     draw_rectangle(cx, &view);
+    bounds(cx, "object-actions");
     assert_eq!(bed_point(cx, &view, (0., 0.)), bed_before);
-    assert_eq!(bounds(cx, "top-strip"), strip);
-
-    // Floating, it shows only while something is selected and sits between
-    // the ruler and the fitted bed.
-    view.update_in(cx, |s, window, cx| {
-        s.perform_action(lasercraft::keymap::Action::DockSelectionToolbar, window, cx);
-    });
-    cx.run_until_parked();
-    let bed_floating = bed_point(cx, &view, (0., 0.));
-    let toolbar = bounds(cx, "selection-toolbar");
-    assert!(
-        toolbar.bottom() <= bed_floating.y,
-        "{toolbar:?} {bed_floating:?}"
-    );
-    assert!(toolbar.top() >= bounds(cx, "canvas-area").top());
-    cx.simulate_keystrokes("secondary-a");
-    settle(cx, &view, "all selected", |studio| {
-        studio.selection.observed.targets.len() == 1
-    });
+    assert_eq!(bounds(cx, "canvas-area"), canvas);
     click(cx, "rail-0");
     let blank = bed_point(cx, &view, (200., 250.));
     cx.simulate_click(blank, Modifiers::none());
     settle(cx, &view, "nothing selected", |studio| {
         studio.selection.observed.targets.is_empty()
     });
-    assert!(cx.debug_bounds("selection-toolbar").is_none());
+    assert!(cx.debug_bounds("object-actions").is_none());
+    assert_eq!(bed_point(cx, &view, (0., 0.)), bed_before);
 
     // Dragging the tools' grip to the right edge docks them there; to the
     // top band, into the top strip.
@@ -270,89 +253,235 @@ fn toolbars_dock_at_the_top_float_and_move_by_their_grips(cx: &mut TestAppContex
     // The shape menu opens below its button in the strip.
     click(cx, "rail-6");
     assert!(bounds(cx, "shape-menu").top() >= bounds(cx, "rail-6").bottom());
-    click(cx, "shape-menu-rectangle");
-    click(cx, "rail-0");
+}
 
-    // Docked down the left edge, the actions wrap to stay inside it.
+/// The Object tab starts with the actions that fit the selection, on one row, and
+/// nothing greyed.
+#[gpui::test]
+fn the_object_tab_starts_with_the_actions_that_fit_the_selection(cx: &mut TestAppContext) {
+    use lasercraft::composition::SelectionTarget as T;
+    use lasercraft::panels::Preset;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let ids = [20., 60.].map(|x| handle.add_rectangle(x, 30., 60., 20.).unwrap());
+    settle(cx, &view, "two rectangles", |s| {
+        s.document.shapes.len() == 2
+    });
+    let shown = |cx: &mut VisualTestContext| -> Vec<&'static str> {
+        cx.run_until_parked();
+        let mut found: Vec<_> = [
+            "object-Arrange",
+            "object-Align",
+            "object-Reflect",
+            "object-Offset",
+            "object-Combine",
+            "object-Compound",
+            "composition-primary",
+        ]
+        .into_iter()
+        .filter_map(|id| Some((cx.debug_bounds(id)?, id)))
+        .collect();
+        found.sort_by(|a, b| a.0.left().partial_cmp(&b.0.left()).unwrap());
+        let panel = bounds(cx, "properties-panel");
+        for (button, id) in &found {
+            assert_eq!(button.top(), found[0].0.top(), "{id} is on the row");
+            assert!(button.right() <= panel.right(), "{id}: {button:?}");
+        }
+        found.into_iter().map(|(_, id)| id).collect()
+    };
+    click_object(cx, &view, ids[0]);
+    assert_eq!(
+        shown(cx),
+        [
+            "object-Arrange",
+            "object-Align",
+            "object-Reflect",
+            "object-Offset"
+        ]
+    );
+    // Under the title, and above the position.
+    let row = bounds(cx, "object-actions");
+    assert!(row.top() >= bounds(cx, "object-tab-title").bottom() - px(1.));
+    assert!(row.bottom() <= bounds(cx, "transform-input-0").top());
+
+    // By keyboard, from the first field back to the row.
+    let opened = (1..20).any(|steps| {
+        click(cx, "transform-input-0");
+        cx.update(|window, cx| (0..steps).for_each(|_| window.focus_prev(cx)));
+        press(cx, "enter");
+        let menu = view.read_with(cx, |s, _| s.editor_menu);
+        if menu.is_some_and(|menu| menu != super::EditorMenu::Arrange) {
+            press(cx, "escape");
+        }
+        menu == Some(super::EditorMenu::Arrange)
+    });
+    assert!(opened);
+    press(cx, "escape");
     view.update(cx, |s, cx| {
-        s.move_toolbar(Toolbar::Selection, ToolbarPlace::Left, cx);
-        s.composition_action(super::CompositionAction::SelectAll);
+        s.offset_dialog = None;
+        cx.notify();
     });
-    settle(cx, &view, "selected", |s| {
-        !s.selection.observed.targets.is_empty()
+
+    // The Offset settings open right there, and go with the selection.
+    click(cx, "object-Offset");
+    let settings = bounds(cx, "action-settings");
+    assert!(settings.top() >= row.bottom());
+    assert!(settings.right() <= bounds(cx, "properties-panel").right());
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets": [], "change": "replace"}),
+    );
+    settle(cx, &view, "nothing selected", |s| {
+        s.selection.observed.targets.is_empty()
     });
-    view.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
-    let strip = bounds(cx, "selection-toolbar");
-    for id in ["object-Arrange", "object-Align", "object-Reflect"] {
-        let button = bounds(cx, id);
-        assert!(
-            button.right() <= strip.right(),
-            "{id}: {button:?} {strip:?}"
-        );
+    view.read_with(cx, |s, _| assert!(s.offset_dialog.is_none()));
+
+    let both = ids.map(|id| T::Shape { id });
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets": both, "change": "replace"}),
+    );
+    settle(cx, &view, "both selected", |s| s.combine_enabled());
+    assert_eq!(
+        shown(cx),
+        [
+            "object-Align",
+            "object-Arrange",
+            "object-Reflect",
+            "object-Offset",
+            "object-Combine",
+            "object-Compound",
+            "composition-primary",
+        ]
+    );
+    // The narrowest panel keeps them all inside.
+    view.update(cx, |s, cx| {
+        s.set_panel_layout(Preset::Compact.layout(), cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let panel = bounds(cx, "properties-panel");
+    for id in ["object-Align", "object-Compound", "composition-primary"] {
+        assert!(bounds(cx, id).right() <= panel.right(), "{id}");
     }
 }
 
-/// With Properties open the toolbar holds quick actions only; closed, it has
-/// node editing and, if asked for, the position and size fields.
+/// Properties can't be closed while designing: not by its button, the rail, its
+/// shortcut or a saved layout. In the Run workspace it comes and goes.
 #[gpui::test]
-fn the_toolbar_keeps_quick_actions_and_stands_in_for_a_closed_panel(cx: &mut TestAppContext) {
-    use lasercraft::keymap::Action;
+fn properties_stays_open_while_designing(cx: &mut TestAppContext) {
+    use lasercraft::panels::{Panel, Workspace};
+    let (view, cx) = open(cx, Studio::new());
+    let visible = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |s, _| s.panels.is_visible(Panel::Properties))
+    };
+    bounds(cx, "panel-close-objects");
+    assert!(cx.debug_bounds("panel-close-properties").is_none());
+    click(cx, "activity-properties");
+    assert!(visible(cx));
+    cx.simulate_keystrokes("ctrl-alt-b");
+    assert!(visible(cx));
+    view.update(cx, |s, cx| s.set_panel_open(Panel::Properties, false, cx));
+    assert!(visible(cx));
+
+    view.update(cx, |s, cx| {
+        s.set_workspace(Workspace::Run, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(!visible(cx));
+    bounds(cx, "run-panel");
+    click(cx, "activity-properties");
+    assert!(visible(cx));
+    click(cx, "activity-properties");
+    assert!(!visible(cx));
+
+    // A path's nodes edited from there open their controls.
+    let handle = view.read_with(cx, |s, _| s.handle.clone());
+    let path = handle
+        .add_path(vec![
+            lasercraft::model::Point { x: 100., y: 100. },
+            lasercraft::model::Point { x: 120., y: 100. },
+            lasercraft::model::Point { x: 120., y: 130. },
+        ])
+        .unwrap();
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets": [{"kind": "shape", "id": path}], "change": "replace"}),
+    );
+    settle(cx, &view, "path selected", |s| s.node_editable().is_some());
+    view.update_in(cx, |s, window, cx| s.open_node_edit(window, cx));
+    settle(cx, &view, "the panel opens", |s| {
+        s.panels.is_visible(Panel::Properties)
+    });
+    bounds(cx, "node-toolbar");
+}
+
+/// A text typed on the canvas: its field, Done and its messages stay above every
+/// tab, and typing goes on with Properties in a window of its own. Its menus
+/// open in that window.
+#[gpui::test]
+fn a_text_is_typed_whatever_properties_shows(cx: &mut TestAppContext) {
+    use lasercraft::panels::Panel;
     let (view, cx) = open(cx, Studio::new());
     draw_rectangle(cx, &view);
-    let run = |cx: &mut VisualTestContext, action: Action| {
-        view.update_in(cx, |s, window, cx| {
-            s.perform_action(action, window, cx);
-            cx.notify();
-        });
+    show_tab(cx, "machine");
+    let start = |cx: &mut VisualTestContext| {
+        click(cx, "rail-5");
+        let at = bed_point(cx, &view, (150., 150.));
+        cx.simulate_click(at, Modifiers::none());
+        settle(cx, &view, "a text draft", |s| s.text_creation.active);
         cx.run_until_parked();
     };
-    for id in [
-        "object-Arrange",
-        "object-Align",
-        "object-Reflect",
-        "object-Offset",
-    ] {
-        bounds(cx, id);
-    }
-    assert!(cx.debug_bounds("object-Edit").is_none());
-    bounds(cx, "path-edit-nodes");
-    // Nothing in the panel reaches past its edge.
-    let panel = bounds(cx, "properties-panel");
-    for id in [
-        "transform-input-1",
-        "corner-style-chamfer",
-        "rotation-pivot",
-    ] {
-        assert!(bounds(cx, id).right() <= panel.right() - px(16.), "{id}");
-    }
-
-    // Asked for, the fields still stay in the open panel only.
-    run(cx, Action::GeometryInToolbar);
-    assert!(cx.debug_bounds("toolbar-geometry").is_none());
-    run(cx, Action::PropertiesPanel);
-    assert!(cx.debug_bounds("transform-input-4").is_none());
-    let row = cx
-        .debug_bounds("toolbar-geometry")
-        .expect("fields in the toolbar");
-    let field = cx.debug_bounds("transform-input-0").unwrap();
-    assert!(row.contains(&field.center()));
-    let before = view.read_with(cx, |s, _| s.document.shapes[0].bounds());
-    cx.simulate_click(field.center(), Modifiers::none());
+    let typed = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |s, cx| {
+            let input = s.text_content_input.as_ref().unwrap();
+            input.read(cx).value().to_string()
+        })
+    };
+    start(cx);
     cx.simulate_keystrokes("secondary-a");
-    cx.simulate_input("77");
-    cx.simulate_keystrokes("enter");
-    settle(cx, &view, "moved from the toolbar", |s| {
-        let now = s.document.shapes[0].bounds();
-        now.0 == 77. && now.2 == before.2
-    });
-    let edit = cx.debug_bounds("object-Edit").unwrap();
-    cx.simulate_click(edit.center(), Modifiers::none());
-    assert!(view.read_with(cx, |s, _| s.pen.edit.is_some()));
-    view.update(cx, |s, _| s.finish_node_edit());
+    cx.simulate_input("one");
+    assert_eq!(typed(cx), "one");
+    bounds(cx, "text-options");
+    for tab in ["layer", "machine", "object"] {
+        show_tab(cx, tab);
+        bounds(cx, "text-create-accept");
+        bounds(cx, "text-draft-0");
+    }
+    click(cx, "text-create-cancel");
+    settle(cx, &view, "cancelled", |s| !s.text_creation.active);
 
-    run(cx, Action::GeometryInToolbar);
-    assert!(cx.debug_bounds("toolbar-geometry").is_none());
+    click(cx, "panel-window-properties");
+    settle(cx, &view, "its own window", |s| {
+        (s.panel_windows.get(&Panel::Properties)).is_some_and(Option::is_some)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("properties-panel").is_none());
+    start(cx);
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("two");
+    assert_eq!(typed(cx), "two");
+    let handle = view.read_with(cx, |s, _| s.panel_windows[&Panel::Properties].unwrap());
+    let mut own = VisualTestContext::from_window(handle, cx);
+    own.run_until_parked();
+    click(&mut own, "text-create-cancel");
+    settle(cx, &view, "cancelled from the window", |s| {
+        !s.text_creation.active
+    });
+    cx.simulate_keystrokes("secondary-a");
+    settle(cx, &view, "selected", |s| {
+        s.selection.observed.targets.len() == 1
+    });
+    own.run_until_parked();
+    click(&mut own, "object-Align");
+    bounds(&mut own, "editor-menu-align-top");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("editor-menu-align-top").is_none());
 }
 
 #[gpui::test]
@@ -410,7 +539,7 @@ fn open_recent_entries_are_removed_by_their_button_delete_and_clear(cx: &mut Tes
 #[gpui::test]
 fn project_tabs_get_their_own_row_or_share_the_menu_bar(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, Studio::new());
-    let strip = bounds(cx, "top-strip").top();
+    let strip = bounds(cx, "canvas-area").top();
     let menus = bounds(cx, "menubar-file");
     let tabs = bounds(cx, "project-tabs");
     assert!(tabs.top() >= menus.bottom(), "{tabs:?} {menus:?}");
@@ -429,7 +558,7 @@ fn project_tabs_get_their_own_row_or_share_the_menu_bar(cx: &mut TestAppContext)
     assert_eq!(tabs.top(), menus.top());
     assert!(tabs.left() >= menus.right());
     // The workspace moves up into the row the tabs gave back.
-    assert!(bounds(cx, "top-strip").top() < strip);
+    assert!(bounds(cx, "canvas-area").top() < strip);
 }
 
 #[gpui::test]
@@ -477,7 +606,8 @@ fn move_head_openers_lead_to_its_section(cx: &mut TestAppContext) {
     };
     for height in [740., 560.] {
         cx.simulate_resize(size(px(800.), px(height)));
-        // Another tab, the Machine tab scrolled away, then no panel at all.
+        // Another tab, the Machine tab scrolled away, then another panel
+        // in front.
         click(cx, "properties-tab-object");
         assert!(cx.debug_bounds("jog-left").is_none());
         click(cx, "jog-button");
@@ -493,7 +623,7 @@ fn move_head_openers_lead_to_its_section(cx: &mut TestAppContext) {
         click(cx, "editor-menu-device.move_head");
         shown(cx, "properties-panel");
         view.update(cx, |studio, cx| {
-            studio.set_panel_open(Panel::Properties, false, cx);
+            studio.set_panel_open(Panel::RunOrder, true, cx);
             cx.notify();
         });
         cx.run_until_parked();
@@ -6005,13 +6135,11 @@ fn the_object_tab_edits_size_and_angle_from_the_picked_points(cx: &mut TestAppCo
                 && [0, 1, 2, 3, 4].map(|field| s.inline_transform_value(field)) == wanted
         });
     };
-    // The fields sit in the panel, not in the toolbar.
+    // The fields sit in the panel.
     let panel = bounds(cx, "properties-panel");
-    let toolbar = bounds(cx, "selection-toolbar");
     for field in 0..5 {
         let input = bounds(cx, &format!("transform-input-{field}"));
         assert!(input.left() >= panel.left() && input.right() <= panel.right());
-        assert!(!toolbar.contains(&input.center()));
     }
     reads(cx, ["80", "100", "40", "20", "0"]);
 
@@ -9900,19 +10028,21 @@ fn panels_toggle_tab_split_float_resize_and_come_back_after_a_restart(cx: &mut T
     assert!(bounds(cx, "objects-panel").origin.x < bounds(cx, "properties-panel").origin.x);
     assert!(bounds(cx, "panel-tab-objects").origin.y < bounds(cx, "panel-tab-history").origin.y);
 
-    // The activity bar and Ctrl+Alt+B close Properties and bring it back;
-    // the canvas gets the room.
-    let before = bounds(cx, "canvas-area").size.width;
-    click(cx, "activity-properties");
+    // Ctrl+Alt+B brings Properties to the front; Ctrl+B closes Objects, and the
+    // canvas gets the room.
+    click(cx, "activity-run");
     assert!(cx.debug_bounds("properties-panel").is_none());
-    assert!(cx.debug_bounds("dock-right").is_none());
-    assert!(bounds(cx, "canvas-area").size.width > before);
     cx.simulate_keystrokes("secondary-alt-b");
     cx.run_until_parked();
     bounds(cx, "properties-panel");
+    click(cx, "activity-history");
+    let before = bounds(cx, "canvas-area").size.width;
     cx.simulate_keystrokes("secondary-b");
     cx.run_until_parked();
     assert!(cx.debug_bounds("objects-panel").is_none());
+    assert!(cx.debug_bounds("dock-left").is_none());
+    assert!(bounds(cx, "canvas-area").size.width > before);
+    click(cx, "activity-history");
     click(cx, "activity-objects");
     bounds(cx, "objects-panel");
 
@@ -10158,8 +10288,6 @@ fn combine_menu_and_shortcuts_join_the_selected_shapes(cx: &mut TestAppContext) 
             )
         }
     };
-    // The selection toolbar scrolls; give it room to show Combine.
-    cx.simulate_resize(size(px(1600.), px(900.)));
     select_both(cx);
     click(cx, "object-Combine");
     click(cx, "editor-menu-combine-union");
@@ -14872,31 +15000,33 @@ fn attached_sessions_arrange_the_panels_and_read_the_layout(cx: &mut TestAppCont
         false,
     );
     assert!(reply.ok, "{reply:?}");
-    let reply = handle.action("close_panel", json!({"panel": "properties"}), false);
+    let refused = handle.action("close_panel", json!({"panel": "properties"}), false);
+    assert_eq!(refused.code.as_deref(), Some("invalid_arguments"));
+    let reply = handle.action("close_panel", json!({"panel": "objects"}), false);
     assert!(reply.ok, "{reply:?}");
     let reply = handle.action(
         "move_toolbar",
-        json!({"toolbar": "selection", "place": "float"}),
+        json!({"toolbar": "tools", "place": "float"}),
         false,
     );
     assert!(reply.ok, "{reply:?}");
     settle(cx, &view, "window follows the commands", |s| {
         s.panels.dock_of(Panel::History) == Some(Dock::Bottom)
-            && !s.panels.is_open(Panel::Properties)
-            && s.panels.toolbars.get(Toolbar::Selection) == ToolbarPlace::Float
+            && !s.panels.is_open(Panel::Objects)
+            && s.panels.toolbars.get(Toolbar::Tools) == ToolbarPlace::Float
     });
     cx.run_until_parked();
     bounds(cx, "dock-bottom");
-    assert!(cx.debug_bounds("dock-right").is_none());
-    assert!(cx.debug_bounds("top-strip").is_none());
+    bounds(cx, "dock-right");
+    assert!(cx.debug_bounds("dock-left").is_none());
 
     let state = handle.action("ui_state", json!({}), false).result.unwrap();
-    assert_eq!(state["panels"], json!(["objects", "history"]));
+    assert_eq!(state["panels"], json!(["history", "properties"]));
     assert_eq!(
         state["panel_layout"]["bottom"]["groups"][0]["panels"],
         json!(["history"])
     );
-    assert_eq!(state["panel_layout"]["toolbars"]["selection"], "float");
+    assert_eq!(state["panel_layout"]["toolbars"]["tools"], "float");
     let _ = std::fs::remove_file(&path);
 }
 

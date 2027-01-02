@@ -90,8 +90,27 @@ fn panel_layout_commands_move_persist_and_refuse_unknown_panels() {
             },
         )
         .unwrap();
-    layout.set_open(Panel::Properties, false);
+    layout.set_open(Panel::Objects, false);
     let layout = serde_json::to_value(&layout).unwrap();
+    // Saved by an older version with Properties closed and a selection toolbar,
+    // it opens with Properties shown.
+    let mut old = layout.clone();
+    old["hidden"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("properties"));
+    old["toolbars"]["selection"] = json!("float");
+    old["toolbars"]["geometry_fields"] = json!(true);
+    let reply = handle.action("set_panel_layout", json!({ "layout": old }), false);
+    assert!(reply.ok, "{reply:?}");
+    let shown = &reply.result.unwrap()["panel_layout"];
+    assert!(
+        !shown["hidden"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("properties"))
+    );
+    assert_eq!(shown["toolbars"], layout["toolbars"]);
     let reply = handle.action("set_panel_layout", json!({ "layout": layout }), false);
     assert!(reply.ok, "{reply:?}");
     assert_eq!(reply.result.unwrap()["panel_layout"], layout);
@@ -233,4 +252,19 @@ fn panel_commands_open_close_move_and_refuse_a_dock_a_panel_cannot_use() {
         serde_json::to_value(&toolbar).unwrap()
     );
     let _ = std::fs::remove_file(&path);
+}
+
+/// A shortcut saved for an action that is gone is dropped, and the others stay.
+/// An id that never existed is still an error.
+#[test]
+fn shortcuts_of_retired_actions_do_not_stop_the_others_from_loading() {
+    use lasercraft::keymap::{Action, known_overrides};
+    let saved = json!({
+        "view.dock_selection_toolbar": ["ctrl-alt-t"],
+        "view.geometry_in_toolbar": [],
+        "edit.duplicate": ["ctrl-alt-d"],
+    });
+    let read = known_overrides(saved).unwrap();
+    assert_eq!(read.keys().collect::<Vec<_>>(), [&Action::Duplicate]);
+    assert!(known_overrides(json!({"view.nothing": ["ctrl-alt-t"]})).is_err());
 }
