@@ -3448,6 +3448,13 @@ fn paper_reaches_start_with_its_warnings_in_view(cx: &mut TestAppContext) {
     .unwrap();
     let material = document.material_contexts[0].material.as_mut().unwrap();
     material.category = "Paper".into();
+    // A mirror metal is told in full there, apart from the others.
+    use lasercraft::material_context::PrecautionCode;
+    (document.material_contexts[0]
+        .precaution_codes
+        .as_mut()
+        .unwrap())
+    .extend([PrecautionCode::MirrorMetal, PrecautionCode::Unknown]);
     handle
         .load_json(&document.to_json().unwrap(), true)
         .unwrap();
@@ -3477,7 +3484,9 @@ fn paper_reaches_start_with_its_warnings_in_view(cx: &mut TestAppContext) {
             )
     });
     let window = cx.update(|window, _| window.viewport_size());
+    let mirror = bounds(cx, "process-mirror-warning");
     let warning = bounds(cx, "process-material-warning");
+    assert!(mirror.size.height > px(0.) && mirror.bottom() <= warning.top());
     assert!(warning.size.height > px(0.) && warning.bottom() <= window.height);
     assert!(warning.bottom() <= bounds(cx, "process-start").top());
     click(cx, "process-start");

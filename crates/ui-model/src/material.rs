@@ -244,6 +244,26 @@ pub fn precaution_label(
             "Thick metal",
             "The material library flags a risk with thick metal.",
         ),
+        MirrorMetal => (
+            "Mirror metal: strong reflections",
+            "Polished metal can send the laser beam back into the machine or out of it. Keep the cover closed, never look at the spot, and don't start if you are not sure this metal can be worked.",
+        ),
+        DtgPretreatmentLiquid => (
+            "Pretreat the fabric",
+            "Printing on fabric needs a pretreatment liquid first. Apply it and let it dry before you start.",
+        ),
+        MaintainHumidity => (
+            "Keep the material from drying out",
+            "This material needs some humidity. Keep it packed until you use it, and don't work in very dry air.",
+        ),
+        AvoidTinyElements => (
+            "Avoid very small details",
+            "Very thin lines and very small shapes may not hold on this material. Make them larger.",
+        ),
+        Unknown => (
+            "Unknown warning",
+            "The material library has a warning that Lasercraft does not know. Check this material before you start.",
+        ),
     }
 }
 

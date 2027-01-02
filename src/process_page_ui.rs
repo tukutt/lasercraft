@@ -1,6 +1,7 @@
 //! The Process page: picture, distance, framing, review and Start, with its setup inputs.
 use super::*;
 use crate::number_step_ui::{NumberStep, stepped_input};
+use lasercraft::material_context::PrecautionCode;
 use lasercraft::primitives::{MAX_COUNT, POLYGON_MIN_COUNT, STAR_MIN_COUNT};
 
 /// A button of the Process page whose hint follows the job.
@@ -21,9 +22,32 @@ impl Studio {
             .collect()
     }
 
+    /// A metal that reflects like a mirror: the whole warning beside Start,
+    /// apart from the others.
+    fn mirror_warning(&self) -> Option<Div> {
+        let (title, description) = material_ui::precaution_label(PrecautionCode::MirrorMetal);
+        (self.material_precautions().iter())
+            .any(|(other, _)| *other == title)
+            .then(|| {
+                div()
+                    .debug_selector(|| "process-mirror-warning".into())
+                    .p(px(8.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(rgb(palette().danger))
+                    .bg(rgb(palette().danger_soft))
+                    .text_color(rgb(palette().danger))
+                    .text_size(px(12.))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(tr(title)))
+                    .child(tr(description))
+            })
+    }
+
     /// The same in short beside Start, where it shows without scrolling.
     fn material_warning(&self) -> Option<Div> {
+        let (mirror, _) = material_ui::precaution_label(PrecautionCode::MirrorMetal);
         let titles: Vec<_> = (self.material_precautions().into_iter())
+            .filter(|(title, _)| *title != mirror)
             .map(|(title, _)| tr(title))
             .collect();
         (!titles.is_empty()).then(|| {
@@ -1713,6 +1737,7 @@ impl Studio {
                                                 .child(t!("Some settings are a {a} W recipe, but the {b} W laser is connected. Choose the material again before processing.", a = recipe.code(), b = module.code())),
                                         ),
                                     )
+                                    .children(self.mirror_warning())
                                     .children(self.material_warning())
                                     .children(self.past_edge_note())
                                     .child(

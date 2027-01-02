@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 80 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 81 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **94** |
+| **Total** | | **95** |
 
 ## A. Without the machine
 
@@ -52,6 +52,7 @@ Work on copies of your projects: an older version may refuse a project saved by 
 | A30 | Machine off: select an object. No bar opens over the drawing, which does not move. The **Object** tab starts with order, align, reflect and offset, and with several objects selected, align is first. Edit a text and the nodes of a path from there. | ⬜ To try |  |
 | A31 | Machine off: **+ New layer** with nothing selected, choose its tool and settings, then draw. The object goes on that layer, and the layer stays when the object is deleted. | ⬜ To try | [#239](https://github.com/tukutt/lasercraft/issues/239) |
 | A32 | Machine off: the right side has one row of tabs, **Object**, **Layer**, **Machine** and **Order**, that can't be closed. Selecting an object shows **Object**, clicking a layer shows **Layer**. Drag a tab elsewhere, or open it in a window, and bring it back. | ⬜ To try |  |
+| A33 | Machine off, material library: a **Clothes** entry, a **UV Crystal Label** and a mirror metal can be chosen, and their warnings are shown in words. | ⬜ To try | [#214](https://github.com/tukutt/lasercraft/issues/214) |
 
 ## B. Connection and moves
 

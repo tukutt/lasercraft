@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-209 tools (* marks a required argument), full list sha256 486d8053ec7f12c34ae171f8a6c0e0bd370e35e67e37c9c4475937aafd4dc56c
+209 tools (* marks a required argument), full list sha256 a581825d40520a854dbfe7bcdb4ecbdbab8d131b4b36bf6ddb7cbd85ce15435b
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -242,7 +242,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 688455dc684a45a7
+schema sha256: 0411e70190e32499
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs`, Bambu Suite `.lac` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
