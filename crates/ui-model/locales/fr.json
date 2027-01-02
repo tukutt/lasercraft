@@ -2805,6 +2805,7 @@
   "Tabs missing on sheets: {}. They are on lines that do not close, so their parts can fall or tip up during the cut": "Attaches manquantes, par feuille : {}. Elles sont sur des lignes qui ne se referment pas : leurs pièces peuvent tomber ou basculer pendant la découpe",
   "Tabs need a closed outline": "Les attaches demandent un contour fermé",
   "Tabs of different sizes on one sheet were all given the largest size": "Les attaches de tailles différentes d'une même feuille ont toutes la plus grande taille",
+  "Tabs placed by hand that are not on the outline of their object were left out. Its parts can fall or tip up during the cut": "Les attaches placées à la main qui ne sont pas sur le contour de leur objet ont été laissées de côté. Ses pièces peuvent tomber ou basculer pendant la découpe",
   "Tabs that could not be read or placed on sheets: {}. Their parts can fall or tip up during the cut": "Attaches illisibles ou impossibles à placer, par feuille : {}. Leurs pièces peuvent tomber ou basculer pendant la découpe",
   "Tag": "Étiquette",
   "Tag sides must be between 5 and {MAX_SIZE_MM} mm": "Les côtés de l'étiquette vont de 5 à {MAX_SIZE_MM} mm",
