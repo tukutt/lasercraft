@@ -18,10 +18,11 @@ fn estimate(handle: &lasercraft::session::SessionHandle) -> f64 {
 }
 
 /// One square whose layer cuts, then engraves: the job on the simulator runs
-/// both, in that order, although a job otherwise engraves first.
+/// both, in that order when it is kept by hand.
 #[test]
 fn the_simulator_job_runs_a_layers_operations_as_listed() {
     let (harness, handle, output, owner) = fixture("cut");
+    action(&handle, "set_run_order", json!({"mode":"manual"}));
     action(
         &handle,
         "set_layer",

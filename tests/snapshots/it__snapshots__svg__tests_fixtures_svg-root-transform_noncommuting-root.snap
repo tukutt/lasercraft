@@ -61,7 +61,8 @@ expression: snapshot
   "object_names": [{"target":{"kind":"shape","id":1},"name":"probe"}],
   "processing_ordering": "document_order",
   "planning_assignments": [],
-  "output_scopes": []
+  "output_scopes": [],
+  "run_order": {"mode":"automatic"}
 }
 
 # Exported SVG

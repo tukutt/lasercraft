@@ -11744,6 +11744,7 @@ fn layers_are_renamed_in_the_list_and_the_layer_tab(cx: &mut TestAppContext) {
 /// stops, a line moved, back to automatic, what stands in the way of a line.
 #[gpui::test]
 fn run_order_works_with_the_machine_off(cx: &mut TestAppContext) {
+    use lasercraft::panels::Panel;
     use lasercraft::run_order::RunOrderMode;
     let (view, cx) = open(cx, Studio::new());
     let handle = view.read_with(cx, |studio, _| studio.handle.clone());
