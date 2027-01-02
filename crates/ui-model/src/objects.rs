@@ -1,18 +1,16 @@
-//! The Objects panel's view model: the object tree derived from the
-//! document, the operation filter and which groups are folded. Grouping and
-//! processing stay owned by the document.
+//! What the window shows of objects: their names, groups and the work done to
+//! each. The Objects panel's tree is in [`crate::tree`].
 use lasercraft_model::index::DocumentIndex;
 use lasercraft_model::{
     composition::{self, SelectionTarget},
     material_context::VectorOperation,
     model::{Document, GroupMember, Shape},
-    output::{self, OutputScope, OutputState},
     tool::Tool,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// What is done to an object: a tool and its operation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Work {
     pub tool: Tool,
     pub operation: VectorOperation,
@@ -28,7 +26,7 @@ impl Work {
         self.tool.operation_label(self.operation)
     }
     /// Every kind an object can have, in the order the panel lists them.
-    fn all() -> impl Iterator<Item = Self> {
+    pub(crate) fn all() -> impl Iterator<Item = Self> {
         use VectorOperation::{Cut, Fill, Score};
         let others = Tool::ALL.into_iter().filter(|tool| !tool.is_laser());
         ([Fill, Cut, Score].into_iter().map(Self::laser)).chain(others.map(|tool| Self {
@@ -84,15 +82,6 @@ pub fn colour(tool: Tool, operation: VectorOperation) -> u32 {
         VectorOperation::Info => 0x6b7280,
     }
 }
-pub fn subset(document: &Document, operation_filter: Option<Work>) -> Vec<SelectionTarget> {
-    let operation = operations(document);
-    document
-        .shapes
-        .iter()
-        .filter(|shape| operation_filter.is_none_or(|op| operation(shape.id()) == op))
-        .map(|shape| SelectionTarget::Shape { id: shape.id() })
-        .collect()
-}
 /// Root-to-leaf group path shared by every selected target. A selected group
 /// includes itself; selecting a child therefore keeps a route back to its group.
 pub fn group_path(document: &Document, targets: &[SelectionTarget]) -> Vec<u64> {
@@ -135,59 +124,12 @@ pub fn scope_targets(document: &Document, targets: &[SelectionTarget]) -> Vec<Se
     if let Some(id) = group_path(document, targets).last() {
         vec![SelectionTarget::Group { id: *id }]
     } else {
-        rows(document, &HashSet::new())
+        rows(document)
             .into_iter()
             .filter(|row| row.depth == 0)
             .map(|row| row.target)
             .collect()
     }
-}
-
-/// Tree gestures operate on visible row order; processing settings are untouched.
-/// `visible` is the tree as shown, so a range never takes in filtered rows.
-pub fn row_selection(
-    document: &Document,
-    visible: &[Row],
-    current: &[SelectionTarget],
-    anchor: Option<SelectionTarget>,
-    target: SelectionTarget,
-    toggle: bool,
-    range: bool,
-) -> Vec<SelectionTarget> {
-    let normalize = |targets: Vec<SelectionTarget>| {
-        composition::normalize_targets(document, &targets).unwrap_or_default()
-    };
-    if range {
-        let end = visible.iter().position(|r| r.target == target);
-        let start = anchor
-            .and_then(|a| visible.iter().position(|r| r.target == a))
-            .or(end);
-        if let (Some(start), Some(end)) = (start, end) {
-            let mut targets = if toggle { current.to_vec() } else { Vec::new() };
-            targets.extend(
-                visible[start.min(end)..=start.max(end)]
-                    .iter()
-                    .map(|r| r.target),
-            );
-            return normalize(targets);
-        }
-    }
-    if toggle {
-        let selected = resolve_target_leaf_ids(document, current).unwrap_or_default();
-        let clicked = resolve_target_leaf_ids(document, &[target]).unwrap_or_default();
-        if !clicked.is_empty() && clicked.iter().all(|id| selected.contains(id)) {
-            // Deselecting a child of a selected group must actually remove it.
-            return selected
-                .into_iter()
-                .filter(|id| !clicked.contains(id))
-                .map(|id| SelectionTarget::Shape { id })
-                .collect();
-        }
-        let mut targets = current.to_vec();
-        targets.push(target);
-        return normalize(targets);
-    }
-    vec![target]
 }
 
 pub fn summary(document: &Document, targets: &[SelectionTarget]) -> String {
@@ -236,18 +178,17 @@ pub fn title(document: &Document, target: SelectionTarget) -> String {
         SelectionTarget::Group { id } => format!("Group #{id}"),
     }
 }
+/// An object or group as listed: in document order, members under their group.
 pub struct Row {
     pub target: SelectionTarget,
     pub depth: usize,
     pub title: String,
-    pub leaves: Vec<u64>,
 }
-pub fn rows(document: &Document, collapsed: &HashSet<u64>) -> Vec<Row> {
+pub fn rows(document: &Document) -> Vec<Row> {
     struct Tree<'a> {
         document: &'a Document,
         index: DocumentIndex<'a>,
         names: HashMap<GroupMember, &'a str>,
-        collapsed: &'a HashSet<u64>,
         rows: Vec<Row>,
     }
     impl Tree<'_> {
@@ -268,10 +209,8 @@ pub fn rows(document: &Document, collapsed: &HashSet<u64>) -> Vec<Row> {
                 target,
                 depth,
                 title,
-                leaves: self.index.leaf_ids(member).unwrap_or_default(),
             });
             if let SelectionTarget::Group { id } = target
-                && !self.collapsed.contains(&id)
                 && let Some(group) = self.index.group(id)
             {
                 for member in &group.members {
@@ -288,7 +227,6 @@ pub fn rows(document: &Document, collapsed: &HashSet<u64>) -> Vec<Row> {
             .iter()
             .map(|entry| (entry.target, entry.name.as_str()))
             .collect(),
-        collapsed,
         rows: Vec::new(),
     };
     if let Ok(roots) = lasercraft_model::layer_ordering::ordered_children(document, None) {
@@ -304,246 +242,4 @@ fn resolve_target_leaf_ids(
     targets: &[SelectionTarget],
 ) -> Result<Vec<u64>, composition::CompositionError> {
     composition::resolve_targets(document, targets)
-}
-
-/// What the Objects panel keeps between frames: the operation it filters
-/// on and the groups folded shut.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ObjectsPanel {
-    pub filter: Option<Work>,
-    pub collapsed: HashSet<u64>,
-}
-
-/// One segment of the filter: All, or one operation in use, with its count.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Segment {
-    pub operation: Option<Work>,
-    pub label: &'static str,
-    pub count: usize,
-    pub active: bool,
-}
-
-/// One tree row as drawn.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowView {
-    pub target: SelectionTarget,
-    pub depth: usize,
-    pub title: String,
-    pub leaves: Vec<u64>,
-    /// Folded shut (groups only).
-    pub collapsed: bool,
-    /// The object's operation (objects only; a group shows none).
-    pub operation: Option<Work>,
-    pub output: OutputState,
-    pub selected: bool,
-    pub hidden: bool,
-    pub locked: bool,
-    /// The power scale when it is not 100%, like "80%"; "Mixed" for a group
-    /// whose objects differ.
-    pub power: Option<String>,
-}
-
-impl RowView {
-    pub fn is_group(&self) -> bool {
-        matches!(self.target, SelectionTarget::Group { .. })
-    }
-}
-
-/// The power scale shared by `leaves`, or that they differ; None at 100% and
-/// where another tool than the laser is used.
-fn power_label(document: &Document, leaves: &[u64]) -> Option<String> {
-    let first = document.power_scale(*leaves.first()?);
-    if document.require_laser_objects(leaves).is_err() {
-        return None;
-    }
-    if leaves.iter().any(|id| document.power_scale(*id) != first) {
-        return Some("Mixed".into());
-    }
-    (first != 100.).then(|| format!("{first}%"))
-}
-
-/// Everything the Objects panel draws.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ObjectsView {
-    pub segments: Vec<Segment>,
-    pub rows: Vec<RowView>,
-}
-
-impl ObjectsPanel {
-    /// The filter, or None once nothing is left on its operation.
-    pub fn active_filter(&self, document: &Document) -> Option<Work> {
-        self.filter
-            .filter(|op| !subset(document, Some(*op)).is_empty())
-    }
-
-    /// Tree rows under the filter: a group stays while any of its objects
-    /// matches.
-    pub fn rows(&self, document: &Document) -> Vec<Row> {
-        let mut rows = rows(document, &self.collapsed);
-        if let Some(op) = self.active_filter(document) {
-            let operation = operations(document);
-            rows.retain(|row| row.leaves.iter().any(|id| operation(*id) == op));
-        }
-        rows
-    }
-
-    /// Folds a group shut or opens it.
-    pub fn toggle_group(&mut self, id: u64) {
-        if !self.collapsed.insert(id) {
-            self.collapsed.remove(&id);
-        }
-    }
-
-    /// The filter's segments: All and each operation in use.
-    pub fn segments(&self, document: &Document) -> Vec<Segment> {
-        let active = self.active_filter(document);
-        std::iter::once(None)
-            .chain(Work::all().map(Some))
-            .filter_map(|op| {
-                let count = subset(document, op).len();
-                (count > 0).then_some(Segment {
-                    operation: op,
-                    label: op.map_or("All", Work::label),
-                    count,
-                    active: active == op,
-                })
-            })
-            .collect()
-    }
-
-    /// The panel as drawn. `highlighted` says whether an object is shown as
-    /// selected; a row is selected when all its objects are.
-    pub fn view(&self, document: &Document, highlighted: impl Fn(u64) -> bool) -> ObjectsView {
-        let segments = self.segments(document);
-        let operation = operations(document);
-        let rows = self
-            .rows(document)
-            .into_iter()
-            .map(|row| {
-                let all = |f: &dyn Fn(u64) -> bool| row.leaves.iter().all(|id| f(*id));
-                RowView {
-                    collapsed: matches!(row.target, SelectionTarget::Group { id } if self.collapsed.contains(&id)),
-                    operation: match row.target {
-                        SelectionTarget::Shape { id } => Some(operation(id)),
-                        SelectionTarget::Group { .. } => None,
-                    },
-                    output: output::leaves_state(document, OutputScope::PRIMARY, &row.leaves)
-                        .unwrap_or(OutputState::Off),
-                    selected: all(&highlighted),
-                    hidden: all(&|id| document.is_hidden(id)),
-                    locked: all(&|id| document.is_locked(id)),
-                    power: power_label(document, &row.leaves),
-                    target: row.target,
-                    depth: row.depth,
-                    title: row.title,
-                    leaves: row.leaves,
-                }
-            })
-            .collect();
-        ObjectsView { segments, rows }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use lasercraft_model::model::ShapeGroup;
-
-    fn document() -> (Document, [u64; 3]) {
-        let mut doc = Document::default();
-        let mut ids = [0; 3];
-        for (i, id) in ids.iter_mut().enumerate() {
-            *id = doc.next_id().unwrap();
-            doc.shapes.push(Shape::Rectangle {
-                reflection: Default::default(),
-                corners: Default::default(),
-                transform: Default::default(),
-                id: *id,
-                x: 10. + 20. * i as f64,
-                y: 10.,
-                width: 10.,
-                height: 10.,
-            });
-        }
-        (doc, ids)
-    }
-
-    #[test]
-    fn the_view_lists_rows_with_their_state_and_counts_each_operation() {
-        let (mut doc, [a, b, c]) = document();
-        let group = doc.next_id().unwrap();
-        doc.groups.push(ShapeGroup {
-            id: group,
-            members: vec![GroupMember::Shape { id: a }, GroupMember::Shape { id: b }],
-        });
-        let mut panel = ObjectsPanel::default();
-        let view = panel.view(&doc, |id| id == a || id == b);
-        let all = view
-            .segments
-            .iter()
-            .find(|s| s.operation.is_none())
-            .unwrap();
-        assert_eq!((all.label, all.count, all.active), ("All", 3, true));
-        let fill = view
-            .segments
-            .iter()
-            .find(|s| s.operation == Some(Work::laser(VectorOperation::Fill)));
-        assert_eq!(fill.map(|s| s.label), Some("Engrave"));
-        assert!(
-            !view
-                .segments
-                .iter()
-                .any(|s| s.operation == Some(Work::laser(VectorOperation::Cut)))
-        );
-
-        let group_row = view
-            .rows
-            .iter()
-            .find(|r| r.target == SelectionTarget::Group { id: group })
-            .unwrap();
-        assert!(group_row.is_group() && group_row.selected && !group_row.collapsed);
-        assert_eq!(group_row.operation, None);
-        let loose = view
-            .rows
-            .iter()
-            .find(|r| r.target == SelectionTarget::Shape { id: c })
-            .unwrap();
-        assert!(!loose.selected && !loose.hidden && !loose.locked);
-        assert_eq!(loose.operation, Some(Work::laser(VectorOperation::Fill)));
-        assert_eq!(view.rows.len(), 4);
-
-        // Folding the group hides its children; unfolding brings them back.
-        panel.toggle_group(group);
-        let folded = panel.view(&doc, |_| false);
-        assert_eq!(folded.rows.len(), 2);
-        assert!(folded.rows.iter().any(|r| r.collapsed));
-        panel.toggle_group(group);
-        assert_eq!(panel.view(&doc, |_| false).rows.len(), 4);
-    }
-
-    #[test]
-    fn a_filter_on_an_unused_operation_shows_everything() {
-        let (doc, _) = document();
-        let panel = ObjectsPanel {
-            filter: Some(Work::laser(VectorOperation::Cut)),
-            ..Default::default()
-        };
-        assert_eq!(panel.active_filter(&doc), None);
-        let view = panel.view(&doc, |_| false);
-        assert_eq!(view.rows.len(), 3);
-        assert!(
-            view.segments
-                .iter()
-                .any(|s| s.operation.is_none() && s.active)
-        );
-        let panel = ObjectsPanel {
-            filter: Some(Work::laser(VectorOperation::Fill)),
-            ..Default::default()
-        };
-        assert_eq!(
-            panel.active_filter(&doc),
-            Some(Work::laser(VectorOperation::Fill))
-        );
-        assert_eq!(panel.view(&doc, |_| false).rows.len(), 3);
-    }
 }

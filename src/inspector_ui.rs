@@ -1,6 +1,6 @@
 //! The Objects panel and the Properties inspector.
 use super::*;
-use lasercraft_ui_model::properties::PropertiesTab;
+use lasercraft_ui_model::{properties::PropertiesTab, tree};
 
 impl Studio {
     #[cfg(test)]
@@ -11,7 +11,7 @@ impl Studio {
         }
     }
 
-    pub(super) fn select_object_row(&mut self, target: SelectionTarget, modifiers: Modifiers) {
+    pub(super) fn select_object_row(&mut self, row: tree::Key, modifiers: Modifiers) {
         self.settle_processing_draft_for_selection();
         if let Some(reason) = self.selection_blocker() {
             self.message = Notice::info(reason);
@@ -21,20 +21,28 @@ impl Studio {
             .object_selection_anchor
             .as_ref()
             .filter(|(document, _)| document == &self.metadata.document_id)
-            .map(|(_, target)| *target);
-        let targets = objects_ui::row_selection(
+            .map(|(_, row)| *row);
+        let toggle = modifiers.control || modifiers.platform;
+        if let tree::Key::Section(tree::Section::Layer(layer)) = row
+            && !toggle
+            && !modifiers.shift
+        {
+            self.select_layer(layer);
+            return;
+        }
+        let targets = tree::row_selection(
             &self.document,
             &self.object_rows(),
             &self.selection.observed.targets,
             anchor,
-            target,
-            modifiers.control || modifiers.platform,
+            row,
+            toggle,
             modifiers.shift,
         );
         if !modifiers.shift || anchor.is_none() {
-            self.object_selection_anchor = Some((self.metadata.document_id.clone(), target));
+            self.object_selection_anchor = Some((self.metadata.document_id.clone(), row));
         }
-        self.select_objects(targets);
+        self.select_from_tree(targets);
     }
     pub(super) fn select_objects(&mut self, targets: Vec<SelectionTarget>) {
         self.settle_processing_draft_for_selection();
@@ -46,7 +54,7 @@ impl Studio {
     }
     /// Output for one Objects row, without changing the selection. The
     /// document revision guards it; the row names its own targets.
-    pub(super) fn set_row_output(&mut self, target: SelectionTarget, enabled: bool) {
+    pub(super) fn set_row_output(&mut self, targets: Vec<SelectionTarget>, enabled: bool) {
         if let Some(reason) = self.selection_blocker() {
             self.message = Notice::info(reason);
             return;
@@ -54,7 +62,7 @@ impl Studio {
         let request = CommandRequest {
             command: cmd::Command::SetTargetsOutput(cmd::OutputSetArgs {
                 scope: lasercraft::output::OutputScope::PRIMARY,
-                targets: vec![target],
+                targets,
                 enabled,
                 expected_selection_epoch: None,
             }),
@@ -103,84 +111,6 @@ impl Studio {
             };
             studio.refresh();
         });
-    }
-    // One row of fixed height: extra chips scroll sideways instead of wrapping
-    // onto a second row and pushing the object list down.
-    pub(super) fn object_subset_buttons(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        // A segmented filter: one segment per operation in use, with its
-        // colour dot and count. The segment being shown is raised.
-        let mut buttons = div()
-            .id("objects-subset")
-            .h(px(OBJECT_SUBSET_ROW_HEIGHT))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .p(px(2.))
-            .rounded(px(6.))
-            .overflow_x_scroll();
-        let segments = self.objects.segments(&self.document);
-        let empty = segments.is_empty();
-        for segment in segments {
-            let (op, label, active) = (segment.operation, segment.label, segment.active);
-            let id = format!(
-                "objects-subset-{}",
-                op.map_or("all", objects_ui::Work::label)
-            );
-            buttons = buttons.child(
-                div()
-                    .id(SharedString::from(id.clone()))
-                    .debug_selector(move || id.clone())
-                    .focusable()
-                    .tab_stop(true)
-                    .focus_visible(|s| s.border_color(rgb(palette().accent)))
-                    .flex_shrink_0()
-                    .h_full()
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .whitespace_nowrap()
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(rgba(0x00000000))
-                    .cursor_pointer()
-                    .text_color(rgb(if active {
-                        palette().text
-                    } else {
-                        palette().text_muted
-                    }))
-                    .when(active, |s| s.bg(rgb(palette().panel)).shadow_sm())
-                    .when(!active, |s| s.hover(|s| s.text_color(rgb(palette().text))))
-                    .when_some(op, |s, op| {
-                        s.child(
-                            div()
-                                .size(px(7.))
-                                .rounded_full()
-                                .bg(rgb(objects_ui::colour(op.tool, op.operation))),
-                        )
-                    })
-                    .child(tr(label))
-                    .child(
-                        div()
-                            .text_size(px(10.))
-                            .text_color(rgb(palette().text_muted))
-                            .child(segment.count.to_string()),
-                    )
-                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                        this.hover_hint = (*on).then_some(if op.is_some() {
-                            "Show only these objects; Ctrl+A on the canvas selects them"
-                        } else {
-                            "Show every object"
-                        });
-                        cx.notify();
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.objects.filter = op;
-                        cx.notify();
-                    })),
-            );
-        }
-        buttons.when(!empty, |s| s.bg(rgb(palette().window)))
     }
     /// While the Objects panel is folded away, one line naming the
     /// selection: inside a group it starts with the path back to All
@@ -300,12 +230,7 @@ impl Studio {
                                 this.canvas_gesture = None;
                                 this.selection_drag = None;
                                 this.canvas_marquee = None;
-                                for id in objects_ui::group_path(
-                                    &this.document,
-                                    &this.selection.observed.targets,
-                                ) {
-                                    this.objects.collapsed.remove(&id);
-                                }
+                                this.reveal_selection_again();
                                 cx.notify();
                             })),
                     )
@@ -323,8 +248,7 @@ impl Studio {
             .flex()
             .flex_col()
             .text_size(px(11.))
-            .child(self.cut_list_panel(cx))
-            .child(div().p(px(6.)).child(self.object_subset_buttons(cx)))
+            .child(self.layers_title(cx))
             .child(rows)
             .when(!self.selection.observed.targets.is_empty(), |panel| {
                 let mut actions = div().p(px(6.)).flex().flex_wrap().gap(px(4.));

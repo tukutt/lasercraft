@@ -1,5 +1,8 @@
 # Objects panel and separate canvas visibility
 
+The panel is now the tree of [object tree](object-tree.md): the All, Engrave, Cut and
+Score shortcuts described below are gone, and hidden objects are no longer processed.
+
 21 October 2026. The first native implementation follows the owner's grouped
 Cut/Engrave inspection workflow. It is an implemented product workflow, not a
 claim of exact Studio panel parity. Native acceptance is still required.

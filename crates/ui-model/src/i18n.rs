@@ -198,7 +198,7 @@ pub fn with_locale<T>(locale: Locale, work: impl FnOnce() -> T) -> T {
 pub fn tr_name(text: &str) -> String {
     let name = text.trim_end_matches(|c: char| c.is_ascii_digit());
     let word = name.trim_end_matches([' ', '#']);
-    match find(word) {
+    match find(&format!("name|{word}")).or_else(|| find(word)) {
         Some(found) if name.len() < text.len() && word.len() < name.len() => {
             format!("{found}{}", &text[word.len()..])
         }

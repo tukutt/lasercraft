@@ -148,7 +148,7 @@ impl Studio {
     }
 
     fn object_items(&self) -> Vec<PaletteItem> {
-        objects_ui::rows(&self.document, &HashSet::new())
+        objects_ui::rows(&self.document)
             .into_iter()
             .map(|row| PaletteItem::Object(row.target, row.title))
             .collect()
@@ -217,9 +217,7 @@ impl Studio {
             PaletteItem::Object(target, _) => {
                 self.select_objects(vec![target]);
                 self.panels.set_open(Panel::Objects, true);
-                for id in objects_ui::group_path(&self.document, &[target]) {
-                    self.objects.collapsed.remove(&id);
-                }
+                self.reveal_selection_again();
             }
             PaletteItem::Layer(layer, _) => {
                 self.panels.set_open(Panel::Objects, true);

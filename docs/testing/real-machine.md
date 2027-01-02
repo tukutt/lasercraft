@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 62 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 63 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **76** |
+| **Total** | | **77** |
 
 ## A. Without the machine
 
@@ -40,6 +40,7 @@ Work on copies of your projects: an older version may refuse a project saved by 
 | A18 | Open a project made for another xTool machine: a window names that machine and lists what to check. | ⬜ To try |  |
 | A19 | Run the app in a browser from its container, with Docker. Never open it to the Internet. | ⬜ To try |  |
 | A20 | Open a copy of a project saved with the electrostatic mat on for the whole sheet: every layer with the fine-point or cutting blade has **Electrostatic mat** on, and **Preview** is the same. | ⬜ To try | [#209](https://github.com/tukutt/lasercraft/issues/209) |
+| A21 | **Objects** panel: each layer has its objects under it. The arrow only folds the list. The eye hides the layer on the canvas, its line says so, and **Preview** leaves it out. | ⬜ To try |  |
 
 ## B. Connection and moves
 

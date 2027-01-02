@@ -1,16 +1,40 @@
 # Objects tree
 
-The Objects panel displays the retained hierarchy in document encounter order,
-including interleaved root shapes and groups. Names are optional document metadata
+The Objects panel is one tree. Its top rows are the layers, in the order the job
+runs them, after the sheet's engraved images, which are on no layer. Under a layer come
+the tool and settings of its operations, then its objects in document encounter order,
+with groups and loose shapes interleaved. `crates/ui-model/src/tree.rs` builds it.
+
+- A layer whose objects have more than one action has a row for each: what the
+  layer itself does first, then the others. Objects that run a layer's whole
+  list of operations are together ("Engrave, then Cut").
+- A group with members on several layers, or with several actions, is listed
+  under each with its members there; `+2` counts those elsewhere. A click
+  selects the whole group. Its switches change the members listed there.
+- The arrow folds a row; it changes neither the canvas nor the job. A folded
+  layer keeps its settings in sight.
+- The eye shows or hides a row's objects, in one undo step. Hidden objects are
+  not processed, and the layer's settings line says how many there are.
+- The coloured letter selects every object on the sheet with that tool and
+  action, so a laser cut and a blade cut are never mixed.
+- A click on a layer or an action selects its objects; Ctrl or Shift adds them,
+  or takes them out.
+- An object selected elsewhere opens what it is folded away in and scrolls into
+  view. Of several objects, the first one listed does, without opening anything.
+  Folds belong to the window and are forgotten when another sheet is shown.
+
+Names are optional document metadata
 keyed by typed shape/group identity. Duplicate display names are allowed; IDs are
 never changed by renaming. Names are trimmed, single-line, 1–128 characters and
 at most 512 UTF-8 bytes. Empty edits are rejected with the draft retained.
 Names are stored in the document's optional `object_names` list.
 
-Rows are single-line with disclosure, name, operation initial (E/C/S), and canvas
-visibility. Indentation continues through deep hierarchies. F2/double-click opens a compact rename popover,
+Rows are single-line. An object's has its name, the eye, Output and the lock. Indentation continues through deep hierarchies. F2/double-click opens a compact rename popover,
 Enter accepts, Escape cancels. Up/Down/Home/End navigate visible rows; Left/Right
-collapse/expand or navigate parents/children. Right-click has Rename, Move up/down,
+collapse/expand or navigate parents/children. A layer or an action reached with the
+keys keeps the selection until Enter. Move up and Move down pass the next object
+listed in the same place, whatever lies between them on other layers. Right-click has
+Rename, Move up/down,
 Move into group, Move out of group and Delete. Into-group also offers Sheet root.
 Move out inserts immediately after the former parent. This iteration uses explicit
 commands; drag-and-drop is deferred.

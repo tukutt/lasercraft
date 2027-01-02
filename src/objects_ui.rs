@@ -7,7 +7,7 @@ mod tests {
     use lasercraft::{
         composition::SelectionTarget, material_context::VectorOperation, model::GroupMember,
     };
-    use std::collections::HashSet;
+    use lasercraft_ui_model::tree::{ObjectsPanel, Row, row_selection, with_work};
     #[test]
     fn rows_keep_mixed_root_order_and_persistent_names() {
         let mut c = lasercraft::Controller::new();
@@ -17,7 +17,7 @@ mod tests {
         let shape = |id| SelectionTarget::Shape { id };
         let group = c.group_targets(&[shape(b), shape(d)]).unwrap().group_id;
         c.rename_object(shape(a), "Loose reference").unwrap();
-        let tree = rows(c.document(), &HashSet::new());
+        let tree = rows(c.document());
         assert_eq!(tree[0].target, shape(a));
         assert_eq!(tree[0].title, "Loose reference");
         assert_eq!(tree[1].target, SelectionTarget::Group { id: group });
@@ -36,77 +36,41 @@ mod tests {
         });
         let shape = |id| SelectionTarget::Shape { id };
         let group = SelectionTarget::Group { id: 7 };
-        let open = HashSet::new();
+        let open = ObjectsPanel::default().rows(&doc);
+        let key = |target| {
+            (open.iter().map(|row| row.key))
+                .find(|key| key.target() == Some(target))
+                .unwrap()
+        };
+        let mut panel = ObjectsPanel::default();
+        panel.toggle(key(group));
+        let folded = panel.rows(&doc);
+        let select = |rows: &[Row], current: &[_], anchor, clicked, toggle, range| {
+            let (anchor, clicked) = (Some(key(anchor)), key(clicked));
+            row_selection(&doc, rows, current, anchor, clicked, toggle, range)
+        };
         assert_eq!(
-            row_selection(
-                &doc,
-                &rows(&doc, &open),
-                &[shape(a)],
-                Some(shape(a)),
-                shape(b),
-                true,
-                false
-            ),
+            select(&open, &[shape(a)], shape(a), shape(b), true, false),
             vec![shape(a), shape(b)]
         );
         assert_eq!(
-            row_selection(
-                &doc,
-                &rows(&doc, &open),
-                &[group],
-                Some(group),
-                shape(a),
-                true,
-                false
-            ),
+            select(&open, &[group], group, shape(a), true, false),
             vec![shape(b)]
         );
         assert_eq!(
-            row_selection(
-                &doc,
-                &rows(&doc, &open),
-                &[shape(a)],
-                Some(shape(a)),
-                shape(d),
-                false,
-                true
-            ),
+            select(&open, &[shape(a)], shape(a), shape(d), false, true),
             vec![shape(a), shape(b), shape(d)]
         );
         assert_eq!(
-            row_selection(
-                &doc,
-                &rows(&doc, &open),
-                &[shape(d)],
-                Some(shape(a)),
-                shape(b),
-                true,
-                true
-            ),
+            select(&open, &[shape(d)], shape(a), shape(b), true, true),
             vec![shape(d), shape(a), shape(b)]
         );
         assert_eq!(
-            row_selection(
-                &doc,
-                &rows(&doc, &HashSet::from([7])),
-                &[shape(a)],
-                Some(shape(a)),
-                shape(d),
-                false,
-                true
-            ),
+            select(&folded, &[shape(a)], shape(a), shape(d), false, true),
             vec![shape(d)]
         );
         assert_eq!(
-            row_selection(
-                &doc,
-                &rows(&doc, &open),
-                &[shape(d)],
-                Some(shape(d)),
-                group,
-                false,
-                true
-            ),
+            select(&open, &[shape(d)], shape(d), group, false, true),
             vec![group, shape(d)]
         );
     }
@@ -145,7 +109,7 @@ mod tests {
         assert_eq!(scope_targets(&doc, &[shape(a)]), vec![group(11)]);
         assert_eq!(scope_targets(&doc, &[shape(b)]), vec![group(10)]);
         assert_eq!(scope_targets(&doc, &[]), vec![group(10), shape(outside)]);
-        let tree = rows(&doc, &HashSet::new());
+        let tree = rows(&doc);
         assert_eq!(
             tree.iter().map(|r| (r.target, r.depth)).collect::<Vec<_>>(),
             vec![
@@ -156,11 +120,17 @@ mod tests {
                 (shape(outside), 0)
             ]
         );
-        assert_eq!(rows(&doc, &HashSet::from([11])).len(), 4);
+        let mut panel = ObjectsPanel::default();
+        let listed = panel.rows(&doc);
+        let inner = (listed.iter().map(|row| row.key))
+            .find(|key| key.target() == Some(group(11)))
+            .unwrap();
+        panel.toggle(inner);
+        assert_eq!(panel.rows(&doc).len(), listed.len() - 1);
     }
 
     #[test]
-    fn operation_subsets_preserve_group_tree_and_collapsing_only_changes_rows() {
+    fn actions_list_a_group_twice_and_folding_only_changes_rows() {
         let mut c = lasercraft::Controller::new();
         let a = c.add_rectangle(10., 10., 10., 10.).unwrap();
         let b = c.add_rectangle(30., 10., 10., 10.).unwrap();
@@ -174,10 +144,17 @@ mod tests {
             members: vec![GroupMember::Shape { id: a }, GroupMember::Shape { id: b }],
         });
         let before = doc.clone();
-        assert_eq!(rows(&doc, &HashSet::new()).len(), 3);
-        assert_eq!(rows(&doc, &HashSet::from([7])).len(), 1);
+        // The group is under both actions; folding one leaves the other.
+        let mut panel = ObjectsPanel::default();
+        let listed = panel.rows(&doc);
+        let groups: Vec<_> = (listed.iter().map(|row| row.key))
+            .filter(|key| key.target() == Some(SelectionTarget::Group { id: 7 }))
+            .collect();
+        assert_eq!(groups.len(), 2);
+        panel.toggle(groups[0]);
+        assert_eq!(panel.rows(&doc).len(), listed.len() - 1);
         assert_eq!(
-            subset(&doc, Some(Work::laser(VectorOperation::Fill))),
+            with_work(&doc, Work::laser(VectorOperation::Fill)),
             vec![SelectionTarget::Shape { id: a }]
         );
         assert_eq!(

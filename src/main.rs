@@ -1481,11 +1481,11 @@ struct Studio {
     float_resize_from: Option<(Point<Pixels>, f32, f32)>,
     history_panel: lasercraft_ui_model::history::HistoryPanel,
     object_tree: object_tree_ui::ObjectTreeUi,
-    object_selection_anchor: Option<(String, SelectionTarget)>,
+    object_selection_anchor: Option<(String, lasercraft_ui_model::tree::Key)>,
     recent_projects: Vec<String>,
     recent_database: Option<PathBuf>,
     /// The Objects panel's filter and folded groups.
-    objects: objects_ui::ObjectsPanel,
+    objects: lasercraft_ui_model::tree::ObjectsPanel,
     project_tabs_cache: Vec<lasercraft::session::ProjectTab>,
     project_tab_scroll: ScrollHandle,
     project_tab_revealed: Option<String>,
@@ -3326,13 +3326,7 @@ impl Studio {
                 json!({"targets":self.selection.observed.targets,"expected_selection_epoch":epoch}),
                 Transition::Composed,
             ),
-            CompositionAction::SelectAll => match self
-                .objects
-                .active_filter(&self.document)
-                .map_or_else(
-                    || SelectionUi::all_roots(&self.document),
-                    |op| Ok(objects_ui::subset(&self.document, Some(op))),
-                ) {
+            CompositionAction::SelectAll => match SelectionUi::all_roots(&self.document) {
                 Ok(targets) => self.dispatch_selection(
                     "select_targets",
                     json!({"targets":targets,"change":"replace","expected_selection_epoch":epoch}),
@@ -4216,7 +4210,7 @@ impl Render for Studio {
         self.poll_file_choice(cx);
         self.prepare_sheet_focus();
         self.refresh_sheet_tabs(cx);
-        self.refresh_object_tree(cx);
+        self.refresh_object_tree();
         self.sync_bed_photo(cx);
         self.refresh_history_panel();
         self.properties_tabs.observe(
@@ -5097,7 +5091,6 @@ const CANVAS_BOTTOM_RESERVE: f32 = CANVAS_STATUS_INSET + CANVAS_STATUS_HEIGHT + 
 // Editor chrome above the canvas has a fixed height whatever is selected, so
 // rows and the fitted bed hold still while the user works.
 const SHEET_TABS_HEIGHT: f32 = 38.;
-const OBJECT_SUBSET_ROW_HEIGHT: f32 = 28.;
 const EDITOR_HEADER_HEIGHT: f32 = SHEET_TABS_HEIGHT;
 // Canvas rulers: the top one spans the canvas, the left one sits below it.
 const CANVAS_RULER: f32 = 21.;
