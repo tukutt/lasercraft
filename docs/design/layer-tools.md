@@ -89,7 +89,7 @@ go in one job. The head holds one tool in the carriage (the laser, the multi-fun
 inkjet module) and
 one beside it (a pen or the fine-point blade), so a step has at most one run for
 each side, and all of it is on the mat or none of it. The automatic run order puts
-cuts last and then saves changes of tool and mat. An order made by hand, or kept
+cuts last, then saves changes of tool and mat, then cuts what is inside first. An order made by hand, or kept
 from an earlier version, is never changed for that.
 
 A step with two runs is one task with two complete programs, in the order of the

@@ -634,8 +634,8 @@ pub struct LineCheck {
     pub left_out: Vec<u64>,
     /// Some objects are made in parts, with others in between.
     pub mixed: bool,
-    /// An object cut after the one around it, by a person's order: it could
-    /// have moved by then.
+    /// An object cut after the one around it, by a person's order or by a
+    /// blade that keeps the project's: it could have moved by then.
     pub cut_loose: Option<u64>,
 }
 
@@ -663,24 +663,18 @@ fn job_objects(all: &[u64], job: &PreparedPlanarJob) -> (Vec<u64>, Vec<u64>, boo
     (objects, left_out, mixed)
 }
 
-/// The first of `objects` that lies within an earlier one, by their bounds.
+/// The first of `objects` that lies inside an earlier one.
 fn cut_loose(document: &Document, objects: &[u64]) -> Option<u64> {
-    let bounds: std::collections::HashMap<u64, _> = (document.shapes.iter())
-        .map(|shape| (shape.id(), shape.bounds()))
+    let places: std::collections::HashMap<u64, usize> = (objects.iter().enumerate())
+        .map(|(at, id)| (*id, at))
         .collect();
-    let mut before: Vec<(f64, f64, f64, f64)> = Vec::new();
-    for id in objects {
-        let &(x, y, w, h) = bounds.get(id)?;
-        let within = |&(bx, by, bw, bh): &(f64, f64, f64, f64)| {
-            x > bx && y > by && x + w < bx + bw && y + h < by + bh
-        };
-        if before.iter().any(within) {
-            return Some(*id);
-        }
-        // One inside another already cut tells nothing more.
-        before.push((x, y, w, h));
-    }
-    None
+    let shapes: Vec<_> = (document.shapes.iter())
+        .filter(|shape| places.contains_key(&shape.id()))
+        .collect();
+    (lasercraft_model::inside::inside_pairs(&shapes).into_iter())
+        .filter(|(inner, outer)| places[outer] < places[inner])
+        .map(|(inner, _)| inner)
+        .min_by_key(|inner| places[inner])
 }
 
 /// Compile each line of [`Document::work_plan`] on its own, with no machine: a
@@ -730,7 +724,7 @@ fn check_line(document: &Document, line: &lasercraft_model::run_order::WorkLine)
         let all = document.line_objects(&line.key);
         (check.objects, check.left_out, check.mixed) = job_objects(&all, &job);
     }
-    if line.objects_by_hand && line.cuts() {
+    if line.cuts() && (line.objects_by_hand || line.tool.is_blade()) {
         check.cut_loose = cut_loose(document, &check.objects);
     }
     check

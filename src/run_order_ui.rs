@@ -73,11 +73,33 @@ impl Render for RunOrderDrag {
 
 fn reason_text(reason: PlaceReason) -> &'static str {
     match reason {
+        PlaceReason::InnerCut => "Inner cuts first",
         PlaceReason::CutsLast => "Cuts last",
         PlaceReason::BeforeCuts => "Before the cuts",
         PlaceReason::SavesStop => "Here to save a stop",
         PlaceReason::LayerOrder => "As in the layer list",
     }
+}
+
+/// A button as wide as the panel.
+fn wide_button(id: &'static str, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .min_h(px(28.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .border_1()
+        .border_color(rgb(palette().border))
+        .cursor_pointer()
+        .focusable()
+        .tab_stop(true)
+        .focus_visible(|s| s.border_color(rgb(palette().accent)))
+        .hover(|s| s.bg(rgb(palette().accent_soft)))
+        .child(tr(label))
 }
 
 fn note(text: String, colour: u32) -> Div {
@@ -186,7 +208,7 @@ impl Studio {
         let (title, text) = match plan.mode {
             RunOrderMode::Automatic => (
                 "Automatic order",
-                "Cuts last, then as few stops as possible, then the order of the layer list. Its arrows only decide between lines that are equal. Moving a line here makes the order manual.",
+                "Cuts last, then as few stops as possible, then inner cuts before the cuts around them, then the order of the layer list. Its arrows only decide between lines that are equal. Moving a line here makes the order manual.",
             ),
             RunOrderMode::Manual => (
                 "Manual order",
@@ -207,31 +229,35 @@ impl Studio {
             .child(note(tr(text).to_string(), palette().text_muted));
         if plan.mode != RunOrderMode::Automatic {
             page = page.child(
-                div()
-                    .id("run-order-automatic")
-                    .debug_selector(|| "run-order-automatic".into())
-                    .min_h(px(28.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(5.))
-                    .border_1()
-                    .border_color(rgb(palette().border))
-                    .cursor_pointer()
-                    .focusable()
-                    .tab_stop(true)
-                    .focus_visible(|s| s.border_color(rgb(palette().accent)))
-                    .hover(|s| s.bg(rgb(palette().accent_soft)))
-                    .child(tr("Use the automatic order"))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                wide_button("run-order-automatic", "Use the automatic order").on_click(
+                    cx.listener(|this, _, _, cx| {
                         this.layer_command_with(
                             "set_run_order",
                             json!({"mode":"automatic"}),
                             "The run order is automatic",
                         );
                         cx.notify();
-                    })),
+                    }),
+                ),
+            );
+        }
+        // Lines that each cut inside the other can't be helped.
+        let late = (plan.lines.iter().enumerate()).any(|(index, line)| {
+            line.late.iter().any(|cut| !cut.both)
+                || (self.run_order.check(index)).is_some_and(|check| check.cut_loose.is_some())
+        });
+        if late {
+            page = page.child(
+                wide_button("run-order-inner-first", "Put the inner cuts first").on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.layer_command_with(
+                            "set_run_order",
+                            json!({"mode":"inner_cuts_first"}),
+                            "Inner cuts go first. The run order is manual.",
+                        );
+                        cx.notify();
+                    }),
+                ),
             );
         }
         let begun = self.process_steps.as_ref().is_some_and(|steps| {
@@ -265,7 +291,7 @@ impl Studio {
         if plan.lines.is_empty() || self.panels.is_visible(Panel::RunOrder) {
             return None;
         }
-        let early = plan.lines.iter().any(|line| line.cuts_before.is_some());
+        let early = (plan.lines.iter()).any(|l| l.cuts_before.is_some() || !l.late.is_empty());
         let text = if plan.steps.len() > 1 {
             t!(
                 "Run order · {lines} lines, stops: {stops}",
@@ -500,10 +526,17 @@ impl Studio {
             ));
         }
         if let Some(reason) = line.reason {
-            notes.push(note(
-                tr(reason_text(reason)).to_string(),
-                palette().text_muted,
-            ));
+            let text = match line.inside {
+                Some(layer) => t!(
+                    "Inside {layer}, so cut before it",
+                    layer = tr_name(&self.document.layer_title(layer))
+                ),
+                None => tr(reason_text(reason)).to_string(),
+            };
+            notes.push(
+                note(text, palette().text_muted)
+                    .debug_selector(move || format!("run-order-reason-{number}")),
+            );
         }
         if let Some((air, off)) = self.line_air_text(line) {
             let colour = if off {
@@ -519,6 +552,36 @@ impl Studio {
                     palette().warning_text,
                 ));
             }
+        }
+        for cut in &line.late {
+            let (object, around) = (
+                self.run_order_object_title(cut.object),
+                self.run_order_object_title(cut.around),
+            );
+            let text = match cut.both {
+                true => t!(
+                    "{object} is cut after {around}, which is around it, in line {n}. Each of the two lines cuts inside the other: put these objects on one layer.",
+                    object = object,
+                    around = around,
+                    n = cut.line
+                ),
+                false => t!(
+                    "{object} is cut after {around}, which is around it, in line {n}: the part could have moved by then.",
+                    object = object,
+                    around = around,
+                    n = cut.line
+                ),
+            };
+            notes.push(
+                note(text, palette().warning_text)
+                    .debug_selector(move || format!("run-order-late-{number}")),
+            );
+        }
+        if line.reason.is_some() && line.late.iter().any(|cut| !cut.both) {
+            notes.push(note(
+                tr("Cutting it first would add a stop.").to_string(),
+                palette().text_muted,
+            ));
         }
         if let Some(later) = line.cuts_before {
             notes.push(
@@ -560,7 +623,7 @@ impl Studio {
             .rounded(px(4.))
             .border_1()
             .border_color(rgb(palette().divider))
-            .when(line.cuts_before.is_some(), |el| {
+            .when(line.cuts_before.is_some() || !line.late.is_empty(), |el| {
                 el.bg(rgb(palette().warning_soft))
             })
             .when(editable, |el| {
@@ -679,7 +742,13 @@ impl Studio {
             )
         } else {
             list.child(muted(match line.cuts() {
-                true => "Automatic order: inner cuts first, then the nearest.",
+                true if !line.tool.is_blade() => {
+                    "Automatic order: inner cuts first, then the nearest."
+                }
+                true if self.document.blades_go_inside_first() => {
+                    "Automatic order: as in the project, inner cuts first."
+                }
+                true => "As in the project.",
                 false => "Automatic order.",
             }))
         };

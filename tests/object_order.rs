@@ -242,6 +242,70 @@ fn an_older_project_changes_only_when_something_is_moved() {
     );
 }
 
+/// Inner cuts first, across layers and for blades: the job does what is listed.
+/// A project in an order of its own keeps its job, and the button puts it right.
+#[test]
+fn inner_cuts_go_first_across_layers_and_for_blades() {
+    for tool in ["laser", "fine_blade", "cutting_blade"] {
+        let mut c = Controller::new();
+        let outline = c.add_rectangle(20., 20., 60., 60.).unwrap();
+        let apart = c.add_rectangle(120., 20., 20., 20.).unwrap();
+        let hole = c.add_rectangle(40., 40., 10., 10.).unwrap();
+        act(&mut c, "set_layer", json!({"layer":1,"operation":"cut"}));
+        if tool != "laser" {
+            act(&mut c, "set_tool", json!({"layer":1,"tool":tool}));
+            assert_eq!(agree(c.document()), [[hole, outline, apart]]);
+        }
+        act(
+            &mut c,
+            "set_targets_layer",
+            json!({"targets":targets(hole),"layer":2}),
+        );
+        assert_eq!(done(c.document())[0], hole, "{tool}");
+        let order = act(&mut c, "run_order", json!({}));
+        let first = &order["lines"][0];
+        assert_eq!(
+            (&first["reason"], &first["inside"]),
+            (&json!("inner_cut"), &json!(1))
+        );
+
+        // By hand, the outline first: said, and not changed.
+        act(
+            &mut c,
+            "move_run_order_line",
+            json!({"line":2,"object":null,"to":1}),
+        );
+        let by_hand = agree(c.document());
+        assert_eq!(by_hand[1], [hole]);
+        let order = act(&mut c, "run_order", json!({}));
+        let late = json!([{"object":hole,"around":outline,"line":1,"both":false}]);
+        assert_eq!(order["lines"][1]["late"], late);
+        act(&mut c, "set_run_order", json!({"mode":"inner_cuts_first"}));
+        assert_eq!(done(c.document())[0], hole);
+        assert_eq!(c.document().run_order_mode(), RunOrderMode::Manual);
+        act(&mut c, "undo", json!({}));
+        assert_eq!(agree(c.document()), by_hand);
+    }
+    // A blade's project ordered before blades looked at what is inside.
+    let mut c = Controller::new();
+    let outline = c.add_rectangle(20., 20., 60., 60.).unwrap();
+    let hole = c.add_rectangle(40., 40., 10., 10.).unwrap();
+    act(&mut c, "set_tool", json!({"layer":1,"tool":"fine_blade"}));
+    let mut older = c.document().clone();
+    older.run_order = None;
+    c.load_json(&serde_json::to_vec(&older).unwrap()).unwrap();
+    assert_eq!(agree(c.document()), [[outline, hole]]);
+    let order = act(&mut c, "run_order", json!({"line":1}));
+    assert_eq!(order["objects"]["cut_loose"], hole);
+    act(&mut c, "set_run_order", json!({"mode":"inner_cuts_first"}));
+    assert_eq!(agree(c.document()), [[hole, outline]]);
+    refused(
+        &mut c,
+        "set_run_order",
+        json!({"mode":"inner_cuts_first","line":1}),
+    );
+}
+
 #[test]
 fn what_an_order_cannot_do_is_said() {
     let mut c = Controller::new();

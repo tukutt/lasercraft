@@ -145,6 +145,7 @@ Le laser peut brûler un tapis de coupe, et certains tapis dégagent des fumées
 | F4 | Deux calques marqués puis découpés, et un troisième pour une lame, sur une chute à faible puissance : la machine marque les deux, découpe les deux, puis s'arrête pour la lame, comme l'**Ordre de passage** l'a montré. | ⬜ À essayer | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 | F5 | Sur une chute de bois, avec le premier modèle de pompe : un calque qui marque avec l'air à 0 et découpe à 4. L'air est coupé pendant le marquage et fort pendant la découpe. | ⬜ À essayer | [#230](https://github.com/tukutt/lasercraft/issues/230) |
 | F6 | Sur une chute, deux formes séparées dans une même ligne, déplacées à la main dans **Ordre de passage** : la machine les découpe dans l'ordre affiché. | ⬜ À essayer | [#237](https://github.com/tukutt/lasercraft/issues/237) |
+| F7 | Sur une chute, une pièce découpée sur un calque et ses trous sur un autre, avec l'ordre laissé en automatique : la machine découpe d'abord les trous, puis la pièce. Pareil avec une lame, trous et pièce sur un même calque. | ⬜ À essayer | [#252](https://github.com/tukutt/lasercraft/issues/252) |
 
 ## G. Impression en couleur
 

@@ -126,7 +126,7 @@ fn load_document_schema(s: &Schemas) -> Value {
     let int32 = json!({"type":"integer","minimum":-2147483648i64,"maximum":2147483647});
     let print_colour = json!({"type":"string","pattern":"^#[0-9A-Fa-f]{6}$"});
     let ids = json!({"type":"array","maxItems":crate::model::MAX_SHAPES,"uniqueItems":true,"items":{"type":"integer","minimum":1}});
-    json!({"type":"object","properties":{
+    let mut schema = json!({"type":"object","properties":{
         "version":{"const":crate::model::DOCUMENT_VERSION},
         "name":{"type":"string","minLength":1,"maxLength":128,"description":"Optional trimmed project name; control characters and UTF-8 byte limits are checked by the controller."},
         "width_mm":number(0.001,300.0,false),
@@ -152,7 +152,10 @@ fn load_document_schema(s: &Schemas) -> Value {
         "image_air":{"oneOf":[air_level_schema()],"description":"The air assist chosen for the images; as in the job when omitted."},
         "layers":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":1,"maximum":16},"name":{"type":"string","minLength":1,"maxLength":64},"output":{"type":"boolean"},"tool":{"enum":["laser","pen","hot_foil_pen","fine_blade","cutting_blade","rotary_blade","inkjet"],"description":"What the layer is made with; laser when omitted."},"electrostatic_mat":{"type":"boolean","description":"The material lies on the electrostatic mat while this layer is made; counts only for fine_blade, cutting_blade and inkjet."},"settings":vector_assignment_schema(s),"air":operation_air_schema(),"ink":layer_ink_schema(),"material":layer_material_schema(s)},"required":["layer","settings"],"additionalProperties":false},"description":"The cut list: the layers in their order; each colour once."},
         "output_scopes":{"type":"array","maxItems":1,"items":{"type":"object","properties":{"scope":s.output_scope.clone(),"disabled_shape_ids":ids},"required":["scope","disabled_shape_ids"],"additionalProperties":false}}
-    },"required":["version","width_mm","height_mm","shapes","processing_settings","material_contexts","groups","processing_ordering","planning_assignments","output_scopes"],"additionalProperties":false})
+    },"required":["version","width_mm","height_mm","shapes","processing_settings","material_contexts","groups","processing_ordering","planning_assignments","output_scopes"],"additionalProperties":false});
+    // One more in the list above passes the macro's recursion limit.
+    schema["properties"]["blades_inside_first"] = json!({"type":"boolean","description":"In a manual order, blades still cut what is inside first within a line."});
+    schema
 }
 fn air_level_schema() -> Value {
     object_schema(json!({"level":{"type":"integer","minimum":0,"maximum":4}}))

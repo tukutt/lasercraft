@@ -79,7 +79,7 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
         "layer",
         "set-run-order",
         "set_run_order",
-        "Choose the automatic run order, or keep the present one by hand",
+        "Choose the automatic run order, keep the present one by hand, or put inner cuts first in it",
     ),
     (
         "layer",
