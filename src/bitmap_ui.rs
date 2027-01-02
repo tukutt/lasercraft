@@ -2,6 +2,7 @@
 use crate::{manual_setup_ui::accept_native_draft, selection_ui::Observed};
 use lasercraft::app_preferences::decimal;
 use lasercraft::laser_speed::MIN_LASER_SPEED_MM_S;
+use lasercraft::material_context::ScanMode;
 use lasercraft::raster::{BitmapMode, EngraveSettings, Halftone, ImageAdjustments};
 #[derive(Clone, Debug, PartialEq)]
 pub struct BitmapDraft {
@@ -13,6 +14,7 @@ pub struct BitmapDraft {
     pub adjust: ImageAdjustments,
     pub threshold: f64,
     pub halftone: Halftone,
+    pub scan_mode: ScanMode,
     initial: EngraveSettings,
 }
 /// One stepper of the image settings: label, increment and range.
@@ -121,6 +123,7 @@ impl BitmapDraft {
             adjust: settings.adjust,
             threshold: settings.threshold,
             halftone: settings.halftone,
+            scan_mode: settings.scan_mode,
             initial: settings,
         }
     }
@@ -214,6 +217,7 @@ impl BitmapDraft {
             adjust: self.adjust,
             threshold: self.threshold,
             halftone: self.halftone,
+            scan_mode: self.scan_mode,
         };
         settings.validate().map_err(|e| e.to_string())?;
         Ok(settings)

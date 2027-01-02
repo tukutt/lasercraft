@@ -1047,6 +1047,7 @@ fn serialize_phase<S: serde::Serializer>(
             Departure => "departure",
             RowChange => "row_change",
             Reposition => "reposition",
+            Return => "return",
         }),
         None => s.serialize_none(),
     }

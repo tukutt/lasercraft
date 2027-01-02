@@ -8716,6 +8716,19 @@ fn bitmap_panel_sets_mode_density_and_adjustments(cx: &mut TestAppContext) {
         .unwrap()
     };
 
+    // Lines in one direction or both, as for a filled shape.
+    use lasercraft::material_context::ScanMode;
+    assert_eq!(engrave(cx).scan_mode, ScanMode::Zigzag);
+    for (id, mode) in [
+        ("bitmap-unidirectional", ScanMode::OneWay),
+        ("bitmap-bidirectional", ScanMode::Zigzag),
+    ] {
+        click(cx, id);
+        settle(cx, &view, id, |studio| {
+            studio.active_bitmap().unwrap().scan_mode == mode
+        });
+    }
+
     // The mode menu lists every mode; picking one applies it.
     click(cx, "bitmap-mode");
     for name in [

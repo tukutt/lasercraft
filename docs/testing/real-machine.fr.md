@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 82 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 83 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **96** |
+| **Total** | | **97** |
 
 ## A. Sans la machine
 
@@ -108,6 +108,7 @@ Après la partie C, sur des chutes. Rester près de la machine, extraction en ma
 | D15 | Ouvrir un projet .lac avec la machine connectée, et lancer d'abord sa plus petite feuille sur une chute. | ⬜ À essayer |  |
 | D16 | Ouvrir un projet .xs avec des attaches placées à la main, dont un objet agrandi, tourné ou retourné : l'**Aperçu** montre chaque attache à la même place que dans l'original, et les attaches tiennent la pièce pendant la découpe. | ⬜ À essayer | [#222](https://github.com/tukutt/lasercraft/issues/222) |
 | D17 | Ouvrir un projet .xs avec des images corrigées (luminosité, flou, points, croquis, relief). Comparer l'**Aperçu** à l'original, puis graver les plus petites sur une chute : elles ressemblent à l'original. | ⬜ À essayer | [#222](https://github.com/tukutt/lasercraft/issues/222) |
+| D18 | Graver deux fois la même petite image aux traits fins : **Mode gravure** sur **Bidirectionnel**, puis sur **Unidirectionnel**, dans les options de l'image. La deuxième grave chaque ligne de gauche à droite, laser éteint au retour, et prend plus de temps. Comparer les bords. | ⬜ À essayer |  |
 
 ## E. Lames et stylo
 

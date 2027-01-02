@@ -1,4 +1,5 @@
 //! Bounded immutable PNG assets. No filesystem or rendering ownership.
+use crate::material_context::ScanMode;
 use crate::{
     curves::CurveTransform,
     model::{Document, Shape},
@@ -655,6 +656,16 @@ pub struct EngraveSettings {
     pub threshold: f64,
     #[serde(default)]
     pub halftone: Halftone,
+    /// Lines in both directions, or all in the same one: slower, without the
+    /// slight shift between lines that shows on fine details.
+    #[serde(default = "zigzag", skip_serializing_if = "is_zigzag")]
+    pub scan_mode: ScanMode,
+}
+fn zigzag() -> ScanMode {
+    ScanMode::Zigzag
+}
+fn is_zigzag(mode: &ScanMode) -> bool {
+    *mode == ScanMode::Zigzag
 }
 impl Default for EngraveSettings {
     fn default() -> Self {
@@ -667,6 +678,7 @@ impl Default for EngraveSettings {
             adjust: ImageAdjustments::default(),
             threshold: default_threshold(),
             halftone: Halftone::default(),
+            scan_mode: ScanMode::Zigzag,
         }
     }
 }

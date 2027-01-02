@@ -318,6 +318,7 @@ pub(crate) fn compile_prepared_sources(
                         maximum_power_s: engrave.power_percent * 10.0,
                         feed_mm_min: engrave.speed_mm_s * 60.0,
                         passes: engrave.passes,
+                        one_way: engrave.scan_mode == crate::material_context::ScanMode::OneWay,
                     },
                 )?;
                 let mut prior: Option<crate::model::Point> = None;

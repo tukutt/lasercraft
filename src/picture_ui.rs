@@ -143,7 +143,11 @@ impl Studio {
                             )),
                         ),
                 )
-                .when(engraved, |panel| panel.child(self.bitmap_mode_controls(cx)))
+                .when(engraved, |panel| {
+                    panel
+                        .child(self.bitmap_mode_controls(cx))
+                        .child(self.bitmap_line_controls(cx))
+                })
                 .when(engraved && resampled, |panel| {
                     panel.child(self.bitmap_adjust_controls(cx))
                 })

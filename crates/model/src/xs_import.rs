@@ -1005,6 +1005,7 @@ fn bitmap_settings(
     next.speed_mm_s = get("speed").unwrap_or(next.speed_mm_s);
     next.passes = get("repeat").map_or(next.passes, |r| r as u8);
     next.density_lines_cm = get("density").map_or(next.density_lines_cm, |d| d as u16);
+    next.scan_mode = parse(values, "bitmapScanMode").unwrap_or(next.scan_mode);
     if let Some(mode) = values.get("bitmapMode").and_then(Value::as_str) {
         match BitmapMode::ALL
             .into_iter()
@@ -1267,7 +1268,7 @@ pub fn sample_xs() -> Vec<u8> {
         "profile:VECTOR_ENGRAVING": profile("VECTOR_ENGRAVING", json!({"power": 10, "speed": 100, "repeat": 1, "laser": "laser_20W"})),
         "profile:VECTOR_CUTTING": profile("VECTOR_CUTTING", json!({"power": 80, "speed": 10, "repeat": 2})),
         "profile:FILL_VECTOR_ENGRAVING": profile("FILL_VECTOR_ENGRAVING", json!({"power": 30, "speed": 200, "repeat": 1, "density": 100})),
-        "profile:BITMAP_ENGRAVING": profile("BITMAP_ENGRAVING", json!({"power": 40, "speed": 300, "repeat": 1, "density": 50, "bitmapMode": "Jarvis"})),
+        "profile:BITMAP_ENGRAVING": profile("BITMAP_ENGRAVING", json!({"power": 40, "speed": 300, "repeat": 1, "density": 50, "bitmapMode": "Jarvis", "bitmapScanMode": "oneWay"})),
     }});
     let bind = |kind: &str, ids: &[&str], patches: &[&str]| json!({"baseProfileId": format!("profile:{kind}"), "displayIds": ids, "patchIds": patches});
     let device = json!({"id": "ZH009-1", "processing": {
@@ -1638,6 +1639,7 @@ mod tests {
             ),
             (VectorOperation::Fill, 100)
         );
+        use crate::material_context::ScanMode;
         let Shape::Bitmap { engrave, .. } = &document.shapes[7] else {
             unreachable!()
         };
@@ -1649,6 +1651,7 @@ mod tests {
             ),
             (40.0, 50, BitmapMode::Jarvis)
         );
+        assert_eq!(engrave.scan_mode, ScanMode::OneWay);
         let members: Vec<_> = document.groups.iter().map(|g| &g.members[..]).collect();
         assert_eq!(
             members,
