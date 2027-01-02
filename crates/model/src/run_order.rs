@@ -4,6 +4,7 @@
 //!
 //! [`Document::tool_runs`], the planners and the Run order window all read the
 //! lines made here, so what is shown is what the job does.
+use crate::air::AirAssist;
 use crate::ink::InkSettings;
 use crate::layer_operations::{MAX_OPERATIONS, operation_index};
 use crate::layers::LAYER_COUNT;
@@ -105,6 +106,12 @@ pub struct WorkLine {
     /// Set in the automatic order only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<PlaceReason>,
+    /// The air assist chosen for it; left out as in the job.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub air: Option<AirAssist>,
+    /// A laser cut with the air off: flames are more likely.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub air_off: bool,
     /// A cut that runs before this line, 1 first, which cuts nothing: the
     /// piece could move before that work.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -623,6 +630,9 @@ impl Document {
                     own_settings: work.own_settings,
                     step: index + 1,
                     reason,
+                    air: masked.line_air(&work.key),
+                    air_off: cuts(run.tool, work.key.operation)
+                        && masked.line_air(&work.key) == Some(AirAssist::Level(0)),
                     cuts_before: None,
                 }));
             }

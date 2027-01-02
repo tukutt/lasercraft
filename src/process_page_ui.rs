@@ -1606,7 +1606,7 @@ impl Studio {
                                             .child(div().h(px(36.)).px(px(8.)).rounded(px(4.)).bg(rgb(palette().window)).flex().items_center().gap(px(8.))
                                                 .child(div().text_color(rgb(palette().text_muted)).child(tr(if self.process_steps.is_some() { "This step:" } else { "Estimated time:" })))
                                                 .child(div().text_size(px(14.)).child(tr(ordinary_process_estimate_ui::label(self.ordinary_estimate_binding().as_ref(), &self.handle.job().estimate).strip_prefix("Estimated time: ").unwrap_or("Unavailable").to_string()))))
-                                            .when(self.needs_distance() && !self.step_prints(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label()))))
+                                            .when(self.needs_distance() && !self.step_prints(), |panel| panel.child(div().id("process-air-request").text_size(px(12.)).child(tr(self.upload.air_request_label())).children(self.own_air_note())))
                                             .children(self.lead_crossing_note())
                                             .when(!status.is_empty(),|panel|panel.child(tr(status.clone())))
                                             .when(operation_message.as_ref().is_some_and(|message|message!=&status),|panel|panel.child(div().id("process-operation-message").p(px(8.)).bg(rgb(palette().danger_soft)).child(tr(operation_message.clone().unwrap_or_default()))))

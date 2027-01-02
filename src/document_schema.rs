@@ -148,9 +148,17 @@ fn load_document_schema(s: &Schemas) -> Value {
         "processing_ordering":{"enum":["document_order","stable_layer_priority","auto_contained_nearby"]},
         "planning_assignments":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"shape_id":{"type":"integer","minimum":1},"layer_id":int32,"priority_id":int32},"required":["shape_id","layer_id","priority_id"],"additionalProperties":false}},
         "run_order":run_order_schema(),
-        "layers":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":1,"maximum":16},"name":{"type":"string","minLength":1,"maxLength":64},"output":{"type":"boolean"},"tool":{"enum":["laser","pen","hot_foil_pen","fine_blade","cutting_blade","rotary_blade","inkjet"],"description":"What the layer is made with; laser when omitted."},"electrostatic_mat":{"type":"boolean","description":"The material lies on the electrostatic mat while this layer is made; counts only for fine_blade, cutting_blade and inkjet."},"settings":vector_assignment_schema(s),"ink":layer_ink_schema(),"material":layer_material_schema(s)},"required":["layer","settings"],"additionalProperties":false},"description":"The cut list: the layers in their order; each colour once."},
+        "image_air":{"oneOf":[air_level_schema()],"description":"The air assist chosen for the images; as in the job when omitted."},
+        "layers":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":1,"maximum":16},"name":{"type":"string","minLength":1,"maxLength":64},"output":{"type":"boolean"},"tool":{"enum":["laser","pen","hot_foil_pen","fine_blade","cutting_blade","rotary_blade","inkjet"],"description":"What the layer is made with; laser when omitted."},"electrostatic_mat":{"type":"boolean","description":"The material lies on the electrostatic mat while this layer is made; counts only for fine_blade, cutting_blade and inkjet."},"settings":vector_assignment_schema(s),"air":operation_air_schema(),"ink":layer_ink_schema(),"material":layer_material_schema(s)},"required":["layer","settings"],"additionalProperties":false},"description":"The cut list: the layers in their order; each colour once."},
         "output_scopes":{"type":"array","maxItems":1,"items":{"type":"object","properties":{"scope":s.output_scope.clone(),"disabled_shape_ids":ids},"required":["scope","disabled_shape_ids"],"additionalProperties":false}}
     },"required":["version","width_mm","height_mm","shapes","processing_settings","material_contexts","groups","processing_ordering","planning_assignments","output_scopes"],"additionalProperties":false})
+}
+fn air_level_schema() -> Value {
+    object_schema(json!({"level":{"type":"integer","minimum":0,"maximum":4}}))
+}
+fn operation_air_schema() -> Value {
+    let flow = object_schema(json!({"flow_percent":{"type":"integer","minimum":1,"maximum":100}}));
+    json!({"type":"object","properties":{"score":air_level_schema(),"fill":air_level_schema(),"cut":{"oneOf":[air_level_schema(),flow]}},"additionalProperties":false,"description":"The air assist chosen for the first operation, for each kind it can be; as in the job when omitted. Levels are for the first pump model, percent for the second."})
 }
 fn run_order_schema() -> Value {
     json!({"oneOf":[

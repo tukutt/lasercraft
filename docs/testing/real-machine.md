@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 71 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 73 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **85** |
+| **Total** | | **87** |
 
 ## A. Without the machine
 
@@ -46,6 +46,7 @@ Work on copies of your projects: an older version may refuse a project saved by 
 | A24 | Open a copy of an older project: **Run order** shows **Original order**, and **Preview** is the same as before. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
 | A25 | Open a copy of an `.xs` project that scores and cuts: in **Run order** every score is before the cuts, unless the project goes layer by layer, which is kept. | ⬜ To try | [#219](https://github.com/tukutt/lasercraft/issues/219) |
 | A26 | **Object** tab, **Customise the tool**: off, it shows the layer's settings. On, a change reaches that object only. Off again, it takes the layer's settings back. The **Layer** tab always changes the whole layer. | ⬜ To try |  |
+| A27 | Machine off: in the **Layer** tab, give a score and a cut of one layer a different **Air assist** level. **Run order** shows each level, and a cut at 0 has a warning. | ⬜ To try | [#230](https://github.com/tukutt/lasercraft/issues/230) |
 
 ## B. Connection and moves
 
@@ -131,6 +132,7 @@ The laser can burn a cutting mat, and some mats give off harmful fumes. Use one 
 | F2 | Change of tool: the machine stops, the app asks for the next tool, and refuses a wrong tool or a module that is not locked. | ⬜ To try |  |
 | F3 | Change of mat between two layers: the machine stops, the app asks to put the mat in or take it out, and does not go on while the mat disagrees. Put the material back in exactly the same place, then measure the gap between the two layers. A laser layer that follows asks for **Distance** again. | ⬜ To try | [#209](https://github.com/tukutt/lasercraft/issues/209) |
 | F4 | Two layers that are both scored then cut, and a third for a blade, on scrap at low power: the machine scores both, cuts both, then stops for the blade, as **Run order** showed. | ⬜ To try | [#218](https://github.com/tukutt/lasercraft/issues/218) |
+| F5 | On scrap wood, with the first pump model: one layer that scores with the air at 0 and cuts at 4. The air is off during the score and strong during the cut. | ⬜ To try | [#230](https://github.com/tukutt/lasercraft/issues/230) |
 
 ## G. Colour printing
 

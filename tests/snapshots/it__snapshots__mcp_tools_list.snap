@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-206 tools (* marks a required argument), full list sha256 892b475e0f04140cfffbcfb0bfef38f086e96bdd63f067d11120559117a021af
+207 tools (* marks a required argument), full list sha256 a453706495df3b603609c17e8c8556b20a1a86bce70905b6651e84544c66b642
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -242,7 +242,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: 1e27e7666e66d928
+schema sha256: a6e59c33ae640a1b
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs`, Bambu Suite `.lac` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -266,7 +266,7 @@ schema sha256: d141853cb58ff1e8
 Prepare an offline planar job from the current document and explicit fixture context; return bounded counts, size and SHA-256 only. No file write or device operation; machine qualification remains false.
 arguments: context*
 annotations: {"readOnlyHint":true,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 7079fae9694180d4
+schema sha256: 5f0f68a02eb364c1
 
 ## prepare_frame_plan
 Inspect an offline rectangular frame plan for explicit selected shapes and caller-declared position metadata. Returns corners, speed, zero commanded power, one cycle and digest; authenticates no device observation and generates no firmware commands or device traffic.
@@ -284,7 +284,7 @@ schema sha256: 5cf76f750b050a74
 Prepare and open the shared offline viewer with explicit manual setup. Replaces its transient playback state without changing the document or enabling hardware.
 arguments: context*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
-schema sha256: de8a3a8afb9c2218
+schema sha256: 3b383f5759398031
 
 ## get_prepared_preview
 Read the shared viewer's bounded playback state, or null when closed. Progress follows its visual clock, not machine execution time.
@@ -302,7 +302,7 @@ schema sha256: 57c789917bfdda5a
 Compile the current document with explicit fixture context and atomically replace the named local file with G-code or a single-task ZIP. Returns bounded hashes and sizes; never uploads or starts a device job.
 arguments: context*, format*, path*
 annotations: {"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
-schema sha256: c36e7e11c871fd9a
+schema sha256: da4f6853d0abaed6
 
 ## import_svg
 Import one supported SVG rectangle into the current document as one undoable edit.
@@ -702,15 +702,21 @@ schema sha256: b89186d3d5d43b13
 
 ## set_layer
 Change one layer: its name, output (whether its objects go out with the job), operation, and score, cut or fill settings patches. Objects following the layer take the new settings; objects with their own settings keep them. One undoable edit.
-arguments: layer*, name, output, number, operation, score, cut, fill, foil, blade, cutting_blade, rotary_blade, pen, ink, remember
+arguments: layer*, name, output, number, operation, score, cut, fill, foil, blade, cutting_blade, rotary_blade, pen, ink, remember, air
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
-schema sha256: 143d556ad3bcbb55
+schema sha256: 90f1ccfe728e62ac
 
 ## move_layer
 Move a layer to a position in the cut list (0 is first). In the automatic run order this only decides where neither cuts nor stops do; in a manual one it changes nothing of the job. One undoable edit.
 arguments: layer*, position*
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
 schema sha256: 9858430f9b7cf3fd
+
+## set_image_air
+Choose the air assist of the images, which are on no layer; set_layer does it for a layer's operations. One undoable edit.
+arguments: air*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
+schema sha256: 4a5035e9ce18d1b9
 
 ## run_order
 The order the job does the work in: one line for each operation of each layer, with its tool, whether it lies on the electrostatic mat, its step, why the automatic order has it there (reason) and, for a cut that runs before other work, the first such line (cuts_before). A person starts every step; steps say what to fit before them. mode is automatic, manual, or earlier for a project that keeps the order of an older version. It needs no machine, Distance or prepared job. check also compiles every line and says why one can't be made (problem) and how many of its objects pass the edge of the bed (past_edge).

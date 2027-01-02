@@ -2,6 +2,7 @@
 //! takes its default when it is first used on a sheet; layers already in use
 //! never change by themselves.
 use super::*;
+use crate::air::OperationAir;
 use crate::layer_operations::LayerOperation;
 use crate::layers::{DEFAULT_LAYER, Layer, validate_layer_number};
 use crate::material_context::{
@@ -28,6 +29,9 @@ pub struct LayerDefault {
     /// tool could work there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub electrostatic_mat: Option<bool>,
+    /// The air assist of the first operation.
+    #[serde(default, skip_serializing_if = "OperationAir::is_default")]
+    pub air: OperationAir,
 }
 fn yes() -> bool {
     true
@@ -36,6 +40,7 @@ impl LayerDefault {
     pub(super) fn entry(&self) -> Layer {
         Layer {
             electrostatic_mat: self.electrostatic_mat.unwrap_or(false),
+            air: self.air,
             ..Layer::with_operations(
                 self.layer,
                 &self.settings,
@@ -208,6 +213,7 @@ impl Controller {
                 settings,
                 first_output: row.first_output,
                 more: row.more,
+                air: row.air,
                 electrostatic_mat: (row.tool.works_on_mat()).then_some(row.electrostatic_mat),
             });
             entries.sort_by_key(|entry| (entry.module.code(), entry.layer));
@@ -292,7 +298,10 @@ impl Controller {
             let row = used.iter().find(|row| row.layer == layer);
             let default = fresh.entry(layer).or_insert_with(|| {
                 let default = self.layer_default(layer).filter(|_| row.is_none())?;
-                if !default.more.is_empty() || default.electrostatic_mat == Some(true) {
+                if !default.more.is_empty()
+                    || default.electrostatic_mat == Some(true)
+                    || !default.air.is_default()
+                {
                     next.layers.push(default.entry());
                 }
                 Some(default.settings)

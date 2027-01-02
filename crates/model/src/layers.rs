@@ -2,6 +2,7 @@
 //! colour in use is a layer with its own settings and Output switch. Objects
 //! follow their layer's settings unless they have their own (a per-object
 //! override). The order of `Document::layers` is the order the job runs in.
+use crate::air::{AirChoice, OperationAir};
 use crate::ink::{InkSettings, InkSettingsPatch};
 use crate::layer_material::{LayerMaterial, LinkedMaterial};
 use crate::layer_operations::{LayerOperation, MAX_OPERATIONS, operation_index};
@@ -137,6 +138,10 @@ pub struct Layer {
     /// The operations run after the first, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<LayerOperation>,
+    /// The air assist of the first operation, and of objects with their own
+    /// settings.
+    #[serde(default, skip_serializing_if = "OperationAir::is_default")]
+    pub air: OperationAir,
     /// The material the first operation's settings came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<LayerMaterial>,
@@ -177,6 +182,7 @@ impl Layer {
             settings,
             first_output: true,
             more: Vec::new(),
+            air: OperationAir::default(),
             material: None,
         }
     }
@@ -206,6 +212,9 @@ pub struct CutListRow {
     /// The operations run after the first, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub more: Vec<LayerOperation>,
+    /// The air assist chosen for the first operation; left out as in the job.
+    #[serde(skip_serializing_if = "OperationAir::is_default")]
+    pub air: OperationAir,
     pub objects: usize,
     /// Objects on the layer with their own settings.
     pub own_settings: usize,
@@ -265,6 +274,12 @@ pub struct LayerEdit {
     /// edit in the window; no without it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remember: bool,
+    /// Air assist of the operation, laser layers only: "as_in_job", or in the
+    /// unit of the machine's pump. {"level":0-4} is for the first model and
+    /// {"flow_percent":1-100}, cuts only, for the second. Neither is converted
+    /// into the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air: Option<AirChoice>,
 }
 
 impl LayerEdit {
@@ -284,6 +299,7 @@ impl LayerEdit {
             && self.rotary_blade.is_none()
             && self.pen.is_none()
             && self.ink.is_none()
+            && self.air.is_none()
         {
             return Err("Nothing to change on the layer".into());
         }
@@ -370,6 +386,17 @@ impl LayerEdit {
             }
         }
         s.validate()?;
+        if let Some(choice) = self.air {
+            if !laser {
+                return Err("Only laser layers have air assist".into());
+            }
+            let operation = s.active_operation;
+            match index.checked_sub(1) {
+                Some(later) => &mut entry.more[later].air,
+                None => &mut entry.air,
+            }
+            .set(operation, choice.into())?;
+        }
         entry.validate_operations()?;
         let settings = entry.settings.clone();
         for a in &mut document.processing_settings {
@@ -555,6 +582,7 @@ impl Document {
             settings: entry.settings,
             first_output: entry.first_output,
             more: entry.more,
+            air: entry.air,
             objects: 0,
             own_settings: 0,
         }

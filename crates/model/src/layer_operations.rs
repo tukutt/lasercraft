@@ -51,6 +51,8 @@ pub struct LayerOperation {
     pub output: bool,
     /// Its settings; `shape_id` is 0.
     pub settings: VectorAssignment,
+    #[serde(default, skip_serializing_if = "crate::air::OperationAir::is_default")]
+    pub air: crate::air::OperationAir,
 }
 
 impl LayerOperation {
@@ -75,7 +77,11 @@ impl LayerOperation {
         detach(&mut settings.cutting_blade);
         detach(&mut settings.rotary_blade);
         detach(&mut settings.pen);
-        Self { output, settings }
+        Self {
+            output,
+            settings,
+            air: Default::default(),
+        }
     }
 }
 
@@ -98,10 +104,11 @@ impl Layer {
     fn same_operations(&self, other: &Self) -> bool {
         (self.tool, self.on_mat()) == (other.tool, other.on_mat())
             && self.first_output == other.first_output
+            && self.air == other.air
             && self.settings.same_settings(&other.settings)
             && (self.more.iter().map(|o| o.output)).eq(other.more.iter().map(|o| o.output))
             && (self.more.iter().zip(&other.more))
-                .all(|(a, b)| a.settings.same_settings(&b.settings))
+                .all(|(a, b)| a.air == b.air && a.settings.same_settings(&b.settings))
     }
     /// With every operation off, the layer is off as a whole, whatever its tool.
     pub(crate) fn any_operation_on(&self) -> bool {
@@ -117,6 +124,7 @@ impl Layer {
         std::iter::once(LayerOperation {
             output: self.first_output,
             settings: self.settings.clone(),
+            air: self.air,
         })
         .chain(self.more.iter().cloned())
         .collect()
@@ -125,9 +133,13 @@ impl Layer {
         let first = operations.remove(0);
         self.settings.take_settings(&first.settings);
         self.first_output = first.output;
+        self.air = first.air;
         self.more = operations
             .into_iter()
-            .map(|operation| LayerOperation::new(&operation.settings, operation.output))
+            .map(|operation| LayerOperation {
+                air: operation.air,
+                ..LayerOperation::new(&operation.settings, operation.output)
+            })
             .collect();
         for operation in &mut self.more {
             operation.settings.layer = self.layer;

@@ -541,6 +541,7 @@ impl SessionHandle {
                 | Command::SetLayer(_)
                 | Command::MoveLayer(_)
                 | Command::SetRunOrder(_)
+                | Command::SetImageAir(_)
                 | Command::MoveRunOrderLine(_)
                 | Command::AddLayerOperation(_)
                 | Command::RemoveLayerOperation(_)

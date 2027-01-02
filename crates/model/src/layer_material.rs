@@ -505,7 +505,10 @@ impl Document {
         for operation in &mut entry.more {
             if update(&operation.settings) {
                 now.give(&mut operation.settings);
-                *operation = LayerOperation::new(&operation.settings, operation.output);
+                *operation = LayerOperation {
+                    air: operation.air,
+                    ..LayerOperation::new(&operation.settings, operation.output)
+                };
                 updated = true;
             }
         }

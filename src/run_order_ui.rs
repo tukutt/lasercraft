@@ -413,6 +413,21 @@ impl Studio {
                 palette().text_muted,
             ));
         }
+        if let Some((air, off)) = self.line_air_text(line) {
+            let colour = if off {
+                palette().warning_text
+            } else {
+                palette().text_muted
+            };
+            notes.push(note(air, colour).debug_selector(move || format!("run-order-air-{number}")));
+            if off {
+                notes.push(note(
+                    tr("Cutting with the air off: flames are more likely. Stay beside the machine.")
+                        .to_string(),
+                    palette().warning_text,
+                ));
+            }
+        }
         if let Some(later) = line.cuts_before {
             notes.push(
                 note(

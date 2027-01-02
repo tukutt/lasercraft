@@ -706,6 +706,7 @@ mod tests {
         let mut cut = doc.layers[0].settings.clone();
         cut.active_operation = Cut;
         doc.layers[0].more.push(LayerOperation {
+            air: Default::default(),
             output: true,
             settings: cut,
         });

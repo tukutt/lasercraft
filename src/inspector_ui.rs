@@ -806,7 +806,8 @@ impl Studio {
             .children(self.layer_material_row(cx))
             .children(self.layer_default_row(cx))
             .children(self.layer_customised_row(cx))
-            .children(self.layer_operations_section(cx));
+            .children(self.layer_operations_section(cx))
+            .children(self.air_section(cx));
         let selection_ids = lasercraft::controller::resolve_target_leaf_ids(
             &self.document,
             &self.selection.observed.targets,

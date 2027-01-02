@@ -145,6 +145,8 @@ mod joined_frame_cut_session;
 mod lac_projects;
 #[path = "laser_speed.rs"]
 mod laser_speed;
+#[path = "layer_air.rs"]
+mod layer_air;
 #[path = "layer_moves.rs"]
 mod layer_moves;
 #[path = "layer_operations.rs"]
