@@ -769,6 +769,20 @@ fn require_finished_vector(controller: &Controller) -> ActionResult<()> {
     }
 }
 
+/// `reply` with `shrunk_percent`, when a maximum width shrinks text `id`.
+fn with_shrunk(controller: &Controller, id: u64, mut reply: Value) -> Value {
+    let percent = (controller.document().shapes.iter()).find_map(|shape| match shape {
+        crate::model::Shape::Text {
+            id: text, layout, ..
+        } if *text == id => layout.shrunk_percent(),
+        _ => None,
+    });
+    if let Some(percent) = percent {
+        reply["shrunk_percent"] = json!(percent);
+    }
+    reply
+}
+
 /// Application-owned processing clipboard routes, shared by native and standalone adapters.
 pub fn run_action_with_processing_clipboard(
     controller: &mut Controller,
@@ -2194,7 +2208,7 @@ fn run_labelled_command(
             let id = controller.on_layer(a.layer, |controller| {
                 controller.add_text(a.spec, a.placement)
             })?;
-            Ok(json!({"id": id}))
+            Ok(with_shrunk(controller, id, json!({"id": id})))
         }
         Command::SetText(a) => {
             composition_guard(
@@ -2203,7 +2217,7 @@ fn run_labelled_command(
                 a.expected_selection_epoch,
             )?;
             let changed = controller.set_text(a.id, a.spec)?;
-            Ok(json!({"changed": changed}))
+            Ok(with_shrunk(controller, a.id, json!({"changed": changed})))
         }
         Command::AddCode(a) => {
             selection_unchanged(controller, a.expected_selection_epoch)?;

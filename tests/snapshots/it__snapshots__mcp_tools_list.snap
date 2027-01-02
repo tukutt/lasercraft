@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-207 tools (* marks a required argument), full list sha256 a453706495df3b603609c17e8c8556b20a1a86bce70905b6651e84544c66b642
+207 tools (* marks a required argument), full list sha256 087cae3f9c2d6d42a2f9328a5e12c0da932e7f15753128d038a4647945de68ad
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -242,7 +242,7 @@ schema sha256: c06c6a266aedb0ff
 Replace from strict asset-free JSON in the current document format; older formats are refused. Clears undo history. Use open_file for self-contained bitmap projects.
 arguments: document*
 annotations: none
-schema sha256: a6e59c33ae640a1b
+schema sha256: 50f7b5bbe82cc143
 
 ## open_file
 Open a bounded local JSON document, self-contained bitmap project, or an xTool Studio `.xs`, Bambu Suite `.lac` or LightBurn `.lbrn2` or `.lbrn` project (unsaved, with `warnings`); clears undo history on success.
@@ -1007,16 +1007,16 @@ annotations: none
 schema sha256: c06c6a266aedb0ff
 
 ## add_text
-Create editable text, placed in millimetres either by the middle of its first baseline (center_x_mm, baseline_y_mm) or by the top-left of its box (left_x_mm, top_y_mm), as a click with the text tool does. One atomic undoable edit.
+Create editable text, placed in millimetres either by the middle of its first baseline (center_x_mm, baseline_y_mm) or by the top-left of its box (left_x_mm, top_y_mm), as a click with the text tool does. One atomic undoable edit. The text_box mode max_width shrinks longer text to width_mm, or its width alone with width_only; shrunk_percent in the reply is the width left when it does.
 arguments: spec*, placement*, expected_selection_epoch, layer
 annotations: none
-schema sha256: 48418f6f78f79263
+schema sha256: cc38bbbbee262160
 
 ## set_text
 Atomically edit text, font or size. The text keeps its baseline and grows from its alignment edge (start, middle or end). Exact no-ops do not change history; missing fonts or invalid geometry reject wholly.
 arguments: id*, spec*, expected_selection_epoch
 annotations: none
-schema sha256: e322b5123c9d36c8
+schema sha256: b83662a1b2bfd2fb
 
 ## convert_text_to_path
 Replace a text with its drawn outline: one compound path under the same id, keeping its place, settings and group. One undoable edit; the path is no longer editable as text.

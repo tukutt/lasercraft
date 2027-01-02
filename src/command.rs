@@ -1136,7 +1136,9 @@ commands! {
     ListFonts(NoArgs) = NONE,
     /// Create editable text, placed in millimetres either by the middle of its first baseline
     /// (center_x_mm, baseline_y_mm) or by the top-left of its box (left_x_mm, top_y_mm), as a
-    /// click with the text tool does. One atomic undoable edit.
+    /// click with the text tool does. One atomic undoable edit. The text_box mode max_width
+    /// shrinks longer text to width_mm, or its width alone with width_only; shrunk_percent in
+    /// the reply is the width left when it does.
     AddText(AddTextArgs) = NONE.guarded(),
     /// Atomically edit text, font or size. The text keeps its baseline and grows from its
     /// alignment edge (start, middle or end). Exact no-ops do not change history; missing fonts

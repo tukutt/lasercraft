@@ -217,6 +217,7 @@ impl Studio {
         self.text_focus_field = None;
         let operations = self.text_operations.clone();
         operations.fetch_add(1, Ordering::AcqRel);
+        self.text_creation.units = self.display_units;
         let generation = self.text_creation.begin();
         if let Some((_, left, top)) = &placement {
             self.text_creation.values[2] = left.to_string();
@@ -801,6 +802,10 @@ impl Studio {
         }
         for (index, input) in self.text_inputs.as_ref().unwrap().iter().enumerate() {
             input.update(cx, |state, cx| {
+                // Choosing a maximum width fills its field in.
+                if index == 8 && state.value() != self.text_creation.values[9] {
+                    state.set_value(self.text_creation.values[9].clone(), window, cx);
+                }
                 state.set_disabled(self.text_creation.locked(index + 1), cx)
             });
         }

@@ -25,7 +25,10 @@ impl Studio {
     /// change follows the same rules as one made while editing.
     fn selected_text_draft(&self) -> Option<TextCreationUi> {
         let spec = self.selected_standalone_text()?;
-        let mut draft = TextCreationUi::default();
+        let mut draft = TextCreationUi {
+            units: self.display_units,
+            ..TextCreationUi::default()
+        };
         let generation = draft.begin();
         draft.accept_loaded(
             generation,
@@ -125,6 +128,7 @@ impl Studio {
                             "Text layout",
                             self.text_layout_choices(draft, live, cx),
                         ))
+                        .children(self.text_max_width_controls(draft, live, cx))
                         .child(option_row("Curve", self.text_curve_control(draft, cx)))
                 })
                 .when(path.is_some() && !live, |options| {
@@ -428,6 +432,15 @@ impl Studio {
                 "text-box-auto-width",
             ),
             (
+                drawn.map(|(width_mm, _)| TextBox::MaxWidth {
+                    width_mm,
+                    width_only: false,
+                }),
+                matches!(draft.text_box, TextBox::MaxWidth { .. }),
+                "Maximum width",
+                "text-box-max-width",
+            ),
+            (
                 drawn.map(|(width_mm, _)| TextBox::AutoHeight { width_mm }),
                 matches!(draft.text_box, TextBox::AutoHeight { .. }),
                 "Auto height",
@@ -455,6 +468,93 @@ impl Studio {
             )));
         }
         row
+    }
+
+    /// The maximum width, how longer text shrinks, and whether it does now.
+    fn text_max_width_controls(
+        &self,
+        draft: &TextCreationUi,
+        live: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let TextBox::MaxWidth {
+            width_mm,
+            width_only,
+        } = draft.text_box
+        else {
+            return None;
+        };
+        let shrunk = if live {
+            (self.text_preview_layout.as_ref()).and_then(|(layout, _)| layout.shrunk_percent())
+        } else {
+            self.document.shapes.iter().find_map(|shape| match shape {
+                Shape::Text { id, layout, .. } if *id == self.selected => layout.shrunk_percent(),
+                _ => None,
+            })
+        };
+        let mut ways = div().flex().flex_wrap().gap(px(4.));
+        for (only, label, name) in [
+            (false, "Whole text", "text-shrink-whole"),
+            (true, "Width only", "text-shrink-width"),
+        ] {
+            ways = ways.child(
+                text_button(name, label, width_only == only).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if width_only != only {
+                            this.edit_text(|draft| {
+                                // What is typed in the field stays.
+                                let typed = draft.values[9].clone();
+                                draft.set_text_box(TextBox::MaxWidth {
+                                    width_mm,
+                                    width_only: only,
+                                });
+                                draft.values[9] = typed;
+                            });
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    },
+                )),
+            );
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(option_row(
+                    "At most",
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(self.text_field(draft, 9, live, cx))
+                        .child(tr(self.display_units.label())),
+                ))
+                .child(option_block("Shrink longer text", ways))
+                .child(
+                    div()
+                        .debug_selector(move || {
+                            format!(
+                                "text-shrunk-{}",
+                                if shrunk.is_some() { "now" } else { "no" }
+                            )
+                        })
+                        .whitespace_normal()
+                        .text_color(rgb(if shrunk.is_some() {
+                            palette().warning_text
+                        } else {
+                            palette().text_muted
+                        }))
+                        .child(match shrunk {
+                            Some(percent) => t!(
+                                "Shrunk to {percent} % to stay within the maximum width.",
+                                percent = percent.floor()
+                            ),
+                            None => tr("It fits, so it is not shrunk.").to_string(),
+                        }),
+                ),
+        )
     }
 
     /// Bends the text along an arc in 15° steps; ∪ bends the ends up.

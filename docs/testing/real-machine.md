@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 73 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 74 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **87** |
+| **Total** | | **88** |
 
 ## A. Without the machine
 
@@ -47,6 +47,7 @@ Work on copies of your projects: an older version may refuse a project saved by 
 | A25 | Open a copy of an `.xs` project that scores and cuts: in **Run order** every score is before the cuts, unless the project goes layer by layer, which is kept. | ⬜ To try | [#219](https://github.com/tukutt/lasercraft/issues/219) |
 | A26 | **Object** tab, **Customise the tool**: off, it shows the layer's settings. On, a change reaches that object only. Off again, it takes the layer's settings back. The **Layer** tab always changes the whole layer. | ⬜ To try |  |
 | A27 | Machine off: in the **Layer** tab, give a score and a cut of one layer a different **Air assist** level. **Run order** shows each level, and a cut at 0 has a warning. | ⬜ To try | [#230](https://github.com/tukutt/lasercraft/issues/230) |
+| A28 | Machine off: give a text with a list of names the layout **Maximum width**, then go through the copies. Only the names that are too long shrink, and the panel says so. | ⬜ To try | [#231](https://github.com/tukutt/lasercraft/issues/231) |
 
 ## B. Connection and moves
 
