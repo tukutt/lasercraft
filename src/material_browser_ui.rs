@@ -1667,6 +1667,7 @@ impl Studio {
                 }
             }
         }
+        let moving = MovingWindow::new("material-browser");
         let body = div()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1698,6 +1699,7 @@ impl Studio {
                     .child(
                         div()
                             .id("material-search-field")
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .when(interactive, |d| {
                                 d.cursor_text()
                                     .on_click(cx.listener(move |_, _, window, cx| {
@@ -1767,7 +1769,8 @@ impl Studio {
                                     cx.notify();
                                 }))
                             }),
-                    ),
+                    )
+                    .map(|title| moving.title(0., title)),
             )
             .child(
                 div()
@@ -2060,7 +2063,7 @@ impl Studio {
             .items_center()
             .justify_center()
             .bg(rgba(0x11182766))
-            .child(body)
+            .child(moving.window(body))
     }
     pub(super) fn material_recipe_page(&mut self, next: bool, cx: &mut Context<Self>) {
         if self.material.applying {

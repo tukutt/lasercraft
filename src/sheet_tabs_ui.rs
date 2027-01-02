@@ -1532,6 +1532,7 @@ impl Studio {
     }
 
     fn unavailable_sheet_overlay(&self, cx: &mut Context<Self>) -> Div {
+        let moving = MovingWindow::new("sheet-dialog");
         div()
             .absolute()
             .inset_0()
@@ -1546,7 +1547,11 @@ impl Studio {
                     .rounded(px(8.))
                     .bg(rgb(palette().panel))
                     .text_color(rgb(palette().text))
-                    .child(tr("Sheet dialog unavailable. Close and open it again."))
+                    .child(
+                        div()
+                            .child(tr("Sheet dialog unavailable. Close and open it again."))
+                            .map(|title| moving.title(20., title)),
+                    )
                     .child(
                         div()
                             .id("unavailable-sheet-close")
@@ -1561,7 +1566,8 @@ impl Studio {
                                 this.close_sheet_dialog(window, cx);
                                 cx.notify();
                             })),
-                    ),
+                    )
+                    .map(|window| moving.window(window)),
             )
     }
 
@@ -1731,6 +1737,7 @@ impl Studio {
             DialogKind::Delete(id) => ("Delete sheet?", *id),
             DialogKind::Overview => ("Sheets", self.metadata.active_sheet_id),
         };
+        let moving = MovingWindow::new("sheet-dialog");
         let mut panel = div()
             .id("sheet-dialog")
             .w(px(500.))
@@ -1772,7 +1779,8 @@ impl Studio {
                     .flex_shrink_0()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr(title)),
+                    .child(tr(title))
+                    .map(|title| moving.title(20., title)),
             );
         let buttons = dialog.actions(&self.sheets.tabs);
         match &dialog.kind {
@@ -1981,7 +1989,7 @@ impl Studio {
             .justify_center()
             .text_color(rgb(palette().text))
             .text_size(px(12.))
-            .child(panel)
+            .child(moving.window(panel))
     }
 }
 

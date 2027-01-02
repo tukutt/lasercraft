@@ -635,6 +635,7 @@ impl Studio {
     }
 
     pub(super) fn close_project_overlay(&self, cx: &mut Context<Self>) -> Div {
+        let moving = MovingWindow::new("close-project");
         div()
             .absolute()
             .inset_0()
@@ -721,7 +722,8 @@ impl Studio {
                                             }
                                         },
                                     )),
-                            ),
+                            )
+                            .map(|title| moving.title(24., title)),
                     )
                     .child(div().text_size(px(12.)).line_height(px(18.)).child(tr(
                         "You have unsaved changes. Do you want to save the project before closing?",
@@ -797,7 +799,8 @@ impl Studio {
                                             ))
                                     }),
                             ),
-                    ),
+                    )
+                    .map(|window| moving.window(window)),
             )
     }
 

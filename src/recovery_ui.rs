@@ -126,6 +126,7 @@ impl Studio {
                     ),
             );
         }
+        let moving = MovingWindow::new("recovery-dialog");
         div()
             .absolute()
             .inset_0()
@@ -148,7 +149,7 @@ impl Studio {
                     .text_size(px(13.))
                     .text_color(rgb(palette().text))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(div().text_size(px(17.)).child(tr("Recover unsaved work")))
+                    .child(moving.title(22., div().text_size(px(17.)).child(tr("Recover unsaved work"))))
                     .child(div().text_size(px(12.)).text_color(rgb(palette().text_muted)).child(
                         tr("Lasercraft closed unexpectedly. These projects had unsaved changes. \
                          Recover opens them as unsaved projects; your saved files are not changed \
@@ -172,7 +173,8 @@ impl Studio {
                                     cx.notify();
                                 }),
                             )),
-                    ),
+                    )
+                    .map(|window| moving.window(window)),
             )
     }
 }

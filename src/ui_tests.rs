@@ -1835,6 +1835,7 @@ fn a_print_asks_for_the_cap_and_reminds_of_it_afterwards(cx: &mut TestAppContext
     click(cx, "process-start");
     cx.run_until_parked();
     bounds(cx, "ink-cap-question");
+    moves_by_its_title(cx, &view, "ink-cap-question");
     click(cx, "ink-cap-later");
     cx.run_until_parked();
     assert!(cx.debug_bounds("ink-cap-question").is_none());
@@ -3350,6 +3351,7 @@ fn device_settings_dialog_reads_and_edits_the_simulator(cx: &mut TestAppContext)
         studio.show_current_settings();
         assert_eq!(cut_level(studio), Some(format!("Value({level})")));
     });
+    moves_by_its_title(cx, &view, "device-settings");
     click(cx, "device-settings-tab-1");
     click(cx, "device-settings-tab-4");
     click(cx, "device-settings-tab-0");
@@ -3360,6 +3362,7 @@ fn device_settings_dialog_reads_and_edits_the_simulator(cx: &mut TestAppContext)
             .firmware_error()
             .is_some_and(|error| error.contains("network"))
     });
+    moves_by_its_title(cx, &view, "device-firmware");
     click(cx, "firmware-close");
     assert!(dialog(cx).is_none());
     drop(view);
@@ -4016,6 +4019,15 @@ fn stopped_job_shows_the_head_parked_at_the_origin(cx: &mut TestAppContext) {
             studio.processing_status.clone().unwrap(),
         )
     });
+    view.update(cx, |studio, cx| {
+        studio.processing_cancel = Some((status.attempt_id, status.connection_epoch));
+        cx.notify();
+    });
+    moves_by_its_title(cx, &view, "processing-cancel");
+    view.update(cx, |studio, cx| {
+        studio.processing_cancel = None;
+        cx.notify();
+    });
     action(
         &handle,
         "processing_command",
@@ -4594,6 +4606,7 @@ fn a_project_for_another_machine_says_what_to_check(cx: &mut TestAppContext) {
         assert_eq!(studio.message, super::foreign_project_ui::CHECK);
         assert_eq!(studio.geometry.past_edge, 1, "the wide plate");
     });
+    moves_by_its_title(cx, &view, "foreign-project");
     click(cx, "foreign-project-close");
     settle(cx, &view, "closed", |studio| !studio.foreign_project_open());
     // The status line opens it again; Escape closes it.
@@ -9413,6 +9426,9 @@ fn smart_nesting_picks_its_area_on_the_canvas_and_packs_outlines_compactly(
                 .collect::<Vec<_>>()
         })
     };
+    let title = window_title(cx, "nesting-panel").center();
+    drag(cx, title, title + point(px(50.), px(-5.)));
+    let moved = window_title(cx, "nesting-panel");
     // Escape while picking goes back to the dialog, area unchanged.
     click(cx, "nesting-pick-area");
     assert!(view.read_with(cx, |studio, _| {
@@ -9423,6 +9439,8 @@ fn smart_nesting_picks_its_area_on_the_canvas_and_packs_outlines_compactly(
         let dialog = studio.nesting.as_ref().expect("dialog stays open");
         assert!(dialog.picking.is_none());
     });
+    // The dialog comes back where it was moved to.
+    assert_eq!(window_title(cx, "nesting-panel"), moved);
     // A drag on the canvas sets the area and brings the dialog back.
     click(cx, "nesting-pick-area");
     let (from, to) = (
@@ -9897,6 +9915,7 @@ fn trace_image_adds_a_selected_path_over_the_image(cx: &mut TestAppContext) {
     settle(cx, &view, "dialog open", |studio| {
         studio.trace_dialog.is_some()
     });
+    moves_by_its_title(cx, &view, "trace-dialog");
     // The dialog is modal: editor shortcuts don't reach the image behind it,
     // and Escape closes the dialog without deselecting the image.
     cx.simulate_keystrokes("delete");
@@ -10106,6 +10125,521 @@ fn crop_image_and_clipping_masks_from_the_edit_menu(cx: &mut TestAppContext) {
         |studio| studio.crop_dialog.is_none() && studio.document.shapes.is_empty(),
     );
     let _ = std::fs::remove_file(file);
+}
+
+/// Every window its title moves. One that opens over the drawing goes here,
+/// with a call of `moves_by_its_title`.
+const MOVING_WINDOWS: [&str; 37] = [
+    "array-panel",
+    "bed-photo-corners",
+    "bed-photo-panel",
+    "cheat-sheet",
+    "close-project",
+    "construction-panel",
+    "crop-panel",
+    "device-dialog",
+    "device-firmware",
+    "device-ip",
+    "device-settings",
+    "discard-changes",
+    "export-panel",
+    "foreign-project",
+    "framing-review",
+    "generator-panel",
+    "ink-cap-question",
+    "ink-test-window",
+    "marking-window",
+    "material-browser",
+    "material-test-panel",
+    "my-machine",
+    "nesting-panel",
+    "object-rename",
+    "print-cut-panel",
+    "process-tip",
+    "processing-cancel",
+    "recipe-form",
+    "recovery-dialog",
+    "rename-project",
+    "sheet-dialog",
+    "shortcuts-panel",
+    "slots-panel",
+    "templates-panel",
+    "trace-dialog",
+    "upload-review",
+    "warp-panel",
+];
+
+/// Where the title row of the moving window `id` is; it spans the window.
+fn window_title(cx: &mut VisualTestContext, id: &str) -> Bounds<Pixels> {
+    cx.run_until_parked();
+    cx.debug_bounds(Box::leak(format!("{id}-title").into_boxed_str()))
+        .unwrap_or_else(|| panic!("{id} is not open, or has no title"))
+}
+
+/// Drags the open window `id` by its title and back. It follows the pointer,
+/// the keyboard stays where it was and the design is not touched.
+fn moves_by_its_title(cx: &mut VisualTestContext, view: &Entity<Studio>, id: &str) {
+    let state = |cx: &mut VisualTestContext| {
+        let focus = cx.update(|window, cx| window.focused(cx));
+        let studio = view.read_with(cx, |studio, _| {
+            (
+                studio.handle.document(),
+                studio.selection.observed.targets.clone(),
+                (studio.pan_x, studio.pan_y, studio.zoom),
+                studio.scene,
+            )
+        });
+        (focus, studio)
+    };
+    let (usual, before) = (window_title(cx, id), state(cx));
+    let grip = usual.origin + point(px(12.), usual.size.height / 2.);
+    let by = point(px(31.), px(23.));
+    drag(cx, grip, grip + by);
+    let moved = window_title(cx, id);
+    assert_eq!(moved.origin, usual.origin + by, "{id}");
+    assert_eq!(moved.size, usual.size, "{id}");
+    drag(cx, grip + by, grip);
+    assert_eq!(window_title(cx, id), usual, "{id}");
+    assert_eq!(state(cx), before, "{id}");
+}
+
+/// A window made to move without a test, or a dimmed backdrop whose window
+/// does not move, shows here.
+#[test]
+fn every_moving_window_is_tested() {
+    fn sources(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|kind| kind == "rs") {
+                let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+                out.push((name, std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let mut made = std::collections::BTreeSet::new();
+    for (name, text) in &files {
+        if matches!(name.as_str(), "moving_window_ui.rs" | "ui_tests.rs") {
+            continue;
+        }
+        for rest in text.split("MovingWindow::new(\"").skip(1) {
+            made.insert(rest.split('"').next().unwrap());
+        }
+        for backdrop in ["bg(rgba(0x111827", "bg(rgba(0x1a1a1e", "bg(rgba(0x000000"] {
+            assert!(
+                !text.contains(backdrop) || text.contains("MovingWindow::"),
+                "the window of {name} stays fixed"
+            );
+        }
+    }
+    assert_eq!(made.into_iter().collect::<Vec<_>>(), MOVING_WINDOWS);
+    let tests: String = include_str!("ui_tests.rs").split_whitespace().collect();
+    for id in MOVING_WINDOWS {
+        assert!(
+            tests.contains(&format!("moves_by_its_title(cx,&view,\"{id}\")"))
+                || tests.contains(&format!("show(cx,\"{id}\"")),
+            "{id} is not moved by any test"
+        );
+    }
+}
+
+/// The windows that open without a machine or a job; those that need one are
+/// moved in the tests of their own journeys.
+#[gpui::test]
+fn windows_over_the_drawing_move_by_their_title(cx: &mut TestAppContext) {
+    use super::{array_ui::ArrayKind, ink_ui::InkTestStep};
+    type Open = fn(&mut Studio, &mut gpui::Window, &mut gpui::Context<Studio>);
+    let (view, cx) = open(cx, Studio::new());
+    draw_rectangle(cx, &view);
+    settle(cx, &view, "rectangle selected", |studio| {
+        studio.selection.observed.targets.len() == 1 && studio.metadata.dirty
+    });
+    let show = |cx: &mut VisualTestContext, id: &str, open: Open, close: Open| {
+        view.update_in(cx, |studio, window, cx| {
+            open(studio, window, cx);
+            cx.notify();
+        });
+        moves_by_its_title(cx, &view, id);
+        // Also in view in the smallest window, before it is moved.
+        resize(cx, 800., 560.);
+        let title = window_title(cx, id);
+        assert!(
+            title.top() >= px(0.) && title.left() >= px(0.),
+            "{id} {title:?}"
+        );
+        resize(cx, 1100., 740.);
+        view.update_in(cx, |studio, window, cx| {
+            close(studio, window, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let title: &'static str = Box::leak(format!("{id}-title").into_boxed_str());
+        assert!(cx.debug_bounds(title).is_none(), "{id} is still open");
+    };
+    // Over the canvas.
+    show(
+        cx,
+        "slots-panel",
+        |s, w, cx| s.open_slots_dialog(w, cx),
+        |s, _, _| s.slots_dialog = None,
+    );
+    show(
+        cx,
+        "warp-panel",
+        |s, w, cx| s.open_warp_panel(w, cx),
+        |s, _, _| s.shape_warp = None,
+    );
+    show(
+        cx,
+        "array-panel",
+        |s, w, cx| s.open_array_dialog(ArrayKind::Grid, w, cx),
+        |s, _, _| s.array_dialog = None,
+    );
+    show(
+        cx,
+        "export-panel",
+        |s, w, cx| s.open_export_dialog(w, cx),
+        |s, _, _| s.export_dialog = None,
+    );
+    show(
+        cx,
+        "print-cut-panel",
+        |s, _, _| s.open_print_cut(),
+        |s, _, _| s.print_cut = None,
+    );
+    show(
+        cx,
+        "construction-panel",
+        |s, w, cx| s.toggle_construction_panel(w, cx),
+        |s, _, _| s.construction_panel = None,
+    );
+    // Over the whole window.
+    show(
+        cx,
+        "templates-panel",
+        |s, w, cx| s.open_templates(w, cx),
+        |s, _, _| s.templates_open = false,
+    );
+    show(
+        cx,
+        "generator-panel",
+        |s, w, cx| {
+            s.open_generator(
+                lasercraft::generators::Generator::Box(Default::default()),
+                w,
+                cx,
+            )
+        },
+        |s, _, _| s.generator = None,
+    );
+    show(
+        cx,
+        "material-test-panel",
+        |s, w, cx| s.open_material_test(false, w, cx),
+        |s, _, _| s.material_test = None,
+    );
+    show(
+        cx,
+        "nesting-panel",
+        |s, w, cx| s.open_nesting(w, cx),
+        |s, _, _| s.nesting = None,
+    );
+    show(
+        cx,
+        "shortcuts-panel",
+        |s, w, cx| s.open_shortcuts(w, cx),
+        |s, _, _| s.shortcuts_panel = None,
+    );
+    show(
+        cx,
+        "cheat-sheet",
+        |s, _, _| s.cheat_sheet_open = true,
+        |s, _, _| s.cheat_sheet_open = false,
+    );
+    show(
+        cx,
+        "recipe-form",
+        |s, w, cx| s.open_recipe_form(None, w, cx),
+        |s, _, _| s.recipe_form = None,
+    );
+    show(
+        cx,
+        "material-browser",
+        |s, _, cx| s.open_materials(cx),
+        |s, _, _| s.material.close(),
+    );
+    show(
+        cx,
+        "my-machine",
+        |s, w, cx| s.open_my_machine(w, cx),
+        |s, _, _| s.my_machine = None,
+    );
+    show(
+        cx,
+        "ink-test-window",
+        |s, _, _| s.ink_test = Some(InkTestStep::Missing),
+        |s, _, _| s.ink_test = None,
+    );
+    show(
+        cx,
+        "rename-project",
+        |s, w, cx| s.start_rename(w, cx),
+        |s, w, cx| s.cancel_rename(w, cx),
+    );
+    show(
+        cx,
+        "close-project",
+        |s, _, _| s.close_project_prompt = true,
+        |s, _, _| s.close_project_prompt = false,
+    );
+    show(
+        cx,
+        "discard-changes",
+        |s, _, _| {
+            s.pending_replacement = Some(super::PendingReplacement {
+                action: super::FileAction::New,
+                path: None,
+                guard: s.guard(),
+            })
+        },
+        |s, _, _| s.pending_replacement = None,
+    );
+    show(
+        cx,
+        "process-tip",
+        |s, _, _| s.process_tip_open = Some((String::new(), 0)),
+        |s, _, _| s.process_tip_open = None,
+    );
+    show(
+        cx,
+        "marking-window",
+        |s, _, _| s.open_marking(),
+        |s, _, cx| s.close_marking(cx),
+    );
+    show(
+        cx,
+        "device-dialog",
+        |s, w, cx| s.open_devices(w, cx),
+        |s, w, cx| s.close_devices(w, cx),
+    );
+    show(
+        cx,
+        "device-ip",
+        |s, w, cx| s.open_ip_connection_to("".into(), w, cx),
+        |s, w, cx| s.close_devices(w, cx),
+    );
+    show(
+        cx,
+        "upload-review",
+        |s, _, _| s.open_upload_review(),
+        |s, _, _| s.scene = Scene::Editor,
+    );
+    show(
+        cx,
+        "framing-review",
+        |s, _, _| s.scene = Scene::Framing,
+        |s, _, _| s.scene = Scene::Editor,
+    );
+
+    // From a menu: the name of a sheet, then of an object.
+    let menu = |cx: &mut VisualTestContext, on: &str, item: &str| {
+        let at = center(cx, on);
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        click(cx, item);
+    };
+    menu(cx, "sheet-tab-0", "sheet-menu-rename");
+    settle(cx, &view, "sheet name open", |studio| {
+        studio.sheets.input.is_some()
+    });
+    moves_by_its_title(cx, &view, "sheet-dialog");
+    press(cx, "escape");
+    let id = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
+    let row = format!(
+        "object-name-{:?}",
+        lasercraft::composition::SelectionTarget::Shape { id }
+    );
+    menu(cx, &row, "object-menu-0");
+    moves_by_its_title(cx, &view, "object-rename");
+}
+
+/// The Crop window moves out of the way while the crop goes on. Nothing under
+/// it is drawn, selected or moved, and its title can't be lost.
+#[gpui::test]
+fn the_crop_window_moves_by_its_title(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/ui-crop");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("{}-moved.png", std::process::id()));
+    image::RgbaImage::from_pixel(40, 20, image::Rgba([0, 0, 0, 255]))
+        .save(&file)
+        .unwrap();
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    action(
+        &handle,
+        "import_bitmap_file",
+        json!({"path": file, "width_mm": 40}),
+    );
+    std::fs::remove_file(&file).unwrap();
+    action(
+        &handle,
+        "select_targets",
+        json!({"targets":[{"kind":"shape","id":1}],"change":"replace"}),
+    );
+    settle(cx, &view, "image selected", |studio| studio.trace_enabled());
+    let open_crop = |cx: &mut VisualTestContext| {
+        view.update_in(cx, |studio, window, cx| {
+            studio.open_crop_dialog(window, cx);
+            cx.notify();
+        });
+        window_title(cx, "crop-panel")
+    };
+    let usual = open_crop(cx);
+    // A press that does not move the pointer changes nothing.
+    cx.simulate_click(usual.center(), Modifiers::none());
+    assert_eq!(window_title(cx, "crop-panel"), usual);
+    moves_by_its_title(cx, &view, "crop-panel");
+
+    // The field being typed in keeps its text and the keyboard.
+    click(cx, "crop-width");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("3");
+    let by = point(px(90.), px(70.));
+    press_and_move(cx, usual.center(), usual.center() + by, Modifiers::none());
+    assert_eq!(window_title(cx, "crop-panel").origin, usual.origin + by);
+    cx.simulate_mouse_up(usual.center() + by, MouseButton::Left, Modifiers::none());
+    cx.simulate_input("0");
+    let width = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |studio, cx| studio.crop_rect(cx).unwrap().width)
+    };
+    assert_eq!(width(cx), 30);
+    // Released: the pointer no longer takes the window along.
+    cx.simulate_mouse_move(usual.center(), None, Modifiers::none());
+    assert_eq!(window_title(cx, "crop-panel").origin, usual.origin + by);
+
+    // Past each edge, in windows of two sizes, the title can be taken again.
+    let reachable = |cx: &mut VisualTestContext| {
+        let (title, canvas) = (window_title(cx, "crop-panel"), bounds(cx, "canvas-area"));
+        let shown = title.intersect(&canvas);
+        assert!(shown.size.width >= px(150.), "{title:?} in {canvas:?}");
+        assert_eq!(
+            shown.size.height, title.size.height,
+            "{title:?} in {canvas:?}"
+        );
+        shown
+    };
+    let document = handle.document();
+    for to in [
+        point(px(-900.), px(0.)),
+        point(px(3000.), px(0.)),
+        point(px(0.), px(-900.)),
+        point(px(0.), px(3000.)),
+        point(px(3000.), px(3000.)),
+    ] {
+        let at = reachable(cx).center();
+        drag(cx, at, at + to);
+        reachable(cx);
+    }
+    let corner = window_title(cx, "crop-panel");
+    resize(cx, 800., 560.);
+    let at = reachable(cx).center();
+    resize(cx, 1100., 740.);
+    assert_eq!(window_title(cx, "crop-panel"), corner);
+    resize(cx, 800., 560.);
+    let (small, back) = (window_title(cx, "crop-panel"), point(px(40.), px(60.)));
+    drag(cx, at, at - back);
+    assert_eq!(window_title(cx, "crop-panel").origin, small.origin - back);
+    reachable(cx);
+    resize(cx, 1100., 740.);
+    assert_eq!(handle.document(), document);
+
+    // Opened again, it is back; the crop is the one asked for.
+    press(cx, "escape");
+    assert!(cx.debug_bounds("crop-panel").is_none());
+    assert_eq!(open_crop(cx), usual);
+    drag(cx, usual.center(), usual.center() + by);
+    click(cx, "crop-width");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("30");
+    click(cx, "crop-confirm");
+    settle(cx, &view, "cropped", |studio| {
+        studio.crop_dialog.is_none()
+            && matches!(&studio.document.shapes[0], Shape::Bitmap { asset, .. }
+                if (asset.info.pixel_width, asset.info.pixel_height) == (30, 20))
+    });
+}
+
+/// The marking window uncovers Move head, keeps its place when its content
+/// changes and goes on blocking what is behind it.
+#[gpui::test]
+fn the_marking_window_moves_off_move_head_and_still_blocks(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    draw_rectangle(cx, &view);
+    resize(cx, 1280., 800.);
+    let arrow = center(cx, "jog-left");
+    let bed = bed_point(cx, &view, (40., 140.));
+    view.update(cx, |studio, cx| {
+        studio.open_marking();
+        cx.notify();
+    });
+    let usual = window_title(cx, "marking-window");
+    let covers = |title: Bounds<Pixels>| title.left() < arrow.x && arrow.x < title.right();
+    // The widest it gets, as while marking.
+    view.update(cx, |studio, cx| {
+        studio.marking.modal = super::MarkingModal::Capture;
+        cx.notify();
+    });
+    let wide = window_title(cx, "marking-window");
+    assert!(covers(wide));
+    let held = wide.right() - px(150.);
+    drag(
+        cx,
+        point(held, wide.center().y),
+        point(held - px(400.), wide.center().y + px(10.)),
+    );
+    let moved = window_title(cx, "marking-window");
+    assert!(!covers(moved), "{moved:?} still over {arrow:?}");
+    view.update(cx, |studio, cx| {
+        studio.marking.open_picker();
+        cx.notify();
+    });
+    let picker = window_title(cx, "marking-window");
+    assert_eq!(picker.origin, usual.origin + (moved.origin - wide.origin));
+
+    // Behind it nothing answers, where it was or beside it.
+    let state = |studio: &Studio| {
+        (
+            studio.handle.document(),
+            studio.selection.observed.targets.clone(),
+            studio.drawing.tool,
+        )
+    };
+    let before = view.read_with(cx, |studio, _| state(studio));
+    let message = view.read_with(cx, |studio, _| studio.message.text.clone());
+    for at in [arrow, bed, point(px(1100.), px(300.))] {
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    }
+    view.read_with(cx, |studio, _| assert_eq!(studio.message.text, message));
+    cx.simulate_keystrokes("delete");
+    view.read_with(cx, |studio, _| {
+        assert_eq!(state(studio), before);
+        assert!(studio.marking.modal == super::MarkingModal::Picker);
+    });
+    // The close button is a button: pulling on it does not move the window.
+    let close = point(picker.right() - px(36.), picker.center().y);
+    press_and_move(cx, close, close + point(px(0.), px(60.)), Modifiers::none());
+    assert_eq!(window_title(cx, "marking-window"), picker);
+    cx.simulate_mouse_up(close, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("marking-window-title").is_none());
 }
 
 #[gpui::test]
@@ -15075,6 +15609,7 @@ fn after_a_crash_discard_deletes_the_copies(cx: &mut TestAppContext) {
     let dir = recovery_folder();
     let (path, saved) = crashed_run(&dir);
     let (view, cx) = open(cx, Studio::new_with_handle(false, autosaving_session(&dir)));
+    moves_by_its_title(cx, &view, "recovery-dialog");
     click(cx, "recovery-discard");
     settle(cx, &view, "copies discarded", |_| {
         recovery_copies(&dir).is_empty()
@@ -15721,6 +16256,7 @@ fn bed_photo_is_marked_on_the_photo_and_shown_under_the_artwork(cx: &mut TestApp
         .unwrap();
     click(cx, "bed-photo-button");
     bounds(cx, "bed-photo-panel");
+    moves_by_its_title(cx, &view, "bed-photo-panel");
     // The chooser's answer, as "Choose photo…" receives it.
     view.update(cx, |studio, cx| {
         let guard = studio.guard();
@@ -15752,6 +16288,10 @@ fn bed_photo_is_marked_on_the_photo_and_shown_under_the_artwork(cx: &mut TestApp
         view.read_with(cx, |studio, _| studio.bed_photo.marking.clone()),
         Some(Vec::new())
     );
+    // The photo is clicked as well where the window was moved to.
+    moves_by_its_title(cx, &view, "bed-photo-corners");
+    let prompt = window_title(cx, "bed-photo-corners").center();
+    drag(cx, prompt, prompt + point(px(8.), px(12.)));
     mark(cx);
     view.read_with(cx, |studio, _| {
         let marks = studio.bed_photo.marking.as_ref().unwrap();

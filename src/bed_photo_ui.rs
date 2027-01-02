@@ -273,7 +273,7 @@ impl Studio {
             }))
     }
 
-    pub(super) fn bed_photo_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn bed_photo_panel(&self, cx: &mut Context<Self>) -> moving_window_ui::MovedWindow {
         let photo = self.document.bed_photo.as_ref();
         let button = |name: &'static str, label: String, chosen: bool| {
             div()
@@ -379,6 +379,7 @@ impl Studio {
                     })),
             );
         let phone = self.phone_code(cx);
+        let moving = MovingWindow::new("bed-photo-panel");
         let mut panel = div()
             .id("bed-photo-panel")
             .debug_selector(|| "bed-photo-panel".into())
@@ -404,14 +405,14 @@ impl Studio {
                 }
                 cx.notify();
             }))
-            .child(tr("Bed photo"))
+            .child(moving.title(8., div().child(tr("Bed photo"))))
             .child(div().text_color(rgb(palette().text_muted)).child(tr(
                 "A photo of the bed shown under your design, to place it on scrap. \
                  It is only a picture: it is never cut or sent to the laser. \
                  You can also drop a photo here.",
             )));
         let Some(photo) = photo else {
-            return panel.child(sources).children(phone);
+            return moving.window(panel.child(sources).children(phone));
         };
         if photo.corners.is_none() {
             panel = panel.child(
@@ -487,6 +488,7 @@ impl Studio {
             .child(opacities)
             .child(sources)
             .children(phone)
+            .map(|window| moving.window(window))
     }
 
     /// Serve the phone upload page on `ip` and show its QR code; the photo
@@ -879,6 +881,7 @@ impl Studio {
                 .absolute()
                 .inset_0(),
             );
+        let moving = MovingWindow::new("bed-photo-corners");
         Some(
             div()
                 .id("bed-photo-marker")
@@ -903,7 +906,8 @@ impl Studio {
                         .child(
                             div()
                                 .debug_selector(|| "bed-photo-prompt".into())
-                                .child(prompt),
+                                .child(prompt)
+                                .map(|title| moving.title(10., title)),
                         )
                         .child(picture)
                         .child(
@@ -934,7 +938,8 @@ impl Studio {
                                             cx.notify();
                                         })),
                                 ),
-                        ),
+                        )
+                        .map(|window| moving.window(window)),
                 ),
         )
     }

@@ -474,6 +474,7 @@ impl Studio {
                     })),
             );
         }
+        let moving = MovingWindow::new("device-firmware");
         div()
             .absolute()
             .inset_0()
@@ -522,10 +523,12 @@ impl Studio {
                                             }
                                         },
                                     )),
-                            ),
+                            )
+                            .map(|title| moving.title(0., title)),
                     )
                     .child(body)
-                    .child(footer),
+                    .child(footer)
+                    .map(|window| moving.window(window)),
             )
             .focus_trap(
                 "firmware-focus-trap",

@@ -381,6 +381,7 @@ impl Studio {
                 .text_color(rgb(palette().text_muted))
                 .child(tr("No template matches"))
         });
+        let moving = MovingWindow::new("templates-panel");
         let panel = div()
             .w(px(820.))
             .h(viewport.height - px(48.))
@@ -397,17 +398,23 @@ impl Studio {
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                div().flex().justify_between().child(tr("Templates")).child(
-                    div()
-                        .id("templates-close")
-                        .debug_selector(|| "templates-close".into())
-                        .cursor_pointer()
-                        .child(tr("Close"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.templates_open = false;
-                            cx.notify();
-                        })),
-                ),
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(tr("Templates"))
+                    .child(
+                        div()
+                            .id("templates-close")
+                            .debug_selector(|| "templates-close".into())
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .cursor_pointer()
+                            .child(tr("Close"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.templates_open = false;
+                                cx.notify();
+                            })),
+                    )
+                    .map(|title| moving.title(20., title)),
             )
             .when_some(browser, |panel, browser| {
                 panel.child(
@@ -457,6 +464,6 @@ impl Studio {
                     cx.notify();
                 }
             }))
-            .child(panel)
+            .child(moving.window(panel))
     }
 }

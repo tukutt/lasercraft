@@ -1638,6 +1638,7 @@ impl Studio {
                     .child(tr(message.clone())),
             );
         }
+        let moving = MovingWindow::new("device-ip");
         div()
             .absolute()
             .inset_0()
@@ -1678,7 +1679,8 @@ impl Studio {
                             .border_b_1()
                             .border_color(rgb(palette().divider))
                             .text_size(px(16.))
-                            .child(tr("IP connection")),
+                            .child(tr("IP connection"))
+                            .map(|title| moving.title(0., title)),
                     )
                     .child(body)
                     .child(
@@ -1731,7 +1733,8 @@ impl Studio {
                                     },
                                 )),
                             ),
-                    ),
+                    )
+                    .map(|window| moving.window(window)),
             )
             .focus_trap(
                 "device-ip-focus-trap",
@@ -2599,6 +2602,7 @@ impl Studio {
                 );
             }
         }
+        let moving = MovingWindow::new("device-settings");
         div()
             .absolute()
             .inset_0()
@@ -2662,7 +2666,8 @@ impl Studio {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.close_devices(window, cx)
                                     })),
-                            ),
+                            )
+                            .map(|title| moving.title(0., title)),
                     )
                     .child(
                         div()
@@ -2671,7 +2676,8 @@ impl Studio {
                             .flex()
                             .child(sidebar)
                             .child(content),
-                    ),
+                    )
+                    .map(|window| moving.window(window)),
             )
             .focus_trap(
                 "device-settings-focus-trap",
@@ -2962,6 +2968,7 @@ impl Studio {
                 ),
             );
         }
+        let moving = MovingWindow::new("device-dialog");
         div()
             .absolute()
             .inset_0()
@@ -3112,9 +3119,11 @@ impl Studio {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.close_devices(window, cx)
                                     })),
-                            ),
+                            )
+                            .map(|title| moving.title(0., title)),
                     )
-                    .child(content),
+                    .child(content)
+                    .map(|window| moving.window(window)),
             )
             .focus_trap(
                 "device-dialog-focus-trap",

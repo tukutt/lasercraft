@@ -540,6 +540,7 @@ impl Studio {
                     "starting" | "ending" | "confirming" | "resuming" | "exiting"
                 )
             });
+        let moving = MovingWindow::new("marking-window");
         let mut card = div()
             .relative()
             .w_full()
@@ -565,7 +566,8 @@ impl Studio {
                     .border_b_1()
                     .border_color(rgb(palette().divider))
                     .child(div().text_size(px(17.)).child(tr("Mark processing area")))
-                    .child(self.marking_button("marking-close", "✕", "cancel", !busy, 10, cx)),
+                    .child(self.marking_button("marking-close", "✕", "cancel", !busy, 10, cx))
+                    .map(|title| moving.title(0., title)),
             );
         if modal == MarkingModal::ConfirmDiscard {
             card=card.child(div().p(px(28.)).child(tr("Marking is not finished. Are you sure you want to quit? Data is cleared on exit.")))
@@ -1162,7 +1164,7 @@ impl Studio {
                     cx.stop_propagation();
                 }
             }))
-            .child(card)
+            .child(moving.window(card))
     }
 }
 

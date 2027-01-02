@@ -332,10 +332,11 @@ impl Studio {
         })
     }
 
-    pub(super) fn construction_panel(&self, cx: &mut Context<Self>) -> Div {
-        let Some(panel) = self.construction_panel.as_ref() else {
-            return div();
-        };
+    pub(super) fn construction_panel(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let panel = self.construction_panel.as_ref()?;
         let units = self.display_units;
         let construction = &self.document.construction;
         let (hidden, locked) = (construction.hidden, construction.locked);
@@ -442,6 +443,7 @@ impl Studio {
                     )),
                 )
         });
+        let moving = MovingWindow::new("construction-panel");
         div()
             .debug_selector(|| "construction-panel".into())
             .absolute()
@@ -466,13 +468,14 @@ impl Studio {
                     .justify_between()
                     .child(tr("Construction lines"))
                     .child(
-                        button("construction-close".into(), "Close").on_click(cx.listener(
-                            |this, _, _, cx| {
+                        button("construction-close".into(), "Close")
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.construction_panel = None;
                                 cx.notify();
-                            },
-                        )),
-                    ),
+                            })),
+                    )
+                    .map(|title| moving.title(8., title)),
             )
             .child(
                 div()
@@ -501,5 +504,6 @@ impl Studio {
             .children(fields)
             .child(toggle("show", "Show and snap to them", !hidden, "hidden"))
             .child(toggle("lock", "Lock them", locked, "locked"))
+            .map(|window| Some(moving.window(window)))
     }
 }

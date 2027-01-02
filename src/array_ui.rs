@@ -550,6 +550,7 @@ impl Studio {
                 })
                 .child(tr(label))
         };
+        let moving = MovingWindow::new("array-panel");
         let mut panel = div()
             .id("array-panel")
             .debug_selector(|| "array-panel".into())
@@ -568,11 +569,15 @@ impl Studio {
             .text_size(px(11.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(tr(match dialog.kind {
-                ArrayKind::Grid => "Grid array",
-                ArrayKind::Circular => "Circular array",
-                ArrayKind::Path => "Array along path",
-            }))
+            .child(
+                div()
+                    .child(tr(match dialog.kind {
+                        ArrayKind::Grid => "Grid array",
+                        ArrayKind::Circular => "Circular array",
+                        ArrayKind::Path => "Array along path",
+                    }))
+                    .map(|title| moving.title(8., title)),
+            )
             .when(dialog.kind == ArrayKind::Path, |panel| {
                 panel.child(self.array_path_rows(dialog, button, cx))
             });
@@ -673,27 +678,30 @@ impl Studio {
             }
             row
         };
-        panel.child(options).child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(4.))
-                .child(
-                    button("array-cancel", "Cancel".into(), false).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.array_dialog = None;
-                            cx.notify();
-                        },
-                    )),
-                )
-                .child(
-                    button("array-confirm", "Confirm".into(), layout.is_some()).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.confirm_array(cx);
-                            cx.notify();
-                        }),
+        panel
+            .child(options)
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(4.))
+                    .child(
+                        button("array-cancel", "Cancel".into(), false).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.array_dialog = None;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        button("array-confirm", "Confirm".into(), layout.is_some()).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.confirm_array(cx);
+                                cx.notify();
+                            }),
+                        ),
                     ),
-                ),
-        )
+            )
+            .map(|window| moving.window(window))
     }
 }

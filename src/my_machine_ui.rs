@@ -474,6 +474,7 @@ impl Studio {
                 )
             })
             .child(note("The accessories are only a reminder for now: ticking them changes nothing in your work."));
+        let moving = MovingWindow::new("my-machine");
         let panel = div()
             .id("my-machine")
             .debug_selector(|| "my-machine".into())
@@ -501,7 +502,8 @@ impl Studio {
                 div()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("My machine")),
+                    .child(tr("My machine"))
+                    .map(|title| moving.title(22., title)),
             )
             .child(body)
             .child(
@@ -533,7 +535,7 @@ impl Studio {
                 .items_center()
                 .justify_center()
                 .bg(rgba(0x11182766))
-                .child(panel),
+                .child(moving.window(panel)),
         )
     }
 }
