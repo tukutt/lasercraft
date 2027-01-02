@@ -12223,6 +12223,54 @@ fn history_panel_lists_named_steps_and_jumps_to_one(cx: &mut TestAppContext) {
     assert_eq!(labels(cx), (steps, 1));
 }
 
+/// The newest step is the top row, and the current one stays in sight in a
+/// history longer than the panel.
+#[gpui::test]
+fn history_panel_keeps_the_last_action_in_sight(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let add = |cx: &mut VisualTestContext, count: usize| {
+        handle.add_rectangle(20., 20., 10., 10.).unwrap();
+        settle(cx, &view, "a step more", |studio| {
+            studio.document.shapes.len() == count
+                && (studio.history_panel.read.as_ref())
+                    .is_some_and(|(_, history)| history.position == count)
+        });
+        cx.run_until_parked();
+    };
+    for count in 1..=60 {
+        add(cx, count);
+    }
+    let scroll = view.read_with(cx, |studio, _| studio.history_scroll.clone());
+    let in_sight = |cx: &mut VisualTestContext, id: &'static str| {
+        let (row, list) = (cx.debug_bounds(id).unwrap(), scroll.bounds());
+        row.top() >= list.top() && row.bottom() <= list.bottom()
+    };
+    assert!(in_sight(cx, "history-step-60"));
+    assert!(!in_sight(cx, "history-step-0"), "longer than the panel");
+    let newest = cx.debug_bounds("history-step-60").unwrap();
+    let before = cx.debug_bounds("history-step-59").unwrap();
+    assert!(newest.top() < before.top(), "newest first");
+
+    // Scrolled down to read the oldest steps, the next action comes back up.
+    scroll.scroll_to_bottom();
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert!(!in_sight(cx, "history-step-60"));
+    add(cx, 61);
+    assert!(in_sight(cx, "history-step-61"));
+
+    // Undoing far back shows the step gone to.
+    action(&handle, "set_history_position", json!({"position": 2}));
+    settle(cx, &view, "gone back", |studio| {
+        studio.document.shapes.len() == 2
+            && (studio.history_panel.read.as_ref())
+                .is_some_and(|(_, history)| history.position == 2)
+    });
+    cx.run_until_parked();
+    assert!(in_sight(cx, "history-step-2"));
+}
+
 /// Clicks on the outline add tabs, clicks on tabs remove them, and Escape or
 /// another tool ends placing them.
 #[gpui::test]

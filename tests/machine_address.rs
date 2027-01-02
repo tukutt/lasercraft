@@ -59,11 +59,24 @@ fn other_machine(read: Arc<AtomicUsize>) -> SocketAddr {
 fn stored() -> Vec<Value> {
     let database = lasercraft::application_storage::application_path().unwrap();
     let read = "SELECT value FROM settings WHERE key='trusted_devices_v1'";
-    let bytes: Vec<u8> = (rusqlite::Connection::open(database).unwrap())
-        .query_row(read, [], |row| row.get(0))
-        .unwrap();
+    let bytes: Vec<u8> =
+        match (rusqlite::Connection::open(database).unwrap()).query_row(read, [], |row| row.get(0))
+        {
+            Ok(bytes) => bytes,
+            Err(rusqlite::Error::QueryReturnedNoRows) => return vec![],
+            Err(error) => panic!("{error}"),
+        };
     let stored: Value = serde_json::from_slice(&bytes).unwrap();
     stored["profiles"].as_array().unwrap().clone()
+}
+
+/// The records once the machine is saved at `address`: the connection is
+/// published just before its record is written.
+fn saved_at(address: &str) -> Vec<Value> {
+    wait("the saved machine", || {
+        (stored().first()).is_some_and(|machine| machine["address"] == address)
+    });
+    stored()
 }
 
 fn state(h: &SessionHandle) -> ConnectionState {
@@ -118,7 +131,7 @@ fn the_machine_keeps_its_record_when_its_address_changes() {
     assert!(h.change_machine_address(NEXT).is_err(), "no machine yet");
     connect(&h);
     assert_eq!(h.remembered_address(), at(HOME, None));
-    let pin = stored()[0]["leaf_sha256"].clone();
+    let pin = saved_at("127.0.0.2:28900")[0]["leaf_sha256"].clone();
 
     // Connected, so perhaps at work: refused.
     let refused = h.change_machine_address(NEXT).unwrap_err();
@@ -186,9 +199,8 @@ fn the_machine_keeps_its_record_when_its_address_changes() {
     );
     assert_eq!(h.remembered_address(), at(NEXT, None));
     assert_eq!(h.known_laser(), Some(LaserModule::W10));
-    let moved = stored();
+    let moved = saved_at("127.0.0.3:28900");
     assert_eq!(moved.len(), 1);
-    assert_eq!(moved[0]["address"], "127.0.0.3:28900");
     assert_eq!(moved[0]["leaf_sha256"], pin);
     assert_eq!(moved[0]["expected_identity"]["laser_power"], 10.0);
     assert!(moved[0].get("pending_address").is_none());
@@ -210,8 +222,7 @@ fn the_machine_keeps_its_record_when_its_address_changes() {
     // The ordinary search finds it as well, without a new confirmation.
     connect(&h);
     assert_eq!(h.remembered_address(), at(HOME, None));
-    assert_eq!(stored().len(), 1);
-    assert_eq!(stored()[0]["address"], "127.0.0.2:28900");
+    assert_eq!(saved_at("127.0.0.2:28900").len(), 1);
     assert_eq!(h.known_laser(), Some(LaserModule::W10));
     drop(h);
     drop(owner);

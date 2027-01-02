@@ -1,4 +1,4 @@
-//! The History panel: every undo step by name, the current one marked; a
+//! The History panel: every undo step by name, newest first, the current one marked; a
 //! click undoes or redoes to that step (LightBurn's Undo History).
 use super::*;
 use lasercraft::controller::HistoryPositionArgs;
@@ -18,6 +18,10 @@ impl Studio {
             && let Some(history) = self.handle.try_undo_history()
         {
             self.history_panel.store(key, history);
+            // The step just made, undone to or redone stays in sight.
+            if let Some(row) = self.history_panel.rows().iter().position(|row| row.current) {
+                self.history_scroll.scroll_to_item(row);
+            }
         }
     }
 
@@ -32,6 +36,7 @@ impl Studio {
             .id("history-steps")
             .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.history_scroll)
             .flex()
             .flex_col();
         for row in self.history_panel.rows() {

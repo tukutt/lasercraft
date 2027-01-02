@@ -1480,6 +1480,7 @@ struct Studio {
     /// Where a floating panel's resize began, and its size then.
     float_resize_from: Option<(Point<Pixels>, f32, f32)>,
     history_panel: lasercraft_ui_model::history::HistoryPanel,
+    history_scroll: ScrollHandle,
     object_tree: object_tree_ui::ObjectTreeUi,
     object_selection_anchor: Option<(String, lasercraft_ui_model::tree::Key)>,
     recent_projects: Vec<String>,
@@ -2346,6 +2347,7 @@ impl Studio {
             panel_grab: Default::default(),
             float_resize_from: None,
             history_panel: Default::default(),
+            history_scroll: ScrollHandle::new(),
             object_selection_anchor: None,
             recent_projects: if startup != Startup::Empty || cfg!(test) {
                 Vec::new()
