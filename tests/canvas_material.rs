@@ -704,7 +704,7 @@ fn unsupported_material_geometry_gears_and_precautions_refuse_projection() {
         ("fanGear", json!(5)),
         ("fanGear", json!(1.5)),
         ("purifierGear", json!(5)),
-        ("precautionCodes", json!(["UNKNOWN_CODE"])),
+        ("precautionCodes", json!([7])),
         ("precautionCodes", json!("FLAMMABLE")),
     ] {
         let mut cat = catalogue();
@@ -748,6 +748,66 @@ fn unsupported_material_geometry_gears_and_precautions_refuse_projection() {
             codes
         );
     }
+    std::fs::remove_file(path).unwrap();
+}
+
+/// Every warning of the library has its own text in both languages and lets its
+/// material be chosen; one the app does not know is shown as such.
+#[test]
+fn every_material_warning_is_told_and_none_blocks_its_material() {
+    use lasercraft_ui_model::{i18n::FRENCH_JSON, material::precaution_label};
+    let french: std::collections::HashMap<String, String> =
+        serde_json::from_str(FRENCH_JSON).unwrap();
+    let (c, path, digest) = loaded();
+    let warnings = |codes: serde_json::Value| {
+        let mut cat = catalogue();
+        cat.materials[0].raw_detail["precautionCodes"] = codes;
+        let context = project_context(&cat, &digest, &request(&c, &digest), None).unwrap();
+        context.validate().unwrap();
+        context.precaution_codes.unwrap()
+    };
+    let mut titles = std::collections::HashSet::new();
+    let known = [
+        "FLAMMABLE",
+        "PEEL_FILM_BEFORE",
+        "TURN_ON_AIR_PUMP",
+        "ODOR_PROTECTION",
+        "SURFACE_PRETREATMENT",
+        "CLOSE_TO_EXHAUST",
+        "Anti-Static Cleaning",
+        "THICK_METAL_RISK",
+        "MATERIAL_MIRROR",
+        "CLEAN_AFTER",
+        "HIGH_REFLECT",
+        "HIGH_TRANSMIT",
+        "OXIDATION",
+        "HOT_SURFACE_WARN",
+        "MIRROR_METAL",
+        "DTG_PRETREATMENT_LIQUID",
+        "MAINTAIN_HUMIDITY",
+        "AVOID_TINY_ELEMENTS",
+    ];
+    for code in known.into_iter().chain(["A_LATER_WARNING"]) {
+        let found = warnings(json!([code]));
+        assert_eq!(found.len(), 1, "{code}");
+        assert_eq!(
+            found[0] == PrecautionCode::Unknown,
+            code == "A_LATER_WARNING"
+        );
+        let (title, text) = precaution_label(found[0]);
+        assert!(titles.insert(title), "{code}");
+        for said in [title, text] {
+            assert!(french.contains_key(said), "{said}");
+        }
+    }
+    // Beside the known ones, several unknown ones are told once.
+    let mixed = warnings(json!(["LATER_A", "FLAMMABLE", "LATER_B"]));
+    assert_eq!(mixed, [PrecautionCode::Unknown, PrecautionCode::Flammable]);
+    let saved = serde_json::to_value(&mixed).unwrap();
+    assert_eq!(
+        serde_json::from_value::<Vec<PrecautionCode>>(saved).unwrap(),
+        mixed
+    );
     std::fs::remove_file(path).unwrap();
 }
 

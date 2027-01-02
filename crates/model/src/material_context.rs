@@ -1034,6 +1034,17 @@ pub enum PrecautionCode {
     AntiStaticCleaning,
     #[serde(rename = "THICK_METAL_RISK")]
     ThickMetalRisk,
+    #[serde(rename = "MIRROR_METAL")]
+    MirrorMetal,
+    #[serde(rename = "DTG_PRETREATMENT_LIQUID")]
+    DtgPretreatmentLiquid,
+    #[serde(rename = "MAINTAIN_HUMIDITY")]
+    MaintainHumidity,
+    #[serde(rename = "AVOID_TINY_ELEMENTS")]
+    AvoidTinyElements,
+    /// Any code this version has no text for: shown as an unknown warning.
+    #[serde(rename = "UNKNOWN", other)]
+    Unknown,
 }
 
 /// Source-bound catalogue metadata, not an accessory command or installation claim.
@@ -1536,6 +1547,13 @@ pub fn project_context(
             if codes.len() > 32 {
                 return Err("Unbounded material precautionCodes".into());
             }
+            // Several unknown ones read the same.
+            let mut unknown = false;
+            let codes = (codes.into_iter())
+                .filter(|code| {
+                    *code != PrecautionCode::Unknown || !std::mem::replace(&mut unknown, true)
+                })
+                .collect();
             Some(codes)
         };
     }

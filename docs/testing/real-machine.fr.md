@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 80 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 81 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **94** |
+| **Total** | | **95** |
 
 ## A. Sans la machine
 
@@ -52,6 +52,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A30 | Machine éteinte : sélectionner un objet. Aucune barre ne s'ouvre au-dessus du dessin, qui ne bouge pas. L'onglet **Objet** commence par l'ordre, l'alignement, la symétrie et le décalage ; avec plusieurs objets, l'alignement est en premier. Modifier un texte et les nœuds d'un tracé depuis cet onglet. | ⬜ À essayer |  |
 | A31 | Machine éteinte : **+ Nouveau** sans rien de sélectionné, choisir l'outil et les réglages du calque, puis dessiner. L'objet va sur ce calque, et le calque reste quand on supprime l'objet. | ⬜ À essayer | [#239](https://github.com/tukutt/lasercraft/issues/239) |
 | A32 | Machine éteinte : à droite, une seule rangée d'onglets, **Objet**, **Calque**, **Machine** et **Ordre**, qu'on ne peut pas fermer. Sélectionner un objet affiche **Objet**, cliquer un calque affiche **Calque**. Glisser un onglet ailleurs, ou l'ouvrir dans une fenêtre, puis le ramener. | ⬜ À essayer |  |
+| A33 | Machine éteinte, bibliothèque de matériaux : un matériau **Clothes**, un **UV Crystal Label** et un métal miroir peuvent être choisis, et leurs avertissements sont écrits en clair. | ⬜ À essayer | [#214](https://github.com/tukutt/lasercraft/issues/214) |
 
 ## B. Connexion et déplacements
 
