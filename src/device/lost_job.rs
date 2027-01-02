@@ -121,7 +121,7 @@ impl State {
     }
 
     /// The machines a restart must still be careful with.
-    fn unconfirmed_machines(&self) -> Vec<String> {
+    pub(super) fn unconfirmed_machines(&self) -> Vec<String> {
         let mut pins: Vec<String> = (self.lost_jobs.0.iter())
             .filter(|(_, job)| !job.settled())
             .map(|(pin, _)| pin.clone())

@@ -206,6 +206,7 @@ impl DeviceOwner {
         let root = tokio_util::sync::CancellationToken::new();
         let runtime = Arc::new(owner_work::OwnerWork::new(root.child_token()));
         let state = State {
+            seen_names: Default::default(),
             #[cfg(test)]
             planted: false,
             remembered_database: None,

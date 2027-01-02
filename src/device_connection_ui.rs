@@ -35,6 +35,7 @@ pub struct DeviceConnectionUi {
     timeout_subscription: Option<Subscription>,
     ip_input: Option<Entity<InputState>>,
     ip_subscription: Option<Subscription>,
+    pub(super) library: crate::device_library_ui::DeviceLibrary,
 }
 
 // Retain the subscription alongside its anchor so keyboard traversal reveals
@@ -1154,6 +1155,7 @@ impl Studio {
         self.device_connection
             .overlay_focus
             .get_or_insert_with(|| cx.focus_handle().tab_stop(false));
+        self.device_connection.library = Default::default();
         self.device_connection.state.dialog = Some(Dialog::Devices);
         self.device_connection.state.generation =
             self.device_connection.state.generation.wrapping_add(1);
@@ -2693,6 +2695,8 @@ impl Studio {
             return self.device_settings_dialog(window, cx);
         }
         let details = self.device_connection.state.dialog == Some(Dialog::Details);
+        let library = !details && self.device_connection.library.shown;
+        let listed = library.then(|| self.device_library_content(window, cx));
         let focus = self
             .device_connection
             .focus
@@ -2728,6 +2732,8 @@ impl Studio {
                     .overflow_y_scroll()
                     .child(self.connection_details_content(cx)),
             );
+        } else if let Some(listed) = listed {
+            content = content.child(listed);
         } else {
             content = content.child(
                 div()
@@ -2971,7 +2977,9 @@ impl Studio {
                 };
                 match event.keystroke.key.as_str() {
                     "escape" => this.close_devices(window, cx),
-                    "up" | "down" if !details && !this.device_connection.state.pending => {
+                    "up" | "down"
+                        if !details && !library && !this.device_connection.state.pending =>
+                    {
                         if let Some(snapshot) = &this.device_connection.state.snapshot
                             && !snapshot.candidates.is_empty()
                         {
@@ -2994,13 +3002,16 @@ impl Studio {
                     // Buttons activate through GPUI's click-on-release route.
                     // The list itself has no click action, so Enter/Space selects it.
                     "enter" | "space"
-                        if focus[2].is_focused(window)
+                        if !library
+                            && focus[2].is_focused(window)
                             && !event.keystroke.modifiers.modified()
                             && !event.is_held
                             && connect_enabled =>
                     {
                         this.select_device(cx);
                     }
+                    // The library has a text field: its keys go on to it.
+                    _ if library => return,
                     _ => {}
                 }
                 cx.stop_propagation();
@@ -3030,11 +3041,24 @@ impl Studio {
                             .border_color(rgb(palette().divider))
                             .child(
                                 div()
+                                    .id("device-tab-devices")
+                                    .debug_selector(|| "device-tab-devices".into())
                                     .h_full()
                                     .flex()
                                     .items_center()
-                                    .when(!details, |title| {
+                                    .when(!details && !library, |title| {
                                         title.border_b_2().border_color(rgb(palette().text))
+                                    })
+                                    .when(library, |title| {
+                                        title
+                                            .text_color(rgb(palette().text_muted))
+                                            .cursor_pointer()
+                                            .focusable()
+                                            .tab_stop(true)
+                                            .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.show_device_library(false, cx);
+                                            }))
                                     })
                                     .text_size(px(16.))
                                     .child(tr(if details {
@@ -3046,15 +3070,30 @@ impl Studio {
                             .when(!details, |header| {
                                 header.child(
                                     div()
-                                        .id("device-library-unavailable")
+                                        .id("device-tab-library")
+                                        .debug_selector(|| "device-tab-library".into())
+                                        .h_full()
+                                        .flex()
+                                        .items_center()
                                         .text_size(px(16.))
-                                        .text_color(rgb(palette().text_muted))
-                                        .opacity(0.65)
+                                        .when(library, |title| {
+                                            title.border_b_2().border_color(rgb(palette().text))
+                                        })
+                                        .when(!library, |title| {
+                                            title.text_color(rgb(palette().text_muted))
+                                        })
+                                        .cursor_pointer()
+                                        .focusable()
+                                        .tab_stop(true)
+                                        .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                                         .child(tr("Device library"))
                                         .on_hover(Studio::hint(
-                                            "Device library is not available",
+                                            "The machines this computer knows, on or off",
                                             cx,
-                                        )),
+                                        ))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_device_library(true, cx);
+                                        })),
                                 )
                             })
                             .child(div().flex_1())
