@@ -61,7 +61,9 @@ impl Studio {
         let p = palette();
         // Clicks during a jog queue up and are sent as one move after it.
         let jogging = self.jog_running();
-        let blocker = self.automatic_distance_blocker();
+        let blocker = self.head_move_blocker();
+        // Beside the marking window, over the shade that blocks the rest.
+        let marking = self.marking.modal != MarkingModal::Closed;
         // A real failure in red, else why the arrows are off in grey; nothing
         // while jogging. The line keeps its height so nothing below it shifts.
         let (note, colour) = match self.automatic_distance.head_failure() {
@@ -69,7 +71,7 @@ impl Studio {
             Some(failure) => (Some(failure), p.danger),
             None => (blocker, p.text_muted),
         };
-        div()
+        let section = div()
             .id("head-section")
             .debug_selector(|| "head-section".into())
             .when_some(self.head_section_focus.as_ref(), |section, focus| {
@@ -98,7 +100,47 @@ impl Studio {
                     .min_h(px(28.))
                     .text_color(rgb(colour))
                     .children(note.map(tr)),
-            )
+            );
+        if !marking {
+            return section.into_any_element();
+        }
+        Raised::new(
+            section
+                .bg(rgb(p.panel))
+                .occlude()
+                .on_key_down(cx.listener(Self::tab_in_raised_head_section)),
+        )
+        .into_any_element()
+    }
+
+    /// While an area is being marked, Tab goes round the arrows and then back
+    /// to the marking window, never to what it blocks.
+    fn tab_in_raised_head_section(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.key != "tab" {
+            return;
+        }
+        if event.keystroke.modifiers.shift {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+        if !self.head_section_focused(window, cx)
+            && let Some(first) = self.marking_modal_focus().first()
+        {
+            first.focus(window, cx);
+        }
+        cx.stop_propagation();
+    }
+
+    pub(super) fn head_section_focused(&self, window: &Window, cx: &App) -> bool {
+        self.head_section_focus
+            .as_ref()
+            .is_some_and(|focus| focus.contains_focused(window, cx))
     }
 
     /// A round pad: arrows at the four edges, Home in the middle. Y grows
@@ -106,7 +148,7 @@ impl Studio {
     fn jog_pad(&self, enabled: bool, cx: &mut Context<Self>) -> Div {
         let p = palette();
         // Home waits for a running jog; only the arrows queue.
-        let home_enabled = self.automatic_distance_blocker().is_none();
+        let home_enabled = self.head_move_blocker().is_none();
         let button = |id: &'static str,
                       kind: Icon,
                       hint: &'static str,

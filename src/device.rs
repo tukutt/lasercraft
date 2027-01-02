@@ -486,6 +486,8 @@ pub enum VendorMarkingPhase {
     Exiting,
     Completed,
     Cancelled,
+    /// The machine has left its marking; the points are kept to go on.
+    Paused,
     Failed,
 }
 
@@ -5294,7 +5296,7 @@ impl DeviceService {
             VendorCommand::End { operation_id } | VendorCommand::Done { operation_id } => {
                 wire.phase == VendorMarkingPhase::Collecting && operation_id != 0
             }
-            VendorCommand::Cancel => matches!(
+            VendorCommand::Cancel | VendorCommand::Pause => matches!(
                 wire.phase,
                 VendorMarkingPhase::Guide | VendorMarkingPhase::Collecting
             ),
@@ -5323,7 +5325,7 @@ impl DeviceService {
             VendorCommand::Start => VendorMarkingPhase::Starting,
             VendorCommand::End { .. } => VendorMarkingPhase::Ending,
             VendorCommand::Done { .. } => VendorMarkingPhase::Confirming,
-            VendorCommand::Cancel => VendorMarkingPhase::Exiting,
+            VendorCommand::Cancel | VendorCommand::Pause => VendorMarkingPhase::Exiting,
         };
         Ok(())
     }
@@ -5412,6 +5414,7 @@ impl DeviceService {
                 snapshot.phase = match result {
                     Ok(VendorCommand::Done { .. }) => VendorMarkingPhase::Completed,
                     Ok(VendorCommand::Cancel) => VendorMarkingPhase::Cancelled,
+                    Ok(VendorCommand::Pause) => VendorMarkingPhase::Paused,
                     Ok(_) => VendorMarkingPhase::Failed,
                     Err(ref error) => {
                         snapshot.error = Some(format!("{:?}", error.failure));
@@ -6115,7 +6118,25 @@ impl DeviceService {
                                                     &id,
                                                     phase,
                                                 )?;
-                                                source.complete_phase(self, phase)
+                                                source.complete_phase(self, phase)?;
+                                                // Going on after a pause asks for no
+                                                // other Start.
+                                                if phase == VendorPhase::Guide
+                                                    && source.resumes_capture
+                                                {
+                                                    self.vendor_mark_area_command(
+                                                        &id,
+                                                        command.flight.epoch,
+                                                        VendorCommand::Start,
+                                                    )
+                                                    .map_err(|_| {
+                                                        RetainedError::new(
+                                                            RuntimePhase::Identity,
+                                                            StageFailure::Cancelled,
+                                                        )
+                                                    })?;
+                                                }
+                                                Ok(())
                                             },
                                             boundary: |boundary, deadline, decision| {
                                                 source.complete_boundary(

@@ -7,11 +7,12 @@ impl Studio {
             return Vec::new();
         };
         let indices: &[usize] = match self.marking.modal {
-            MarkingModal::Picker => &[1, 2, 3, 4, 5, 9, 10],
+            MarkingModal::Picker => &[1, 2, 3, 4, 15, 9, 5, 10],
             MarkingModal::ConfirmDiscard => &[11, 12, 10],
+            MarkingModal::Capture if self.marking.paused() => &[9, 5, 10],
             MarkingModal::Capture if self.marking.help_open => &[14, 13, 9, 10],
             MarkingModal::Capture if self.marking.mode_menu_open => &[13, 1, 2, 3, 4],
-            MarkingModal::Capture => &[14, 13, 6, 7, 5, 8, 9, 10],
+            MarkingModal::Capture => &[14, 13, 6, 7, 5, 15, 9, 8, 10],
             MarkingModal::Interrupted => {
                 // Home (5) and Discard (12) are shown only when they apply.
                 match (self.marking.offers_home(), self.marking.draft.is_some()) {
@@ -33,14 +34,18 @@ impl Studio {
         let mut targets: Vec<_> = indices
             .iter()
             .filter(|i| match i {
-                5 => !capture || self.marking.can_start(),
+                5 => !capture || self.marking.can_start() || self.marking.paused(),
+                15 => self.marking.can_pause(),
                 6 | 7 => !floating_hidden,
                 _ => true,
             })
             .map(|i| focus[*i].clone())
             .collect();
-        if capture && !self.marking.mode_menu_open {
+        if capture && !self.marking.mode_menu_open && !self.marking.paused() {
             targets.extend(self.marking_region_focus.iter().flatten().cloned());
+        }
+        if self.marking.paused() {
+            targets.extend(self.head_section_focus.clone());
         }
         targets
     }
@@ -121,6 +126,12 @@ impl Studio {
         }
         match action {
             "start" => self.start_marking(self.marking.selected_shape, cx),
+            "pause" if self.marking.can_pause() => {
+                self.marking_draft_action("mark_area_pause", false, cx)
+            }
+            "resume" if self.can_resume_marking() => {
+                self.marking_draft_action("mark_area_resume", false, cx)
+            }
             "undo" if self.marking.can_undo() => {
                 self.marking_draft_action("mark_area_undo", false, cx)
             }
@@ -182,16 +193,18 @@ impl Studio {
                 .rounded(px(5.))
                 .border_1()
                 .border_color(rgb(palette().border))
-                .bg(rgb(if enabled && matches!(action, "start" | "done") {
-                    palette().success
-                } else if enabled && matches!(action, "undo" | "end") {
-                    palette().primary
-                } else {
-                    palette().panel
-                }))
+                .bg(rgb(
+                    if enabled && matches!(action, "start" | "resume" | "done") {
+                        palette().success
+                    } else if enabled && matches!(action, "undo" | "end") {
+                        palette().primary
+                    } else {
+                        palette().panel
+                    },
+                ))
                 .text_color(rgb(if !enabled {
                     palette().text_muted
-                } else if matches!(action, "start" | "done" | "undo" | "end") {
+                } else if matches!(action, "start" | "resume" | "done" | "undo" | "end") {
                     palette().on_accent
                 } else {
                     palette().text
@@ -524,7 +537,7 @@ impl Studio {
         let shape = draft.map_or(selected, |d| {
             if matches!(
                 d.phase.as_str(),
-                "collecting" | "ending" | "confirming" | "resuming" | "exiting"
+                "collecting" | "ending" | "confirming" | "resuming" | "exiting" | "pausing"
             ) {
                 d.shape
             } else {
@@ -537,14 +550,18 @@ impl Studio {
             || draft.is_some_and(|d| {
                 matches!(
                     d.phase.as_str(),
-                    "starting" | "ending" | "confirming" | "resuming" | "exiting"
+                    "starting" | "ending" | "confirming" | "resuming" | "exiting" | "pausing"
                 )
             });
+        // Small and on the left, so that the arrows are free.
+        let paused = modal == MarkingModal::Capture && self.marking.paused();
         let moving = MovingWindow::new("marking-window");
         let mut card = div()
             .relative()
             .w_full()
-            .max_w(px(if modal == MarkingModal::Capture {
+            .max_w(px(if paused {
+                400.
+            } else if modal == MarkingModal::Capture {
                 1416.
             } else {
                 720.
@@ -624,9 +641,47 @@ impl Studio {
             card=card.child(div().p(px(24.)).flex().flex_col().gap(px(20.))
                 .child(tr("Mark the processing area with the device's crosshair. Choose the shape that matches your material."))
                 .child(tiles).child(tr(selected.guide())))
-                .child(div().px(px(24.)).pb(px(20.)).flex().justify_end().gap(px(12.))
+                .child(div().px(px(24.)).pb(px(20.)).flex().items_center().gap(px(12.))
+                    .child(self.marking_button("marking-pause","Pause and move the head","pause",self.marking.can_pause(),15,cx))
+                    .child(div().flex_1())
                     .child(self.marking_button("marking-picker-cancel","Cancel","cancel",!busy,9,cx))
                     .child(self.marking_button("marking-start","Start marking","start",self.marking.can_start(),5,cx)));
+        } else if paused {
+            let kept = draft.map_or(0, |d| d.temporary.len());
+            card = card
+                .child(
+                    div()
+                        .debug_selector(|| "marking-paused".into())
+                        .p(px(24.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.))
+                        .child(tr("Marking is paused: the machine no longer waits for a point. Move the head with the arrows of Move head, then go on."))
+                        .children((kept > 0).then(|| {
+                            if kept == 1 {
+                                tr("1 marked point is kept.").to_string()
+                            } else {
+                                t!("{n} marked points are kept.", n = kept)
+                            }
+                        })),
+                )
+                .child(
+                    div()
+                        .px(px(24.))
+                        .pb(px(20.))
+                        .flex()
+                        .justify_end()
+                        .gap(px(12.))
+                        .child(self.marking_button("marking-cancel", "Cancel", "cancel", !busy, 9, cx))
+                        .child(self.marking_button(
+                            "marking-resume",
+                            "Go on marking",
+                            "resume",
+                            self.can_resume_marking(),
+                            5,
+                            cx,
+                        )),
+                );
         } else if modal == MarkingModal::Capture {
             let mut guide = div()
                 .id("marking-capture-guide")
@@ -1000,10 +1055,18 @@ impl Studio {
                         .px(px(24.))
                         .flex()
                         .items_center()
-                        .justify_end()
                         .gap(px(12.))
                         .border_t_1()
                         .border_color(rgb(palette().divider))
+                        .child(self.marking_button(
+                            "marking-pause",
+                            "Pause and move the head",
+                            "pause",
+                            self.marking.can_pause(),
+                            15,
+                            cx,
+                        ))
+                        .child(div().flex_1())
                         .child(self.marking_button(
                             "marking-cancel",
                             "Cancel",
@@ -1101,7 +1164,8 @@ impl Studio {
             .p(px(24.))
             .flex()
             .items_center()
-            .justify_center()
+            .when(paused, |overlay| overlay.justify_start())
+            .when(!paused, |overlay| overlay.justify_center())
             .bg(rgba(0x11182799))
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
@@ -1164,7 +1228,7 @@ impl Studio {
                     cx.stop_propagation();
                 }
             }))
-            .child(moving.window(card))
+            .child(over_raised(moving.window(card)))
     }
 }
 
@@ -1352,6 +1416,13 @@ impl Studio {
         self.request_marking_action("mark_area_select_mode", arguments, cx);
     }
 
+    /// The head has stopped, so the machine can be asked to mark again.
+    fn can_resume_marking(&self) -> bool {
+        self.marking.paused()
+            && self.marking.pending.is_none()
+            && self.head_move_blocker().is_none()
+    }
+
     pub(super) fn request_marking_action(
         &mut self,
         name: &'static str,
@@ -1363,6 +1434,19 @@ impl Studio {
         };
         let handle = self.handle.clone();
         cx.spawn(async move |view, cx| {
+            if name == "mark_area_resume" {
+                // The app's own short read can be on its way; it ends by itself.
+                let (epoch, since) = (handle.device().connection.epoch, Instant::now());
+                while automatic_distance_ui::wait_for_passive_position(
+                    &handle.device().connection,
+                    epoch,
+                    since.elapsed(),
+                ) {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(10))
+                        .await;
+                }
+            }
             let reply = cx
                 .background_executor()
                 .spawn(async move { handle.action(name, arguments, false) })
@@ -1395,7 +1479,13 @@ impl Studio {
             session: job.metadata.clone(),
         };
         let shown = self.marking.message.clone();
+        let was_paused = self.marking.paused();
         if self.marking.accept_status(self.marking.generation, &reply) {
+            // Paused from here or by another client: the tabs are blocked, so
+            // the arrows are brought up.
+            if self.marking.paused() && !was_paused {
+                self.show_head_section(cx);
+            }
             if let Some(draft) = self.marking.draft.as_ref()
                 && draft.shape == MarkingShape::Polygon
                 && !draft.temporary.is_empty()

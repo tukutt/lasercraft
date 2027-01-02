@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 84 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 85 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **98** |
+| **Total** | | **99** |
 
 ## A. Without the machine
 
@@ -71,6 +71,7 @@ Close any other program connected to the machine. Stay beside it and keep hands 
 | B9 | With no module fitted: the app connects, says **No module detected** and refuses every move. | ⬜ To try |  |
 | B10 | **Move head** in the **Machine** tab: clear the bed, choose 1 mm, then press each arrow once. The head goes the way the arrow points, and the button in the middle homes it. In the **Run** workspace, the same arrows are in the **Run** panel. | ⬜ To try | [#223](https://github.com/tukutt/lasercraft/issues/223) |
 | B11 | Device window, **Device library**, with the machine off, then on: it is listed both times, as not found and then found on the network, and **Connect** works from there. | ⬜ To try | [#240](https://github.com/tukutt/lasercraft/issues/240) |
+| B12 | Bed clear, **Mark area**, rectangle, mark one point, then **Pause and move the head**. The machine leaves its marking mode, the arrows at 1 mm and Home move the head as usual, and **Go on marking** brings the marking back with the first point. Mark the second point: the area has both points, in the right places. | ⬜ To try | [#259](https://github.com/tukutt/lasercraft/issues/259) |
 
 ## C. Safety
 

@@ -19,9 +19,15 @@ const OTHER_EVENT_BUDGET: usize = 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VendorCommand {
     Start,
-    End { operation_id: u64 },
-    Done { operation_id: u64 },
+    End {
+        operation_id: u64,
+    },
+    Done {
+        operation_id: u64,
+    },
     Cancel,
+    /// Leave the machine's marking, so that the head can be moved.
+    Pause,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -362,12 +368,23 @@ impl RetainedInstructionSession {
                         }
                     }
                 }
-                Ok(VendorCommand::Cancel) => {
+                Ok(command @ (VendorCommand::Cancel | VendorCommand::Pause)) => {
+                    // A pause keeps the points already marked.
+                    if command == VendorCommand::Pause && collecting {
+                        self.drain_vendor_barrier(
+                            true,
+                            marking_id,
+                            &points,
+                            &mut on_point,
+                            &mut sequence,
+                            trace,
+                        )?;
+                    }
                     let id = self.reserve_ids(1, phase)?;
                     let deadline = self.ws.time.now() + Duration::from_secs(8);
                     guarded_write(self, request(id, "exit")?, deadline)?;
                     self.wait_vendor_reply(id, deadline, revoked, trace)?;
-                    return Ok(VendorCommand::Cancel);
+                    return Ok(command);
                 }
                 Ok(_) => return Err(failure(StageFailure::InvalidRequest)),
                 Err(TryRecvError::Disconnected) => return Err(failure(StageFailure::Cancelled)),

@@ -10583,6 +10583,7 @@ fn the_marking_window_moves_off_move_head_and_still_blocks(cx: &mut TestAppConte
     let (view, cx) = open(cx, Studio::new());
     draw_rectangle(cx, &view);
     resize(cx, 1280., 800.);
+    let tab = center(cx, "panel-tab-layer");
     let arrow = center(cx, "jog-left");
     let bed = bed_point(cx, &view, (40., 140.));
     view.update(cx, |studio, cx| {
@@ -10623,11 +10624,17 @@ fn the_marking_window_moves_off_move_head_and_still_blocks(cx: &mut TestAppConte
     };
     let before = view.read_with(cx, |studio, _| state(studio));
     let message = view.read_with(cx, |studio, _| studio.message.text.clone());
-    for at in [arrow, bed, point(px(1100.), px(300.))] {
+    for at in [bed, tab, point(px(1100.), px(600.))] {
         cx.simulate_click(at, Modifiers::none());
         cx.run_until_parked();
     }
     view.read_with(cx, |studio, _| assert_eq!(studio.message.text, message));
+    // The arrows alone answer, here with why they can't move the head.
+    cx.simulate_click(arrow, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |studio, _| {
+        assert_eq!(studio.message.text, "Connect the device first");
+    });
     cx.simulate_keystrokes("delete");
     view.read_with(cx, |studio, _| {
         assert_eq!(state(studio), before);
@@ -10640,6 +10647,119 @@ fn the_marking_window_moves_off_move_head_and_still_blocks(cx: &mut TestAppConte
     cx.simulate_mouse_up(close, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("marking-window-title").is_none());
+}
+
+/// Marking is paused from its window, the head moves with the arrows beside
+/// it, and marking goes on with the point already marked.
+#[gpui::test]
+fn the_arrows_move_the_head_while_marking_is_paused(cx: &mut TestAppContext) {
+    let (simulator, owner, output) = connected_simulator(HarnessOptions {
+        studio_events: true,
+    });
+    let x = || {
+        simulator.operator(json!({"action":"query"})).unwrap()["state"]["position_mm"]["X"]
+            .as_f64()
+            .unwrap()
+    };
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    resize(cx, 1280., 800.);
+    settle(cx, &view, "free", |studio| {
+        studio.head_move_blocker().is_none()
+    });
+    view.update(cx, |studio, cx| studio.open_mark_area(cx));
+    settle(cx, &view, "guide", |studio| studio.marking.can_start());
+    view.update(cx, |studio, cx| studio.marking_control("start", cx));
+    let collecting = |studio: &Studio| {
+        studio.marking.can_pause()
+            && studio
+                .marking
+                .draft
+                .as_ref()
+                .is_some_and(|draft| draft.phase == "collecting")
+    };
+    settle(cx, &view, "collecting", collecting);
+    simulator
+        .operator(json!({"action":"vendor_mark_point","reported_x":10.,"reported_y":10.}))
+        .unwrap();
+    let points = |studio: &Studio| studio.marking.draft.as_ref().map(|d| d.temporary.len());
+    settle(cx, &view, "point", |studio| points(studio) == Some(1));
+    // The machine waits for a point: no move, and the reason is given.
+    let reason = "The machine is waiting for a point. Choose Pause and move the head in the marking window first.";
+    let start = x();
+    view.update(cx, |studio, cx| {
+        assert_eq!(studio.head_move_blocker(), Some(reason));
+        studio.begin_head_action(super::HeadAction::Jog(10., 0.), cx);
+        assert!(!studio.jog_running());
+        assert_eq!(studio.message.text, reason);
+    });
+
+    // Every button of the widest window fits the smallest usual size.
+    resize(cx, 800., 560.);
+    for name in ["marking-pause", "marking-cancel", "marking-done"] {
+        let at = piece_bounds(cx, name);
+        assert!(
+            at.right() <= px(800.) && at.bottom() <= px(560.),
+            "{name}: {at:?}"
+        );
+    }
+    resize(cx, 1280., 800.);
+    piece_click(cx, "marking-pause");
+    settle(cx, &view, "paused", |studio| {
+        studio.marking.paused() && studio.head_move_blocker().is_none()
+    });
+    for (width, height) in [(800., 560.), (1280., 800.)] {
+        resize(cx, width, height);
+        let (window, arrows) = (
+            piece_bounds(cx, "marking-paused"),
+            piece_bounds(cx, "jog-right"),
+        );
+        assert!(window.right() < arrows.left(), "{window:?} over {arrows:?}");
+    }
+    let bed = piece_bounds(cx, "jog-right").center() - point(px(500.), px(300.));
+    let before = view.read_with(cx, |studio, _| studio.handle.document());
+    cx.simulate_click(bed, Modifiers::none());
+    cx.simulate_keystrokes("delete");
+    assert!(view.read_with(cx, |studio, _| {
+        studio.handle.document() == before && studio.marking.paused()
+    }));
+    piece_click(cx, "jog-step-10");
+    piece_click(cx, "jog-right");
+    settle(cx, &view, "moved", |studio| {
+        !studio.jog_running() && (x() - start - 10.).abs() < 0.01
+    });
+    // Tab goes round the arrows and the window, and nowhere else.
+    for _ in 0..30 {
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let studio = view.read(cx);
+            assert!(
+                studio.head_section_focused(window, cx)
+                    || studio
+                        .marking_modal_focus()
+                        .iter()
+                        .any(|target| target.is_focused(window))
+            );
+        });
+    }
+    piece_click(cx, "marking-resume");
+    settle(cx, &view, "collecting again", collecting);
+    assert_eq!(view.read_with(cx, |studio, _| points(studio)), Some(1));
+
+    // Cancelled from the pause, after a confirmation.
+    piece_click(cx, "marking-pause");
+    settle(cx, &view, "paused again", |studio| {
+        studio.marking.paused() && studio.marking.pending.is_none()
+    });
+    piece_click(cx, "marking-cancel");
+    piece_click(cx, "marking-discard-confirm");
+    settle(cx, &view, "closed", |studio| {
+        studio.marking.modal == super::MarkingModal::Closed && studio.marking.draft.is_none()
+    });
+    assert!(simulator.operator(json!({"action":"query"})).unwrap()["state"]["marking"].is_null());
+    drop(view);
+    drop(simulator);
+    let _ = std::fs::remove_dir_all(output);
 }
 
 #[gpui::test]

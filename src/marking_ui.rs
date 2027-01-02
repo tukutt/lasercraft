@@ -848,7 +848,11 @@ impl MarkingUi {
                 self.barrier_waiting = None;
                 self.awaiting_refresh = true;
                 self.modal = Modal::Closed;
-                self.message="Failed draft discarded locally. Previous marked areas preserved; reconnect before starting again.".into();
+                self.message = if self.paused() {
+                    "Marking cancelled".into()
+                } else {
+                    "Failed draft discarded locally. Previous marked areas preserved; reconnect before starting again.".into()
+                };
                 return true;
             }
             self.awaiting_refresh =
@@ -875,11 +879,17 @@ impl MarkingUi {
                 self.routine_notice = action.filter(|name| {
                     matches!(
                         *name,
-                        "mark_area_open" | "mark_area_start" | "mark_area_end" | "mark_area_done"
+                        "mark_area_open"
+                            | "mark_area_start"
+                            | "mark_area_resume"
+                            | "mark_area_end"
+                            | "mark_area_done"
                     )
                 });
                 self.message = match self.routine_notice {
-                    Some("mark_area_open" | "mark_area_start") => "Starting marking…".into(),
+                    Some("mark_area_open" | "mark_area_start" | "mark_area_resume") => {
+                        "Starting marking…".into()
+                    }
                     Some("mark_area_end") => "Ending marking…".into(),
                     Some("mark_area_done") => "Finishing marking…".into(),
                     _ => String::new(),
@@ -1119,6 +1129,10 @@ impl MarkingUi {
         let routine_complete = match self.routine_notice {
             Some("mark_area_open") => self.draft.as_ref().is_some_and(|d| d.phase == "guide"),
             Some("mark_area_start") => self.draft.as_ref().is_some_and(|d| d.phase == "collecting"),
+            Some("mark_area_resume") => self
+                .draft
+                .as_ref()
+                .is_some_and(|d| matches!(d.phase.as_str(), "guide" | "collecting")),
             Some("mark_area_end") => boundary_complete,
             _ => false,
         };
@@ -1179,7 +1193,7 @@ impl MarkingUi {
                     self.modal = Modal::Picker;
                     changed = true;
                 }
-                "collecting" => {
+                "collecting" | "paused" => {
                     self.modal = Modal::Capture;
                     changed = true;
                 }
@@ -1209,6 +1223,18 @@ impl MarkingUi {
         // A chooser with no admitted attempt is not an interrupted session.
         // Old terminal wire state cannot turn a pre-admission refusal into one.
         if self.modal == Modal::Picker && self.active_id.is_none() && self.draft.is_none() {
+            return changed;
+        }
+        if self.paused() {
+            // The machine refused to go on before anything was sent: still
+            // paused, with the reason.
+            if self.routine_notice == Some("mark_area_resume")
+                && let Some(error) = self.wire.as_ref().and_then(|wire| wire.error.as_deref())
+            {
+                self.message = failure_message(Some(error)).into();
+                self.routine_notice = None;
+                return true;
+            }
             return changed;
         }
         if matches!(self.modal, Modal::Capture | Modal::Picker) && self.pending.is_none() {
@@ -1281,6 +1307,24 @@ impl MarkingUi {
         self.selected_area
             .as_ref()
             .and_then(|id| self.areas.iter().find(|area| &area.id == id))
+    }
+
+    /// The machine has left its marking, and the points are kept.
+    pub fn paused(&self) -> bool {
+        self.draft
+            .as_ref()
+            .is_some_and(|draft| draft.phase == "paused")
+    }
+
+    /// The machine waits for a point, or for the start of one.
+    pub fn can_pause(&self) -> bool {
+        self.barrier_waiting.is_none()
+            && self.pending.is_none()
+            && !self.awaiting_refresh
+            && self
+                .draft
+                .as_ref()
+                .is_some_and(|draft| matches!(draft.phase.as_str(), "guide" | "collecting"))
     }
 
     pub fn can_start(&self) -> bool {

@@ -17,6 +17,7 @@ fn run_case(case: &str) {
     let source = {
         let mut state = handle.state.lock();
         let source = MarkAreaSourceGuard {
+            resumes_capture: false,
             time: handle.device.vendor_marking_time(),
             state: Arc::downgrade(&handle.state),
             document_id: state.document.document_id.clone(),

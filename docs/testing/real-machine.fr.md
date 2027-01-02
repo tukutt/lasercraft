@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 84 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 85 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **98** |
+| **Total** | | **99** |
 
 ## A. Sans la machine
 
@@ -71,6 +71,7 @@ Fermer tout autre programme connecté à la machine. Rester à côté et ne pas 
 | B9 | Sans module : l'application se connecte, dit **Aucun module détecté** et refuse tout mouvement. | ⬜ À essayer |  |
 | B10 | **Déplacer la tête** dans l'onglet **Machine** : vider le plateau, choisir 1 mm, puis appuyer une fois sur chaque flèche. La tête va dans le sens de la flèche, et le bouton du milieu la ramène à l'origine. Dans l'espace **Exécution**, les mêmes flèches sont dans le panneau **Exécution**. | ⬜ À essayer | [#223](https://github.com/tukutt/lasercraft/issues/223) |
 | B11 | Fenêtre des appareils, **Bibliothèque d'appareils**, machine éteinte puis allumée : elle y est les deux fois, pas trouvée puis trouvée sur le réseau, et **Connecter** fonctionne depuis là. | ⬜ À essayer | [#240](https://github.com/tukutt/lasercraft/issues/240) |
+| B12 | Plateau vide, **Marquer une zone**, rectangle, marquer un point, puis **Pause pour déplacer la tête**. La machine quitte son mode de marquage, les flèches à 1 mm et le retour à l'origine déplacent la tête comme d'habitude, et **Reprendre le marquage** relance le marquage avec le premier point. Marquer le second point : la zone a ses deux points, au bon endroit. | ⬜ À essayer | [#259](https://github.com/tukutt/lasercraft/issues/259) |
 
 ## C. Sécurité
 

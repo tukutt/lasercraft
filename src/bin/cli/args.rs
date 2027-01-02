@@ -359,6 +359,18 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "process",
+        "mark-area-pause",
+        "mark_area_pause",
+        "Pause marking to move the head",
+    ),
+    (
+        "process",
+        "mark-area-resume",
+        "mark_area_resume",
+        "Go on marking after a pause",
+    ),
+    (
+        "process",
         "mark-area-select-region",
         "mark_area_select_region",
         "Select a reviewed region",

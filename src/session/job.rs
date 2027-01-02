@@ -3694,6 +3694,17 @@ impl SessionHandle {
         else {
             return (state.job.mark_area.clone(), wire);
         };
+        // Nothing is asked of the machine while paused. Losing the connection
+        // fails the draft through the retirement hook.
+        if state
+            .job
+            .mark_area
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.phase == MarkAreaPhase::Paused)
+        {
+            return (state.job.mark_area.clone(), wire);
+        }
         if wire.as_ref().is_none_or(|current| {
             state.job.mark_area.draft.as_ref().is_some_and(|draft| {
                 current.id != draft.id
@@ -3726,7 +3737,10 @@ impl SessionHandle {
         if state.job.mark_area.draft.as_ref().is_some_and(|draft| {
             matches!(
                 draft.phase,
-                MarkAreaPhase::Collecting | MarkAreaPhase::Ending | MarkAreaPhase::Confirming
+                MarkAreaPhase::Collecting
+                    | MarkAreaPhase::Ending
+                    | MarkAreaPhase::Confirming
+                    | MarkAreaPhase::Pausing
             )
         }) && let Some(receiver) = state.job.mark_area_rx.as_ref()
         {
@@ -3751,18 +3765,9 @@ impl SessionHandle {
                 break;
             }
         }
-        if current.phase == VendorMarkingPhase::Failed {
-            state.job.mark_area.fail(
-                &id,
-                current
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "vendor_marking_failed".into()),
-            );
-        }
         // A correlated readiness refusal occurred before any calibrate_area
-        // write. Its failed local draft can be discarded on the healthy owner.
-        if current.phase == VendorMarkingPhase::Failed
+        // write.
+        let refused_unsent = current.phase == VendorMarkingPhase::Failed
             && matches!(
                 current.error.as_deref(),
                 Some(
@@ -3773,8 +3778,23 @@ impl SessionHandle {
                         | "UnknownModule"
                 )
             )
-            && connection.pending_operation.is_none()
-        {
+            && connection.pending_operation.is_none();
+        if refused_unsent && state.job.mark_area.resume_refused(&id) {
+            state.job.mark_area_cancel = None;
+            state.job.mark_area_rx = None;
+            return (state.job.mark_area.clone(), wire);
+        }
+        if current.phase == VendorMarkingPhase::Failed {
+            state.job.mark_area.fail(
+                &id,
+                current
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "vendor_marking_failed".into()),
+            );
+        }
+        // Its failed local draft can be discarded on the healthy owner.
+        if refused_unsent {
             state.job.mark_area.enable_retire(&id);
             // Nothing was sent and nothing was captured, so the failed draft
             // holds no work. Keeping it would block Home, the one action that
@@ -3909,6 +3929,7 @@ impl SessionHandle {
             revision: state.document.revision,
             marking_id: id.clone(),
             cancelled: cancelled.clone(),
+            resumes_capture: false,
         };
         let draft = MarkAreaDraft {
             id: id.clone(),
@@ -3990,6 +4011,66 @@ impl SessionHandle {
         }
     }
 
+    /// Ask the machine to mark again after a pause, with the same guards as
+    /// opening. A refusal leaves it paused, with its points.
+    fn mark_area_resume(&self, args: &MarkingArgs) -> Result<Value, ActionError> {
+        let mut state = self.state();
+        if state.job.mark_area.marking_revision != args.expected_marking_revision
+            || state.document.shape_draw_pending.is_some()
+            || state
+                .job
+                .mark_area
+                .draft
+                .as_ref()
+                .is_none_or(|draft| draft.document_id != state.document.document_id)
+        {
+            return Err(ActionError::new(
+                "marking_changed",
+                "Mark Area draft changed",
+            ));
+        }
+        let epoch = self.device.connection_snapshot().epoch;
+        let revision = state.document.revision;
+        let previous = state.job.mark_area.clone();
+        let resumes_capture = state
+            .job
+            .mark_area
+            .begin_resume(&args.marking_id, revision, epoch)
+            .map_err(|code| ActionError::new(code.code(), "Marking is not paused"))?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let source = MarkAreaSourceGuard {
+            time: self.device.vendor_marking_time(),
+            state: Arc::downgrade(&self.state),
+            document_id: state.document.document_id.clone(),
+            revision,
+            marking_id: args.marking_id.clone(),
+            cancelled: cancelled.clone(),
+            resumes_capture,
+        };
+        let (sender, receiver) = mpsc::sync_channel(crate::marking::MAX_POINT_MAILBOX);
+        match self
+            .device
+            .start_vendor_mark_area(args.marking_id.clone(), epoch, source, sender)
+        {
+            Ok(wire) => {
+                state.job.mark_area_cancel = Some(cancelled);
+                state.job.mark_area_rx = Some(receiver);
+                if let Some(draft) = state.job.mark_area.draft.as_mut() {
+                    draft.owner_generation = wire.generation;
+                    draft.owner_token = wire.owner_token;
+                }
+                Ok(json!({"marking":state.job.mark_area,"wire":wire}))
+            }
+            Err(code) => {
+                state.job.mark_area = previous;
+                Err(admission_error(
+                    code,
+                    "Wait until the head has stopped, then go on marking",
+                ))
+            }
+        }
+    }
+
     pub(super) fn mark_area_action(&self, command: &Command) -> Result<Value, ActionError> {
         use crate::transport::vendor_marking::VendorCommand;
         if let Command::MarkAreaSelectMode(args) = command {
@@ -4062,6 +4143,9 @@ impl SessionHandle {
         if matches!(command, Command::MarkAreaStatus(_)) {
             return Ok(json!({"marking":store,"wire":wire}));
         }
+        if let Command::MarkAreaResume(args) = command {
+            return self.mark_area_resume(args);
+        }
         if let Command::MarkAreaClear(args) = command {
             let mut state = self.state();
             state
@@ -4117,6 +4201,17 @@ impl SessionHandle {
                     && next
                         .draft
                         .as_ref()
+                        .is_some_and(|draft| draft.phase == MarkAreaPhase::Paused)
+                {
+                    next.leave_paused(&key.0, args.discard)
+                        .map_err(|code| ActionError::new(code.code(), "Cancel unavailable"))?;
+                    state.job.mark_area = next;
+                    return Ok(json!({"marking":state.job.mark_area,"wire":wire,"retired":true}));
+                }
+                if next.marking_revision == key.1
+                    && next
+                        .draft
+                        .as_ref()
                         .is_some_and(|draft| draft.id == key.0 && draft.can_retire)
                 {
                     next.retire_failed(&key.0, args.discard).map_err(|code| {
@@ -4134,12 +4229,14 @@ impl SessionHandle {
                 key
             }
             Command::MarkAreaUndo(args)
+            | Command::MarkAreaPause(args)
             | Command::MarkAreaEnd(args)
             | Command::MarkAreaDone(args) => {
                 let key = (args.marking_id.clone(), args.expected_marking_revision);
                 if next.marking_revision == key.1 {
                     match command {
                         Command::MarkAreaUndo(_) => next.undo(&key.0),
+                        Command::MarkAreaPause(_) => next.begin_pause(&key.0),
                         Command::MarkAreaEnd(_) => next.begin_end(&key.0).map(|_| ()),
                         Command::MarkAreaDone(_) => next.begin_done(&key.0).map(|_| ()),
                         _ => unreachable!("matched Mark Area action"),
@@ -4197,6 +4294,7 @@ impl SessionHandle {
                     .id,
             }),
             Command::MarkAreaCancel(_) => Some(VendorCommand::Cancel),
+            Command::MarkAreaPause(_) => Some(VendorCommand::Pause),
             _ => None,
         };
         if let Some(vendor) = vendor {
@@ -4244,7 +4342,11 @@ impl SessionHandle {
             || state.job.local_upload_review.is_some()
             || state.job.local_frame_review.is_some()
             || state.job.marking.draft.is_some()
-            || state.job.mark_area.draft.is_some()
+            || if home || jog.is_some() {
+                !state.job.mark_area.allows_head_moves()
+            } else {
+                state.job.mark_area.draft.is_some()
+            }
         {
             return Err(ActionError::new(
                 "device_busy",

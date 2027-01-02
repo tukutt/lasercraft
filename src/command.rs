@@ -1656,6 +1656,12 @@ commands! {
     /// Exit the vendor reservation and discard the guarded draft after acknowledgement. Captured
     /// data requires explicit discard.
     MarkAreaCancel(MarkingCancelArgs) = DEVICE.attached(),
+    /// Leave the device's marking but keep the draft and its points, so that the head can be moved
+    /// with jog_device or home_device. Nothing is marked until mark_area_resume.
+    MarkAreaPause(MarkingArgs) = DEVICE.attached(),
+    /// Enter the device's marking again after mark_area_pause, with the points already marked.
+    /// Refused while the head is moving.
+    MarkAreaResume(MarkingArgs) = DEVICE.attached(),
     /// Select one reviewed region in the current Mark Area draft without editing artwork.
     MarkAreaSelectRegion(MarkAreaRegionArgs) = EDIT.attached(),
     /// Delete one reviewed region in the current draft under exact marking revision.
