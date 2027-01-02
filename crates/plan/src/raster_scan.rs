@@ -19,6 +19,8 @@ pub struct RasterScanParameters {
     pub maximum_power_s: f64,
     pub feed_mm_min: f64,
     pub passes: u8,
+    /// Every line from left to right, going back over the picture laser-off.
+    pub one_way: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RasterMoveKind {
@@ -39,6 +41,8 @@ pub enum RasterScanPhase {
     Departure,
     RowChange,
     Reposition,
+    /// One way: back to the start of the next line, laser-off.
+    Return,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum RasterScanRecord {
@@ -130,16 +134,32 @@ fn scan(
     })?;
     let mut active = 0u32;
     let mut old_x = 0.0;
+    let mut old_y = 0.0;
     let mut modal = 0;
     for (row_index, row) in pixels.chunks_exact(width).enumerate() {
         let Some(lo) = row.iter().position(|&v| gray(v) != 255) else {
             continue;
         };
         let hi = row.iter().rposition(|&v| gray(v) != 255).unwrap();
-        let forward = active.is_multiple_of(2);
+        let forward = p.one_way || active.is_multiple_of(2);
         let y = base.y + row_index as f64 * p.pitch_mm;
         let start = base.x + if forward { lo } else { hi + 1 } as f64 * p.column_mm;
         let approach = start + if forward { -OVER } else { OVER };
+        if p.one_way && active > 0 {
+            emit(RasterScanRecord::Move {
+                kind: RasterMoveKind::Linear,
+                destination_mm: Point {
+                    x: q(approach)?,
+                    y: q(old_y)?,
+                },
+                axes: RasterAxes::X,
+                power_s: None,
+                row_index: row_index as u32,
+                phase: RasterScanPhase::Return,
+            })?;
+            old_x = approach;
+        }
+        old_y = y;
         let mut push = |x: f64, axes, phase, power_s, kind| {
             emit(RasterScanRecord::Move {
                 kind,
@@ -385,6 +405,7 @@ mod tests {
             maximum_power_s: 37.0,
             feed_mm_min: 4800.0,
             passes: 2,
+            one_way: false,
         };
         let plan = compile_grayscale_scan(&[6, 13], 2, 1, p).unwrap();
         assert_eq!(format_scan_pass(&plan).unwrap().len(), plan.bytes);
@@ -392,6 +413,71 @@ mod tests {
         assert!(counter.write_str("ab").is_err());
         let mut counter = Counter(usize::MAX);
         assert!(counter.write_str("a").is_err());
+    }
+    /// One way: every line starts on the left with its run-up, the laser never
+    /// burns on the way back, and the burnt lines are those of both ways.
+    #[test]
+    fn one_way_burns_every_line_from_left_to_right() {
+        let p = RasterScanParameters {
+            origin_mm: Point { x: 50.0, y: 50.0 },
+            translation: PlanarTranslation::document_coordinates(),
+            column_mm: 1.0,
+            pitch_mm: 1.0,
+            maximum_power_s: 100.0,
+            feed_mm_min: 4800.0,
+            passes: 1,
+            one_way: true,
+        };
+        // A blank line, and lines that start and end in different places.
+        let white = 255;
+        let pixels = [
+            [0, 0, 9, white],
+            [white; 4],
+            [white, 0, white, 0],
+            [0, 0, 0, 0],
+        ]
+        .concat();
+        let run = |one_way| {
+            let plan = compile_grayscale_scan(&pixels, 4, 4, RasterScanParameters { one_way, ..p })
+                .unwrap();
+            let (mut at, mut power) = (Point { x: 0.0, y: 0.0 }, 0);
+            let mut burnt = Vec::new();
+            for record in plan.records() {
+                let RasterScanRecord::Move {
+                    destination_mm: to,
+                    power_s,
+                    phase,
+                    ..
+                } = record
+                else {
+                    continue;
+                };
+                power = power_s.unwrap_or(power);
+                if *phase == RasterScanPhase::GrayRun {
+                    assert_eq!(at.y, to.y);
+                    assert!(!one_way || to.x > at.x, "left to right");
+                    burnt.push((to.y, at.x.min(to.x), at.x.max(to.x), power));
+                } else {
+                    assert_eq!(power, 0, "{phase:?}");
+                }
+                if *phase == RasterScanPhase::Entry {
+                    assert_eq!((to.x - at.x).abs(), OVER, "the run-up");
+                }
+                if *phase == RasterScanPhase::Return {
+                    assert!(one_way && at.y == to.y && to.x < at.x);
+                }
+                at = *to;
+            }
+            burnt.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            (burnt, format_scan_pass(&plan).unwrap())
+        };
+        let ((both, _), (one, text)) = (run(false), run(true));
+        assert_eq!(one, both);
+        assert_eq!(
+            text.lines().last().unwrap(),
+            "G1X64.000S0",
+            "no last return"
+        );
     }
     #[test]
     fn inverted_black_image_turned_30_degrees_burns_nothing() {
@@ -447,6 +533,7 @@ mod tests {
                     maximum_power_s: engrave.power_percent * 10.0,
                     feed_mm_min: engrave.speed_mm_s * 60.0,
                     passes: 1,
+                    one_way: false,
                 },
             )
             .unwrap_err();

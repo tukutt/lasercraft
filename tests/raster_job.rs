@@ -378,6 +378,55 @@ pub(crate) fn gcode_runs(gcode: &str) -> Vec<(f64, f64, f64, u16)> {
     runs
 }
 
+/// One direction burns the same lines as both, all from left to right, and the
+/// preview plays the way back. Both ways stay the
+/// default, which an older project does not name.
+#[test]
+fn one_direction_burns_the_same_picture_over_a_longer_path() {
+    use lasercraft::material_context::ScanMode;
+    let gray: Vec<u8> = (0..24 * 16).map(|i| (i % 23 * 11) as u8).collect();
+    let scanned = |scan_mode| {
+        let engrave = EngraveSettings {
+            power_percent: 50.0,
+            passes: 2,
+            scan_mode,
+            ..Default::default()
+        };
+        picture(24, &gray, 0.5, engrave)
+    };
+    let (both, one) = (scanned(ScanMode::Zigzag), scanned(ScanMode::OneWay));
+    let sorted = |d: &Document| {
+        let mut runs = burned_runs(d);
+        runs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        runs
+    };
+    assert_eq!(sorted(&both), sorted(&one));
+    let played = |d: &Document| {
+        let mut controller = lasercraft::controller::Controller::new();
+        let bytes = lasercraft::project::encode_project(d).unwrap();
+        controller.load_project_bytes(&bytes).unwrap();
+        assert_eq!(controller.document(), d, "saved and read the same");
+        controller
+            .begin_prepared_preview(context(Some(10.0)))
+            .unwrap();
+        let local = controller.prepared_preview_local().unwrap();
+        let back = local
+            .timeline
+            .vertices
+            .iter()
+            .any(|v| v.raster_phase == Some(lasercraft::raster_scan::RasterScanPhase::Return));
+        (back, local.timeline.total_distance_mm)
+    };
+    let ((no_return, short), (returns, long)) = (played(&both), played(&one));
+    assert!(!no_return && returns);
+    // The time is worked out from this path.
+    assert!(long > short * 1.5, "{long} mm against {short} mm");
+
+    let saved = |d: &Document| serde_json::to_string(&d.shapes[0]).unwrap();
+    assert!(!saved(&both).contains("scan_mode"));
+    assert!(saved(&one).contains("scan_mode"));
+}
+
 #[test]
 fn threshold_emits_exactly_the_pixels_darker_than_its_level() {
     let gray = [0, 90, 200, 255, 90, 0, 255, 127, 128, 255, 255, 255];

@@ -753,6 +753,47 @@ impl Studio {
                 1.0,
             ))
     }
+    /// How the lines of the picture are engraved, as for a filled shape.
+    pub(super) fn bitmap_line_controls(&self, cx: &mut Context<Self>) -> Div {
+        use lasercraft::material_context::ScanMode;
+        let current = self.bitmap_draft.as_ref().map(|draft| draft.scan_mode);
+        let mode = |id, label, choice: ScanMode, cx: &mut Context<Self>| {
+            self.option_choice(
+                id,
+                label,
+                current == Some(choice),
+                move |this| this.edit_bitmap_image(|draft| draft.scan_mode = choice),
+                cx,
+            )
+        };
+        let directions = [
+            mode(
+                "bitmap-bidirectional",
+                "Bi-directional",
+                ScanMode::Zigzag,
+                cx,
+            ),
+            mode(
+                "bitmap-unidirectional",
+                "Uni-directional",
+                ScanMode::OneWay,
+                cx,
+            ),
+        ];
+        div()
+            .px(px(18.))
+            .mt(px(10.))
+            .text_size(px(11.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr("Engraving mode")),
+            )
+            .child(div().flex().gap(px(4.)).children(directions))
+    }
     pub(super) fn bitmap_adjust_controls(&self, cx: &mut Context<Self>) -> Div {
         use lasercraft::raster::ImageEffect;
         let Some(draft) = self.bitmap_draft.as_ref() else {
