@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 79 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 80 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **93** |
+| **Total** | | **94** |
 
 ## A. Without the machine
 

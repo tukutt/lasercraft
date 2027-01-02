@@ -873,7 +873,7 @@ mod tests {
     }
 
     #[test]
-    fn default_layout_is_objects_over_history_left_and_properties_right() {
+    fn default_layout_is_objects_over_history_left_and_one_row_right() {
         let layout = PanelLayout::default();
         assert_eq!(
             panels(&layout, Dock::Left),
@@ -892,8 +892,11 @@ mod tests {
         assert_eq!(layout.extent(Dock::Bottom), 0.);
         assert_eq!(layout.extent(Dock::Right), 283.);
         for panel in Panel::all() {
-            let closed = matches!(panel, Panel::Run | Panel::RunOrder);
-            assert_eq!(layout.is_visible(panel), !closed, "{panel:?}");
+            assert_eq!(layout.is_open(panel), panel != Panel::Run, "{panel:?}");
+        }
+        for panel in RIGHT_ROW {
+            let front = panel == Panel::Machine;
+            assert_eq!(layout.is_visible(panel), front, "{panel:?}");
         }
     }
 
