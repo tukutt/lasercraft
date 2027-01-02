@@ -1281,7 +1281,7 @@ fn check_bed_bounds(
                 ),
                 PreparedItem::Raster(item) => (
                     item.source_id,
-                    crate::leads::boxed(item.scan.records().iter().filter_map(
+                    crate::leads::boxed(item.passes().flat_map(|scan| scan.records()).filter_map(
                         |record| match record {
                             crate::raster_scan::RasterScanRecord::Move {
                                 destination_mm,
@@ -1330,9 +1330,8 @@ fn check_bed_bounds(
                 item.source_id,
                 overrun(
                     &mut item
-                        .scan
-                        .records()
-                        .iter()
+                        .passes()
+                        .flat_map(|scan| scan.records())
                         .filter_map(|record| match record {
                             crate::raster_scan::RasterScanRecord::Move {
                                 destination_mm, ..
@@ -1554,12 +1553,13 @@ fn raster_motion(
     distance: Option<f64>,
     pass_index: u8,
 ) -> Result<(String, Vec<MotionLineMetadata>), PlanarJobError> {
-    let scan = crate::raster_scan::format_scan_pass(&item.scan)
-        .map_err(|_| PlanarJobError::OutputTooLarge)?;
+    let plan = item.pass(pass_index);
+    let scan =
+        crate::raster_scan::format_scan_pass(plan).map_err(|_| PlanarJobError::OutputTooLarge)?;
     let mut text = String::new();
     let mut metadata = Vec::new();
     let mut line_number = 0;
-    for (line, record) in scan.lines().zip(item.scan.records()) {
+    for (line, record) in scan.lines().zip(plan.records()) {
         append_job(&mut text, line)?;
         append_job(&mut text, "\n")?;
         line_number += 1;

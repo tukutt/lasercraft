@@ -8796,6 +8796,32 @@ fn bitmap_panel_sets_mode_density_and_adjustments(cx: &mut TestAppContext) {
         studio.active_bitmap().unwrap().adjust == Default::default()
     });
     assert_eq!(engrave(cx).mode, lasercraft::raster::BitmapMode::Floyd);
+
+    // The angle of the lines, and its turn at each pass once there are two.
+    click(cx, "bitmap-scan-angle-plus");
+    settle(cx, &view, "angle applied", |studio| {
+        studio.active_bitmap().unwrap().scan_angle_degrees == 15.
+    });
+    assert!(cx.debug_bounds("bitmap-pass-turn").is_none());
+    click(cx, "processing-input-2");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("2");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "passes applied", |studio| {
+        studio.active_bitmap().unwrap().passes == 2
+    });
+    click(cx, "bitmap-pass-turn-plus");
+    settle(cx, &view, "turn applied", |studio| {
+        studio.active_bitmap().unwrap().pass_turn_degrees == 15.
+    });
+    // Pass-through says why it has neither.
+    click(cx, "bitmap-mode");
+    click(cx, "bitmap-mode-pass-through");
+    settle(cx, &view, "pass-through applied", |studio| {
+        studio.active_bitmap().unwrap().mode == lasercraft::raster::BitmapMode::PassThrough
+    });
+    bounds(cx, "bitmap-angle-fixed");
+    assert!(cx.debug_bounds("bitmap-scan-angle").is_none());
 }
 
 /// The black and white points, the effect and its detail size change the

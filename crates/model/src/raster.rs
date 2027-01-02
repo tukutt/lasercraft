@@ -660,6 +660,16 @@ pub struct EngraveSettings {
     /// slight shift between lines that shows on fine details.
     #[serde(default = "zigzag", skip_serializing_if = "is_zigzag")]
     pub scan_mode: ScanMode,
+    /// Turns the scan lines counter-clockwise, 0 for horizontal lines, 90 for
+    /// vertical ones. The picture stays as it is placed. Pass-through burns
+    /// the picture's own rows and does not use it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = 180))]
+    pub scan_angle_degrees: f64,
+    /// Turns the lines by this much more at each pass after the first.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = 180))]
+    pub pass_turn_degrees: f64,
 }
 fn zigzag() -> ScanMode {
     ScanMode::Zigzag
@@ -679,6 +689,8 @@ impl Default for EngraveSettings {
             threshold: default_threshold(),
             halftone: Halftone::default(),
             scan_mode: ScanMode::Zigzag,
+            scan_angle_degrees: 0.0,
+            pass_turn_degrees: 0.0,
         }
     }
 }
@@ -698,6 +710,8 @@ impl EngraveSettings {
         if !within(self.threshold, 1.0, 255.0)
             || !within(self.halftone.spacing_mm, 0.1, 10.0)
             || !within(self.halftone.angle_degrees, 0.0, 90.0)
+            || !within(self.scan_angle_degrees, 0.0, 180.0)
+            || !within(self.pass_turn_degrees, 0.0, 180.0)
         {
             return Err(RasterError::Invalid);
         }
@@ -707,6 +721,17 @@ impl EngraveSettings {
             return Err(RasterError::HalftoneTooFine);
         }
         self.adjust.validate()
+    }
+    /// How much the lines of a pass are turned, the first being 0.
+    pub fn line_angle(self, pass: u8) -> f64 {
+        if self.mode == BitmapMode::PassThrough {
+            return 0.0;
+        }
+        (self.scan_angle_degrees + f64::from(pass) * self.pass_turn_degrees).rem_euclid(360.0)
+    }
+    /// Whether two passes have their lines turned differently.
+    pub fn passes_turn(self) -> bool {
+        self.passes > 1 && self.line_angle(0) != self.line_angle(1)
     }
     /// Scan line pitch in mm (one processed pixel per line in both directions).
     pub fn pitch_mm(self) -> f64 {

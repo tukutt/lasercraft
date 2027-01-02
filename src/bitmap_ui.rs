@@ -15,6 +15,8 @@ pub struct BitmapDraft {
     pub threshold: f64,
     pub halftone: Halftone,
     pub scan_mode: ScanMode,
+    pub scan_angle_degrees: f64,
+    pub pass_turn_degrees: f64,
     initial: EngraveSettings,
 }
 /// One stepper of the image settings: label, increment and range.
@@ -124,6 +126,8 @@ impl BitmapDraft {
             threshold: settings.threshold,
             halftone: settings.halftone,
             scan_mode: settings.scan_mode,
+            scan_angle_degrees: settings.scan_angle_degrees,
+            pass_turn_degrees: settings.pass_turn_degrees,
             initial: settings,
         }
     }
@@ -218,6 +222,8 @@ impl BitmapDraft {
             threshold: self.threshold,
             halftone: self.halftone,
             scan_mode: self.scan_mode,
+            scan_angle_degrees: self.scan_angle_degrees,
+            pass_turn_degrees: self.pass_turn_degrees,
         };
         settings.validate().map_err(|e| e.to_string())?;
         Ok(settings)

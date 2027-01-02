@@ -571,3 +571,243 @@ fn every_mode_burns_the_pixels_the_canvas_shows() {
         assert_eq!(burned, expected, "{mode:?}");
     }
 }
+
+/// Where a powered stretch starts and ends, and its power.
+type Burned = ([f64; 2], [f64; 2], u16);
+
+/// The powered stretches of each pass with their ends, whatever way they run,
+/// after checking that each line has its run-up in its own direction.
+fn burned_segments(d: &Document, shift: (f64, f64)) -> Vec<Vec<Burned>> {
+    use lasercraft::raster_scan::{RasterScanPhase, RasterScanRecord};
+    let context = PlanarJobContext {
+        translation: PlanarTranslation::explicit_offline(shift.0, shift.1),
+        ..context(None)
+    };
+    let job = prepare_planar_job(d, context).unwrap();
+    let PreparedItem::Raster(item) = &job.processing.items[0] else {
+        unreachable!()
+    };
+    let mut passes = Vec::new();
+    for scan in item.passes() {
+        let (mut at, mut power, mut burned) = ([0.0, 0.0], 0, Vec::new());
+        for record in scan.records() {
+            let RasterScanRecord::Move {
+                destination_mm,
+                power_s,
+                phase,
+                ..
+            } = record
+            else {
+                continue;
+            };
+            let to = [destination_mm.x, destination_mm.y];
+            // What the machine is sent is what is played.
+            assert!(
+                job.gcode.contains(&format!("X{:.3}", to[0]))
+                    && job.gcode.contains(&format!("Y{:.3}", to[1]))
+            );
+            power = power_s.unwrap_or(power);
+            match phase {
+                RasterScanPhase::GrayRun if power > 0 => burned.push((at, to, power)),
+                RasterScanPhase::GrayRun => {}
+                _ => assert_eq!(power, 0),
+            }
+            if matches!(phase, RasterScanPhase::Entry | RasterScanPhase::Departure) {
+                let run_up = (to[0] - at[0]).hypot(to[1] - at[1]);
+                assert!((run_up - 10.0).abs() < 0.01, "{run_up}");
+            }
+            at = to;
+        }
+        passes.push(burned);
+    }
+    passes
+}
+
+/// A black L on white, 12 by 8 mm with its corner at 40, 50.
+fn black_l(engrave: EngraveSettings) -> Document {
+    let gray: Vec<u8> = (0..24 * 16)
+        .map(|i| if i % 24 < 6 || i / 24 >= 12 { 0 } else { 255 })
+        .collect();
+    picture(24, &gray, 0.5, engrave)
+}
+
+fn in_l(x: f64, y: f64, margin: f64) -> bool {
+    let (x, y) = (x - 40.0, y - 50.0);
+    let within = |v: f64, lo: f64, hi: f64| v >= lo - margin && v <= hi + margin;
+    within(x, 0.0, 12.0) && within(y, 0.0, 8.0) && (x <= 3.0 + margin || y >= 6.0 - margin)
+}
+
+/// Turned lines burn the same place as level ones, along their own direction,
+/// counter-clockwise like those of a filled shape.
+#[test]
+fn turned_lines_burn_the_picture_where_it_lies() {
+    use lasercraft::material_context::ScanMode;
+    let area = 3.0 * 8.0 + 9.0 * 2.0;
+    for angle in [0.0, 15.0, 45.0, 90.0, 135.0, 180.0] {
+        for scan_mode in [ScanMode::Zigzag, ScanMode::OneWay] {
+            let d = black_l(EngraveSettings {
+                mode: raster::BitmapMode::Threshold,
+                power_percent: 100.0,
+                density_lines_cm: 50,
+                scan_angle_degrees: angle,
+                scan_mode,
+                ..Default::default()
+            });
+            // The job's origin is moved after the lines are turned.
+            let burned = burned_segments(&d, (12.0, 7.0)).remove(0);
+            let mut length = 0.0;
+            for (from, to, _) in &burned {
+                let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+                let run = dx.hypot(dy);
+                length += run;
+                let (sin, cos) = f64::to_radians(angle).sin_cos();
+                let along = (dx * cos - dy * sin) / run;
+                assert!(run < 0.3 || along.abs() > 0.999, "{angle}: {along}");
+                assert!(scan_mode == ScanMode::Zigzag || along > 0.0);
+                for step in 0..=10 {
+                    let t = f64::from(step) / 10.0;
+                    let (x, y) = (from[0] + dx * t + 12.0, from[1] + dy * t + 7.0);
+                    assert!(in_l(x, y, 0.35), "{angle}: {x}, {y}");
+                }
+            }
+            let burned_area = length * 0.2;
+            assert!(
+                (burned_area / area - 1.0).abs() < 0.06,
+                "{angle}: {burned_area} mm² of {area}"
+            );
+        }
+    }
+}
+
+/// Every mode burns the tone the canvas shows, for an upright picture and for
+/// one that is itself turned. Pass-through keeps the picture's rows.
+#[test]
+fn every_mode_keeps_its_tone_when_its_lines_are_turned() {
+    let gray: Vec<u8> = (0..24 * 16).map(|i| (i % 24 * 11) as u8).collect();
+    for mode in raster::BitmapMode::ALL {
+        let engrave = EngraveSettings {
+            power_percent: 100.0,
+            density_lines_cm: 50,
+            mode,
+            scan_angle_degrees: 30.0,
+            ..Default::default()
+        };
+        let mut d = picture(24, &gray, 0.5, engrave);
+        if mode == raster::BitmapMode::PassThrough {
+            let mut level = d.clone();
+            if let Shape::Bitmap { engrave, .. } = &mut level.shapes[0] {
+                engrave.scan_angle_degrees = 0.0;
+            }
+            assert_eq!(burned_runs(&d), burned_runs(&level));
+            continue;
+        }
+        for picture_turned in [false, true] {
+            if picture_turned && let Shape::Bitmap { transform, .. } = &mut d.shapes[0] {
+                let turned = kurbo::Affine::rotate_about(0.4, (46.0, 54.0)) * transform.affine();
+                *transform = CurveTransform::from_affine(turned).unwrap();
+            }
+            let Shape::Bitmap {
+                asset, transform, ..
+            } = &d.shapes[0]
+            else {
+                unreachable!()
+            };
+            let shown = lasercraft::raster_preprocess::preprocess_shown(asset, *transform, engrave)
+                .unwrap();
+            let ink: f64 = (shown.pixels().iter())
+                .map(|&v| (255.0 - f64::from(v)) / 255.0 * 0.04)
+                .sum();
+            let burned: f64 = burned_segments(&d, (0.0, 0.0))[0]
+                .iter()
+                .map(|(from, to, power)| {
+                    (to[0] - from[0]).hypot(to[1] - from[1]) * 0.2 * f64::from(*power) / 1000.0
+                })
+                .sum();
+            assert!(
+                (burned / ink - 1.0).abs() < 0.05,
+                "{mode:?}: {burned} burned, {ink} shown"
+            );
+        }
+    }
+}
+
+#[test]
+fn each_pass_can_turn_the_lines_further() {
+    let settings = EngraveSettings {
+        mode: raster::BitmapMode::Threshold,
+        power_percent: 100.0,
+        passes: 3,
+        scan_angle_degrees: 15.0,
+        pass_turn_degrees: 60.0,
+        ..Default::default()
+    };
+    let d = black_l(settings);
+    let directions: Vec<i32> = burned_segments(&d, (0.0, 0.0))
+        .iter()
+        .map(|burned| {
+            let longest = (burned.iter())
+                .map(|(from, to, _)| (to[0] - from[0], to[1] - from[1]))
+                .max_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)))
+                .unwrap();
+            let degrees = (-longest.1).atan2(longest.0).to_degrees();
+            degrees.rem_euclid(180.0).round() as i32
+        })
+        .collect();
+    assert_eq!(directions, [15, 75, 135]);
+    // One pass has nothing to turn.
+    let one = |pass_turn_degrees| {
+        black_l(EngraveSettings {
+            passes: 1,
+            pass_turn_degrees,
+            ..settings
+        })
+    };
+    let gcode = |d: &Document| prepare_planar_job(d, context(None)).unwrap().gcode;
+    assert_eq!(gcode(&one(60.0)), gcode(&one(0.0)));
+
+    let saved = |engrave| serde_json::to_string(&black_l(engrave).shapes[0]).unwrap();
+    assert!(!saved(EngraveSettings::default()).contains("scan_angle"));
+    let bytes = lasercraft::project::encode_project(&d).unwrap();
+    let mut controller = lasercraft::controller::Controller::new();
+    controller.load_project_bytes(&bytes).unwrap();
+    assert_eq!(controller.document(), &d);
+    for bad in [-1.0, 181.0, f64::NAN] {
+        for (scan_angle_degrees, pass_turn_degrees) in [(bad, 0.0), (0.0, bad)] {
+            let settings = EngraveSettings {
+                scan_angle_degrees,
+                pass_turn_degrees,
+                ..settings
+            };
+            assert!(settings.validate().is_err());
+        }
+    }
+}
+
+/// The run-up needs room along the lines: beside the picture when they are
+/// level, above and below it when they are upright.
+#[test]
+fn run_up_room_is_checked_along_the_lines() {
+    let refused = |x: f64, y: f64, scan_angle_degrees: f64, pass_turn_degrees: f64| {
+        let mut d = black_l(EngraveSettings {
+            mode: raster::BitmapMode::Threshold,
+            passes: 2,
+            scan_angle_degrees,
+            pass_turn_degrees,
+            ..Default::default()
+        });
+        if let Shape::Bitmap { transform, .. } = &mut d.shapes[0] {
+            (transform.translate_x, transform.translate_y) = (x, y);
+        }
+        let context = PlanarJobContext {
+            translation: PlanarTranslation::explicit_offline(0.0, 0.0),
+            ..context(None)
+        };
+        prepare_planar_job(&d, context).is_err()
+    };
+    // At the left edge, then at the back one.
+    assert!(refused(2.0, 100.0, 0.0, 0.0) && !refused(2.0, 100.0, 90.0, 0.0));
+    assert!(!refused(100.0, 2.0, 0.0, 0.0) && refused(100.0, 2.0, 90.0, 0.0));
+    // The second pass alone has no room.
+    assert!(refused(2.0, 100.0, 90.0, 90.0) && refused(100.0, 2.0, 0.0, 90.0));
+    assert!(!refused(100.0, 100.0, 0.0, 90.0));
+}

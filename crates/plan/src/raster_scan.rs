@@ -21,6 +21,29 @@ pub struct RasterScanParameters {
     pub passes: u8,
     /// Every line from left to right, going back over the picture laser-off.
     pub one_way: bool,
+    /// Turns the lines counter-clockwise. `origin_mm` is then in their frame
+    /// ([`lasercraft_model::raster_preprocess::on_bed`]).
+    pub angle_degrees: f64,
+}
+impl RasterScanParameters {
+    /// Where a point of the scan is on the bed. A line runs along the top of
+    /// its row of pixels; turned, it keeps that same shift on the bed, so the
+    /// passes of a picture fall on each other.
+    pub(crate) fn on_bed(&self, p: Point) -> Point {
+        if self.angle_degrees == 0.0 {
+            return p;
+        }
+        let half = self.pitch_mm / 2.0;
+        let line = Point {
+            x: p.x,
+            y: p.y + half,
+        };
+        let turned = lasercraft_model::raster_preprocess::on_bed(line, self.angle_degrees);
+        Point {
+            x: turned.x,
+            y: turned.y - half,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RasterMoveKind {
@@ -126,8 +149,29 @@ fn scan(
     width: usize,
     base: Point,
     p: RasterScanParameters,
-    mut emit: impl FnMut(RasterScanRecord) -> Result<(), RasterScanError>,
+    mut keep: impl FnMut(RasterScanRecord) -> Result<(), RasterScanError>,
 ) -> Result<u32, RasterScanError> {
+    let turned = p.angle_degrees != 0.0;
+    let mut emit = |mut record| {
+        if let RasterScanRecord::Move {
+            destination_mm: at,
+            axes,
+            ..
+        } = &mut record
+        {
+            if turned {
+                *at = p.on_bed(*at);
+                at.x -= p.translation.x_offset_mm;
+                at.y -= p.translation.y_offset_mm;
+                *axes = RasterAxes::XY;
+            }
+            *at = Point {
+                x: q(at.x)?,
+                y: q(at.y)?,
+            };
+        }
+        keep(record)
+    };
     emit(RasterScanRecord::Initialize {
         feed_mm_min: p.feed_mm_min,
         power_s: 0,
@@ -149,8 +193,8 @@ fn scan(
             emit(RasterScanRecord::Move {
                 kind: RasterMoveKind::Linear,
                 destination_mm: Point {
-                    x: q(approach)?,
-                    y: q(old_y)?,
+                    x: approach,
+                    y: old_y,
                 },
                 axes: RasterAxes::X,
                 power_s: None,
@@ -163,7 +207,7 @@ fn scan(
         let mut push = |x: f64, axes, phase, power_s, kind| {
             emit(RasterScanRecord::Move {
                 kind,
-                destination_mm: Point { x: q(x)?, y: q(y)? },
+                destination_mm: Point { x, y },
                 axes,
                 power_s,
                 row_index: row_index as u32,
@@ -320,6 +364,7 @@ pub fn compile_grayscale_scan(
         || !p.feed_mm_min.is_finite()
         || p.feed_mm_min <= 0.0
         || !(1..=10).contains(&p.passes)
+        || !p.angle_degrees.is_finite()
         || [p.column_mm, p.pitch_mm]
             .iter()
             .any(|pitch| !(10.0 / 300.0..=10.0).contains(pitch))
@@ -334,10 +379,12 @@ pub fn compile_grayscale_scan(
     {
         return Err(RasterScanError::InvalidTranslation);
     }
-    let base = Point {
-        x: p.origin_mm.x - t.x_offset_mm,
-        y: p.origin_mm.y - t.y_offset_mm,
-    };
+    let mut base = p.origin_mm;
+    // Turned lines are moved once they are on the bed.
+    if p.angle_degrees == 0.0 {
+        base.x -= t.x_offset_mm;
+        base.y -= t.y_offset_mm;
+    }
     for (origin, size, pitch) in [(base.x, width, p.column_mm), (base.y, height, p.pitch_mm)] {
         let mut prior = q(origin)?;
         for index in 1..=size {
@@ -406,6 +453,7 @@ mod tests {
             feed_mm_min: 4800.0,
             passes: 2,
             one_way: false,
+            angle_degrees: 0.0,
         };
         let plan = compile_grayscale_scan(&[6, 13], 2, 1, p).unwrap();
         assert_eq!(format_scan_pass(&plan).unwrap().len(), plan.bytes);
@@ -427,6 +475,7 @@ mod tests {
             feed_mm_min: 4800.0,
             passes: 1,
             one_way: true,
+            angle_degrees: 0.0,
         };
         // A blank line, and lines that start and end in different places.
         let white = 255;
@@ -534,6 +583,7 @@ mod tests {
                     feed_mm_min: engrave.speed_mm_s * 60.0,
                     passes: 1,
                     one_way: false,
+                    angle_degrees: 0.0,
                 },
             )
             .unwrap_err();

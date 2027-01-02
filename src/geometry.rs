@@ -303,7 +303,7 @@ impl Geometry {
                             let clear = asset.asset().is_ok_and(|source| {
                                 (source.rgba_bytes().iter().skip(3).step_by(4)).any(|&a| a < 255)
                             });
-                            lasercraft::raster_preprocess::preprocess_affine(
+                            lasercraft::raster_preprocess::preprocess_shown(
                                 asset, *transform, *engrave,
                             )
                             .map_err(|reason| {

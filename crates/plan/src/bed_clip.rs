@@ -242,14 +242,20 @@ pub fn clip_fill_rows(item: &mut crate::vector_fill::FillItem, bed: BedRect) -> 
 
 /// Whiten Engrave pixels whose scan row or powered span lies off the bed, so
 /// they are neither burned nor travelled over. `origin` is the image's world
-/// origin; `bed` is in world coordinates here (no translation).
+/// origin; `bed` is in world coordinates here (no translation). `on_bed` places
+/// a point of the image's frame on the bed: a turned scan has its own.
 pub fn whiten_off_bed_pixels(
     pixels: &mut [u8],
     width: u32,
     origin: Point,
     (column_mm, pitch_mm): (f64, f64),
     bed: BedRect,
+    on_bed: impl Fn(Point) -> Point,
 ) -> bool {
+    let within = |x: f64, y: f64| {
+        let p = on_bed(Point { x, y });
+        bed.contains_y(p.y) && p.x >= bed.min_x && p.x <= bed.max_x + 1e-9
+    };
     let width = width as usize;
     if width == 0 {
         return false;
@@ -257,12 +263,10 @@ pub fn whiten_off_bed_pixels(
     let mut changed = false;
     for (row_index, row) in pixels.chunks_exact_mut(width).enumerate() {
         let y = origin.y + row_index as f64 * pitch_mm;
-        let row_on_bed = bed.contains_y(y);
         for (column, value) in row.iter_mut().enumerate() {
             let left = origin.x + column as f64 * column_mm;
             let right = left + column_mm;
-            let on_bed = row_on_bed && left >= bed.min_x && right <= bed.max_x + 1e-9;
-            if !on_bed && *value != 255 {
+            if *value != 255 && !(within(left, y) && within(right, y)) {
                 *value = 255;
                 changed = true;
             }
@@ -370,7 +374,8 @@ mod tests {
             4,
             p(298., 300.),
             (1.0, 1.0),
-            BED
+            BED,
+            |p| p
         ));
         assert_eq!(pixels, vec![0, 0, 255, 255, 255, 255, 255, 255]);
     }
