@@ -457,7 +457,8 @@ impl Studio {
             .or_else(|| {
                 self.upload.preview.as_ref().and_then(|b| {
                     let s = &b.view.snapshot;
-                    (s.total_distance_mm > 0.).then_some(s.distance_mm / s.total_distance_mm)
+                    (s.total_distance_mm > 0.)
+                        .then_some(s.shown_distance_mm() / s.total_distance_mm)
                 })
             })
             .unwrap_or(0.)
@@ -543,7 +544,9 @@ impl Studio {
                         .upload
                         .preview
                         .as_ref()
-                        .map(|b| b.view.snapshot.distance_mm / b.view.snapshot.total_distance_mm)
+                        .map(|b| {
+                            b.view.snapshot.shown_distance_mm() / b.view.snapshot.total_distance_mm
+                        })
                         .unwrap_or(0.);
                     let target = match key {
                         "left" | "down" => ratio - 0.01,
@@ -2873,6 +2876,7 @@ impl Studio {
             .flatten()
             .map(|progress| prepared_preview_ui::processed_snapshot(&snapshot, &progress));
         let laser_on = prepared_preview_ui::preview_laser_on(view);
+        let head_shown = snapshot.mode == PlaybackMode::Path && !snapshot.shown_finished();
         let camera = if diagnostics {
             PreviewCamera::default()
         } else {
@@ -2884,7 +2888,7 @@ impl Studio {
             b = view.snapshot.object_id,
             c = view.snapshot.pass_index,
             d = view.snapshot.contour_index,
-            e = view.snapshot.distance_mm,
+            e = view.snapshot.shown_distance_mm(),
             f = view.snapshot.total_distance_mm,
             g = view.snapshot.speed_multiplier,
             h = if view.snapshot.playing {
@@ -2977,8 +2981,7 @@ impl Studio {
                             }
                             let cursor = match &processed {
                                 Some(processed) => processed.position,
-                                None if snapshot.mode == PlaybackMode::Path => snapshot.position,
-                                None => None,
+                                None => snapshot.position.filter(|_| head_shown),
                             };
                             if let Some(cursor) = cursor {
                                 let (x, y) = camera.project(
@@ -3025,7 +3028,7 @@ impl Studio {
                 )
                 .when(!diagnostics && !running_picture, |panel| {
                     panel
-                        .when(view.snapshot.mode == PlaybackMode::Path, |panel| {
+                        .when(head_shown, |panel| {
                             panel.child(
                                 div()
                                     .absolute()
@@ -3073,7 +3076,7 @@ impl Studio {
             .upload
             .preview
             .as_ref()
-            .map_or(0., |binding| binding.view.snapshot.distance_mm);
+            .map_or(0., |binding| binding.view.snapshot.shown_distance_mm());
         let total = self
             .upload
             .preview

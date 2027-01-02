@@ -4874,6 +4874,28 @@ fn toolbar_control(studio: &mut Studio, command: serde_json::Value) -> u64 {
         .as_u64()
         .unwrap()
 }
+/// The window shows the path finished until it is played or moved through;
+/// what automation reads still starts at 0.
+#[test]
+fn the_processing_path_opens_finished_and_plays_from_the_start() {
+    let mut studio = toolbar_bound_studio();
+    let shown = |studio: &Studio| {
+        let snapshot = studio.handle.prepared_preview_data().unwrap().snapshot;
+        (
+            snapshot.shown_finished(),
+            snapshot.distance_mm,
+            snapshot.shown_distance_mm() / snapshot.total_distance_mm,
+        )
+    };
+    assert_eq!(shown(&studio), (true, 0., 1.));
+    toolbar_control(&mut studio, json!({"kind":"set_trajectory","visible":true}));
+    assert_eq!(shown(&studio), (true, 0., 1.));
+    toolbar_control(&mut studio, json!({"kind":"play"}));
+    let (finished, _, ratio) = shown(&studio);
+    assert!(!finished && ratio < 1.);
+    toolbar_control(&mut studio, json!({"kind":"seek","distance_mm":0}));
+    assert_eq!(shown(&studio), (false, 0., 0.));
+}
 #[test]
 fn upload_section_changes_preserve_candidate_playback_and_pending_control() {
     let mut studio = toolbar_bound_studio();

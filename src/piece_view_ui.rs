@@ -69,7 +69,7 @@ impl Default for PieceView {
         Self {
             shown: false,
             camera: Camera::START,
-            progress: 0.0,
+            progress: 1.0,
             playing: false,
             last_tick: None,
             cut_out: CutOut::InPlace,
@@ -122,7 +122,9 @@ impl PieceView {
     }
 
     /// Stop the work under way and forget its result, not how it is looked at.
+    /// The next Preview opens on the finished piece.
     pub fn close(&mut self) {
+        self.progress = 1.0;
         self.cancel.store(true, Ordering::Relaxed);
         self.serial += 1;
         self.made = Made::Working;
@@ -276,10 +278,19 @@ impl Studio {
     }
 
     pub(super) fn show_piece_view(&mut self, shown: bool, cx: &mut Context<Self>) {
+        let changed = self.piece_view.shown != shown;
         self.piece_view.shown = shown;
         self.piece_view.playing = false;
-        if let Some(playback) = self.preview_playback.as_mut().filter(|p| p.playing) {
-            playback.toggle_play(Instant::now());
+        if let Some(playback) = self.preview_playback.as_mut() {
+            if playback.playing {
+                playback.toggle_play(Instant::now());
+            }
+            // Both sides show the same place in the work.
+            if changed && !shown {
+                playback.seek_work(self.piece_view.progress);
+            } else if let Some(share) = playback.work_share().filter(|_| changed) {
+                self.piece_view.seek(share);
+            }
         }
         if shown && self.piece_view.sheet.is_none() {
             self.make_piece(cx);

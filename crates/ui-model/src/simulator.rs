@@ -119,6 +119,52 @@ impl Playback {
         self.last_tick = None;
     }
 
+    /// How much of the work is done, from 0 to 1, leaving out the moves between
+    /// contours; nothing without a path.
+    pub fn work_share(&self) -> Option<f64> {
+        let work = self.total_mm - self.travel_mm;
+        if work <= 0.0 {
+            return None;
+        }
+        let (mut done, mut start) = (0.0, 0.0);
+        for segment in self.segments.iter() {
+            if start >= self.distance_mm {
+                break;
+            }
+            if !segment.travel {
+                done += segment.end_mm.min(self.distance_mm) - start;
+            }
+            start = segment.end_mm;
+        }
+        Some((done / work).clamp(0.0, 1.0))
+    }
+
+    /// Move to where `share` of the work is done. Nothing moves when that is
+    /// already so, even in the middle of a move between contours.
+    pub fn seek_work(&mut self, share: f64) {
+        if self
+            .work_share()
+            .is_none_or(|now| !share.is_finite() || (now - share).abs() < 1e-9)
+        {
+            return;
+        }
+        let mut left = share.clamp(0.0, 1.0) * (self.total_mm - self.travel_mm);
+        let (mut start, mut at) = (0.0, self.total_mm);
+        for segment in self.segments.iter().filter(|_| share < 1.0) {
+            let length = segment.end_mm - start;
+            if !segment.travel {
+                if left <= length {
+                    at = start + left;
+                    break;
+                }
+                left -= length;
+            }
+            start = segment.end_mm;
+        }
+        self.distance_mm = at;
+        self.last_tick = None;
+    }
+
     /// Advance the playback clock. Returns true while another frame is needed.
     pub fn advance(&mut self, now: Instant) -> bool {
         if !self.playing {
@@ -247,6 +293,30 @@ mod tests {
         assert_eq!(playback.distance_mm, 0.0);
         playback.seek(7.0);
         assert_eq!(playback.ratio(), 1.0);
+    }
+
+    #[test]
+    fn the_share_of_the_work_leaves_out_the_moves() {
+        let mut playback = Playback::new(&outline(vec![
+            vec![(0.0, 0.0), (10.0, 0.0)],
+            vec![(10.0, 10.0), (0.0, 10.0)],
+        ]));
+        assert_eq!(playback.work_share(), Some(1.0));
+        playback.seek_work(0.75);
+        assert_eq!(playback.distance_mm, 25.0);
+        assert_eq!(playback.work_share(), Some(0.75));
+        // Between two contours half is done: asking for half stays there.
+        playback.seek(0.5);
+        assert_eq!(playback.work_share(), Some(0.5));
+        playback.seek_work(0.5);
+        assert_eq!(playback.distance_mm, 15.0);
+        for (share, at) in [(0.0, 0.0), (1.0, 30.0), (-1.0, 0.0), (2.0, 30.0)] {
+            playback.seek_work(share);
+            assert_eq!(playback.distance_mm, at);
+        }
+        playback.seek_work(f64::NAN);
+        assert_eq!(playback.distance_mm, 30.0);
+        assert_eq!(Playback::new(&Vec::new()).work_share(), None);
     }
 
     #[test]
