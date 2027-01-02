@@ -4,6 +4,16 @@ use super::*;
 use crate::layer_material::{LayerMaterial, MaterialState};
 use crate::layers::{CutListRow, Layer, LayerEdit, validate_layer_number};
 
+/// Line `number` of the run order, 1 first.
+fn run_line(
+    document: &Document,
+    number: usize,
+) -> Result<crate::run_order::WorkLine, CompositionError> {
+    (number.checked_sub(1))
+        .and_then(|index| document.work_plan().lines.into_iter().nth(index))
+        .ok_or_else(|| CompositionError::validation("The run order has no line with that number"))
+}
+
 impl Controller {
     /// The layers in use, in the order the job runs them.
     pub fn cut_list(&self) -> Vec<CutListRow> {
@@ -291,6 +301,76 @@ impl Controller {
         let mut next = self.document().clone();
         next.list_layers();
         next.move_work_line(line, to)?;
+        self.commit_layers(next)
+    }
+
+    /// Move an object to place `to`, 1 first, among those of a line of the run
+    /// order. That line's objects keep a person's order from then on.
+    pub fn move_run_order_object(
+        &mut self,
+        line: usize,
+        object: u64,
+        to: usize,
+    ) -> Result<bool, CompositionError> {
+        self.order_line_objects(line, |objects| {
+            let from = (objects.iter().position(|id| *id == object))
+                .ok_or("The object is not in this line: its layer and operation decide that")?;
+            if !(1..=objects.len()).contains(&to) {
+                return Err("The line has no such place");
+            }
+            let object = objects.remove(from);
+            objects.insert(to - 1, object);
+            Ok(())
+        })
+    }
+
+    /// Leave the objects of a line to the planner, or keep their present order.
+    pub fn set_line_order(
+        &mut self,
+        line: usize,
+        automatic: bool,
+    ) -> Result<bool, CompositionError> {
+        if !automatic {
+            return self.order_line_objects(line, |_| Ok(()));
+        }
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        let key = run_line(&next, line)?.key;
+        if next.object_order(&key).is_none() {
+            return Ok(false);
+        }
+        next.set_object_order(key, None);
+        self.commit_layers(next)
+    }
+
+    fn order_line_objects(
+        &mut self,
+        line: usize,
+        change: impl FnOnce(&mut Vec<u64>) -> Result<(), &'static str>,
+    ) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        next.list_layers();
+        let shown = run_line(&next, line)?;
+        if !shown.orders_objects() {
+            return Err(CompositionError::validation(
+                "A print is one picture, so its objects have no order",
+            ));
+        }
+        let mut objects = if shown.objects_by_hand {
+            next.line_objects(&shown.key)
+        } else {
+            // What the job does now is the order to start from.
+            let check = crate::job::check_run_order_line(&next, line).unwrap_or_default();
+            if let Some(problem) = check.problem {
+                return Err(CompositionError::validation(format!(
+                    "The line can't be made yet, so its objects have no order: {problem}"
+                )));
+            }
+            [check.objects, check.left_out].concat()
+        };
+        change(&mut objects).map_err(CompositionError::validation)?;
+        next.set_object_order(shown.key, Some(objects));
         self.commit_layers(next)
     }
 

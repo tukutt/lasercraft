@@ -1775,6 +1775,9 @@ pub struct Document {
     /// there was a choice, which keep the order they had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_order: Option<crate::run_order::RunOrder>,
+    /// The lines of the run order whose objects a person put in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_orders: Vec<crate::run_order::ObjectOrder>,
     /// The air assist chosen for the images, which are on no layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_air: Option<crate::air::AirAssist>,
@@ -1847,6 +1850,7 @@ impl Default for Document {
             layers: Vec::new(),
             several_operations: false,
             run_order: None,
+            object_orders: Vec::new(),
             image_air: None,
             bed_photo: None,
             construction: Default::default(),
@@ -2782,6 +2786,7 @@ mod tests {
             layers: Vec::new(),
             several_operations: false,
             run_order: None,
+            object_orders: Vec::new(),
             image_air: None,
             bed_photo: None,
             construction: Default::default(),

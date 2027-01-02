@@ -195,6 +195,8 @@ mod native_shape_creation;
 mod nesting;
 #[path = "node_edit_adapters.rs"]
 mod node_edit_adapters;
+#[path = "object_order.rs"]
+mod object_order;
 #[path = "object_state_adapters.rs"]
 mod object_state_adapters;
 #[path = "object_tree.rs"]

@@ -2,11 +2,12 @@
 //! them, and the arrows that change it. It is made from the design alone, so
 //! it is the same with the machine off. The Process page shows it too.
 use super::*;
+use crate::text_options_ui::text_button;
 use lasercraft::{
     device::ConnectionState,
     job::{LineCheck, check_lines},
     panels::Panel,
-    run_order::{PlaceReason, RunOrderMode, WorkLine, WorkPlan},
+    run_order::{PlaceReason, RunOrderMode, WorkKey, WorkLine, WorkPlan},
     session::{StepState, StepsPhase},
     tool::ToolStep,
 };
@@ -21,15 +22,52 @@ pub(super) struct RunOrderView {
     /// What stands in the way of each line; compiling them takes a while.
     checks: Option<(OrderKey, Vec<LineCheck>)>,
     checking: bool,
+    /// The lines opened to show their objects.
+    open: std::collections::HashSet<WorkKey>,
 }
 
 impl RunOrderView {
     fn is_for(&self, key: &OrderKey) -> bool {
         self.plan.as_ref().is_some_and(|(read, _)| read == key)
     }
+    /// The objects of a line, 0 first, as its job does them.
+    #[cfg(test)]
+    pub(super) fn objects(&self, index: usize) -> Vec<u64> {
+        self.check(index)
+            .map_or(Vec::new(), |check| check.objects.clone())
+    }
     fn check(&self, index: usize) -> Option<&LineCheck> {
         let (key, checks) = self.checks.as_ref()?;
         self.is_for(key).then(|| checks.get(index)).flatten()
+    }
+}
+
+const STAYS_IN_LINE: &str = "An object stays in its line: its layer and its operation decide it. Change those to move it to another.";
+
+/// The most objects a line lists; the order of the rest is left to automation.
+const LISTED: usize = 200;
+
+/// A line, or an object of one, held by the pointer. The places are 1 first.
+#[derive(Clone)]
+struct RunOrderDrag {
+    line: usize,
+    /// The line, and the object in it, when it is an object.
+    object: Option<(WorkKey, u64)>,
+    title: String,
+}
+
+impl Render for RunOrderDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .bg(rgb(palette().raised))
+            .border_1()
+            .border_color(rgb(palette().accent))
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(rgb(palette().text))
+            .child(self.title.clone())
     }
 }
 
@@ -104,6 +142,32 @@ impl Studio {
             json!({"line":line,"to":to}),
             "Line moved. The run order is manual.",
         );
+    }
+
+    fn move_run_order_object(&mut self, line: usize, object: u64, to: usize) {
+        self.layer_command_with(
+            "move_run_order_line",
+            json!({"line":line,"object":object,"to":to}),
+            "Object moved. The order inside this line is yours.",
+        );
+    }
+
+    /// Something was dropped on line `line`, or on the place `to` inside it.
+    fn drop_on_run_order(&mut self, drag: &RunOrderDrag, line: usize, to: Option<usize>) {
+        let Some((key, object)) = drag.object else {
+            if drag.line != line {
+                self.move_run_order_line(drag.line, line);
+            }
+            return;
+        };
+        let here = (self.run_order.plan.as_ref())
+            .and_then(|(_, plan)| plan.lines.get(line - 1))
+            .is_some_and(|line| line.key == key);
+        if !here {
+            self.message = Notice::info(tr(STAYS_IN_LINE));
+        } else if let Some(to) = to {
+            self.move_run_order_object(line, object, to);
+        }
     }
 
     pub(super) fn run_order_panel(&self, cx: &mut Context<Self>) -> Div {
@@ -337,65 +401,93 @@ impl Studio {
         count: usize,
         editable: bool,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let number = index + 1;
-        let arrow = |up: bool| {
-            let to = if up { index } else { number + 1 };
-            let possible = (1..=count).contains(&to);
-            let id = format!("run-order-{}-{number}", if up { "up" } else { "down" });
-            div()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id.clone())
-                .w(px(20.))
-                .h(px(22.))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(3.))
-                .text_size(px(10.))
-                .text_color(rgb(palette().text_muted))
-                .child(if up { "▲" } else { "▼" })
-                .when(!possible, |arrow| arrow.opacity(0.25))
-                .when(possible, |arrow| {
-                    arrow
+        let layer = if line.key.is_images() {
+            tr("Images").to_string()
+        } else {
+            tr_name(&self.document.layer_title(line.key.layer)).to_string()
+        };
+        let title = format!(
+            "{} · {layer}",
+            tr(line.tool.operation_label(line.key.operation))
+        );
+        let objects = match line.objects {
+            1 => tr("1 object").to_string(),
+            n => t!("{n} objects", n = n),
+        };
+        let work = format!("{} · {objects}", tr(line.tool.short_label()));
+        let open = editable && self.run_order.open.contains(&line.key);
+        let key = line.key;
+        let drag = RunOrderDrag {
+            line: number,
+            object: None,
+            title: title.clone(),
+        };
+        let heading = div()
+            .id(("run-order-title", number))
+            .debug_selector(move || format!("run-order-title-{number}"))
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .whitespace_normal()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(note(work, palette().text_muted))
+            .when(editable, |heading| {
+                heading
+                    .cursor_grab()
+                    .on_drag(drag, |drag, _, _, cx| {
+                        let drag = drag.clone();
+                        cx.new(|_| drag)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_run_order_line(key);
+                        cx.notify();
+                    }))
+            });
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .when(editable, |row| {
+                row.child(
+                    div()
+                        .id(("run-order-open", number))
+                        .debug_selector(move || format!("run-order-open-{number}"))
+                        .w(px(16.))
+                        .h(px(22.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(3.))
+                        .text_size(px(10.))
+                        .text_color(rgb(palette().text_muted))
                         .cursor_pointer()
                         .focusable()
                         .tab_stop(true)
                         .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
                         .hover(|s| s.bg(rgb(palette().accent_soft)))
+                        .child(if open { "▾" } else { "▸" })
+                        .on_hover(Studio::hint("Show the objects of this line", cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.move_run_order_line(number, to);
+                            this.toggle_run_order_line(key);
                             cx.notify();
-                        }))
-                })
-        };
-        let name = if line.key.is_images() {
-            tr("Images").to_string()
-        } else {
-            tr_name(&self.document.layer_title(line.key.layer)).to_string()
-        };
-        let work = format!(
-            "{} · {}",
-            tr(line.tool.short_label()),
-            tr(line.tool.operation_label(line.key.operation))
-        );
-        let row = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
+                        })),
+                )
+            })
             .child(div().w(px(16.)).flex_shrink_0().child(number.to_string()))
             .when(!line.key.is_images(), |row| {
                 row.child(layers_ui::swatch(line.key.layer))
             })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().truncate().child(name))
-                    .child(note(work, palette().text_muted)),
-            )
-            .when(editable, |row| row.child(arrow(true)).child(arrow(false)));
+            .child(heading)
+            .when(editable, |row| {
+                row.child(self.order_arrow(number, None, index, count, cx))
+                    .child(self.order_arrow(number, None, number + 1, count, cx))
+            });
         let mut notes = Vec::new();
         if line.own_settings > 0 {
             notes.push(note(
@@ -461,6 +553,7 @@ impl Studio {
             }
         }
         div()
+            .id(("run-order-line", number))
             .debug_selector(move || format!("run-order-line-{number}"))
             .px(px(6.))
             .py(px(4.))
@@ -470,7 +563,225 @@ impl Studio {
             .when(line.cuts_before.is_some(), |el| {
                 el.bg(rgb(palette().warning_soft))
             })
+            .when(editable, |el| {
+                el.drag_over::<RunOrderDrag>(|style, _, _, _| {
+                    style.border_color(rgb(palette().accent))
+                })
+                .on_drop(cx.listener(move |this, drag: &RunOrderDrag, _, cx| {
+                    this.drop_on_run_order(drag, number, None);
+                    cx.notify();
+                }))
+            })
             .child(row)
             .children(notes.into_iter().map(|note| note.pl(px(22.))))
+            .when(open, |el| {
+                el.child(self.run_order_objects(line, number, cx))
+            })
+    }
+
+    fn toggle_run_order_line(&mut self, key: WorkKey) {
+        if !self.run_order.open.remove(&key) {
+            self.run_order.open.insert(key);
+        }
+    }
+
+    /// Moves line `line`, or an object of it, to place `to` of `count`.
+    fn order_arrow(
+        &self,
+        line: usize,
+        object: Option<(u64, usize)>,
+        to: usize,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let possible = (1..=count).contains(&to);
+        let up = to < object.map_or(line, |(_, place)| place);
+        let way = if up { "up" } else { "down" };
+        let id = match object {
+            Some((_, place)) => format!("run-order-object-{way}-{line}-{place}"),
+            None => format!("run-order-{way}-{line}"),
+        };
+        div()
+            .id(SharedString::from(id.clone()))
+            .debug_selector(move || id.clone())
+            .w(px(20.))
+            .h(px(22.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(3.))
+            .text_size(px(10.))
+            .text_color(rgb(palette().text_muted))
+            .child(if up { "▲" } else { "▼" })
+            .when(!possible, |arrow| arrow.opacity(0.25))
+            .when(possible, |arrow| {
+                arrow
+                    .cursor_pointer()
+                    .focusable()
+                    .tab_stop(true)
+                    .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                    .hover(|s| s.bg(rgb(palette().accent_soft)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        match object {
+                            Some((object, _)) => this.move_run_order_object(line, object, to),
+                            None => this.move_run_order_line(line, to),
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+            })
+    }
+
+    /// The objects of an open line as its job does them, read from the line
+    /// compiled on its own.
+    fn run_order_objects(&self, line: &WorkLine, number: usize, cx: &mut Context<Self>) -> Div {
+        let list = div()
+            .debug_selector(move || format!("run-order-objects-{number}"))
+            .mt(px(4.))
+            .pl(px(16.))
+            .flex()
+            .flex_col()
+            .gap(px(2.));
+        let muted = |text: &'static str| note(tr(text).to_string(), palette().text_muted);
+        if !line.orders_objects() {
+            return list.child(
+                muted("Printed as one picture, so its objects have no order.")
+                    .debug_selector(move || format!("run-order-print-{number}")),
+            );
+        }
+        let Some(check) = self.run_order.check(number - 1) else {
+            return list.child(muted("Working out the order…"));
+        };
+        if check.problem.is_some() {
+            return list.child(muted(
+                "The order of the objects is known once this line can be made.",
+            ));
+        }
+        let mut list = if line.objects_by_hand {
+            list.child(muted(
+                "Your order. Inside one object, inner cuts still go first.",
+            ))
+            .child(
+                text_button(
+                    format!("run-order-objects-automatic-{number}"),
+                    "Automatic order for this line",
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.layer_command_with(
+                        "set_run_order",
+                        json!({"mode":"automatic","line":number}),
+                        "The order inside this line is automatic",
+                    );
+                    cx.notify();
+                })),
+            )
+        } else {
+            list.child(muted(match line.cuts() {
+                true => "Automatic order: inner cuts first, then the nearest.",
+                false => "Automatic order.",
+            }))
+        };
+        if check.mixed {
+            list = list.child(muted(
+                "Some objects are made in several parts, with others in between. They are listed where they begin.",
+            ));
+        }
+        if let Some(id) = check.cut_loose {
+            list = list.child(
+                note(
+                    t!(
+                        "{name} is cut after the object around it, which could have moved by then.",
+                        name = self.run_order_object_title(id)
+                    ),
+                    palette().warning_text,
+                )
+                .debug_selector(move || format!("run-order-loose-{number}")),
+            );
+        }
+        let count = check.objects.len();
+        for (index, &id) in check.objects.iter().take(LISTED).enumerate() {
+            let place = index + 1;
+            let title = self.run_order_object_title(id);
+            let chosen = self
+                .selection
+                .observed
+                .targets
+                .contains(&SelectionTarget::Shape { id });
+            let drag = RunOrderDrag {
+                line: number,
+                object: Some((line.key, id)),
+                title: title.clone(),
+            };
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "run-order-object-{number}-{place}"
+                    )))
+                    .debug_selector(move || format!("run-order-object-{number}-{place}"))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .pl(px(4.))
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(rgba(0))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(palette().accent_soft)))
+                    .when(chosen, |row| row.bg(rgb(palette().accent_soft)))
+                    .child(
+                        div()
+                            .min_w(px(18.))
+                            .text_color(rgb(palette().text_muted))
+                            .child(place.to_string()),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(title))
+                    .child(self.order_arrow(number, Some((id, place)), index, count, cx))
+                    .child(self.order_arrow(number, Some((id, place)), place + 1, count, cx))
+                    .on_drag(drag, |drag, _, _, cx| {
+                        let drag = drag.clone();
+                        cx.new(|_| drag)
+                    })
+                    .drag_over::<RunOrderDrag>(|style, _, _, _| {
+                        style.border_color(rgb(palette().accent))
+                    })
+                    .on_drop(cx.listener(move |this, drag: &RunOrderDrag, _, cx| {
+                        this.drop_on_run_order(drag, number, Some(place));
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_objects(vec![SelectionTarget::Shape { id }]);
+                        cx.notify();
+                    })),
+            );
+        }
+        if count > LISTED {
+            list = list.child(note(
+                t!("And {n} more objects.", n = count - LISTED),
+                palette().text_muted,
+            ));
+        }
+        if !check.left_out.is_empty() {
+            let names = (check.left_out.iter().take(5))
+                .map(|id| self.run_order_object_title(*id))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = if check.left_out.len() > 5 { "…" } else { "" };
+            list = list.child(note(
+                t!(
+                    "Nothing of their own to do, off the bed or cut with a neighbour: {names}",
+                    names = format!("{names}{more}")
+                ),
+                palette().text_muted,
+            ));
+        }
+        list.child(muted(STAYS_IN_LINE))
+    }
+
+    fn run_order_object_title(&self, id: u64) -> String {
+        let target = SelectionTarget::Shape { id };
+        tr_name(&lasercraft_ui_model::objects::title(&self.document, target)).to_string()
     }
 }

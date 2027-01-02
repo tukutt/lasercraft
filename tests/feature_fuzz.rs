@@ -314,7 +314,11 @@ fn edit(d: &mut Dice, c: &Controller) -> (&'static str, Value) {
                     "set_run_order",
                     json!({"mode":d.one(&["automatic", "manual"])}),
                 ),
-                1 | 2 => (
+                1 => (
+                    "move_run_order_line",
+                    json!({"line":1 + d.roll(3),"object":1 + d.roll(8),"to":1 + d.roll(3)}),
+                ),
+                2 => (
                     "move_run_order_line",
                     json!({"line":1 + d.roll(4),"to":1 + d.roll(4)}),
                 ),

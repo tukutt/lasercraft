@@ -148,6 +148,7 @@ fn load_document_schema(s: &Schemas) -> Value {
         "processing_ordering":{"enum":["document_order","stable_layer_priority","auto_contained_nearby"]},
         "planning_assignments":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"object","properties":{"shape_id":{"type":"integer","minimum":1},"layer_id":int32,"priority_id":int32},"required":["shape_id","layer_id","priority_id"],"additionalProperties":false}},
         "run_order":run_order_schema(),
+        "object_orders":{"type":"array","maxItems":385,"items":object_schema(json!({"line":run_line_schema(),"objects":{"type":"array","maxItems":crate::model::MAX_SHAPES,"items":{"type":"integer","minimum":1}}})),"description":"The lines of the run order whose objects follow an order made by hand; the others are planned."},
         "image_air":{"oneOf":[air_level_schema()],"description":"The air assist chosen for the images; as in the job when omitted."},
         "layers":{"type":"array","maxItems":16,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":1,"maximum":16},"name":{"type":"string","minLength":1,"maxLength":64},"output":{"type":"boolean"},"tool":{"enum":["laser","pen","hot_foil_pen","fine_blade","cutting_blade","rotary_blade","inkjet"],"description":"What the layer is made with; laser when omitted."},"electrostatic_mat":{"type":"boolean","description":"The material lies on the electrostatic mat while this layer is made; counts only for fine_blade, cutting_blade and inkjet."},"settings":vector_assignment_schema(s),"air":operation_air_schema(),"ink":layer_ink_schema(),"material":layer_material_schema(s)},"required":["layer","settings"],"additionalProperties":false},"description":"The cut list: the layers in their order; each colour once."},
         "output_scopes":{"type":"array","maxItems":1,"items":{"type":"object","properties":{"scope":s.output_scope.clone(),"disabled_shape_ids":ids},"required":["scope","disabled_shape_ids"],"additionalProperties":false}}
@@ -160,10 +161,13 @@ fn operation_air_schema() -> Value {
     let flow = object_schema(json!({"flow_percent":{"type":"integer","minimum":1,"maximum":100}}));
     json!({"type":"object","properties":{"score":air_level_schema(),"fill":air_level_schema(),"cut":{"oneOf":[air_level_schema(),flow]}},"additionalProperties":false,"description":"The air assist chosen for the first operation, for each kind it can be; as in the job when omitted. Levels are for the first pump model, percent for the second."})
 }
+fn run_line_schema() -> Value {
+    json!({"type":"object","properties":{"layer":{"type":"integer","minimum":0,"maximum":16},"number":{"type":"integer","minimum":1,"maximum":8},"operation":{"enum":["score","fill","cut"]}},"required":["layer","operation"],"additionalProperties":false})
+}
 fn run_order_schema() -> Value {
     json!({"oneOf":[
             {"type":"object","properties":{"mode":{"const":"automatic"}},"required":["mode"],"additionalProperties":false},
-            {"type":"object","properties":{"mode":{"const":"manual"},"lines":{"type":"array","maxItems":385,"items":{"type":"object","properties":{"layer":{"type":"integer","minimum":0,"maximum":16},"number":{"type":"integer","minimum":1,"maximum":8},"operation":{"enum":["score","fill","cut"]}},"required":["layer","operation"],"additionalProperties":false}}},"required":["mode","lines"],"additionalProperties":false}
+            {"type":"object","properties":{"mode":{"const":"manual"},"lines":{"type":"array","maxItems":385,"items":run_line_schema()}},"required":["mode","lines"],"additionalProperties":false}
         ],"description":"How the order of the work is chosen; see run_order. Left out by projects that keep the order of an older version. In manual lines, layer 0 is the images and number the operation's place in its layer."})
 }
 fn object_schema(properties: Value) -> Value {

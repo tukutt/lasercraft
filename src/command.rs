@@ -960,14 +960,17 @@ commands! {
     /// automatic, manual, or earlier for a project that keeps the order of an older version.
     /// It needs no machine, Distance or prepared job. check also compiles every line and says
     /// why one can't be made (problem) and how many of its objects pass the edge of the bed
-    /// (past_edge).
+    /// (past_edge). line adds objects, those of one line as the job does them: left_out have
+    /// nothing of their own to do, and with mixed some are made in parts, in turns.
     RunOrder(RunOrderArgs) = READ,
     /// Choose how the order of the work is made: automatic puts cuts last, then takes the fewest
     /// stops, then follows the layer list; manual keeps the present order until lines are moved.
+    /// With line, it is about the objects inside that line: planned, or in the order they have.
     /// One undoable edit.
     SetRunOrder(SetRunOrderArgs) = SET.guarded(),
     /// Move a line of run_order to another place. The order is manual from then on, and the app
-    /// never changes it by itself. One undoable edit.
+    /// never changes it by itself. With object, move that object inside its line, whose objects
+    /// keep the order given from then on; an object can't leave its line. One undoable edit.
     MoveRunOrderLine(MoveRunOrderLineArgs) = EDIT.guarded(),
     /// Run another laser operation (score, fill or cut) on a layer's objects, after the ones the
     /// layer has: engrave a shape, then cut its outline. It starts with the settings the layer
@@ -3017,11 +3020,19 @@ pub struct RunOrderArgs {
     /// Look for what would stop each line; slower on a large design.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub check: bool,
+    /// Also list the objects of this line, 1 first, as the job does them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub line: Option<usize>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetRunOrderArgs {
     pub mode: RunOrderChoice,
+    /// Choose it for the objects inside this line only, 1 first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub line: Option<usize>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -3029,6 +3040,10 @@ pub struct MoveRunOrderLineArgs {
     /// The line to move, as run_order counts them, 1 first.
     #[schemars(range(min = 1))]
     pub line: usize,
+    /// Move this object of the line instead, by its id, among the line's objects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub object: Option<u64>,
     /// Its new place, 1 first.
     #[schemars(range(min = 1))]
     pub to: usize,

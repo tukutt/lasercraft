@@ -6,10 +6,10 @@
 //! lines made here, so what is shown is what the job does.
 use crate::air::AirAssist;
 use crate::ink::InkSettings;
-use crate::layer_operations::{MAX_OPERATIONS, operation_index};
+use crate::layer_operations::{MAX_OPERATIONS, operation_index, source_id};
 use crate::layers::LAYER_COUNT;
 use crate::material_context::{VectorAssignment, VectorOperation};
-use crate::model::{Document, DocumentError, ProcessingDocumentOrdering, Shape};
+use crate::model::{Document, DocumentError, MAX_SHAPES, ProcessingDocumentOrdering, Shape};
 use crate::output::OutputScope;
 use crate::tool::{Tool, ToolRun, ToolStep, share_step};
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,15 @@ pub enum RunOrder {
     Manual(Vec<WorkKey>),
 }
 
+/// The order a person gave the objects of one line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectOrder {
+    pub line: WorkKey,
+    /// Every object of the line, also those that don't go out now.
+    pub objects: Vec<u64>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RunOrderMode {
@@ -101,6 +110,9 @@ pub struct WorkLine {
     pub objects: usize,
     /// Those with their own settings.
     pub own_settings: usize,
+    /// Its objects go in a person's order, not in the planner's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub objects_by_hand: bool,
     /// The step it is made in, 1 first.
     pub step: usize,
     /// Set in the automatic order only.
@@ -122,6 +134,11 @@ impl WorkLine {
     pub fn cuts(&self) -> bool {
         cuts(self.tool, self.key.operation)
     }
+    /// Whether its objects are made one after the other, so that a person can
+    /// order them. A print is one picture.
+    pub fn orders_objects(&self) -> bool {
+        !self.tool.prints()
+    }
 }
 
 /// The whole order, with the stops it needs.
@@ -140,7 +157,7 @@ fn cuts(tool: Tool, operation: VectorOperation) -> bool {
 /// What goes out of one line, before the lines are put in order.
 struct Work {
     key: WorkKey,
-    objects: usize,
+    objects: Vec<u64>,
     own_settings: usize,
 }
 
@@ -270,10 +287,9 @@ impl Planner {
     }
 }
 
-/// The saved lines brought in line with `present`, which are in the order of
-/// the layer list: a line whose operation or place changed stays where it was,
-/// a new one goes behind its layer's others, or at the end.
-fn resolve(saved: &[WorkKey], mut present: Vec<WorkKey>) -> Vec<WorkKey> {
+/// What each saved line is now, taken out of `present`: a line whose operation
+/// or place changed is still the same one.
+fn found(saved: &[WorkKey], present: &mut Vec<WorkKey>) -> Vec<Option<WorkKey>> {
     let mut found: Vec<Option<WorkKey>> = vec![None; saved.len()];
     let same: [fn(&WorkKey, &WorkKey) -> bool; 3] = [
         |a, b| a == b,
@@ -289,7 +305,14 @@ fn resolve(saved: &[WorkKey], mut present: Vec<WorkKey>) -> Vec<WorkKey> {
             }
         }
     }
-    let mut lines: Vec<WorkKey> = found.into_iter().flatten().collect();
+    found
+}
+
+/// The saved lines brought in line with `present`, which are in the order of
+/// the layer list. They stay where they were; a new one goes behind its layer's
+/// others, or at the end.
+fn resolve(saved: &[WorkKey], mut present: Vec<WorkKey>) -> Vec<WorkKey> {
+    let mut lines: Vec<WorkKey> = found(saved, &mut present).into_iter().flatten().collect();
     for key in present {
         let behind = lines.iter().rposition(|line| line.layer == key.layer);
         lines.insert(behind.map_or(lines.len(), |at| at + 1), key);
@@ -370,16 +393,16 @@ impl Document {
         let goes_out = self.goes_out(OutputScope::PRIMARY);
         let mut work: Vec<Work> = Vec::new();
         let mut places: HashMap<WorkKey, usize> = HashMap::new();
-        let mut add = |key: WorkKey, own: bool| {
+        let mut add = |key: WorkKey, id: u64, own: bool| {
             let at = *places.entry(key).or_insert_with(|| {
                 work.push(Work {
                     key,
-                    objects: 0,
+                    objects: Vec::new(),
                     own_settings: 0,
                 });
                 work.len() - 1
             });
-            work[at].objects += 1;
+            work[at].objects.push(id);
             work[at].own_settings += usize::from(own);
         };
         for shape in &self.shapes {
@@ -396,11 +419,15 @@ impl Document {
                 .and_then(|binding| self.layer(binding.layer))
                 .filter(|entry| !entry.more.is_empty() && self.layer_tool(entry.layer).is_laser());
             let Some(entry) = listed else {
-                add(*key, binding.is_some_and(|binding| !binding.follow_layer));
+                add(
+                    *key,
+                    shape.id(),
+                    binding.is_some_and(|binding| !binding.follow_layer),
+                );
                 continue;
             };
             if all || entry.first_output {
-                add(*key, false);
+                add(*key, shape.id(), false);
             }
             for (index, operation) in entry.more.iter().enumerate() {
                 if all || operation.output {
@@ -409,7 +436,7 @@ impl Document {
                         number: index as u8 + 2,
                         operation: operation.settings.active_operation,
                     };
-                    add(key, false);
+                    add(key, shape.id(), false);
                 }
             }
         }
@@ -472,11 +499,97 @@ impl Document {
         let lines: HashMap<WorkKey, usize> = (self.ordered_work()?.into_iter().enumerate())
             .map(|(at, (work, _))| (work.key, at))
             .collect();
+        let by_hand: HashMap<WorkKey, HashMap<u64, usize>> = (self.object_orders.iter())
+            .map(|order| {
+                let places = order.objects.iter().enumerate();
+                (order.line, places.map(|(at, id)| (*id, at)).collect())
+            })
+            .collect();
+        // Every planner goes by these places, so objects with one of their own
+        // follow each other; the others share the line's and are planned.
+        let place = |id: u64, key: WorkKey| {
+            let line = lines.get(&key)? * (MAX_SHAPES + 1);
+            let order = by_hand.get(&key).filter(|_| self.orders_objects(key));
+            let at = order.map_or(0, |order| {
+                let last = order.len().min(MAX_SHAPES);
+                order.get(&source_id(id)).copied().unwrap_or(last)
+            });
+            Some((id, line + at))
+        };
         Some(
             (self.object_keys().into_iter())
-                .filter_map(|(id, key)| Some((id, *lines.get(&key)?)))
+                .filter_map(|(id, key)| place(id, key))
                 .collect(),
         )
+    }
+    fn orders_objects(&self, key: WorkKey) -> bool {
+        key.is_images() || !self.layer_tool(key.layer).prints()
+    }
+
+    /// The objects of a line that go out: in a person's order, or else as in the
+    /// project, which is not the order the job takes.
+    pub fn line_objects(&self, line: &WorkKey) -> Vec<u64> {
+        let masked = self.masked().unwrap_or(Cow::Borrowed(self));
+        let work = masked
+            .work(false)
+            .into_iter()
+            .find(|work| work.key == *line);
+        let mut objects = work.map_or(Vec::new(), |work| work.objects);
+        if let Some(order) = self.object_order(line) {
+            let places: HashMap<u64, usize> = (order.iter().enumerate())
+                .map(|(at, id)| (*id, at))
+                .collect();
+            objects.sort_by_key(|id| places.get(id).copied().unwrap_or(usize::MAX));
+        }
+        objects
+    }
+
+    /// The order a person gave the objects of a line.
+    pub fn object_order(&self, line: &WorkKey) -> Option<&[u64]> {
+        let order = self
+            .object_orders
+            .iter()
+            .find(|order| order.line == *line)?;
+        (self.follows_run_order() && self.orders_objects(*line)).then_some(&order.objects)
+    }
+
+    /// Let `line` do its objects in this order, or leave it to the planner. A
+    /// project in the earlier order keeps its lines by hand from then on.
+    pub fn set_object_order(&mut self, line: WorkKey, objects: Option<Vec<u64>>) {
+        if !self.follows_run_order() {
+            self.set_run_order(false);
+        }
+        self.object_orders.retain(|order| order.line != line);
+        if let Some(objects) = objects {
+            self.object_orders.push(ObjectOrder { line, objects });
+        }
+        self.sync_object_orders();
+    }
+
+    /// Objects that left a line leave its order, and new ones go to its end.
+    fn sync_object_orders(&mut self) {
+        if self.object_orders.is_empty() {
+            return;
+        }
+        let work = self.work(true);
+        let saved: Vec<WorkKey> = self.object_orders.iter().map(|order| order.line).collect();
+        let lines = found(&saved, &mut work.iter().map(|work| work.key).collect());
+        let orders = std::mem::take(&mut self.object_orders);
+        for (mut order, line) in orders.into_iter().zip(lines) {
+            let Some(work) = work.iter().find(|work| Some(work.key) == line) else {
+                continue;
+            };
+            let here: HashSet<u64> = work.objects.iter().copied().collect();
+            order.objects.retain(|id| here.contains(id));
+            if order.objects.is_empty() {
+                continue;
+            }
+            let listed: HashSet<u64> = order.objects.iter().copied().collect();
+            let new = work.objects.iter().filter(|id| !listed.contains(id));
+            order.objects.extend(new);
+            order.line = work.key;
+            self.object_orders.push(order);
+        }
     }
 
     /// [`Document::tool_runs`] of a project that goes line by line.
@@ -588,21 +701,26 @@ impl Document {
                     true => (rank, usize::from(line)),
                     false => (usize::from(line), rank),
                 };
-                Some(((place, planned(id), line && cut), key, own.contains(&id)))
+                Some((
+                    (place, planned(id), line && cut),
+                    key,
+                    id,
+                    own.contains(&id),
+                ))
             })
             .collect();
         items.sort_by_key(|(place, ..)| *place);
         let mut lines: Vec<Work> = Vec::new();
-        for (_, key, own) in items {
+        for (_, key, id, own) in items {
             if lines.last().is_none_or(|line| line.key != key) {
                 lines.push(Work {
                     key,
-                    objects: 0,
+                    objects: Vec::new(),
                     own_settings: 0,
                 });
             }
             let line = lines.last_mut().expect("just pushed");
-            line.objects += 1;
+            line.objects.push(source_id(id));
             line.own_settings += usize::from(own);
         }
         lines
@@ -626,7 +744,8 @@ impl Document {
                     key: work.key,
                     tool: run.tool,
                     electrostatic_mat: run.electrostatic_mat,
-                    objects: work.objects,
+                    objects: work.objects.len(),
+                    objects_by_hand: masked.object_order(&work.key).is_some(),
                     own_settings: work.own_settings,
                     step: index + 1,
                     reason,
@@ -708,9 +827,21 @@ impl Document {
             let all = self.work(true).into_iter().map(|work| work.key).collect();
             self.run_order = Some(RunOrder::Manual(resolve(saved, all)));
         }
+        self.sync_object_orders();
     }
 
     pub(crate) fn validate_run_order(&self) -> Result<(), DocumentError> {
+        let mut orders = HashSet::new();
+        for order in &self.object_orders {
+            let mut seen = HashSet::new();
+            let good = orders.insert(order.line)
+                && orders.len() <= MAX_LINES
+                && order.objects.len() <= MAX_SHAPES
+                && order.objects.iter().all(|id| seen.insert(*id));
+            if !good {
+                return Err("The run order lists a line or an object twice".into());
+            }
+        }
         let Some(RunOrder::Manual(lines)) = &self.run_order else {
             return Ok(());
         };
