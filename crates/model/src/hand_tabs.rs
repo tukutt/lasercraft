@@ -186,6 +186,22 @@ pub fn place(shape: &Shape, points: &[Point]) -> Result<Vec<TabAnchor>, Document
     Ok(tabs)
 }
 
+/// Tabs for the `points` of the canvas that lie on a closed outline, and how
+/// many do not. None is moved: a project says where its tabs are.
+pub fn place_on_outline(shape: &Shape, points: &[Point]) -> (Vec<TabAnchor>, usize) {
+    let outlines = closed_outlines(shape);
+    let on: Vec<Point> = points
+        .iter()
+        .filter_map(|&at| nearest_among(&outlines, at))
+        .filter(|(_, distance)| *distance <= ON_OUTLINE_MM)
+        .map(|(point, _)| point)
+        .take(MAX_HAND_TABS)
+        .collect();
+    let tabs = anchors(shape, &on);
+    let lost = points.len() - tabs.len();
+    (tabs, lost)
+}
+
 /// Start points for `points` of the canvas, each moved onto the nearest closed
 /// outline; the last one asked for on an outline is the one it keeps.
 pub fn place_starts(shape: &Shape, points: &[Point]) -> Result<Vec<TabAnchor>, DocumentError> {

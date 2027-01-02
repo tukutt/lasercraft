@@ -7,6 +7,7 @@ use crate::{
     corners::RectangleCorners,
     curves::CurveTransform,
     design::{Design, DesignError, DesignSheet, MAX_SHEETS},
+    hand_tabs::{self, TabAnchor},
     layers::{DEFAULT_LAYER, layers_for_colours, normalize_layer_name},
     material_context::{ProfileOrigin, VectorAssignment, VectorOperation},
     model::{
@@ -441,6 +442,8 @@ fn outline(path: &BezPath, even_odd: bool) -> Option<CompoundOutline> {
 
 const UNKNOWN_SETTINGS: &str = "Objects whose Studio settings are missing or damaged were imported with Output off and default settings: check them before turning Output on";
 
+const LOST_TAB: &str = "Tabs placed by hand that are not on the outline of their object were left out. Its parts can fall or tip up during the cut";
+
 const TOO_DETAILED: &str = "This project is too detailed to open: its shapes and letters add up to more than 4 million lines and curves. Remove repeated or very detailed objects and save it again.";
 
 /// What a canvas is read with besides its objects.
@@ -486,13 +489,17 @@ fn canvas_document(
             DocumentError::Invalid(TOO_DETAILED.into()),
         )));
     }
+    // Before the block moves: tabs are kept as places on their own object.
+    let tabs: Vec<_> = (displays.iter().zip(&shapes))
+        .map(|(display, shape)| saved_tabs(display, shape.as_ref().ok()?))
+        .collect();
     let placed = machine.as_mut().is_some_and(|machine| {
         let before = machine.sheets.len();
         machine.place(name, shapes.iter_mut().flatten().collect());
         machine.sheets.len() > before
     });
     let mut left_out = 0;
-    for (display, shape) in displays.iter().zip(shapes) {
+    for ((display, shape), tabs) in displays.iter().zip(shapes).zip(tabs) {
         if document.shapes.len() == MAX_SHAPES {
             notes.note("Objects past the 100,000 object limit were skipped");
             break;
@@ -531,6 +538,9 @@ fn canvas_document(
             && let Some((kind, values)) = &settings
         {
             vector_settings(binding, kind, values, notes);
+            if values.get("breakPointGenMode").and_then(Value::as_str) == Some("manual") {
+                place_tabs(binding, tabs, notes);
+            }
         }
         if let Some(binding) = trial.processing_settings.first_mut()
             && let Some(colour) = display["layerTag"].as_str().and_then(layer_colour)
@@ -830,6 +840,46 @@ fn settings(
     Ok(Some((kind.to_owned(), values)))
 }
 
+/// The tabs placed by hand on an object, and how many are not on its outline;
+/// `None` when the file has none. They are in millimetres in the object's own
+/// coordinates, before its transform.
+fn saved_tabs(display: &Value, shape: &Shape) -> Option<(Vec<TabAnchor>, usize)> {
+    let saved = display["customData"]["tabBreaks"]["points"].as_array()?;
+    if saved.is_empty() {
+        return None;
+    }
+    let own = affine(display);
+    let points: Vec<Point> = saved
+        .iter()
+        .filter_map(|point| Some((point["x"].as_f64()?, point["y"].as_f64()?)))
+        .map(|point| own * kurbo::Point::from(point))
+        .map(|p| Point { x: p.x, y: p.y })
+        .collect();
+    let (tabs, lost) = hand_tabs::place_on_outline(shape, &points);
+    Some((tabs, lost + saved.len() - points.len()))
+}
+
+/// Cut with the tabs placed by hand instead of evenly spaced ones.
+fn place_tabs(
+    binding: &mut VectorAssignment,
+    tabs: Option<(Vec<TabAnchor>, usize)>,
+    notes: &mut ImportWarnings,
+) {
+    let options = &mut binding.cut.settings.cut_options;
+    if binding.active_operation != VectorOperation::Cut || !options.tabs_enabled {
+        return;
+    }
+    let Some((tabs, lost)) = tabs else {
+        notes.note("Studio's hand-placed tabs were imported as evenly spaced tabs");
+        return;
+    };
+    options.tab_placement = TabPlacement::Placed;
+    binding.hand_tabs = tabs;
+    for _ in 0..lost {
+        notes.note(LOST_TAB);
+    }
+}
+
 fn vector_settings(
     binding: &mut VectorAssignment,
     kind: &str,
@@ -863,9 +913,6 @@ fn vector_settings(
                 o.tabs_enabled = on("enableBreakPoint");
                 // The tabs stay where the imported project has them.
                 o.tabs_avoid_corners = !o.tabs_enabled;
-                if o.tabs_enabled && text("breakPointGenMode").is_some_and(|m| m != "auto") {
-                    notes.note("Studio's hand-placed tabs were imported as evenly spaced tabs");
-                }
                 o.tab_placement = if text("breakPointMode") == Some("distance") {
                     TabPlacement::Spacing
                 } else {
@@ -1518,6 +1565,106 @@ mod tests {
             [1.0, 1.0, 1.5, 1.5, 2.0]
         );
         assert!(notes.messages().is_empty(), "{:?}", notes.messages());
+    }
+
+    /// The sample with the rectangle cut with tabs placed by hand at `points`.
+    fn hand_tabbed(transform: [f64; 6], points: Value) -> XsImport {
+        edited(|file, bytes| {
+            let mut json: Value = match file {
+                "canvases/c1/displays-0.json" | "devices/device-ZH009-1.json" => {
+                    serde_json::from_slice(&bytes).unwrap()
+                }
+                _ => return Some(bytes),
+            };
+            if file.starts_with("devices/") {
+                let patch = &mut json["processing"]["c1"]["modes"]["LASER_PLANE"]["patches"];
+                patch["patch:1"]["overrides"] = serde_json::json!({
+                    "enableBreakPoint": true, "breakPointGenMode": "manual",
+                    "breakPointMode": "count", "breakPointCount": 2,
+                    "breakPointSize": 0.7, "breakPointPower": 5});
+            } else {
+                let rect = &mut json["displays"][0];
+                rect["transform"] = serde_json::json!(transform);
+                rect["customData"] = serde_json::json!({"tabBreaks": {
+                    "enabled": true, "manualEdited": true, "points": points}});
+            }
+            Some(serde_json::to_vec(&json).unwrap())
+        })
+    }
+
+    fn rectangle_tabs(import: &XsImport) -> (TabPlacement, Vec<(f64, f64)>) {
+        let document = &import.design.sheets[0].document;
+        let binding = document.vector_assignment(1).unwrap();
+        let options = binding.cut.settings.cut_options;
+        assert!(options.tabs_enabled);
+        assert_eq!((options.tab_size_mm, options.tab_power_percent), (0.7, 5.));
+        let places = hand_tabs::positions(&document.shapes[0], &binding.hand_tabs);
+        let places = places.iter().map(|p| (p.x, p.y)).collect();
+        (options.tab_placement, places)
+    }
+
+    #[test]
+    fn hand_placed_tabs_keep_their_places_through_the_transform() {
+        // The rectangle is 40 by 20 with 3 mm corners.
+        let points =
+            serde_json::json!([{"x": 12, "y": 19.9999}, {"x": 30, "y": 0}, {"x": 40, "y": 8}]);
+        let same = |found: &[(f64, f64)], wanted: [(f64, f64); 3]| {
+            assert_eq!(found.len(), 3);
+            for (a, b) in found.iter().zip(wanted) {
+                let gap = (a.0 - b.0).hypot(a.1 - b.1);
+                assert!(gap < 1e-3, "{found:?} instead of {wanted:?}");
+            }
+        };
+        for (transform, wanted) in [
+            (
+                [1., 0., 0., 1., 10., 10.],
+                [(22., 30.), (40., 10.), (50., 18.)],
+            ),
+            (
+                [2., 0., 0., 1., 10., 10.],
+                [(34., 30.), (70., 10.), (90., 18.)],
+            ),
+            (
+                [-1., 0., 0., 1., 90., 10.],
+                [(78., 30.), (60., 10.), (50., 18.)],
+            ),
+            (
+                [0., 1., -1., 0., 60., 10.],
+                [(40., 22.), (60., 40.), (52., 50.)],
+            ),
+        ] {
+            let import = hand_tabbed(transform, points.clone());
+            let (placement, places) = rectangle_tabs(&import);
+            assert_eq!(placement, TabPlacement::Placed);
+            same(&places, wanted);
+            assert!(
+                !import.notes.iter().any(|note| note.starts_with(LOST_TAB)),
+                "{:?}",
+                import.notes
+            );
+        }
+    }
+
+    #[test]
+    fn hand_placed_tabs_off_the_outline_are_counted_and_never_moved() {
+        let import = hand_tabbed(
+            [1., 0., 0., 1., 10., 10.],
+            serde_json::json!([{"x": 20, "y": 0}, {"x": 20, "y": 1}, {"x": 80, "y": 0}, {"x": "?"}]),
+        );
+        let (placement, places) = rectangle_tabs(&import);
+        assert_eq!(placement, TabPlacement::Placed);
+        assert_eq!(places.len(), 1, "{places:?}");
+        let note = format!("{LOST_TAB} (3)");
+        assert!(import.notes.contains(&note), "{:?}", import.notes);
+        // No place in the file: evenly spaced, and said so.
+        let import = hand_tabbed([1., 0., 0., 1., 10., 10.], serde_json::json!([]));
+        assert_eq!(rectangle_tabs(&import), (TabPlacement::Count, vec![]));
+        assert!(
+            import
+                .notes
+                .iter()
+                .any(|note| note.contains("evenly spaced"))
+        );
     }
 
     #[test]
