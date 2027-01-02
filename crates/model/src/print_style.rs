@@ -435,11 +435,12 @@ mod tests {
         assert_eq!(rows, [(1, 3), (7, 1)]);
         assert_eq!((d.image_layer(4), d.image_print_layer(4)), (Some(7), None));
         assert_eq!(d.tool_runs(), before);
-        // The layer goes with its last image.
+        // The layer stays when its last image leaves, until it is removed.
         let prev = d.clone();
         d.set_print_style(&[4], None);
         d.sync_layers(&prev);
-        assert!(d.layer(7).is_none());
+        assert!(!d.layer_has_objects(7));
+        d.remove_layer(7).unwrap();
         // Printed: on a new layer, first, and no longer laser work.
         d.print_images(&[1, 4], None).unwrap();
         let layer = d.image_print_layer(4).unwrap();

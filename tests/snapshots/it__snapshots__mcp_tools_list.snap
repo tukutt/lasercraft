@@ -2,7 +2,7 @@
 source: tests/snapshots.rs
 expression: snapshot
 ---
-207 tools (* marks a required argument), full list sha256 903a4661bbc8bda0cabf132286afde7a22d33ff70a0b65f793e2cd2a5ddcbfe1
+209 tools (* marks a required argument), full list sha256 486d8053ec7f12c34ae171f8a6c0e0bd370e35e67e37c9c4475937aafd4dc56c
 
 ## import_material_catalogue
 Validate a local captured snapshot directory, persist it at an explicit cache path, and load it without editing the document.
@@ -706,6 +706,18 @@ arguments: layer*, name, output, number, operation, score, cut, fill, foil, blad
 annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":true}
 schema sha256: 90f1ccfe728e62ac
 
+## add_layer
+Make an empty layer, to prepare it before drawing: the colour given, or the first free one. It starts with that colour's saved default or the last settings used, and is saved with the project. Draw on it with the `layer` of a create command, or move objects to it with set_targets_layer. It makes no work while it is empty. One undoable edit.
+arguments: layer, name
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 7912ecd2d515d326
+
+## remove_layer
+Remove a layer that has no objects. Layers stay when their last object leaves. One undoable edit.
+arguments: layer*
+annotations: {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false,"idempotentHint":false}
+schema sha256: 0e6c388b897f51b8
+
 ## move_layer
 Move a layer to a position in the cut list (0 is first). In the automatic run order this only decides where neither cuts nor stops do; in a manual one it changes nothing of the job. One undoable edit.
 arguments: layer*, position*
@@ -1068,9 +1080,9 @@ schema sha256: 1aaf7c4c7b8f3efd
 
 ## add_code
 Add a QR or Data Matrix code or a barcode `width_mm` wide, centred on `center`, and select it. One undoable edit; data the symbology can't encode is refused with what it takes.
-arguments: spec*, center*, width_mm*, expected_selection_epoch
+arguments: spec*, center*, width_mm*, expected_selection_epoch, layer
 annotations: none
-schema sha256: c08a9d4d680d1e7a
+schema sha256: 3562266a25274b24
 
 ## set_code
 Change a QR code or barcode's kind, data, error correction or inversion; it keeps its width, direction and centre. One undoable edit; an exact no-op adds no history.

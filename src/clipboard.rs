@@ -393,6 +393,7 @@ pub(crate) fn candidate(
         .iter()
         .rposition(|s| selected.contains(&s.id()))
         .map_or(document.shapes.len(), |i| i + 1);
+    let used: std::collections::HashSet<u8> = source.shape_layers().into_values().collect();
     for s in &mut source.shapes {
         let fresh = shape_map[&s.id()];
         match s {
@@ -413,7 +414,7 @@ pub(crate) fn candidate(
     // A layer the destination lacks arrives as it was, Output state included,
     // so artwork left out of the source job stays out here too.
     for entry in source.layers {
-        if !next.layers.iter().any(|e| e.layer == entry.layer) {
+        if used.contains(&entry.layer) && !next.layers.iter().any(|e| e.layer == entry.layer) {
             next.layers.push(entry);
         }
     }

@@ -434,7 +434,8 @@ impl Document {
     /// blade's mat, which the laser can damage or make give off fumes. A layer
     /// kept out of the job counts: its material is still on the mat.
     pub fn laser_over_mat(&self) -> bool {
-        self.layers.iter().any(|entry| entry.tool.is_blade())
+        (self.layers.iter())
+            .any(|entry| entry.tool.is_blade() && self.layer_has_objects(entry.layer))
             && self.tool_runs().iter().any(|run| run.tool.is_laser())
     }
     /// Only what `runs` make: every other layer and image is left out.

@@ -1830,6 +1830,18 @@ fn run_labelled_command(
                 json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
             )
         }
+        Command::AddLayer(args) => {
+            let layer = controller.add_layer(args.layer, args.name.as_deref())?;
+            Ok(
+                json!({"changed":true,"layer":layer,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
+        Command::RemoveLayer(args) => {
+            let changed = controller.remove_layer(args.layer)?;
+            Ok(
+                json!({"changed":changed,"layers":controller.cut_list(),"document":controller.document()}),
+            )
+        }
         Command::MoveLayer(args) => {
             let changed = controller.move_layer(args.layer, args.position)?;
             Ok(
@@ -2242,7 +2254,10 @@ fn run_labelled_command(
         }
         Command::AddCode(a) => {
             selection_unchanged(controller, a.expected_selection_epoch)?;
-            Ok(json!({"id": controller.add_code(a.spec, a.center, a.width_mm)?}))
+            let id = controller.on_layer(a.layer, |controller| {
+                controller.add_code(a.spec, a.center, a.width_mm)
+            })?;
+            Ok(json!({"id": id}))
         }
         Command::Generate(a) => {
             selection_unchanged(controller, a.expected_selection_epoch)?;

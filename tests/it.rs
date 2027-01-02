@@ -57,6 +57,8 @@ mod display_units;
 mod editor_canvas_transform;
 #[path = "ellipse_creation.rs"]
 mod ellipse_creation;
+#[path = "empty_layers.rs"]
+mod empty_layers;
 #[path = "engraving_geometry.rs"]
 mod engraving_geometry;
 #[path = "engraving_outline.rs"]

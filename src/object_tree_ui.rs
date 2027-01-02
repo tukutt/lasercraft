@@ -533,7 +533,8 @@ impl Studio {
             &self.objects,
             &self.document,
             &self.selection.observed.targets,
-        );
+        )
+        .choose(self.chosen_layer());
         let deepest = (tree.rows.iter().enumerate())
             .max_by_key(|(_, row)| row.depth)
             .map(|(index, _)| index);
@@ -582,6 +583,7 @@ impl Studio {
         }
         let focus = self.tree_focus_handle(key, cx);
         let header = !matches!(view.kind, Kind::Object { .. });
+        let line = self.tree_drag(line, key, &view.kind, cx);
         let back = match view.selected {
             true => palette().accent_soft,
             false if header => palette().raised,
@@ -643,7 +645,11 @@ impl Studio {
         Some(match view.kind {
             Kind::Layer(layer) => line
                 .child(self.layer_output_switch(layer.layer, layer.output, cx))
-                .child(blank()),
+                .child(if self.document.layer_has_objects(layer.layer) {
+                    blank().into_any_element()
+                } else {
+                    self.remove_layer_button(layer.layer, cx).into_any_element()
+                }),
             Kind::Object { .. } => line
                 .child(self.object_output_switch(&name, view.output, targets.clone(), cx))
                 .child(self.object_lock(&name, view.locked, targets, cx)),

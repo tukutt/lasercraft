@@ -47,6 +47,18 @@ const COMMANDS: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "layer",
+        "add",
+        "add_layer",
+        "Make an empty layer, to prepare it before drawing",
+    ),
+    (
+        "layer",
+        "remove",
+        "remove_layer",
+        "Remove a layer that has no objects",
+    ),
+    (
+        "layer",
         "move",
         "move_layer",
         "Move a layer to another place in the cut list",

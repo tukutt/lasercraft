@@ -1632,6 +1632,8 @@ struct Studio {
     offset_field: Option<length_field_ui::LengthField>,
     /// What the drawing tools give the next shape: the last values set.
     new_shapes: lasercraft::session::NewShapeOptions,
+    /// "+ New layer" shows its two ways.
+    layer_add_open: bool,
     new_text: tool_options_ui::NewText,
     /// The Polygon and Star tools' numbers.
     tool_fields: Option<tool_options_ui::ToolFields>,
@@ -2184,6 +2186,7 @@ impl Studio {
             node_corner: None,
             offset_field: None,
             new_shapes: Default::default(),
+            layer_add_open: false,
             new_text: Default::default(),
             tool_fields: None,
             transform_aspect: false,
@@ -2737,6 +2740,10 @@ impl Studio {
         let source_changed = metadata.document_id != self.metadata.document_id
             || metadata.revision != self.metadata.revision;
         let selection_changed = current != self.selection.observed;
+        // A layer chosen in one project is not one of the next.
+        if metadata.document_id != self.metadata.document_id {
+            self.new_shapes.layer = None;
+        }
         if source_changed || selection_changed {
             self.cancel_clipboard();
         }
@@ -2883,6 +2890,9 @@ impl Studio {
     }
     fn clear_canvas_selection(&mut self) {
         if self.selection.observed.targets.is_empty() {
+            if self.chosen_layer().is_some() {
+                self.new_shapes.layer = None;
+            }
             return;
         }
         self.settle_processing_draft_for_selection();

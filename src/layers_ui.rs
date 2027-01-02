@@ -20,6 +20,28 @@ pub(super) fn swatch(layer: u8) -> Div {
         .bg(rgb(colour(layer)))
 }
 
+/// Objects of the tree held by the pointer.
+#[derive(Clone)]
+pub(super) struct TreeDrag {
+    targets: Vec<SelectionTarget>,
+    title: String,
+}
+
+impl Render for TreeDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .bg(rgb(palette().raised))
+            .border_1()
+            .border_color(rgb(palette().accent))
+            .rounded(px(4.))
+            .text_size(px(12.))
+            .text_color(rgb(palette().text))
+            .child(self.title.clone())
+    }
+}
+
 impl Studio {
     /// Send a layer command; the reply refreshes the document.
     fn layer_command(&mut self, action: &str, arguments: serde_json::Value) {
@@ -85,6 +107,14 @@ impl Studio {
     /// The selection's layer when it is on one.
     pub(super) fn selection_layer(&self) -> Option<u8> {
         layers::selection_layer(&self.document, &self.selection.observed.targets)
+            .or_else(|| self.chosen_layer())
+    }
+
+    /// The layer chosen for what is drawn next, while nothing is selected.
+    pub(super) fn chosen_layer(&self) -> Option<u8> {
+        (self.new_shapes.layer)
+            .filter(|_| self.selection.observed.targets.is_empty())
+            .filter(|layer| self.document.layer(*layer).is_some())
     }
 
     /// The selection's layer; a click shows the 16 colours.
@@ -150,6 +180,12 @@ impl Studio {
     pub(super) fn select_layer(&mut self, layer: u8) {
         let targets = layers::layer_targets(&self.document, layer);
         self.properties_tabs.show_layer();
+        // What is drawn next goes on a layer without objects to select.
+        if targets.is_empty() {
+            self.new_shapes.layer = Some(layer);
+        } else if self.new_shapes.layer != Some(layer) {
+            self.new_shapes.layer = None;
+        }
         self.select_from_tree(targets);
     }
 
@@ -161,50 +197,192 @@ impl Studio {
     /// The title above the tree, with "+ New layer".
     pub(super) fn layers_title(&self, cx: &mut Context<Self>) -> Div {
         let view = layers::view(&self.document, &self.selection.observed.targets);
-        let (free, can_add) = (view.free, view.can_add);
+        let free = view.free;
+        let several = view.can_add;
+        let add = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(4.))
+                .text_size(px(11.))
+                .text_color(rgb(if free.is_some() {
+                    palette().accent
+                } else {
+                    palette().text_muted
+                }))
+                .when(free.is_some(), |el| {
+                    el.cursor_pointer()
+                        .focusable()
+                        .tab_stop(true)
+                        .focus_visible(|s| s.bg(rgb(palette().accent_soft)))
+                        .hover(|s| s.bg(rgb(palette().accent_soft)))
+                })
+                .child(tr(label))
+        };
+        let open = self.layer_add_open && several;
         div()
-            .h(px(30.))
-            .px(px(8.))
             .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(tr("Layers"))
             .child(
                 div()
-                    .id("layer-add")
-                    .debug_selector(|| "layer-add".into())
-                    .px(px(6.))
-                    .py(px(2.))
-                    .rounded(px(4.))
-                    .text_size(px(11.))
-                    .text_color(rgb(if can_add {
-                        palette().accent
-                    } else {
-                        palette().text_muted
-                    }))
-                    .when(can_add, |el| {
-                        el.cursor_pointer()
-                            .hover(|s| s.bg(rgb(palette().accent_soft)))
-                    })
-                    .child(tr("+ New layer"))
-                    .on_hover(Studio::hint(
-                        if free.is_none() {
-                            "All 16 layer colours are in use"
-                        } else if can_add {
-                            "Put the selection on a new layer"
-                        } else {
-                            "Select objects to put them on a new layer"
-                        },
-                        cx,
-                    ))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(layer) = free.filter(|_| can_add) {
-                            this.pick_layer(layer);
-                        }
-                        cx.notify();
-                    })),
+                    .h(px(30.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(tr("Layers"))
+                    .child(
+                        add("layer-add", "+ New layer")
+                            .on_hover(Studio::hint(
+                                if free.is_none() {
+                                    "All 16 layer colours are in use"
+                                } else if several {
+                                    "Put the selection on a new layer, or make an empty one"
+                                } else {
+                                    "Make an empty layer and draw on it"
+                                },
+                                cx,
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if several {
+                                    this.layer_add_open = !this.layer_add_open;
+                                    // It would cover the two ways.
+                                    this.hover_hint = None;
+                                } else if free.is_some() {
+                                    this.add_empty_layer();
+                                }
+                                cx.notify();
+                            })),
+                    ),
             )
+            .when(open, |title| {
+                title.child(
+                    div()
+                        .px(px(8.))
+                        .pb(px(6.))
+                        .flex()
+                        .flex_col()
+                        .child(
+                            add("layer-add-move", "Move the selected objects to it").on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.layer_add_open = false;
+                                    if let Some(layer) = free {
+                                        this.pick_layer(layer);
+                                    }
+                                    cx.notify();
+                                }),
+                            ),
+                        )
+                        .child(
+                            add("layer-add-empty", "Empty layer, leave the objects").on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.layer_add_open = false;
+                                    if free.is_some() {
+                                        this.add_empty_layer();
+                                    }
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                )
+            })
+    }
+
+    /// Makes an empty layer and chooses it for what is drawn next.
+    fn add_empty_layer(&mut self) {
+        if let Some(reason) = self.composition_blocker() {
+            self.message = Notice::info(reason);
+            return;
+        }
+        let request = CommandRequest {
+            command: cmd::Command::AddLayer(cmd::AddLayerArgs {
+                layer: None,
+                name: None,
+            }),
+            expected_document_id: Some(self.metadata.document_id.clone()),
+            expected_revision: Some(self.metadata.revision),
+            discard_document_id: None,
+        };
+        self.submit_edit(request, move |studio, reply| {
+            studio.refresh();
+            let layer = (reply.result.as_ref())
+                .and_then(|result| result["layer"].as_u64())
+                .and_then(|layer| u8::try_from(layer).ok());
+            match layer.filter(|_| reply.ok) {
+                Some(layer) => {
+                    studio.select_layer(layer);
+                    studio.message =
+                        Notice::done("Empty layer made. What you draw next goes on it.");
+                }
+                None => {
+                    studio.message = Notice::error(
+                        (reply.error).unwrap_or_else(|| "Layer change rejected".into()),
+                    );
+                }
+            }
+        });
+    }
+
+    /// Takes an empty layer off the list.
+    pub(super) fn remove_layer_button(&self, layer: u8, cx: &mut Context<Self>) -> Stateful<Div> {
+        object_tree_ui::row_switch(format!("layer-remove-{layer}"))
+            .text_color(rgb(palette().text_muted))
+            .hover(|s| s.bg(rgb(palette().accent_soft)))
+            .child("×")
+            .on_hover(Studio::hint("Remove this empty layer", cx))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.layer_command_with(
+                    "remove_layer",
+                    json!({"layer":layer}),
+                    "Empty layer removed",
+                );
+                if this.new_shapes.layer == Some(layer) {
+                    this.new_shapes.layer = None;
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+
+    /// Objects of the tree can be dragged onto a layer.
+    pub(super) fn tree_drag(
+        &self,
+        line: Stateful<Div>,
+        key: Key,
+        kind: &tree::Kind,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        if let Some(target) = key.target() {
+            let selected = &self.selection.observed.targets;
+            let targets = if selected.contains(&target) {
+                selected.clone()
+            } else {
+                vec![target]
+            };
+            let title = match targets.as_slice() {
+                [target] => tr_name(&objects_ui::title(&self.document, *target)).to_string(),
+                _ => t!("{n} objects", n = targets.len()),
+            };
+            return line.on_drag(TreeDrag { targets, title }, |drag, _, _, cx| {
+                let drag = drag.clone();
+                cx.new(|_| drag)
+            });
+        }
+        let tree::Kind::Layer(row) = kind else {
+            return line;
+        };
+        let layer = row.layer;
+        line.drag_over::<TreeDrag>(|style, _, _, _| style.bg(rgb(palette().accent_soft)))
+            .on_drop(cx.listener(move |this, drag: &TreeDrag, _, cx| {
+                this.layer_command_with(
+                    "set_targets_layer",
+                    json!({"targets":drag.targets,"layer":layer,
+                        "expected_selection_epoch":this.selection.observed.epoch}),
+                    "Objects moved to the layer",
+                );
+                cx.notify();
+            }))
     }
 
     /// A layer of the tree, in the order the job runs them. A click selects

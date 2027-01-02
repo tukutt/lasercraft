@@ -161,7 +161,8 @@ fn a_layer_keeps_its_mat_when_it_is_undone_copied_or_moved() {
         "set_targets_layer",
         json!({"targets":[on(2)],"layer":5}),
     );
-    assert_eq!(mat(&c), [(1, false), (5, true)]);
+    assert_eq!(mat(&c), [(1, false), (2, true), (5, true)]);
+    run(&mut c, "remove_layer", json!({"layer":2}));
 
     // Its own default brings the mat along, and so does a reset.
     run(&mut c, "save_layer_default", json!({"layer":5}));

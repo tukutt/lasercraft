@@ -326,6 +326,7 @@ fn defaults_undo_and_files_keep_the_list() {
         "set_targets_layer",
         json!({"targets":[{"kind":"shape","id":id}],"layer":1}),
     );
+    moved.remove_layer(5).unwrap();
     assert_eq!(moved.document().layers, listed, "moved");
     set(
         &mut moved,

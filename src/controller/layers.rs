@@ -266,6 +266,45 @@ impl Controller {
         self.commit_layers(next)
     }
 
+    /// List a layer without objects: `layer`, or the first free colour. It has
+    /// its colour's saved default, or else the remembered settings. Returns it.
+    pub fn add_layer(
+        &mut self,
+        layer: Option<u8>,
+        name: Option<&str>,
+    ) -> Result<u8, CompositionError> {
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        next.list_layers();
+        let free = |layer: &u8| next.layer(*layer).is_none();
+        let layer = layer
+            .or_else(|| (1..=crate::layers::LAYER_COUNT).find(free))
+            .ok_or_else(|| CompositionError::validation("All 16 layer colours are in use"))?;
+        validate_layer_number(layer)?;
+        let mut entry = match self.layer_default(layer) {
+            Some(default) => Layer {
+                electrostatic_mat: default.electrostatic_mat.unwrap_or(false),
+                ..default.entry()
+            },
+            None => Layer::new(layer, self.active_processing_defaults()),
+        };
+        if let Some(name) = name {
+            entry.name = crate::layers::normalize_layer_name(name)?;
+        }
+        next.add_layer(entry)?;
+        self.commit_layers(next)?;
+        Ok(layer)
+    }
+
+    /// Take a layer without objects off the list.
+    pub fn remove_layer(&mut self, layer: u8) -> Result<bool, CompositionError> {
+        self.composition_edit()?;
+        let mut next = self.document().clone();
+        next.list_layers();
+        next.remove_layer(layer)?;
+        self.commit_layers(next)
+    }
+
     /// Move a layer to `position` (0 = first) in the cut list.
     pub fn move_layer(&mut self, layer: u8, position: usize) -> Result<bool, CompositionError> {
         self.composition_edit()?;
