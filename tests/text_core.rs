@@ -1,10 +1,12 @@
 use lasercraft::{
+    automation::run_action,
     composition::SelectionTarget,
     controller::Controller,
     curves::CurveTransform,
     model::{Document, Shape},
-    text::{FontRegistry, TextAlign, TextOrientation, TextPlacement, TextSpec},
+    text::{FontRegistry, TextAlign, TextBox, TextOrientation, TextPlacement, TextSpec},
 };
+use serde_json::json;
 use std::sync::Arc;
 fn spec(s: &str, size: f64) -> TextSpec {
     TextSpec::new(s, FontRegistry::standard().list()[0].clone(), size)
@@ -886,4 +888,109 @@ fn variable_text_fills_advances_and_round_trips() {
     c.set_text(id, dated).unwrap();
     c.advance_text_variables(0, Some(0), 86_400 * 365).unwrap();
     assert_eq!(geometry(&c, id).2.outline, drawn("01.01.1971"));
+}
+
+/// A name label of at most 40 mm: each copy shrinks by itself, from the same
+/// font size, and keeps its alignment point.
+#[test]
+fn each_copy_of_a_text_stays_within_its_maximum_width() {
+    let limit = TextBox::MaxWidth {
+        width_mm: 40.,
+        width_only: false,
+    };
+    for align in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+        let mut c = Controller::new();
+        let id = c
+            .add_text(
+                TextSpec {
+                    align,
+                    text_box: limit,
+                    ..spec("Name", 36.)
+                },
+                placement(),
+            )
+            .unwrap();
+        c.import_text_csv(id, "Name\nAl\nBartholomew Montgomery\nBo\n")
+            .unwrap();
+        let named = TextSpec {
+            text: "{csv:Name}".into(),
+            ..geometry(&c, id).0.clone()
+        };
+        c.set_text(id, named).unwrap();
+        // The alignment point and the width of the copy shown.
+        let shown = |c: &Controller| {
+            let (_, transform, layout) = geometry(c, id);
+            let (fx, width) = (
+                match align {
+                    TextAlign::Center => 0.5,
+                    TextAlign::Right => 1.,
+                    _ => 0.,
+                },
+                layout.box_mm().unwrap().0,
+            );
+            let at = transform.apply(layout.box_point(fx, 0.)).unwrap();
+            let baseline = transform.translate_y;
+            (at.x, baseline, width, layout.shrunk_percent())
+        };
+        let first = shown(&c);
+        assert!(first.2 < 40. && first.3.is_none(), "{first:?}");
+        c.advance_text_variables(1, None, 0).unwrap();
+        let second = shown(&c);
+        assert!(
+            (second.2 - 40.).abs() < 1e-9 && second.3.is_some(),
+            "{second:?}"
+        );
+        assert!((second.0 - first.0).abs() < 1e-9 && (second.1 - first.1).abs() < 1e-9);
+        // Editable and as large as asked for, also once saved and opened.
+        let saved = c.json().unwrap();
+        c.load_json(&saved).unwrap();
+        assert_eq!(geometry(&c, id).0.font_size_pt, 36.);
+        c.advance_text_variables(1, None, 0).unwrap();
+        let third = shown(&c);
+        assert!(third.3.is_none() && (third.0 - first.0).abs() < 1e-9);
+    }
+}
+
+/// Splitting a shrunk text, or dragging its side, keeps what is seen.
+#[test]
+fn a_shrunk_text_splits_and_resizes_as_it_looks() {
+    for width_only in [false, true] {
+        let mut c = Controller::new();
+        let limited = TextSpec {
+            text_box: TextBox::MaxWidth {
+                width_mm: 40.,
+                width_only,
+            },
+            ..spec("Bartholomew", 36.)
+        };
+        let id = c.add_text(limited, placement()).unwrap();
+        let targets = json!([{"kind":"shape","id":id}]);
+        let bounds = |c: &mut Controller, targets: &serde_json::Value| {
+            let b = run_action(c, "targets_bounds", json!({"targets":targets})).unwrap();
+            ["x", "y", "width", "height"].map(|side| b[side].as_f64().unwrap())
+        };
+        let before = bounds(&mut c, &targets);
+        let mut split = Controller::new();
+        split.load_json(&c.json().unwrap()).unwrap();
+        run_action(&mut split, "split_text", json!({"id":id})).unwrap();
+        let letters: Vec<_> = (split.document().shapes.iter())
+            .map(|shape| json!({"kind":"shape","id":shape.id()}))
+            .collect();
+        assert_eq!(letters.len(), 11);
+        let after = bounds(&mut split, &json!(letters));
+        for (a, b) in before.iter().zip(after) {
+            assert!((a - b).abs() < 1e-6, "{before:?} {after:?}");
+        }
+        // Half as wide: the limit follows, the font size asked for stays.
+        run_action(
+            &mut c,
+            "set_targets_bounds",
+            json!({"targets":targets,"x":before[0],"y":before[1],
+                "width":before[2] / 2.,"height":before[3]}),
+        )
+        .unwrap();
+        let (now, _, layout) = geometry(&c, id);
+        assert!((layout.box_mm().unwrap().0 - 20.).abs() < 0.5);
+        assert_eq!(now.font_size_pt, 36.);
+    }
 }

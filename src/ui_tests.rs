@@ -6359,6 +6359,58 @@ fn text_options_set_alignment_case_letter_spacing_and_leading(cx: &mut TestAppCo
     });
 }
 
+/// A maximum width chosen and typed for a selected text: a longer text shrinks
+/// and says so, a shorter one is as it was.
+#[gpui::test]
+fn a_text_shrinks_to_its_maximum_width_and_says_so(cx: &mut TestAppContext) {
+    use lasercraft::text::TextBox;
+    let (view, cx) = open(cx, Studio::new());
+    let handle = view.read_with(cx, |studio, _| studio.handle.clone());
+    let text = |content: &str, text_box: serde_json::Value| json!({"text":content,"font":{"family":"Lato"},"font_size_pt":40,"text_box":text_box});
+    let added = handle.action(
+        "add_text",
+        json!({"spec":text("Bartholomew", json!({"mode":"auto_width"})),
+            "placement":{"center_x_mm":150,"baseline_y_mm":50}}),
+        false,
+    );
+    assert!(added.ok, "{added:?}");
+    let layout = |studio: &Studio| match studio.document.shapes.as_slice() {
+        [Shape::Text { spec, layout, .. }] => (spec.text_box, layout.box_mm().unwrap().0),
+        _ => (TextBox::AutoWidth, 0.),
+    };
+    settle(cx, &view, "text drawn", |studio| layout(studio).1 > 60.);
+    click(cx, "text-box-max-width");
+    settle(cx, &view, "maximum chosen", |studio| {
+        matches!(layout(studio).0, TextBox::MaxWidth { .. })
+    });
+    bounds(cx, "text-shrunk-no");
+    click(cx, "text-value-9");
+    settle(cx, &view, "draft open", |studio| {
+        studio.text_creation.active && studio.text_creation.origin.is_some()
+    });
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("40");
+    cx.simulate_keystrokes("enter");
+    settle(cx, &view, "shrunk to 40 mm", |studio| {
+        !studio.text_creation.active && (layout(studio).1 - 40.).abs() < 1e-6
+    });
+    bounds(cx, "text-shrunk-now");
+    click(cx, "text-shrink-width");
+    settle(cx, &view, "width only", |studio| {
+        layout(studio).0
+            == TextBox::MaxWidth {
+                width_mm: 40.,
+                width_only: true,
+            }
+    });
+    let id = view.read_with(cx, |studio, _| studio.document.shapes[0].id());
+    let limit = json!({"mode":"max_width","width_mm":40.0});
+    let reply = handle.action("set_text", json!({"id":id,"spec":text("Al", limit)}), false);
+    assert!(reply.ok, "{reply:?}");
+    settle(cx, &view, "a short one", |studio| layout(studio).1 < 30.);
+    bounds(cx, "text-shrunk-no");
+}
+
 #[gpui::test]
 fn text_options_switch_the_layout_between_auto_width_and_auto_height(cx: &mut TestAppContext) {
     use lasercraft::text::TextBox;

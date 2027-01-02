@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 73 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 74 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **87** |
+| **Total** | | **88** |
 
 ## A. Sans la machine
 
@@ -47,6 +47,7 @@ Travailler sur des copies des projets : une ancienne version peut refuser un pro
 | A25 | Ouvrir une copie d'un projet `.xs` qui marque et découpe : dans **Ordre de passage**, tous les marquages sont avant les découpes, sauf si le projet va calque par calque, ce qui est gardé. | ⬜ À essayer | [#219](https://github.com/tukutt/lasercraft/issues/219) |
 | A26 | Onglet **Objet**, **Personnaliser l'outil** : désactivé, il montre les réglages du calque. Activé, un changement ne touche que cet objet. Désactivé à nouveau, l'objet reprend les réglages du calque. L'onglet **Calque** change toujours tout le calque. | ⬜ À essayer |  |
 | A27 | Machine éteinte : dans l'onglet **Calque**, donner au marquage et à la découpe d'un même calque un niveau d'**Assistance d'air** différent. **Ordre de passage** montre chaque niveau, et une découpe à 0 a un avertissement. | ⬜ À essayer | [#230](https://github.com/tukutt/lasercraft/issues/230) |
+| A28 | Machine éteinte : donner à un texte avec une liste de noms la mise en page **Largeur maximale**, puis passer les exemplaires. Seuls les noms trop longs rétrécissent, et le panneau le dit. | ⬜ À essayer | [#231](https://github.com/tukutt/lasercraft/issues/231) |
 
 ## B. Connexion et déplacements
 

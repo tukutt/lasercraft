@@ -3336,7 +3336,7 @@ fn existing_text_changed_and_noop_completion_keep_exact_epoch_and_target() {
         let before = studio.handle.editor_snapshot();
         assert_eq!(
             studio.text_creation.values,
-            ["i", "36", "100", "150", "0", "0", "1", "1", "0"]
+            ["i", "36", "100", "150", "0", "0", "1", "1", "0", ""]
         );
         studio.text_creation.replace(2, "999");
         assert_eq!(studio.text_creation.values[2], "100");
@@ -5981,6 +5981,7 @@ fn display_units_poll_keeps_pending_drafts_and_failed_write_visible() {
         "1".into(),
         "1".into(),
         "0".into(),
+        String::new(),
     ];
     let before = handle.editor_snapshot();
     let origin = studio.import_guard();
@@ -5996,7 +5997,18 @@ fn display_units_poll_keeps_pending_drafts_and_failed_write_visible() {
     assert!(studio.text_creation.active && studio.text_creation.busy);
     assert_eq!(
         studio.text_creation.values,
-        ["UNCHANGED", "72", "25.4", "50.8", "0", "0", "1", "1", "0"]
+        [
+            "UNCHANGED",
+            "72",
+            "25.4",
+            "50.8",
+            "0",
+            "0",
+            "1",
+            "1",
+            "0",
+            ""
+        ]
     );
     assert_eq!(handle.editor_snapshot(), before);
     assert_eq!(studio.import_guard().import_profile, origin.import_profile);

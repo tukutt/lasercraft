@@ -1140,7 +1140,7 @@ impl Controller {
             crate::text::TextAlign::Center => 0.5,
             crate::text::TextAlign::Right => 1.0,
         };
-        let auto_width = |spec: &TextSpec| spec.text_box == crate::text::TextBox::AutoWidth;
+        let auto_width = |spec: &TextSpec| spec.text_box.follows_content();
         let point = |layout: &crate::text::TextLayout| match anchor {
             Some((x, y)) => layout.box_point(x, y),
             None if auto_width(&spec) && !auto_width(old_spec) => layout.box_point(0.5, 0.5),
@@ -1361,6 +1361,7 @@ impl Controller {
             ));
         }
         let letters = layout.letters();
+        let [fit_x, fit_y] = layout.fit();
         if letters.len() < 2 {
             return Err(CompositionError::validation(
                 "Text needs two or more letters to split",
@@ -1399,9 +1400,13 @@ impl Controller {
                 layout,
                 spec,
                 transform: CurveTransform {
+                    // Shrunk as the text was.
+                    scale_x: transform.scale_x * fit_x,
+                    skew_y: transform.skew_y * fit_x,
+                    scale_y: transform.scale_y * fit_y,
+                    skew_x: transform.skew_x * fit_y,
                     translate_x: origin.x,
                     translate_y: origin.y,
-                    ..transform
                 },
             });
         }
@@ -6341,6 +6346,11 @@ impl Controller {
             } if sideways || upright => TextBox::AutoFit {
                 width_mm: side(width_mm, wide),
                 height_mm: side(height_mm, tall),
+            },
+            // What is dragged becomes the most the text may take.
+            TextBox::MaxWidth { width_only, .. } if sideways => TextBox::MaxWidth {
+                width_mm: side(old.width * own(transform.scale_x, transform.skew_y), wide),
+                width_only,
             },
             _ => return Ok(None),
         };

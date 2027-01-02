@@ -190,10 +190,25 @@ pub enum TextBox {
         #[schemars(range(min = 1, max = 10000))]
         height_mm: f64,
     },
+    /// Auto width up to a maximum: text whose widest line is longer shrinks
+    /// to it, all lines alike; shorter text is as with auto width. The font
+    /// size stays the one asked for, so another copy can be full size. Warped
+    /// text can't have it.
+    MaxWidth {
+        #[schemars(range(min = 1, max = 10000))]
+        width_mm: f64,
+        /// Shrink the width only and keep the height of the letters.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        width_only: bool,
+    },
 }
 impl TextBox {
     fn is_auto_width(&self) -> bool {
         *self == Self::AutoWidth
+    }
+    /// One line per paragraph, as wide as the content, as long as that fits.
+    pub fn follows_content(&self) -> bool {
+        matches!(self, Self::AutoWidth | Self::MaxWidth { .. })
     }
     /// The box with its sides multiplied by `ratio`.
     pub fn scaled(self, ratio: f64) -> Self {
@@ -208,6 +223,13 @@ impl TextBox {
             } => Self::AutoFit {
                 width_mm: width_mm * ratio,
                 height_mm: height_mm * ratio,
+            },
+            Self::MaxWidth {
+                width_mm,
+                width_only,
+            } => Self::MaxWidth {
+                width_mm: width_mm * ratio,
+                width_only,
             },
         }
     }
@@ -473,6 +495,8 @@ struct Resolved {
     spec: TextSpec,
     lines: Vec<std::ops::Range<usize>>,
     bend: Bend,
+    /// What its maximum width shrank the width and the height by; 1 for none.
+    fit: [f64; 2],
 }
 impl Default for TextLayout {
     fn default() -> Self {
@@ -566,7 +590,9 @@ impl TextSpec {
         }
         let sides = match self.text_box {
             TextBox::AutoWidth => vec![],
-            TextBox::AutoHeight { width_mm } => vec![width_mm],
+            TextBox::AutoHeight { width_mm } | TextBox::MaxWidth { width_mm, .. } => {
+                vec![width_mm]
+            }
             TextBox::AutoFit {
                 width_mm,
                 height_mm,
@@ -602,6 +628,11 @@ impl TextSpec {
             if self.is_bent() {
                 return Err(TextError::InvalidDocument(
                     "Warped text can't also curve or follow a path".into(),
+                ));
+            }
+            if matches!(self.text_box, TextBox::MaxWidth { .. }) {
+                return Err(TextError::InvalidDocument(
+                    "Warped text can't have a maximum width".into(),
                 ));
             }
         }
@@ -747,6 +778,16 @@ impl TextLayout {
         }
         frame
     }
+    /// What a maximum width shrank the text's width and height by, 1 for none.
+    /// A saved outline does not know.
+    pub fn fit(&self) -> [f64; 2] {
+        (self.resolved.as_deref()).map_or([1.; 2], |resolved| resolved.fit)
+    }
+    /// The width left of a text shrunk to its maximum width, in percent.
+    pub fn shrunk_percent(&self) -> Option<f64> {
+        let [width, _] = self.fit();
+        (width < 1.).then_some(width * 100.)
+    }
     /// True for vertical text: its glyphs, lines and carets are laid out as
     /// for horizontal text, then turned 90° clockwise by [`Self::place`].
     pub fn is_vertical(&self) -> bool {
@@ -815,6 +856,8 @@ impl TextLayout {
                     leading: 0.,
                     align: TextAlign::Left,
                     text_box: TextBox::AutoWidth,
+                    // As tall as it is drawn here.
+                    font_size_pt: (spec.font_size_pt * self.fit()[1]).max(1.),
                     ..spec.clone()
                 };
                 Some((
@@ -1365,6 +1408,7 @@ impl FontRegistry {
                 } else {
                     Bend::Vertical
                 },
+                fit: [1.; 2],
             })),
             ..TextLayout::default()
         };
@@ -1566,6 +1610,51 @@ impl FontRegistry {
         let mut outline = CompoundOutline {
             contours: pen.contours,
         };
+        let fit = match spec.text_box {
+            TextBox::MaxWidth {
+                width_mm,
+                width_only,
+            } => {
+                let x = (width_mm * 72. / spec.font_size_pt / widest).min(1.);
+                [x, if width_only { 1. } else { x }]
+            }
+            _ => [1.; 2],
+        };
+        let [fit_x, fit_y] = fit;
+        if fit != [1.; 2] {
+            let shrink = |p: &mut Point| {
+                p.x *= fit_x;
+                p.y *= fit_y;
+            };
+            for contour in &mut outline.contours {
+                shrink(&mut contour.start);
+                for segment in &mut contour.segments {
+                    match segment {
+                        CurveSegment::Line { to } => shrink(to),
+                        CurveSegment::Quadratic { control, to } => {
+                            shrink(control);
+                            shrink(to);
+                        }
+                        CurveSegment::Cubic {
+                            control1,
+                            control2,
+                            to,
+                        } => {
+                            shrink(control1);
+                            shrink(control2);
+                            shrink(to);
+                        }
+                        CurveSegment::Arc { .. } => unreachable!("letters have no arcs"),
+                    }
+                }
+            }
+            for glyph in &mut glyphs {
+                glyph.advance_x_mm *= fit_x;
+                glyph.offset_x_mm *= fit_x;
+                glyph.x_mm *= fit_x;
+                glyph.offset_y_mm *= fit_y;
+            }
+        }
         // Single-line strokes have no inside to merge, so weld leaves them be.
         if spec.weld && !outline.contours.is_empty() && outline.is_closed() {
             let parts: Vec<_> = letters
@@ -1594,10 +1683,10 @@ impl FontRegistry {
             .layout_point_count()
             .map_err(|e| TextError::ResourceLimit(e.to_string()))?;
         let mut layout = TextLayout {
-            advance_width_mm: widest,
-            ascent_mm: units(ascent),
-            descent_mm: units(descent),
-            last_baseline_mm: (ranges.len() - 1) as f64 * line_pitch,
+            advance_width_mm: widest * fit_x,
+            ascent_mm: units(ascent) * fit_y,
+            descent_mm: units(descent) * fit_y,
+            last_baseline_mm: (ranges.len() - 1) as f64 * line_pitch * fit_y,
             glyphs,
             outline,
             warp_source,
@@ -1605,6 +1694,7 @@ impl FontRegistry {
                 spec: spec.clone(),
                 lines: ranges,
                 bend,
+                fit,
             })),
             ..TextLayout::default()
         };
@@ -3238,6 +3328,65 @@ mod tests {
         );
         layout.validate(&spec, CurveTransform::default()).unwrap();
     }
+    #[test]
+    fn a_maximum_width_shrinks_only_longer_text() {
+        let r = FontRegistry::bundled();
+        let limited = |text: &str, width_mm: f64, width_only: bool| TextSpec {
+            text_box: TextBox::MaxWidth {
+                width_mm,
+                width_only,
+            },
+            font_size_pt: 36.,
+            ..bundled_spec(text)
+        };
+        let plain = |text: &str| {
+            r.shape(&TextSpec {
+                font_size_pt: 36.,
+                ..bundled_spec(text)
+            })
+            .unwrap()
+        };
+        // The short one is not touched.
+        let short = r.shape(&limited("Al", 30., false)).unwrap();
+        assert_eq!(short.outline, plain("Al").outline);
+        assert_eq!((short.fit(), short.shrunk_percent()), ([1.; 2], None));
+
+        let long = "Maximilian\nde la Tour";
+        let natural = plain(long);
+        let (width, height) = natural.box_mm().unwrap();
+        assert!(width > 30.);
+        for width_only in [false, true] {
+            let spec = limited(long, 30., width_only);
+            let fitted = r.shape(&spec).unwrap();
+            let (w, h) = fitted.box_mm().unwrap();
+            let share = 30. / width;
+            assert!((w - 30.).abs() < 1e-9, "{w}");
+            let tall = if width_only { height } else { height * share };
+            assert!((h - tall).abs() < 1e-9, "{h} for {tall}");
+            assert!((fitted.shrunk_percent().unwrap() - share * 100.).abs() < 1e-9);
+            // Ink and carets shrink with it, and the size asked for stays.
+            let ink = fitted.ink_bounds.width / natural.ink_bounds.width;
+            assert!((ink - share).abs() < 1e-9);
+            let caret = |layout: &TextLayout| layout.caret(long.len()).unwrap();
+            assert!((caret(&fitted).x - caret(&natural).x * share).abs() < 1e-9);
+            assert!((caret(&fitted).y - fitted.last_baseline_mm).abs() < 1e-9);
+            assert_eq!(fitted.spec().unwrap().font_size_pt, 36.);
+        }
+        for refused in [
+            TextSpec {
+                curve: 90.,
+                ..limited("Al", 30., false)
+            },
+            TextSpec {
+                orientation: TextOrientation::VerticalUpright,
+                ..limited("Al", 30., false)
+            },
+            limited("Al", 0.5, false),
+        ] {
+            assert!(refused.validate().is_err());
+        }
+    }
+
     #[test]
     fn a_caret_inside_a_ligature_sits_between_its_letters() {
         let layout = FontRegistry::bundled().shape(&spec("fix")).unwrap();

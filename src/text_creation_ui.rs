@@ -1,5 +1,5 @@
 //! Local creation/edit buffer; shared text services own font resolution and geometry.
-use lasercraft::app_preferences::decimal;
+use lasercraft::app_preferences::{DisplayUnits, decimal};
 use lasercraft::command::{AddTextArgs, Command, NoArgs, SetTextArgs};
 use lasercraft::curves::CurveTransform;
 use lasercraft::model::Point;
@@ -202,7 +202,7 @@ pub enum TextIntent {
 }
 pub type PreviewKey = (
     u64,
-    [String; 9],
+    [String; 10],
     TextAlign,
     bool,
     bool,
@@ -402,12 +402,15 @@ pub struct TextCreationUi {
     pub fonts: Vec<FontRef>,
     pub font_index: Option<usize>,
     /// Content, size (pt), centre X, baseline Y, letter spacing, leading,
-    /// serial start, serial step and serial digits.
-    pub values: [String; 9],
+    /// serial start, serial step and serial digits, then the maximum width
+    /// in `units`.
+    pub values: [String; 10],
     pub align: TextAlign,
     pub uppercase: bool,
     pub weld: bool,
     pub text_box: TextBox,
+    /// What the maximum width is typed in.
+    pub units: DisplayUnits,
     /// The arc the text bends along, in degrees (Studio's curve handle).
     pub curve: f64,
     pub orientation: TextOrientation,
@@ -440,6 +443,7 @@ impl TextCreationUi {
             "1".into(),
             "1".into(),
             "0".into(),
+            String::new(),
         ];
         self.variables = None;
         self.align = TextAlign::Left;
@@ -503,7 +507,9 @@ impl TextCreationUi {
                 variables.serial_start.to_string(),
                 variables.serial_step.to_string(),
                 variables.serial_digits.to_string(),
+                String::new(),
             ];
+            self.show_max_width(original.text_box);
             self.variables = original.variables.clone();
             self.align = original.align;
             self.uppercase = original.uppercase;
@@ -607,9 +613,39 @@ impl TextCreationUi {
                 self.curve = 0.;
                 self.orientation = TextOrientation::Horizontal;
             }
+            if matches!(text_box, TextBox::MaxWidth { .. }) {
+                self.warp = None;
+            }
             self.text_box = text_box;
+            self.show_max_width(text_box);
             self.error = None;
         }
+    }
+    fn show_max_width(&mut self, text_box: TextBox) {
+        if let TextBox::MaxWidth { width_mm, .. } = text_box {
+            self.values[9] = self.units.format_length(width_mm);
+        }
+    }
+    /// The text layout with the maximum width as typed.
+    fn typed_text_box(&self) -> Result<TextBox, String> {
+        let TextBox::MaxWidth {
+            width_mm,
+            width_only,
+        } = self.text_box
+        else {
+            return Ok(self.text_box);
+        };
+        // A width that was not touched keeps what its field rounds.
+        if self.values[9].trim() == self.units.format_length(width_mm) {
+            return Ok(self.text_box);
+        }
+        (self.units.parse_length(&self.values[9]))
+            .filter(|width_mm| (1.0..=10000.0).contains(width_mm))
+            .map(|width_mm| TextBox::MaxWidth {
+                width_mm,
+                width_only,
+            })
+            .ok_or_else(|| "Enter a maximum width of at least 1 mm".into())
     }
     pub fn set_curve(&mut self, curve: f64) {
         if !self.locked(4) {
@@ -638,6 +674,9 @@ impl TextCreationUi {
         if !self.locked(4) {
             if warp.is_some() {
                 self.curve = 0.;
+                if matches!(self.text_box, TextBox::MaxWidth { .. }) {
+                    self.text_box = TextBox::AutoWidth;
+                }
             }
             self.warp = warp;
             self.error = None;
@@ -723,7 +762,7 @@ impl TextCreationUi {
             align: self.align,
             uppercase: self.uppercase,
             weld: self.weld,
-            text_box: self.text_box,
+            text_box: self.typed_text_box()?,
             curve: self.curve,
             orientation: self.orientation,
             warp: self.warp,

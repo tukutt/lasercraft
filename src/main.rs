@@ -1667,7 +1667,7 @@ struct Studio {
     /// The draft's content, a one-row text area so Enter starts a new line.
     text_content_input: Option<Entity<TextareaState>>,
     /// The draft's numeric fields 1 to 5 (size, x, y, spacing, leading).
-    text_inputs: Option<[Entity<InputState>; 8]>,
+    text_inputs: Option<[Entity<InputState>; 9]>,
     text_subscriptions: Vec<Subscription>,
     text_input_generation: u64,
     /// The text controls' open drawer and font search.
