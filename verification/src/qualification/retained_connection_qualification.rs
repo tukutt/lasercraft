@@ -654,7 +654,16 @@ mod unix {
             let (port, server) = server(scenario, Some(output.clone()));
             let pin = format!("{:x}", Sha256::digest(CERT));
             let profile = folder.profile(port, pin);
-            let result = run_paths(&profile, &output, FAST).unwrap();
+            let timing = match scenario {
+                // Long enough to see the loss on a busy computer; the idle
+                // period ends as soon as it is seen.
+                Scenario::DropDuringIdle => Timing {
+                    idle: Duration::from_secs(2),
+                    ..FAST
+                },
+                _ => FAST,
+            };
+            let result = run_paths(&profile, &output, timing).unwrap();
             let urls = server.join().unwrap();
             let evidence = if output.exists() && !matches!(scenario, Scenario::OutputRace) {
                 assert_eq!(
