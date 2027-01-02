@@ -131,6 +131,13 @@ fn retained_next_read(handle: &SessionHandle, epoch: u64) {
         ConnectionState::Connected
     );
     assert_eq!(handle.device_connection_snapshot().epoch, epoch);
+    // A cancelled marking loses its draft just before the device is released.
+    wait(handle, "the device released", || {
+        handle
+            .device_connection_snapshot()
+            .pending_operation
+            .is_none()
+    });
     handle.refresh_device_settings_connected(epoch).unwrap();
     wait(handle, "same-owner next Settings read", || {
         handle.device_settings_snapshot().state == IdentityState::Succeeded
