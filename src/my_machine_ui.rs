@@ -33,7 +33,7 @@ enum AddressSaid {
 
 impl Studio {
     /// The saved list; `None` until the page was saved once.
-    fn owned(&self) -> Option<BTreeSet<OwnedItem>> {
+    pub(super) fn owned(&self) -> Option<BTreeSet<OwnedItem>> {
         self.handle.editor().preferences.my_machine.clone()
     }
 

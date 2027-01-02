@@ -118,6 +118,23 @@ pub enum AddressChange {
     NoAnswer,
 }
 
+/// A machine the application trusts, for the window's device library only: no
+/// command, log or message carries it.
+#[derive(Clone, PartialEq)]
+pub struct KnownMachine {
+    /// Tells it from the others; its certificate pin.
+    pub key: String,
+    /// The name it gave on the network, when one was seen.
+    pub name: Option<String>,
+    pub address: IpAddr,
+    /// Where the owner says it is now, until it has answered there.
+    pub next_address: Option<IpAddr>,
+    /// The laser last read on it.
+    pub laser: Option<LaserModule>,
+    /// The one My machine describes: the chosen or last used one.
+    pub mine: bool,
+}
+
 /// Explicit local setup input; Debug omits endpoint, pin and identity values.
 #[derive(Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -662,6 +679,8 @@ struct State {
     #[cfg(test)]
     planted: bool,
     remembered_database: Option<std::path::PathBuf>,
+    /// Names machines gave on the network, by address, for the device library.
+    seen_names: std::collections::HashMap<SocketAddr, String>,
     // Every owner/probe worker retains this State through its controller clone.
     // A timed-out shutdown therefore cannot release database ownership early.
     application_lease: Option<Arc<crate::application_storage::lease::ApplicationLease>>,
@@ -4008,6 +4027,178 @@ impl DeviceService {
         Ok(outcome)
     }
 
+    /// Keep the name a machine gives on the network, for when it is trusted.
+    pub(crate) fn note_name(&self, address: SocketAddr, name: &str) {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+            return;
+        }
+        let names = &mut self.lock_state().seen_names;
+        // A search finds a few machines; this only bounds a hostile network.
+        if names.len() < 64 || names.contains_key(&address) {
+            names.insert(address, name.into());
+        }
+    }
+
+    /// The machines this application trusts, the last used first. Reads the
+    /// application storage, so not for the UI thread.
+    pub fn known_machines(&self) -> Result<Vec<KnownMachine>, DeviceError> {
+        let (database, chosen) = {
+            let state = self.lock_state();
+            let chosen = state.profile.clone().filter(|p| p.detect_module);
+            (state.remembered_database.clone(), chosen)
+        };
+        let stored = match &database {
+            Some(database) => {
+                crate::application_storage::trusted_devices(database)
+                    .map_err(|_| Refused("trusted_device_storage_failed"))?
+                    .profiles
+            }
+            None => Vec::new(),
+        };
+        let mut known: Vec<KnownMachine> = (stored.iter())
+            .map(|machine| KnownMachine {
+                key: machine.leaf_sha256.clone(),
+                name: machine.name.clone(),
+                address: machine.address.ip(),
+                next_address: machine.pending_address.map(|at| at.ip()),
+                laser: machine.last_laser(),
+                mine: false,
+            })
+            .collect();
+        if let Some(chosen) = chosen {
+            match known.iter_mut().find(|m| m.key == chosen.leaf_sha256) {
+                Some(machine) => machine.mine = true,
+                // Connected just now, or without an application storage.
+                None => known.insert(
+                    0,
+                    KnownMachine {
+                        key: chosen.leaf_sha256.clone(),
+                        name: None,
+                        address: chosen.ip,
+                        next_address: chosen.pending_address.map(|at| at.ip()),
+                        laser: chosen.last_laser,
+                        mine: true,
+                    },
+                ),
+            }
+        } else if let Some(last) = known.first_mut() {
+            last.mine = true;
+        }
+        Ok(known)
+    }
+
+    /// Whether `key` is the chosen machine.
+    fn is_chosen(&self, key: &str) -> bool {
+        (self.lock_state().profile.as_ref())
+            .is_some_and(|p| p.detect_module && p.leaf_sha256 == key)
+    }
+    fn stored_machine(
+        &self,
+        key: &str,
+    ) -> Result<
+        (
+            std::path::PathBuf,
+            crate::application_storage::TrustedDevice,
+        ),
+        DeviceError,
+    > {
+        let database =
+            (self.lock_state().remembered_database.clone()).ok_or(Refused("machine_not_known"))?;
+        let stored = crate::application_storage::trusted_devices(&database)
+            .map_err(|_| Refused("trusted_device_storage_failed"))?;
+        let machine = (stored.profiles.into_iter().find(|p| p.leaf_sha256 == key))
+            .ok_or(Refused("machine_not_known"))?;
+        Ok((database, machine))
+    }
+
+    /// Connect a machine of [`Self::known_machines`], with the checks of any
+    /// connection to a trusted machine.
+    pub(crate) fn connect_known(
+        &self,
+        key: &str,
+        expected_epoch: u64,
+    ) -> Result<ConnectionSnapshot, DeviceError> {
+        if self.is_chosen(key) {
+            return self.connect_expected(expected_epoch);
+        }
+        let (_, machine) = self.stored_machine(key)?;
+        let configured = self.configure_enrolled(
+            machine.setup(),
+            machine.last_laser(),
+            machine.pending_address,
+            expected_epoch,
+        )?;
+        self.connect_expected(configured.epoch)
+    }
+
+    /// [`Self::change_address`] for any machine of [`Self::known_machines`].
+    pub(crate) fn change_known_address(
+        &self,
+        key: &str,
+        ip: std::net::Ipv4Addr,
+    ) -> Result<AddressChange, DeviceError> {
+        if self.is_chosen(key) {
+            return self.change_address(ip);
+        }
+        if ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast() {
+            return Err(Refused("invalid_address"));
+        }
+        let (database, machine) = self.stored_machine(key)?;
+        let address = SocketAddr::new(ip.into(), machine.address.port());
+        let outcome = if address == machine.address {
+            AddressChange::Unchanged
+        } else {
+            match self.observe_certificate(address) {
+                Ok(pin) => {
+                    let pin: String = pin.iter().map(|byte| format!("{byte:02x}")).collect();
+                    if !pin.eq_ignore_ascii_case(&machine.leaf_sha256) {
+                        return Ok(AddressChange::OtherMachine);
+                    }
+                    AddressChange::SameMachine
+                }
+                Err(_) => AddressChange::NoAnswer,
+            }
+        };
+        // Chosen while the address was looked at: it has its own record now.
+        if self.is_chosen(key) {
+            return Err(Refused("connection_changed"));
+        }
+        crate::application_storage::save_pending_address(
+            &database,
+            key,
+            (outcome != AddressChange::Unchanged).then_some(address),
+        )
+        .map_err(|_| Refused("trusted_device_storage_failed"))?;
+        Ok(outcome)
+    }
+
+    /// Forget a machine: connecting to it asks for trust again. Refused while
+    /// it is connected, or while the end of a job sent to it is unknown.
+    pub(crate) fn forget_machine(&self, key: &str) -> Result<(), DeviceError> {
+        let (chosen, epoch, database) = {
+            let state = self.lock_state();
+            if state.unconfirmed_machines().iter().any(|pin| pin == key) {
+                return Err(Refused(crate::device_error::JOB_NOT_CONFIRMED));
+            }
+            let chosen =
+                (state.profile.as_ref()).is_some_and(|p| p.detect_module && p.leaf_sha256 == key);
+            (
+                chosen,
+                state.connection.epoch,
+                state.remembered_database.clone(),
+            )
+        };
+        if chosen {
+            self.choose_profile(None, epoch, None)?;
+        }
+        if let Some(database) = database {
+            crate::application_storage::forget_trusted_device(&database, key)
+                .map_err(|_| Refused("trusted_device_storage_failed"))?;
+        }
+        Ok(())
+    }
+
     /// Connect a remembered machine found at another address: `pin` is the
     /// certificate seen there. `None` when no remembered machine has it.
     pub(crate) fn connect_moved(
@@ -4137,6 +4328,22 @@ impl DeviceService {
         expected_epoch: u64,
         network_simulator: Option<SocketAddr>,
     ) -> Result<ConnectionSnapshot, DeviceError> {
+        self.choose_profile(Some(profile), expected_epoch, network_simulator)
+    }
+
+    /// Make `profile` the chosen machine, or none, while nothing is connected.
+    fn choose_profile(
+        &self,
+        profile: Option<PrivateIdentityProfile>,
+        expected_epoch: u64,
+        network_simulator: Option<SocketAddr>,
+    ) -> Result<ConnectionSnapshot, DeviceError> {
+        let configured = profile.is_some();
+        let idle = if configured {
+            IdentityState::Idle
+        } else {
+            IdentityState::Unconfigured
+        };
         let mut state = self.lock_state();
         if state.closing || self.retained_work_closed() {
             return Err(Refused("device_shutting_down"));
@@ -4167,7 +4374,7 @@ impl DeviceService {
             .generation
             .checked_add(1)
             .ok_or(Refused("generation_limit"))?;
-        state.profile = Some(Arc::new(profile));
+        state.profile = profile.map(Arc::new);
         state.accepted_simulator_firmware = None;
         state.network_simulator_selection =
             network_simulator.map(|address| NetworkSimulatorSelection {
@@ -4181,25 +4388,29 @@ impl DeviceService {
         state.clear_frame_position();
         state.generation = generation;
         state.identity = IdentitySnapshot {
-            configured: true,
-            state: IdentityState::Idle,
+            configured,
+            state: idle.clone(),
             attempt_id: None,
             last_success: None,
             last_error: None,
             pending_operation: None,
         };
-        state.settings = DeviceSettingsSnapshot::empty(true, epoch);
+        state.settings = DeviceSettingsSnapshot::empty(configured, epoch);
         state.runtime = RuntimeSnapshot {
-            configured: true,
-            state: IdentityState::Idle,
+            configured,
+            state: idle.clone(),
             attempt_id: None,
             last_success: None,
             last_error: None,
             pending_operation: None,
         };
         state.connection = ConnectionSnapshot {
-            configured: true,
-            profile_mode: ProfileMode::Guest,
+            configured,
+            profile_mode: if configured {
+                ProfileMode::Guest
+            } else {
+                ProfileMode::Unconfigured
+            },
             state: ConnectionState::Disconnected,
             epoch,
             attempt_id: None,
@@ -4621,6 +4832,9 @@ impl DeviceService {
                                     timezone: p.timezone.clone(),
                                     laser_seen: expected_identity.laser_power != NO_LASER_W,
                                     pending_address: p.pending_address,
+                                    name: (state.seen_names)
+                                        .get(&SocketAddr::new(p.ip, p.port))
+                                        .cloned(),
                                     expected_identity,
                                 }
                             })

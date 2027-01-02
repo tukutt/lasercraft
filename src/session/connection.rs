@@ -100,6 +100,42 @@ impl SessionHandle {
         })
     }
 
+    /// The machines this application trusts, for the device library of the app
+    /// window only. Reads the application storage: not for the UI thread.
+    pub fn known_machines(&self) -> Result<Vec<crate::device::KnownMachine>, ActionError> {
+        self.device.known_machines().map_err(library_error)
+    }
+
+    /// Connect a machine of the device library, with the same identity checks
+    /// as any connection.
+    pub fn connect_known_machine(
+        &self,
+        key: &str,
+        expected_epoch: u64,
+    ) -> Result<ConnectionSnapshot, ActionError> {
+        self.require_network_services()?;
+        self.device
+            .connect_known(key, expected_epoch)
+            .map_err(library_error)
+    }
+
+    /// Change the address of a machine of the device library. Waits for an
+    /// answer there: never call it on the UI thread.
+    pub fn change_known_address(
+        &self,
+        key: &str,
+        ip: std::net::Ipv4Addr,
+    ) -> Result<crate::device::AddressChange, ActionError> {
+        self.device
+            .change_known_address(key, ip)
+            .map_err(library_error)
+    }
+
+    /// Take a machine out of the device library.
+    pub fn forget_machine(&self, key: &str) -> Result<(), ActionError> {
+        self.device.forget_machine(key).map_err(library_error)
+    }
+
     /// The laser recipes are chosen for: the known one, 20 W until then.
     pub fn laser_module(&self) -> crate::material_context::LaserModule {
         self.device.laser_choice().or_default()
@@ -311,6 +347,10 @@ impl SessionHandle {
                     )
                 })
                 .map_err(failure)?;
+            self.device.note_name(
+                std::net::SocketAddr::from((candidate.address, 28900)),
+                &candidate.name,
+            );
             // The module is not known before the connection: the power only
             // fills the setup, and no laser is remembered until one is read.
             let machine = self.device.capabilities();
@@ -357,6 +397,7 @@ impl SessionHandle {
                 return Err(failure(Refused("unsupported_device")));
             }
             let address = std::net::SocketAddr::from((candidate.address, 28900));
+            self.device.note_name(address, &candidate.name);
             if let Some(connected) = self
                 .device
                 .connect_discovered_configured_with_admission(
@@ -430,6 +471,17 @@ impl SessionHandle {
                 ActionError::new(code.code(), message)
             })
     }
+}
+
+fn library_error(error: DeviceError) -> ActionError {
+    let message = match error.code() {
+        "device_busy" => "Disconnect the machine first, then try again",
+        "trusted_device_storage_failed" => "The list of machines could not be read or saved",
+        "machine_not_known" => "This machine is no longer in the list",
+        "connection_changed" => "The connection changed meanwhile. Try again.",
+        _ => "The list of machines was not changed",
+    };
+    super::admission_error(error, message)
 }
 
 fn discovery_refusal(refusal: work::Refusal) -> DeviceError {

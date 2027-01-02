@@ -89,6 +89,15 @@ shows the endpoint and observed SHA-256 fingerprint; **Trust and connect** accep
 an opaque, single-use 60-second review ticket bound to discovery generation and
 connection epoch. No caller can replace the ticket's endpoint or pin.
 
+The device window's **Device library** lists these records, whether or not the
+machine is on, with the name last seen on the network, the last laser and the
+address. Connecting from it is an ordinary connection to a trusted machine: same
+certificate and identity checks, so being listed admits nothing. An address can
+be typed there for any of them, under the rule above. Removing a machine deletes
+its record, so that connecting it again needs a review; it is refused while that
+machine is connected and while the end of a job sent to it is unknown. The
+library is for the window only: no command, MCP tool or log carries it.
+
 Acceptance configures the existing fixed-credential guest profile and opens a
 new, exactly pinned connection. Its normal TLS signature and model/power/firmware
 checks remain mandatory. Discovery serials are not authenticated identity fields.

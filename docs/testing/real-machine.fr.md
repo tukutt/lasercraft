@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 78 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 79 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **92** |
+| **Total** | | **93** |
 
 ## A. Sans la machine
 
@@ -68,6 +68,7 @@ Fermer tout autre programme connecté à la machine. Rester à côté et ne pas 
 | B8 | **Sur la machine** liste le module, la pompe à air et le tapis électrostatique, et suit quand on en débranche un. | ⬜ À essayer |  |
 | B9 | Sans module : l'application se connecte, dit **Aucun module détecté** et refuse tout mouvement. | ⬜ À essayer |  |
 | B10 | **Déplacer la tête** dans l'onglet **Machine** : vider le plateau, choisir 1 mm, puis appuyer une fois sur chaque flèche. La tête va dans le sens de la flèche, et le bouton du milieu la ramène à l'origine. Dans l'espace **Exécution**, les mêmes flèches sont dans le panneau **Exécution**. | ⬜ À essayer | [#223](https://github.com/tukutt/lasercraft/issues/223) |
+| B11 | Fenêtre des appareils, **Bibliothèque d'appareils**, machine éteinte puis allumée : elle y est les deux fois, pas trouvée puis trouvée sur le réseau, et **Connecter** fonctionne depuis là. | ⬜ À essayer | [#240](https://github.com/tukutt/lasercraft/issues/240) |
 
 ## C. Sécurité
 

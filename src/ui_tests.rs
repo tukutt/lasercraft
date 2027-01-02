@@ -2557,6 +2557,94 @@ fn my_machine_shows_and_changes_the_address(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(output);
 }
 
+/// The device library: says how to add a machine, lists the one known while it
+/// is off, leads to My machine, changes its address and removes it once asked.
+#[gpui::test]
+fn the_device_library_lists_the_known_machines(cx: &mut TestAppContext) {
+    let (machine, _port, output) = peer::simulator("ui-library");
+    let bridge = peer::unverified_device::UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new().unwrap();
+    let handle = owner.client();
+    let (view, cx) = open(cx, Studio::new_with_handle_mode(false, owner, true));
+    let library = |cx: &mut VisualTestContext| {
+        view.update_in(cx, |studio, window, cx| studio.open_devices(window, cx));
+        cx.run_until_parked();
+        click(cx, "device-tab-library");
+        settle(cx, &view, "the list is read", |studio| {
+            studio.device_connection.library.machines.is_some()
+        });
+        cx.run_until_parked();
+    };
+    library(cx);
+    bounds(cx, "device-library-empty");
+    press(cx, "escape");
+    settle(cx, &view, "search over", |studio| {
+        studio.handle.device_discovery_snapshot().phase
+            != lasercraft::device_discovery::DiscoveryPhase::Searching
+    });
+    peer::connect(&handle);
+    peer::idle(&handle);
+    action(&handle, "disconnect_device", json!({}));
+    settle(cx, &view, "disconnected", |studio| {
+        studio.handle.device().connection.state == ConnectionState::Disconnected
+    });
+    library(cx);
+    bounds(cx, "device-library-0");
+    click(cx, "device-library-address-0");
+    cx.simulate_keystrokes("ctrl-a backspace");
+    cx.simulate_input("127.0.0.3");
+    view.read_with(cx, |studio, cx| {
+        let (_, input) = studio.device_connection.library.address.as_ref().unwrap();
+        assert_eq!(input.read(cx).value(), "127.0.0.3");
+    });
+    click(cx, "device-library-address-save");
+    settle(cx, &view, "an answer", |studio| {
+        studio.device_connection.library.said.is_some()
+    });
+    view.read_with(cx, |studio, _| {
+        let waiting = Some("127.0.0.3".parse().unwrap());
+        let address = studio.handle.remembered_address();
+        assert!(
+            address.is_some_and(|(_, next)| next == waiting),
+            "{:?}",
+            studio.device_connection.library.said
+        );
+    });
+    bounds(cx, "device-library-said");
+    click(cx, "device-library-mine-0");
+    bounds(cx, "my-machine-address");
+    press(cx, "escape");
+    library(cx);
+    click(cx, "device-library-connect-0");
+    settle(cx, &view, "connected from the list", |studio| {
+        studio.handle.device().connection.state == ConnectionState::Connected
+    });
+    cx.run_until_parked();
+    // Connected, it can't be removed.
+    assert!(cx.debug_bounds("device-library-remove-0").is_none());
+    peer::idle(&handle);
+    action(&handle, "disconnect_device", json!({}));
+    settle(cx, &view, "disconnected again", |studio| {
+        studio.handle.device().connection.state == ConnectionState::Disconnected
+    });
+    cx.run_until_parked();
+    click(cx, "device-library-remove-0");
+    click(cx, "device-library-remove-no");
+    assert!(handle.remembered_address().is_some());
+    click(cx, "device-library-remove-0");
+    click(cx, "device-library-remove-yes");
+    settle(cx, &view, "removed", |studio| {
+        studio.handle.remembered_address().is_none()
+            && studio.device_connection.library.machines == Some(Vec::new())
+    });
+    cx.run_until_parked();
+    bounds(cx, "device-library-empty");
+    drop(view);
+    drop(bridge);
+    drop(machine);
+    let _ = std::fs::remove_dir_all(output);
+}
+
 /// Each layer has its own tool: switching one keeps the other's, the list says
 /// which is which, and the laser over a mat is asked about before Process.
 #[gpui::test]

@@ -258,6 +258,10 @@ pub(crate) struct TrustedDevice {
     /// `address` once the machine has answered there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_address: Option<std::net::SocketAddr>,
+    /// The name it gave on the network, to tell it from another in the device
+    /// library. Shown in the window only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 impl TrustedDevice {
     /// The laser last read on this machine. A power other than the default was
@@ -342,6 +346,10 @@ pub(crate) fn save_trusted_device(
                 (old.expected_identity.laser_power, old.laser_seen)
             });
     }
+    if profile.name.is_none() {
+        let mut names = stored.profiles.iter().filter(same).map(|old| &old.name);
+        profile.name = names.find_map(Clone::clone);
+    }
     stored
         .profiles
         .retain(|old| old.leaf_sha256 != profile.leaf_sha256);
@@ -365,6 +373,16 @@ fn write_trusted_devices(
     let bytes = serde_json::to_vec(devices)?;
     connection.execute("INSERT INTO settings(key,value) VALUES('trusted_devices_v1',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [bytes])?;
     Ok(())
+}
+/// Forget the machine with this certificate. Connecting to it asks for trust
+/// again.
+pub(crate) fn forget_trusted_device(path: &Path, leaf_sha256: &str) -> Result<(), StorageError> {
+    let mut connection = open(path)?;
+    let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut stored = read_trusted_devices(&tx)?;
+    stored.profiles.retain(|old| old.leaf_sha256 != leaf_sha256);
+    write_trusted_devices(&tx, &stored)?;
+    Ok(tx.commit()?)
 }
 /// Keep the address the owner typed for the machine with this certificate.
 pub(crate) fn save_pending_address(
@@ -1349,6 +1367,7 @@ mod trusted_device_tests {
             },
             laser_seen: true,
             pending_address: None,
+            name: None,
         }
     }
 

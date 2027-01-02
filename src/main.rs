@@ -23,6 +23,7 @@ mod crop_ui;
 mod cut_options_ui;
 mod device_actions_ui;
 mod device_connection_ui;
+mod device_library_ui;
 mod dimension_ui;
 mod drawing_pen_ui;
 mod drawing_ui;

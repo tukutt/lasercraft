@@ -229,3 +229,101 @@ fn the_machine_keeps_its_record_when_its_address_changes() {
     drop(peer);
     let _ = std::fs::remove_dir_all(out);
 }
+
+/// The device library: a machine is listed on or off, connected from there with
+/// the usual checks, and forgotten; then it needs to be trusted again.
+#[test]
+fn a_known_machine_is_listed_connected_and_forgotten() {
+    const NAME: &str = "a_known_machine_is_listed_connected_and_forgotten";
+    if std::env::var_os("LASERCRAFT_ADDRESS_TEST_CHILD").is_none() {
+        let home = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("target/library-home-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&home).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture"])
+            .env("LASERCRAFT_ADDRESS_TEST_CHILD", "1")
+            .env("HOME", &home)
+            .env("XDG_DATA_HOME", &home)
+            .env("XDG_CONFIG_HOME", &home)
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(home).unwrap();
+        assert!(status.success());
+        return;
+    }
+    let (peer, _port, out) = simulator("machine-library");
+    let home = UnverifiedDevice::start().unwrap();
+    let owner = SessionOwner::new_application().unwrap();
+    let h = owner.client();
+    assert!(h.known_machines().unwrap().is_empty());
+    connect(&h);
+    idle(&h);
+    let pin = saved_at("127.0.0.2:28900")[0]["leaf_sha256"].clone();
+    let listed = || h.known_machines().unwrap();
+    let machine = listed().remove(0);
+    assert_eq!(listed().len(), 1);
+    assert!(machine.mine && machine.name.is_some());
+    assert_eq!(machine.address, IpAddr::V4(HOME));
+    let epoch = || h.device_connection_snapshot().epoch;
+
+    // Not while it is connected.
+    assert_eq!(
+        h.forget_machine(&machine.key).unwrap_err().code,
+        "device_busy"
+    );
+    assert_eq!(
+        h.change_known_address(&machine.key, NEXT).unwrap_err().code,
+        "device_busy"
+    );
+    disconnect(&h);
+    h.connect_known_machine(&machine.key, epoch()).unwrap();
+    wait("connection", || state(&h) == ConnectionState::Connected);
+    idle(&h);
+    disconnect(&h);
+    assert_eq!(
+        h.change_known_address(&machine.key, NEXT).unwrap(),
+        AddressChange::NoAnswer
+    );
+    assert_eq!(listed()[0].next_address, Some(IpAddr::V4(NEXT)));
+    assert_eq!(
+        h.change_known_address(&machine.key, HOME).unwrap(),
+        AddressChange::Unchanged
+    );
+    assert_eq!(listed()[0].next_address, None);
+
+    // No command says what the library knows.
+    for action in ["device_connection", "device_identity", "preferences"] {
+        let text = format!("{:?}", h.action(action, json!({}), false));
+        assert!(!text.contains(pin.as_str().unwrap()), "{action}");
+    }
+
+    h.forget_machine(&machine.key).unwrap();
+    assert!(listed().is_empty() && stored().is_empty());
+    assert_eq!(h.remembered_address(), None);
+    assert!(!h.device_connection_snapshot().configured);
+    let gone = h.connect_known_machine(&machine.key, epoch()).unwrap_err();
+    assert_eq!(gone.code, "machine_not_known");
+    // Trust is asked for again, as for a new machine.
+    let before = epoch();
+    let search = json!({"address":"127.0.0.2","expected_connection_epoch":before});
+    assert!(h.action("discover_devices", search, false).ok);
+    wait("discovery", || {
+        h.device_discovery_snapshot().phase == DiscoveryPhase::Complete
+    });
+    let found = h.device_discovery_snapshot();
+    let reply = h.action(
+        "select_discovered_device",
+        json!({"candidate_id":found.candidates[0].id,
+            "expected_discovery_generation":found.generation,
+            "expected_connection_epoch":before}),
+        false,
+    );
+    assert!(
+        reply.ok && reply.result.as_ref().unwrap()["connection_review"].is_object(),
+        "{reply:?}"
+    );
+    drop(h);
+    owner.shutdown(lasercraft::session::SHUTDOWN_LIMIT).unwrap();
+    drop((home, peer));
+    let _ = std::fs::remove_dir_all(out);
+}
