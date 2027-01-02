@@ -354,6 +354,10 @@ mod tests {
                 "Aligner demande au moins 2 objets séparés",
             ),
             (
+                "Black and white points: only close to the original on sheet \"Photos\", images #2, #5. Look at Preview",
+                "Points noir et blanc\u{a0}: seulement proche de l'original sur la feuille «\u{a0}Photos\u{a0}», images #2, #5. Regardez l'aperçu",
+            ),
+            (
                 "Shape #4 is not an image",
                 "La forme n°\u{a0}4 n'est pas une image",
             ),

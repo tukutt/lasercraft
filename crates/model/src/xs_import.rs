@@ -16,7 +16,7 @@ use crate::{
     },
     output::{OutputScope, OutputScopeState},
     project::{MAX_PROJECT_BYTES, ProjectError},
-    raster::{self, BitmapMode, EngraveSettings, RasterAssetRef},
+    raster::{self, BitmapMode, EngraveSettings, ImageEffect, RasterAssetRef},
     svg_import::ImportWarnings,
     text::{FontRef, FontRegistry, SavedOutline, TextSpec},
     xs_machine::OtherMachine,
@@ -24,7 +24,7 @@ use crate::{
 use kurbo::{Affine, BezPath};
 use serde_json::{Map, Value};
 use std::cell::{Cell, OnceCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read};
 
 /// An opened Studio project and plain-language notes on what was skipped.
@@ -486,7 +486,7 @@ fn canvas_document(
     let mut shapes: Vec<_> = displays
         .iter()
         .take(MAX_SHAPES + 1)
-        .map(|display| shape(display, 1, resources, notes))
+        .map(|display| shape(display, 1, resources))
         .collect();
     if resources.segments_left.get().is_none() {
         return Err(DesignError::Project(ProjectError::Document(
@@ -503,6 +503,9 @@ fn canvas_document(
         machine.sheets.len() > before
     });
     let mut left_out = 0;
+    // The objects to look at, by adjustment.
+    let mut close_images: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
+    let mut plain_images: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
     for ((display, shape), tabs) in displays.iter().zip(shapes).zip(tabs) {
         if document.shapes.len() == MAX_SHAPES {
             notes.note("Objects past the 100,000 object limit were skipped");
@@ -535,6 +538,17 @@ fn canvas_document(
         {
             bitmap_settings(engrave, values, notes);
         }
+        let (mut close, mut missing) = (Vec::new(), Vec::new());
+        if let Shape::Bitmap {
+            asset,
+            transform,
+            engrave,
+            ..
+        } = &mut shape
+        {
+            let scale = transform.affine().determinant().abs().sqrt();
+            (close, missing) = image_adjustments(engrave, display, asset, scale);
+        }
         let mut trial = Document::default();
         trial.shapes.push(shape.clone());
         trial.initialize_vector_bindings();
@@ -566,6 +580,11 @@ fn canvas_document(
             machine.chosen(&shape, trial.processing_settings.first());
         }
         document.shapes.push(shape);
+        for (names, images) in [(close, &mut close_images), (missing, &mut plain_images)] {
+            for name in names {
+                images.entry(name).or_default().push(id);
+            }
+        }
         document
             .processing_settings
             .extend(trial.processing_settings);
@@ -599,6 +618,18 @@ fn canvas_document(
             member = GroupMember::Group { id: group.id };
         }
     }
+    for (adjustment, ids) in close_images {
+        let images = numbers(&ids);
+        notes.note(format!(
+            "{adjustment}: only close to the original on sheet \"{name}\", images {images}. Look at Preview"
+        ));
+    }
+    for (adjustment, ids) in plain_images {
+        let images = numbers(&ids);
+        notes.note(format!(
+            "{adjustment}: not imported on sheet \"{name}\", images {images}"
+        ));
+    }
     let mut groups: Vec<_> = groups.into_values().collect();
     groups.sort_by_key(|g| g.id);
     document.groups = groups;
@@ -624,12 +655,7 @@ fn canvas_document(
     Ok(document)
 }
 
-fn shape(
-    d: &Value,
-    id: u64,
-    resources: &Resources,
-    notes: &mut ImportWarnings,
-) -> Result<Shape, String> {
+fn shape(d: &Value, id: u64, resources: &Resources) -> Result<Shape, String> {
     let kind = d["type"].as_str().unwrap_or("");
     let name = d["name"].as_str().or(d["id"].as_str()).unwrap_or("unnamed");
     let skip = |reason: &str| format!("Studio {kind} object \"{name}\" was skipped: {reason}");
@@ -709,20 +735,6 @@ fn shape(
             let unreadable = || skip("its image can't be read");
             let png = raster::canonical_import_png(bytes).map_err(|_| unreadable())?;
             let asset = RasterAssetRef::new(raster::decode_png(&png).map_err(|_| unreadable())?);
-            if [
-                "brightness",
-                "contrast",
-                "sharpness",
-                "saturation",
-                "temperature",
-                "tone",
-            ]
-            .iter()
-            .any(|k| num(d, k) != 0.0)
-                || d["filterList"].as_array().is_some_and(|f| !f.is_empty())
-            {
-                notes.note_once("Studio image adjustments and filters were not imported");
-            }
             Shape::Bitmap {
                 id,
                 asset,
@@ -1006,6 +1018,190 @@ fn bitmap_settings(
         *engrave = next;
     } else {
         notes.note("Studio settings outside Lasercraft's ranges were left at the defaults");
+    }
+}
+
+/// Objects by the number the Objects panel gives them, the first ten.
+fn numbers(ids: &[u64]) -> String {
+    let mut shown: Vec<_> = ids.iter().take(10).map(|id| format!("#{id}")).collect();
+    if ids.len() > shown.len() {
+        shown.push("…".into());
+    }
+    shown.join(", ")
+}
+
+/// The display's own changes to its image, as the settings that come closest.
+/// The scales are measured on pictures of known greys; `scale` is the size of
+/// one of the image's pixels in millimetres. Names the adjustments that only
+/// come close to the original, then those left out.
+fn image_adjustments(
+    engrave: &mut EngraveSettings,
+    display: &Value,
+    asset: &RasterAssetRef,
+    scale: f64,
+) -> (Vec<&'static str>, Vec<&'static str>) {
+    let (brightness, contrast) = (num(display, "brightness"), num(display, "contrast"));
+    let sharpness = display["sharpness"].as_f64().unwrap_or(50.);
+    let filters: Vec<&str> = ["filterList", "filterList_V2"]
+        .iter()
+        .filter_map(|list| display[*list].as_array())
+        .flatten()
+        .map(|filter| filter.as_str().unwrap_or("?"))
+        .collect();
+    let (mut close, mut missing) = (Vec::new(), Vec::new());
+    let mut next = *engrave;
+    let adjust = &mut next.adjust;
+    let size = |pixels: f64| ((pixels * scale * 100.).round() / 100.).clamp(0.01, 10.);
+
+    let (black, white) = (&display["grayValue"][0], &display["grayValue"][1]);
+    if let (Some(black), Some(white)) = (black.as_f64(), white.as_f64())
+        && (black, white) != (0., 255.)
+    {
+        (adjust.black_point, adjust.white_point) = (black, white);
+        close.push("Black and white points");
+    }
+    // One step of brightness is four greys. Contrast draws a straight line
+    // through the greys: measured at 30 and -30.
+    let mut tones = Tones {
+        slope: 1.,
+        offset: 4. * brightness,
+    };
+    if brightness != 0. && coloured(asset) {
+        close.push("Brightness");
+    }
+    if contrast != 0. {
+        let part = contrast / 30.;
+        let (slope, offset) = if contrast > 0. {
+            (1. + 0.4286 * part, -61.5 * part)
+        } else {
+            (1. + 0.4 * part, -72.3 * part)
+        };
+        tones = tones.then(slope, offset);
+        close.push("Contrast");
+    }
+    if sharpness != 50. {
+        // 50 is neutral, 0 a blur and 100 a soft halo along the edges.
+        (adjust.sharpen, adjust.detail_mm) = if sharpness < 50. {
+            (2. * (sharpness - 50.), size(5.5))
+        } else {
+            ((sharpness - 50.) / 2., size(8.))
+        };
+        close.push("Sharpness");
+    }
+    for (index, filter) in filters.iter().enumerate() {
+        let name = match *filter {
+            "binary" => "Black and white",
+            "dot" => "Dots",
+            "halftone" => "Halftone",
+            "sketch" => "Sketch",
+            "comic1" => "Comic 1",
+            "comic2" => "Comic 2",
+            "emboss" => "Emboss",
+            _ => "Another filter",
+        };
+        if index > 0 || name == "Another filter" {
+            missing.push(name);
+            continue;
+        }
+        let setting = |key: &str, usual: f64| {
+            let value = display["filterAttrsMap"][*filter][key].as_f64();
+            value.unwrap_or(usual)
+        };
+        // Dots can't be closer than two scan lines.
+        let finest = 2. * engrave.pitch_mm();
+        let spacing = |pixels: f64| (pixels * scale).max(finest).clamp(0.1, 10.);
+        let mut effect = |effect, pixels: f64| {
+            if adjust.sharpen != 0. {
+                adjust.sharpen = 0.;
+                close.retain(|name| *name != "Sharpness");
+                missing.push("Sharpness");
+            }
+            (adjust.effect, adjust.detail_mm) = (effect, size(pixels));
+        };
+        match *filter {
+            "binary" => {
+                next.mode = BitmapMode::Threshold;
+                // Burns this grey too.
+                next.threshold = setting("threshold", 128.) + 1.;
+            }
+            "dot" => {
+                next.mode = BitmapMode::Halftone;
+                next.halftone.spacing_mm = spacing(0.7405 * setting("scale", 14.));
+                next.halftone.angle_degrees = (setting("angle", 45.) + 45.).rem_euclid(90.);
+                tones = tones.then(1.5, -75.);
+            }
+            "halftone" => {
+                next.mode = BitmapMode::Halftone;
+                next.halftone.spacing_mm = spacing(2. * setting("radius", 4.));
+                next.halftone.angle_degrees = setting("angle", 45.).rem_euclid(90.);
+                adjust.gamma = 0.35;
+            }
+            "comic2" => {
+                next.mode = BitmapMode::Bayer;
+                tones = tones.then(5. / 3., 0.);
+            }
+            "sketch" => effect(ImageEffect::Sketch, setting("strength", 2.)),
+            "comic1" => effect(ImageEffect::Outline, 2.),
+            _ => effect(ImageEffect::Emboss, 2. * setting("strength", 5.) / 5.),
+        }
+        if *filter != "binary" {
+            close.push(name);
+        }
+    }
+    (next.adjust.brightness, next.adjust.contrast) = tones.settings();
+    for (key, name) in [
+        ("saturation", "Saturation"),
+        ("temperature", "Temperature"),
+        ("tone", "Tint"),
+    ] {
+        if num(display, key) != 0. {
+            missing.push(name);
+        }
+    }
+    if next.validate().is_ok() {
+        *engrave = next;
+    } else {
+        missing.append(&mut close);
+    }
+    (close, missing)
+}
+
+/// Whether any visible pixel of the picture is not grey.
+fn coloured(asset: &RasterAssetRef) -> bool {
+    asset.asset().is_ok_and(|asset| {
+        (asset.rgba_bytes().as_chunks::<4>().0)
+            .iter()
+            .any(|&[r, g, b, a]| a > 0 && (r != g || g != b))
+    })
+}
+
+/// A straight line through the greys, 0 to 255.
+#[derive(Clone, Copy)]
+struct Tones {
+    slope: f64,
+    offset: f64,
+}
+
+impl Tones {
+    fn then(self, slope: f64, offset: f64) -> Self {
+        Self {
+            slope: self.slope * slope,
+            offset: self.offset * slope + offset,
+        }
+    }
+    /// The brightness and contrast that draw this line.
+    fn settings(self) -> (f64, f64) {
+        if self.slope == 1. && self.offset == 0. {
+            return (0., 0.);
+        }
+        let slope = self.slope.clamp(0.01, 2.);
+        // A steeper line than can be drawn still turns about the same mid grey.
+        let middle = (127.5 - self.offset) / self.slope.max(0.01);
+        let round = |value: f64| ((value * 10.).round() / 10.).clamp(-100., 100.);
+        (
+            round(100. * (0.5 - middle / 255.)),
+            round((slope - 1.) * 100.),
+        )
     }
 }
 
@@ -1668,6 +1864,156 @@ mod tests {
                 .notes
                 .iter()
                 .any(|note| note.contains("evenly spaced"))
+        );
+    }
+
+    /// The sample's picture with `changes`, and its two notes' lists.
+    fn adjusted_image(changes: Value) -> (EngraveSettings, Option<String>, Option<String>) {
+        let import = edited(|file, bytes| {
+            if file != "canvases/c1/displays-0.json" {
+                return Some(bytes);
+            }
+            let mut json: Value = serde_json::from_slice(&bytes).unwrap();
+            let image = json["displays"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|display| display["id"] == "bitmap")
+                .unwrap();
+            let image = image.as_object_mut().unwrap();
+            image.extend(
+                serde_json::json!({"name": "photo", "sharpness": 50, "brightness": 0,
+                "contrast": 0, "saturation": 0, "temperature": 0, "tone": 0,
+                "grayValue": [0, 255], "filterList": [], "filterList_V2": [],
+                "filterAttrsMap": {"dot": {"angle": 45, "scale": 14},
+                    "halftone": {"radius": 4, "angle": 45}, "binary": {"threshold": 128},
+                    "sketch": {"strength": 2}, "emboss": {"strength": 5}}})
+                .as_object()
+                .unwrap()
+                .clone(),
+            );
+            image.extend(changes.as_object().unwrap().clone());
+            Some(serde_json::to_vec(&json).unwrap())
+        });
+        let list = |what: &str| {
+            let end = format!("{what} on sheet \"Canvas1\", images #8");
+            let notes = import.notes.iter().filter(|note| note.contains(&end));
+            let names: Vec<_> = notes.filter_map(|note| note.split(": ").next()).collect();
+            (!names.is_empty()).then(|| names.join(" · "))
+        };
+        let Shape::Bitmap { engrave, .. } = import.design.sheets[0].document.shapes[7] else {
+            panic!("the picture")
+        };
+        engrave.validate().unwrap();
+        (
+            engrave,
+            list("only close to the original"),
+            list("not imported"),
+        )
+    }
+
+    #[test]
+    fn image_adjustments_become_the_nearest_settings() {
+        use serde_json::json;
+        // The sample's pixels are 2.5 mm wide.
+        let (plain, close, missing) = adjusted_image(json!({}));
+        assert_eq!(plain.adjust, raster::ImageAdjustments::default());
+        assert_eq!(
+            (plain.mode, close, missing),
+            (BitmapMode::Jarvis, None, None)
+        );
+
+        // A grey picture: 30 steps are 120 greys, and nothing to look at.
+        let drawn = |changes: Value, tone: u8| {
+            let (engrave, ..) = adjusted_image(changes);
+            let mut pixel = vec![tone];
+            crate::raster_preprocess::adjust(&mut pixel, 1, engrave.adjust, 0.1);
+            pixel[0]
+        };
+        assert_eq!(adjusted_image(json!({"brightness": 30})).1, None);
+        for (changes, tones) in [
+            (
+                json!({"brightness": 30}),
+                [(0, 120), (102, 222), (200, 255)],
+            ),
+            (json!({"brightness": -30}), [(0, 0), (128, 8), (255, 135)]),
+            (json!({"contrast": 30}), [(51, 11), (128, 121), (204, 230)]),
+            (json!({"contrast": -30}), [(26, 88), (128, 149), (255, 225)]),
+        ] {
+            for (tone, wanted) in tones {
+                let found = drawn(changes.clone(), tone);
+                assert!(found.abs_diff(wanted) <= 1, "{changes} {tone}: {found}");
+            }
+        }
+        let close = |changes| adjusted_image(changes).1.unwrap();
+        assert_eq!(
+            close(json!({"contrast": 30, "sharpness": 0})),
+            "Contrast · Sharpness"
+        );
+
+        let (points, close, _) = adjusted_image(json!({"grayValue": [20, 200]}));
+        assert_eq!(
+            (points.adjust.black_point, points.adjust.white_point),
+            (20., 200.)
+        );
+        assert_eq!(close.unwrap(), "Black and white points");
+
+        let (soft, ..) = adjusted_image(json!({"sharpness": 0}));
+        assert_eq!((soft.adjust.sharpen, soft.adjust.detail_mm), (-100., 10.));
+        let (sharp, ..) = adjusted_image(json!({"sharpness": 100}));
+        assert_eq!(sharp.adjust.sharpen, 25.);
+    }
+
+    #[test]
+    fn image_filters_become_modes_and_effects() {
+        use serde_json::json;
+        let (binary, close, missing) = adjusted_image(json!({"filterList": ["binary"]}));
+        assert_eq!(
+            (binary.mode, binary.threshold),
+            (BitmapMode::Threshold, 129.)
+        );
+        assert_eq!((close, missing), (None, None), "the same picture");
+        let (dot, close, _) = adjusted_image(json!({"filterList": ["dot"]}));
+        assert_eq!(dot.mode, BitmapMode::Halftone);
+        assert_eq!(
+            (dot.halftone.spacing_mm, dot.halftone.angle_degrees),
+            (10., 0.)
+        );
+        assert_eq!(close.unwrap(), "Dots");
+        let (halftone, ..) = adjusted_image(json!({"filterList_V2": ["halftone"]}));
+        assert_eq!(
+            (halftone.mode, halftone.halftone.angle_degrees),
+            (BitmapMode::Halftone, 45.)
+        );
+        for (filter, effect, name) in [
+            ("sketch", ImageEffect::Sketch, "Sketch"),
+            ("comic1", ImageEffect::Outline, "Comic 1"),
+            ("emboss", ImageEffect::Emboss, "Emboss"),
+        ] {
+            let (engrave, close, missing) =
+                adjusted_image(json!({"filterList": [filter], "sharpness": 90}));
+            assert_eq!(
+                (engrave.adjust.effect, engrave.adjust.sharpen),
+                (effect, 0.)
+            );
+            assert_eq!(engrave.mode, BitmapMode::Jarvis, "the project's own mode");
+            assert_eq!(close.unwrap(), name);
+            assert_eq!(missing.unwrap(), "Sharpness");
+        }
+        // What has no counterpart is named, and the rest still comes in.
+        let (engrave, _, missing) = adjusted_image(json!({
+            "filterList": ["comic2", "new"], "saturation": 10, "temperature": -5, "tone": 3}));
+        assert_eq!(engrave.mode, BitmapMode::Bayer);
+        assert_eq!(
+            missing.unwrap(),
+            "Another filter · Saturation · Temperature · Tint"
+        );
+        // Values out of reach are refused, not rounded to something else.
+        let (engrave, close, missing) = adjusted_image(json!({"grayValue": [300, 20]}));
+        assert_eq!(engrave.adjust, raster::ImageAdjustments::default());
+        assert_eq!(
+            (close, missing.unwrap().as_str()),
+            (None, "Black and white points")
         );
     }
 

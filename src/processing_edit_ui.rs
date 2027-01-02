@@ -696,7 +696,8 @@ impl Studio {
             .bitmap_draft
             .as_ref()
             .map_or(0., |draft| draft.image_setting(control));
-        let (label, value) = if control == bitmap_ui::DOT_SPACING {
+        let is_length = matches!(control, bitmap_ui::DOT_SPACING | bitmap_ui::DETAIL_SIZE);
+        let (label, value) = if is_length {
             (
                 format!("{} ({})", spec.label, self.display_units.label()),
                 self.display_units.format_length(value),
@@ -753,6 +754,7 @@ impl Studio {
             ))
     }
     pub(super) fn bitmap_adjust_controls(&self, cx: &mut Context<Self>) -> Div {
+        use lasercraft::raster::ImageEffect;
         let Some(draft) = self.bitmap_draft.as_ref() else {
             return div();
         };
@@ -786,7 +788,48 @@ impl Studio {
         for control in bitmap_ui::ADJUST_CONTROLS {
             panel = panel.child(self.image_control(control, cx));
         }
-        panel.child(
+        let mut effects = div().flex().gap(px(2.)).flex_wrap();
+        for effect in ImageEffect::ALL {
+            let id = format!("bitmap-effect-{}", effect.label().to_lowercase());
+            let active = draft.adjust.effect == effect;
+            effects = effects.child(
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id)
+                    .px(px(6.))
+                    .h(px(24.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(rgb(if active {
+                        palette().success
+                    } else {
+                        palette().border
+                    }))
+                    .cursor_pointer()
+                    .child(tr(effect.label()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit_bitmap_image(|draft| draft.adjust.effect = effect);
+                        cx.notify();
+                    })),
+            );
+        }
+        let effects = div()
+            .py(px(4.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_color(rgb(palette().text_muted))
+                    .child(tr("Effect")),
+            )
+            .child(effects);
+        // It changes nothing until one of these uses it.
+        let detail = (draft.adjust.sharpen != 0. || draft.adjust.effect != ImageEffect::None)
+            .then(|| self.image_control(bitmap_ui::DETAIL_SIZE, cx));
+        panel.child(effects).children(detail).child(
             div()
                 .h(px(26.))
                 .flex()

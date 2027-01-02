@@ -499,7 +499,46 @@ impl BitmapMode {
         }
     }
 }
+/// What is drawn of a picture instead of its own tones.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageEffect {
+    #[default]
+    None,
+    /// Soft grey lines along the edges, like a pencil drawing.
+    Sketch,
+    /// Plain black lines along the edges.
+    Outline,
+    /// The picture with its edges lit from one side.
+    Emboss,
+}
+impl ImageEffect {
+    pub const ALL: [Self; 4] = [Self::None, Self::Sketch, Self::Outline, Self::Emboss];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Sketch => "Sketch",
+            Self::Outline => "Edges",
+            Self::Emboss => "Emboss",
+        }
+    }
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+}
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+fn white() -> f64 {
+    255.0
+}
+fn is_white(value: &f64) -> bool {
+    *value == white()
+}
 /// Image adjustments applied to the resampled image before the bitmap mode.
+/// The ones a project does not name are at their defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImageAdjustments {
@@ -514,9 +553,28 @@ pub struct ImageAdjustments {
     pub gamma: f64,
     /// Swap light and dark before the other adjustments.
     pub invert: bool,
-    /// Unsharp-mask strength, 0 (off) to 100.
-    #[schemars(range(min = 0, max = 100))]
+    /// Unsharp-mask strength, 0 (off) to 100. Below 0 blurs instead, -100
+    /// the most.
+    #[schemars(range(min = -100, max = 100))]
     pub sharpen: f64,
+    /// The size of the details that sharpening, blurring and the effect work
+    /// on; 0 takes the neighbouring scan lines.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = 10))]
+    pub detail_mm: f64,
+    /// This gray of the picture, and any darker, counts as black. Applied
+    /// before the other adjustments, as `white_point` is.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[schemars(range(min = 0, max = 254))]
+    pub black_point: f64,
+    /// This gray of the picture, and any lighter, counts as white. Above
+    /// `black_point`.
+    #[serde(default = "white", skip_serializing_if = "is_white")]
+    #[schemars(range(min = 1, max = 255))]
+    pub white_point: f64,
+    /// Applied after the other adjustments.
+    #[serde(default, skip_serializing_if = "ImageEffect::is_none")]
+    pub effect: ImageEffect,
 }
 impl Default for ImageAdjustments {
     fn default() -> Self {
@@ -526,6 +584,10 @@ impl Default for ImageAdjustments {
             gamma: 1.0,
             invert: false,
             sharpen: 0.0,
+            detail_mm: 0.0,
+            black_point: 0.0,
+            white_point: white(),
+            effect: ImageEffect::None,
         }
     }
 }
@@ -535,7 +597,11 @@ impl ImageAdjustments {
         if within(self.brightness, -100.0, 100.0)
             && within(self.contrast, -100.0, 100.0)
             && within(self.gamma, 0.1, 10.0)
-            && within(self.sharpen, 0.0, 100.0)
+            && within(self.sharpen, -100.0, 100.0)
+            && within(self.detail_mm, 0.0, 10.0)
+            && within(self.black_point, 0.0, 254.0)
+            && within(self.white_point, 1.0, 255.0)
+            && self.white_point - self.black_point >= 1.0
         {
             Ok(())
         } else {

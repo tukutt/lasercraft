@@ -10,9 +10,9 @@ Tests of this fork on an xTool M1 Ultra with the 10 W laser. **Only what its own
 | --- | --- | ---: |
 | ✅ Works | Seen working on the real machine | 7 |
 | ⚠️ Problem | Tried on the real machine, with a problem | 3 |
-| ⬜ To try | Not tried yet, or not seen clearly enough to say | 81 |
+| ⬜ To try | Not tried yet, or not seen clearly enough to say | 82 |
 | ⛔ Not yet | Cannot be tried yet | 4 |
-| **Total** | | **95** |
+| **Total** | | **96** |
 
 ## A. Without the machine
 
@@ -107,6 +107,7 @@ After part C, on scraps. Stay with the machine and keep the extraction on.
 | D14 | Print on paper, then cut on two marks: measure the gap in X and Y. | ⬜ To try |  |
 | D15 | Open a .lac project with the machine connected, and run its smallest sheet on a scrap first. | ⬜ To try |  |
 | D16 | Open an .xs project with tabs placed by hand, one object of it scaled, turned or mirrored: **Preview** shows each tab where the original has it, and the tabs hold the piece when it is cut. | ⬜ To try | [#222](https://github.com/tukutt/lasercraft/issues/222) |
+| D17 | Open an .xs project with adjusted pictures (brightness, blur, dots, sketch, emboss). Compare **Preview** with the original, then engrave the small ones on a scrap: they look like the original. | ⬜ To try | [#222](https://github.com/tukutt/lasercraft/issues/222) |
 
 ## E. Blades and pen
 

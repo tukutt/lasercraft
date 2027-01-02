@@ -10,9 +10,9 @@ Essais de ce fork sur une xTool M1 Ultra avec le laser 10 W. **Seul ce que son p
 | --- | --- | ---: |
 | ✅ Marche | Vu en marche sur la vraie machine | 7 |
 | ⚠️ Problème | Essayé sur la vraie machine, avec un problème | 3 |
-| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 81 |
+| ⬜ À essayer | Pas encore essayé, ou pas vu assez clairement pour le dire | 82 |
 | ⛔ Pas encore | Ne peut pas encore être essayé | 4 |
-| **Total** | | **95** |
+| **Total** | | **96** |
 
 ## A. Sans la machine
 
@@ -107,6 +107,7 @@ Après la partie C, sur des chutes. Rester près de la machine, extraction en ma
 | D14 | Imprimer sur papier, puis découper sur deux repères : mesurer l'écart en X et en Y. | ⬜ À essayer |  |
 | D15 | Ouvrir un projet .lac avec la machine connectée, et lancer d'abord sa plus petite feuille sur une chute. | ⬜ À essayer |  |
 | D16 | Ouvrir un projet .xs avec des attaches placées à la main, dont un objet agrandi, tourné ou retourné : l'**Aperçu** montre chaque attache à la même place que dans l'original, et les attaches tiennent la pièce pendant la découpe. | ⬜ À essayer | [#222](https://github.com/tukutt/lasercraft/issues/222) |
+| D17 | Ouvrir un projet .xs avec des images corrigées (luminosité, flou, points, croquis, relief). Comparer l'**Aperçu** à l'original, puis graver les plus petites sur une chute : elles ressemblent à l'original. | ⬜ À essayer | [#222](https://github.com/tukutt/lasercraft/issues/222) |
 
 ## E. Lames et stylo
 
